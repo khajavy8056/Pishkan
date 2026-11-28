@@ -1,0 +1,12 @@
+Host key: pinned from the VPS_HOST_KEY secret (strict verification).
+── Preflight ──
+79137125492670162907
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+/dev/mapper/ubuntu--vg-ubuntu--lv   48G  7.9G   38G  18% /
+pishkan: NOT_INSTALLED
+── Uploading deployment script ──
+── Running action: status ──
+SSH user is not root — escalating with sudo -n…
+=== Pishkan remote deploy: action=status ref=6946df43d570 branch=main ===
+✖ Pishkan is not installed on this server (pishkan CLI not found). Run action=install first.
+── Cleanup ──
