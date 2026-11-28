@@ -67,7 +67,9 @@ export async function migrate(options: { log?: (msg: string) => void } = {}): Pr
     // SQLite and PostgreSQL both support transactional DDL. A failed additive
     // migration must not leave half-applied ALTERs without a checksum record.
     await db.tx(async connection=>{
-      await connection.exec(migration.sql);
+      if (!(migration.sql.startsWith('-- @pg-only') && env.dbDriver !== 'postgres')) {
+        await connection.exec(migration.sql);
+      }
       await connection.run('INSERT INTO schema_migrations (name, checksum, applied_at) VALUES (?, ?, ?)',[migration.name,migration.checksum,nowIso()]);
     });
     result.applied.push(migration.name);

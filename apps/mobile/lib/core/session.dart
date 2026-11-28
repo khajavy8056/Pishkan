@@ -30,7 +30,9 @@ class SessionStore extends ChangeNotifier {
   bool get isSignedIn => _token != null && _token!.isNotEmpty;
   Map<String, dynamic>? get user => _user;
   String get userId => (_user?['id'] ?? '').toString();
-  String get serverUrl => _serverUrl.isNotEmpty ? _serverUrl : normalizeBaseUrl(Env.defaultApiBaseUrl);
+  String get serverUrl => (Env.isProduction && Env.defaultApiBaseUrl.isNotEmpty)
+      ? normalizeBaseUrl(Env.defaultApiBaseUrl)
+      : (_serverUrl.isNotEmpty ? _serverUrl : normalizeBaseUrl(Env.defaultApiBaseUrl));
   bool get hasServer => serverUrl.isNotEmpty;
   String? get deviceId => _deviceId;
 

@@ -68,7 +68,13 @@ cmd_install() {
     case "$1" in
       --domain) domain="$2"; shift 2 ;;
       --hostname) hostname="$2"; shift 2 ;;
-      --image) image="$2"; shift 2 ;;
+      --image)
+        case "$2" in
+          ghcr.io/docker-mailserver/docker-mailserver:*|mailserver/docker-mailserver:*|docker.io/mailserver/docker-mailserver:*)
+            image="$2"; shift 2 ;;
+          *)
+            die "ایمیج مجاز نیست؛ فقط ایمیج رسمی docker-mailserver مجاز است." ;;
+        esac ;;
       *) die "گزینهٔ نامعتبر: $1" ;;
     esac
   done
