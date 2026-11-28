@@ -63,7 +63,7 @@ export const env = {
   corsOrigins: str('CORS_ORIGINS', 'http://localhost:5173,http://localhost:4173')
     .split(',').map((s) => s.trim()).filter(Boolean),
   trustProxy: str('TRUST_PROXY', 'true') === 'true',
-  cookieSecure: str('COOKIE_SECURE', nodeEnv === 'production' ? 'true' : 'false') === 'true',
+  cookieSecure: str('COOKIE_SECURE', appUrl.startsWith('https://') ? 'true' : 'false') === 'true',
   sessionCookie: str('SESSION_COOKIE', 'pishkan_session'),
   sessionTtlHours: num('SESSION_TTL_HOURS', 24 * 7),
   uploadDir: str('UPLOAD_DIR', path.resolve(process.cwd(), '.data/uploads')),
