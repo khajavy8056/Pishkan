@@ -172,6 +172,60 @@ agent_requests_menu() {
   done
 }
 
+domain_menu() {
+  clear
+  printf '%s\n' "${B}=== تغییر / مدیریت دامنه ===${R}"
+  local env_file="/etc/pishkan/api.env"
+  [ -f "$env_file" ] || env_file="/opt/pishkan/shared/.env"
+  local nginx_conf="/etc/nginx/sites-available/pishkan"
+  local cur_url=""
+  [ -f "$env_file" ] && cur_url="$(grep -E '^APP_URL=' "$env_file" | head -1 | cut -d= -f2- || true)"
+  printf 'دامنهٔ فعلی: %s\n\n' "${C}${cur_url:-نامشخص}${R}"
+
+  local primary alias_dom acme_email
+  read -r -p "دامنهٔ اصلی جدید (مثلاً takpishkhan.ir): " primary
+  primary="$(printf '%s' "$primary" | tr -d '[:space:]')"
+  if [ -z "$primary" ]; then
+    printf '%s\n' "${Y}لغو شد.${R}"; pause; return
+  fi
+  read -r -p "دامنهٔ قبلی/کمکی برای جلوگیری از قطع کاربران اندروید (اختیاری؛ خالی = فقط دامنهٔ اصلی): " alias_dom
+  alias_dom="$(printf '%s' "$alias_dom" | tr -d '[:space:]')"
+  read -r -p "ایمیل برای گواهی SSL (مثلاً admin@${primary}): " acme_email
+  acme_email="$(printf '%s' "${acme_email:-admin@${primary}}" | tr -d '[:space:]')"
+
+  local server_names="${primary} www.${primary}"
+  local cors_origins="https://${primary},https://www.${primary}"
+  local cert_domains=(-d "$primary" -d "www.${primary}")
+  if [ -n "$alias_dom" ]; then
+    server_names="${server_names} ${alias_dom} www.${alias_dom}"
+    cors_origins="${cors_origins},https://${alias_dom},https://www.${alias_dom}"
+    cert_domains+=(-d "$alias_dom" -d "www.${alias_dom}")
+  fi
+
+  if [ -f "$env_file" ]; then
+    sed -i "s|^APP_URL=.*|APP_URL=https://${primary}|" "$env_file"
+    if grep -q '^CORS_ORIGIN=' "$env_file"; then
+      sed -i "s|^CORS_ORIGIN=.*|CORS_ORIGIN=${cors_origins}|" "$env_file"
+    else
+      printf 'CORS_ORIGIN=%s\n' "$cors_origins" >> "$env_file"
+    fi
+  fi
+
+  if [ -f "$nginx_conf" ]; then
+    sed -i -E "s|^([[:space:]]*server_name[[:space:]]+).*;|\\1${server_names};|" "$nginx_conf"
+    nginx -t && systemctl reload nginx
+  fi
+
+  if command -v certbot >/dev/null 2>&1; then
+    certbot --nginx "${cert_domains[@]}" --non-interactive --agree-tos -m "$acme_email" --redirect || \
+      printf '%s\n' "${Y}هشدار: صدور گواهی SSL کامل نشد؛ مطمئن شوید DNS هر دو دامنه به سرور متصل است.${R}"
+  fi
+
+  systemctl restart pishkan-api 2>/dev/null || true
+  printf '%s\n' "${G}✓ دامنه با موفقیت به‌روزرسانی شد: ${server_names}${R}"
+  pause
+}
+
 menu() {
   while true; do
     header
@@ -189,6 +243,7 @@ menu() {
     printf '  %s تماشای زندهٔ نشست نصب/به‌روزرسانی (tmux)\n' "${B}12)${R}"
     printf '  %s درخواست‌های دسترسی عامل (تأیید/رد)\n' "${B}13)${R}"
     printf '  %s ایمیل سازمانی (صندوق‌ها / DNS / Gmail)\n' "${B}14)${R}"
+    printf '  %s تغییر / مدیریت دامنه (و دامنهٔ کمکی)\n' "${B}15)${R}"
     printf '  %s خروج به ترمینال معمولی (سپس exit برای logout)\n' "${B}0)${R}"
     printf '\n%s' "${B}انتخاب کنید:${R} "
     read -r choice || return 0
@@ -207,6 +262,7 @@ menu() {
       12) watch_deploy_session ;;
       13) agent_requests_menu ;;
       14) mail_menu ;;
+      15) domain_menu ;;
       0) printf '%s\n' "${G}خروج به ترمینال معمولی. برای بازگشت به پنل: pishkan-panel${R}"; return 0 ;;
       *) printf '%s\n' "${Y}گزینه نامعتبر.${R}"; sleep 1 ;;
     esac
