@@ -55,7 +55,7 @@ ensure_docker() {
 dexec() { docker exec "$CONTAINER" "$@"; }
 
 valid_address() {
-  [[ "$1" =~ ^[a-z0-9](?:[a-z0-9._-]{0,29}[a-z0-9])?@[a-z0-9.-]+\.[a-z]{2,}$ ]]
+  [[ "$1" =~ ^[a-z0-9]([a-z0-9._-]{0,29}[a-z0-9])?@[a-z0-9.-]+\.[a-z]{2,}$ ]]
 }
 
 require_running() {
