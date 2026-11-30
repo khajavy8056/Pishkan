@@ -521,6 +521,10 @@ ACME_ROOT="/var/www/letsencrypt"
 install -d -m 0755 "${ACME_ROOT}/.well-known/acme-challenge"
 install -d -m 0755 /etc/nginx/snippets
 install -m 0644 "${CURRENT_LINK}/deploy/nginx/snippets/pishkan-proxy.conf" /etc/nginx/snippets/pishkan-proxy.conf
+# Seed the maintenance gate (inert) if this is a fresh install.
+if [ ! -f /etc/nginx/snippets/pishkan-maintenance.conf ]; then
+  install -m 0640 "${CURRENT_LINK}/deploy/nginx/snippets/pishkan-maintenance.conf" /etc/nginx/snippets/pishkan-maintenance.conf
+fi
 
 BLOG_HOST="$(config_blog_subdomain || true)"
 BLOG_REDIRECT_BLOCK="$(nginx_fragment_blog_redirect "$BLOG_HOST")"

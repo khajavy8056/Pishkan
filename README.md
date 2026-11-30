@@ -133,6 +133,9 @@ pishkan status        # وضعیت سرویس، نسخه و سلامت
 pishkan logs -f       # لاگ زنده
 pishkan update        # به‌روزرسانی امن (پشتیبان‌گیری + بازگشت خودکار در صورت خطا)
 pishkan rollback      # بازگشت به نسخه قبلی
+pishkan maintenance on   # صفحهٔ «در حال به‌روزرسانی» برای همه؛ کد مدیر در خروجی نشان داده می‌شود
+pishkan maintenance off  # بازگشت سایت به حالت عادی
+pishkan maintenance status  # وضعیت صفحهٔ تعمیرات (کد را نمایش نمی‌دهد)
 pishkan backup        # پشتیبان‌گیری از پایگاه داده و مدارک
 pishkan restore FILE  # بازیابی با تأیید صریح
 pishkan doctor        # بررسی کامل نصب
