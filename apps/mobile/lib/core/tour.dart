@@ -796,7 +796,11 @@ class _TourCardState extends State<_TourCard> {
   // positioned box itself — a viewport cannot be sized by asking the positioned
   // box how tall its content is.
   final GlobalKey _contentKey = GlobalKey();
-  Size _contentSize = const Size(330, 150);
+  // Null until the first measurement lands: frame 1 lays the content out with
+  // zero opacity and the pointer ignored, the post-frame hook pins the card to
+  // exactly the measured size, and frame 2 shows it. The card is therefore
+  // never clipped in any frame and never flashes taller than it needs to be.
+  Size? _measuredSize;
 
   @override
   void initState() {
@@ -808,15 +812,16 @@ class _TourCardState extends State<_TourCard> {
     if (!mounted) return;
     final content = _contentKey.currentContext?.findRenderObject();
     if (content is! RenderBox || !content.hasSize) return;
-    if ((content.size.width - _contentSize.width).abs() < 0.5 && (content.size.height - _contentSize.height).abs() < 0.5) return;
-    setState(() => _contentSize = content.size);
+    final measured = _measuredSize;
+    if (measured != null && (content.size.width - measured.width).abs() < 0.5 && (content.size.height - measured.height).abs() < 0.5) return;
+    setState(() => _measuredSize = content.size);
   }
 
   @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context);
     final tour = widget.controller.current;
-    final rect = cardRectFor(target: widget.target, card: _contentSize, screen: screen, bottomInset: widget.bottomInset);
+    final rect = cardRectFor(target: widget.target, card: _measuredSize ?? const Size(330, 720), screen: screen, bottomInset: widget.bottomInset);
     final stepIndex = widget.controller.stepIndex;
     final last = tour == null || stepIndex >= tour.steps.length - 1;
     final sizes = context.sizes;
@@ -824,12 +829,12 @@ class _TourCardState extends State<_TourCard> {
     // measured at an assumed 150 must not clip a longer Persian sentence, and a
     // clipped instruction is worse than a slightly misplaced one.
     //
-    // The height is APPLIED here as well: SingleChildScrollView hands its child
-    // an unbounded height, which is exactly what a viewport needs to scroll,
-    // but the viewport itself must not sit under an unbounded constraint. A
-    // positioned card with no height does exactly that — and the vertical
-    // viewport answers with «Vertical viewport was given unbounded height»,
-    // which is the crash these steps led to.
+    // Positioned applies the height as well: SingleChildScrollView hands its
+    // child an unbounded height (what a viewport needs to scroll), but the
+    // viewport itself must not sit under an unbounded constraint — an unsized
+    // positioned card does that and the vertical viewport answers with
+    // «Vertical viewport was given unbounded height», the layout crash these
+    // tour steps led to.
     return Positioned(
       left: rect.left,
       top: rect.top,
@@ -848,7 +853,11 @@ class _TourCardState extends State<_TourCard> {
           // Scrolls rather than clipping when the space left for it is shorter
           // than the copy needs — a tour step nobody can finish reading is a
           // step nobody can follow.
-          child: SingleChildScrollView(
+          child: IgnorePointer(
+            ignoring: _measuredSize == null,
+            child: Opacity(
+              opacity: _measuredSize == null ? 0 : 1,
+              child: SingleChildScrollView(
             child: Column(key: _contentKey, crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (tour != null)
               Row(children: [
@@ -865,24 +874,36 @@ class _TourCardState extends State<_TourCard> {
             Text(widget.step.body,
                 style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.9), fontFamily: 'Vazirmatn', height: 1.9)),
             SizedBox(height: sizes.s(8)),
-            Row(children: [
-              TextButton(
-                onPressed: widget.controller.dismiss,
-                child: const Text('رد کردن', style: TextStyle(fontSize: 12, color: Colors.white70, fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700)),
-              ),
-              const Spacer(),
-              if (stepIndex > 0)
+            // Wrap rather than Row+Spacer: on narrow phones the widest label
+            // («انجامش می‌دهم») plus two compact buttons is a few pixels short of
+            // the content width, and a Row answers that with a horizontal
+            // RenderFlex overflow — the buttons are what the person came for,
+            // so they get a second line if there is truly no room instead of
+            // an assertion. spaceBetween keeps the dismiss on one edge and the
+            // primary action on the other.
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: sizes.s(4),
+              runSpacing: sizes.s(2),
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
                 TextButton(
-                  onPressed: widget.controller.previous,
-                  child: const Text('قبلی', style: TextStyle(fontSize: 12, color: Colors.white70, fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700)),
+                  onPressed: widget.controller.dismiss,
+                  child: const Text('رد کردن', style: TextStyle(fontSize: 12, color: Colors.white70, fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700)),
                 ),
-              FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: PishkanColors.navy),
-                onPressed: widget.controller.next,
-                child: Text(widget.step.interactive ? 'انجامش می‌دهم' : (last ? 'فهمیدم' : 'بعدی'),
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, fontFamily: 'Vazirmatn')),
-              ),
-            ]),
+                if (stepIndex > 0)
+                  TextButton(
+                    onPressed: widget.controller.previous,
+                    child: const Text('قبلی', style: TextStyle(fontSize: 12, color: Colors.white70, fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700)),
+                  ),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: PishkanColors.navy),
+                  onPressed: widget.controller.next,
+                  child: Text(widget.step.interactive ? 'انجامش می‌دهم' : (last ? 'فهمیدم' : 'بعدی'),
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, fontFamily: 'Vazirmatn')),
+                ),
+              ],
+            ),
             if (widget.step.interactive)
               Padding(
                 padding: EdgeInsets.only(top: sizes.s(2)),
@@ -890,6 +911,8 @@ class _TourCardState extends State<_TourCard> {
                     style: TextStyle(fontSize: 10.5, color: Colors.white.withValues(alpha: 0.62), fontFamily: 'Vazirmatn', height: 1.7)),
               ),
             ]),
+              ),
+            ),
           ),
         ),
       ),

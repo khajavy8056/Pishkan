@@ -142,6 +142,10 @@ void main() {
     testWidgets('«بعدی» advances the step instead of taking the tree down', (tester) async {
       final controller = TourController.instance;
       controller.debugSetCatalogueForTest([sampleTour()]);
+      // Pin the surface so the Persian pixel math is deterministic instead of
+      // depending on the runner's default window size.
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1.0;
       try {
         await tester.pumpWidget(
           MaterialApp(
@@ -180,6 +184,8 @@ void main() {
         expect(find.text('صفحهٔ اصلی'), findsOneWidget);
         expect(tester.takeException(), isNull);
       } finally {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
         controller.debugResetForTest();
         await tester.pumpAndSettle();
       }
@@ -188,6 +194,10 @@ void main() {
     testWidgets('the last step turns «بعدی» into «فهمیدم» and closing ends quietly', (tester) async {
       final controller = TourController.instance;
       controller.debugSetCatalogueForTest([sampleTour()]);
+      // Pin the surface so the Persian pixel math is deterministic instead of
+      // depending on the runner's default window size.
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1.0;
       try {
         await tester.pumpWidget(
           MaterialApp(
@@ -219,6 +229,8 @@ void main() {
         expect(find.text('صفحهٔ اصلی'), findsOneWidget);
         expect(tester.takeException(), isNull);
       } finally {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
         controller.debugResetForTest();
         await tester.pumpAndSettle();
       }
