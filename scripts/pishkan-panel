@@ -132,6 +132,35 @@ mail_menu() {
   done
 }
 
+maintenance_menu() {
+  while true; do
+    clear
+    printf '%s=== Site Maintenance Mode ===%s\n\n' "$B" "$R"
+    printf 'Customers see the holding page; you can still pass with the bypass code.\n\n'
+    $SUDO "$PISHKAN_BIN" maintenance status || true
+    printf '\n'
+    printf '  1) Turn ON  — hold the site behind the update page (shows bypass code)\n'
+    printf '  2) Turn OFF — site is public again\n'
+    printf '  0) Back\n\n'
+    local ch
+    read -r -p "Select [0-2]: " ch
+    case "$ch" in
+      1)
+        local code
+        read -r -p "Bypass code (blank = random 6-digit): " code
+        if [ -n "$code" ]; then
+          run_cmd "$PISHKAN_BIN" maintenance on "$code"
+        else
+          run_cmd "$PISHKAN_BIN" maintenance on
+        fi
+        ;;
+      2) run_cmd "$PISHKAN_BIN" maintenance off ;;
+      0|'') return ;;
+      *) printf '%sInvalid choice.%s\n' "$Y" "$R"; sleep 1 ;;
+    esac
+  done
+}
+
 domain_menu() {
   clear
   printf '%s=== Domain & Alias Management ===%s\n\n' "$B" "$R"
@@ -216,9 +245,10 @@ menu() {
     printf '  %s13)%s Agent Access Requests (approve / revoke)\n' "$B" "$R"
     printf '  %s14)%s Organizational Mail (mailboxes / DNS / Gmail)\n' "$B" "$R"
     printf '  %s15)%s Change / Manage Domain (+ alias domain)\n' "$B" "$R"
+    printf '  %s16)%s Site Maintenance Mode (holding page on/off + owner bypass)\n' "$B" "$R"
     printf '  %s0)%s  Exit to shell\n\n' "$B" "$R"
     local choice
-    read -r -p "Select [0-15]: " choice
+    read -r -p "Select [0-16]: " choice
     case "$choice" in
       1) run_cmd "$PISHKAN_BIN" status ;;
       2) run_cmd "$PISHKAN_BIN" doctor ;;
@@ -235,6 +265,7 @@ menu() {
       13) agent_requests_menu ;;
       14) mail_menu ;;
       15) domain_menu ;;
+      16) maintenance_menu ;;
       0) printf '%sExited to shell. Run "pishkan-panel" to reopen.%s\n' "$G" "$R"; return 0 ;;
       *) printf '%sInvalid choice.%s\n' "$Y" "$R"; sleep 1 ;;
     esac

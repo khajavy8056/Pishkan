@@ -10,6 +10,8 @@
 #   pishkan backup [--dest <dir>] [--quiet]
 #   pishkan restore <backup-file> [--yes]
 #   pishkan migrate | seed [--catalog-only] | reset-admin
+#   pishkan provision [--tls]
+#   pishkan maintenance [on [CODE]|off|status]
 #   pishkan doctor
 #
 # Customer, invoice, transaction, settings and administrator data are never
@@ -60,6 +62,10 @@ Pishkan — install lifecycle management
   pishkan migrate                run versioned migrations
   pishkan seed [--catalog-only]  load/refresh the sample catalogue
   pishkan reset-admin            new password for the super-admin (shown once)
+  pishkan provision [--tls]      re-apply deploy.conf to nginx, TLS and settings
+  pishkan maintenance on [CODE]  hold the site behind the update page (owner bypass code)
+  pishkan maintenance off        reopen the site to everyone
+  pishkan maintenance status     whether the holding page is armed
   pishkan doctor                 full check of prerequisites and configuration
 EOF
 }
@@ -597,8 +603,197 @@ cmd_rollback() {
 }
 
 # ---------------------------------------------------------------------------
-# maintenance helpers
+# site maintenance mode (holding page + owner bypass code)
 # ---------------------------------------------------------------------------
+# `pishkan maintenance on [CODE]` turns the public site into a holding page that
+# says the system is being updated, and nothing else answers. `pishkan
+# maintenance off` restores it. An optional CODE argument pins the bypass code;
+# when omitted, a random 6-digit code is generated and shown once.
+#
+# The gate lives in /etc/nginx/snippets/pishkan-maintenance.conf, which the
+# nginx template includes in the static-shell locations only — /api/*, the
+# health checks and the ACME challenge stay reachable on purpose. The on-
+# snippet carries its own location-scoped error_page, so an API 503 keeps its
+# JSON body and is never rewritten to the holding page.
+MAINTENANCE_SNIPPET="/etc/nginx/snippets/pishkan-maintenance.conf"
+MAINTENANCE_COOKIE="pishkan_maintenance_bypass"
+
+maintenance_snippet_on() {
+  [ -f "$MAINTENANCE_SNIPPET" ] && grep -q '^# PISHAKN-MAINTENANCE: ON' "$MAINTENANCE_SNIPPET"
+}
+
+maintenance_write_off_snippet() {
+  cat >"$MAINTENANCE_SNIPPET" <<'EOF'
+# PISHAKN-MAINTENANCE: OFF
+# Managed by `pishkan maintenance` — do not edit by hand.
+# The gate is disabled on purpose; this file intentionally contains no directives.
+EOF
+}
+
+maintenance_reload_or_die() {
+  local backup="$1"
+  if nginx -t >/dev/null 2>&1; then
+    systemctl reload nginx || die "nginx reload failed; the previous rules are still in place."
+    return 0
+  fi
+  err "nginx rejected the new configuration; reverting…"
+  cp -a "$backup" "$MAINTENANCE_SNIPPET"
+  if nginx -t >/dev/null 2>&1; then
+    systemctl reload nginx || warn "Could not reload nginx after the revert; run: systemctl reload nginx"
+    die "Aborted — the previous maintenance state was restored."
+  fi
+  die "nginx is invalid even after the revert; inspect: nginx -t"
+}
+
+maintenance_require_wiring() {
+  local enabled_dir="/etc/nginx/sites-enabled"
+  if ! grep -q "pishkan-maintenance.conf" "$enabled_dir"/*.conf 2>/dev/null; then
+    err "The live Nginx configuration does not include the maintenance gate yet."
+    err "Re-apply it once, then retry:  sudo pishkan provision"
+    err "(A release that ships this file applies it automatically via 'sudo pishkan update'.)"
+    return 1
+  fi
+  return 0
+}
+
+maintenance_ensure_page() {
+  local release webroot
+  release="$(current_release)"
+  webroot="${CURRENT_LINK}/apps/web/dist"
+  [ -d "$webroot" ] || die "Web root not found: $webroot"
+  # Ship the newest copy every time; the page is tiny and this kills the chance
+  # of an old build silently serving a missing file.
+  if [ -f "${release}/apps/web/public/maintenance.html" ]; then
+    install -m 0644 "${release}/apps/web/public/maintenance.html" "${webroot}/maintenance.html"
+  fi
+  if [ ! -f "${webroot}/maintenance.html" ]; then
+    die "maintenance.html is missing from ${webroot}; build or update the release first."
+  fi
+}
+
+# verify_shell_or_holding <url> <label>
+# The shell answers the holding page (503) while maintenance mode is armed, so a
+# plain 200-check would report a false failure. Both the installer-era doctor and
+# the post-provision verification go through this.
+verify_shell_or_holding() {
+  local url="$1" label="$2"
+  if maintenance_snippet_on; then
+    local code body
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$url" 2>/dev/null || true)"
+    if [ "$code" = "503" ]; then
+      ok "${label} (maintenance mode — holding page, HTTP 503 as expected)"
+      return 0
+    fi
+    err "${label}: maintenance mode is ON but ${url} answered HTTP ${code:-no-response}."
+    return 1
+  fi
+  verify_url "$url" 'id="root"' "$label"
+}
+
+cmd_maintenance() {
+  require_root
+  local action="${1:-status}"
+  if [ $# -gt 0 ]; then shift; fi
+
+  case "$action" in
+    on|enable)
+      is_installed || die "Pishkan is not installed on this server."
+      local code="${1:-}"
+      if [ -n "${2:-}" ]; then die "Usage: pishkan maintenance on [CODE]"; fi
+      if [ -z "$code" ]; then
+        code="$(shuf -i 100000-999999 -n 1 2>/dev/null || echo "$((RANDOM % 900000 + 100000))")"
+      fi
+      if ! printf '%s' "$code" | grep -qE '^[0-9A-Za-z-]{4,32}$'; then
+        die "Invalid code. Use 4–32 characters: digits, latin letters, dashes."
+      fi
+      maintenance_ensure_page || exit 1
+      maintenance_require_wiring || exit 1
+
+      local backup
+      backup="$(mktemp)"
+      [ -f "$MAINTENANCE_SNIPPET" ] && cp -a "$MAINTENANCE_SNIPPET" "$backup" || printf '# PISHAKN-MAINTENANCE: OFF
+' >"$backup"
+
+      local stamp
+      stamp="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+      install -d -m 0755 /etc/nginx/snippets
+      cat >"$MAINTENANCE_SNIPPET" <<EOF
+# PISHAKN-MAINTENANCE: ON (since ${stamp})
+# Managed by \`pishkan maintenance\` — do not edit by hand.
+# Delete by running: sudo pishkan maintenance off
+error_page 503 /maintenance.html;
+set \$pishkan_maintenance_bypass 0;
+if (\$http_cookie ~ "(^|;[ ]*)${MAINTENANCE_COOKIE}=${code}(;|\$)") {
+    set \$pishkan_maintenance_bypass 1;
+}
+if (\$pishkan_maintenance_bypass = 0) {
+    return 503;
+}
+EOF
+      chmod 0640 "$MAINTENANCE_SNIPPET"
+      maintenance_reload_or_die "$backup"
+      rm -f "$backup"
+
+      heading "Maintenance mode is ON"
+      printf '  Public site:  holding page (HTTP 503) — customers cannot pass.
+'
+      printf '  Owner bypass: open the site and enter this code at the bottom:
+
+'
+      printf '      %s%s%s
+
+' "$B" "$code" "$R"
+      printf '  The code is stored in %s (root-only).
+' "$MAINTENANCE_SNIPPET"
+      printf '  To verify from a terminal:
+'
+      printf '      curl -I https://<your-domain>/                          # expect 503
+'
+      printf '      curl -I -H "Cookie: %s=%s" https://<your-domain>/   # expect 200
+
+' "$MAINTENANCE_COOKIE" "$code"
+      printf '  Back to normal:  sudo pishkan maintenance off
+
+'
+      ;;
+
+    off|disable)
+      local was_on=0
+      maintenance_snippet_on && was_on=1
+      local backup
+      backup="$(mktemp)"
+      [ -f "$MAINTENANCE_SNIPPET" ] && cp -a "$MAINTENANCE_SNIPPET" "$backup" || printf '# PISHAKN-MAINTENANCE: OFF
+' >"$backup"
+      install -d -m 0755 /etc/nginx/snippets
+      maintenance_write_off_snippet
+      chmod 0640 "$MAINTENANCE_SNIPPET"
+      maintenance_reload_or_die "$backup"
+      rm -f "$backup"
+      if [ "$was_on" = "1" ]; then
+        ok "Maintenance mode is OFF — the site is back to normal."
+      else
+        ok "Maintenance mode was already OFF."
+      fi
+      ;;
+
+    status)
+      if maintenance_snippet_on; then
+        ok "Maintenance mode: ON"
+        grep -E '^# PISHAKN-MAINTENANCE: ON' "$MAINTENANCE_SNIPPET" | sed 's/^# PISHAKN-MAINTENANCE: ON/  Since:/'
+        printf '  Public: holding page.  Owner: open the site and enter the bypass code.
+'
+        printf '  Turn off:  sudo pishkan maintenance off
+'
+      else
+        ok "Maintenance mode: OFF — the site serves normally."
+      fi
+      ;;
+
+    *)
+      die "Usage: pishkan maintenance [on [CODE]|off|status]"
+      ;;
+  esac
+}
 
 # ---------------------------------------------------------------------------
 # check-update — the read-only half of `update`, for the admin panel
@@ -767,7 +962,7 @@ cmd_doctor() {
           problems=$((problems + 1)) ;;
       esac
 
-      if verify_url "$(config_app_url)/" 'id="root"' 'Homepage loads via the domain'; then :; else
+      if verify_shell_or_holding "$(config_app_url)/" 'Homepage loads via the domain'; then :; else
         problems=$((problems + 1))
       fi
       if verify_api_health "$(config_app_url)/api/health" 'API is healthy via the domain'; then :; else
@@ -891,6 +1086,12 @@ cmd_provision() {
   install -d -m 0755 /etc/nginx/snippets
   install -m 0644 "${CURRENT_LINK}/deploy/nginx/snippets/pishkan-proxy.conf" \
     /etc/nginx/snippets/pishkan-proxy.conf
+  # Seed the maintenance gate once (inert by default) and never overwrite it:
+  # when the owner armed it, an update or re-provision must not silently disarm it.
+  if [ ! -f /etc/nginx/snippets/pishkan-maintenance.conf ]; then
+    install -m 0640 "${CURRENT_LINK}/deploy/nginx/snippets/pishkan-maintenance.conf" \
+      /etc/nginx/snippets/pishkan-maintenance.conf
+  fi
 
   local main_hosts server_name blog_block
   main_hosts="$(config_main_hosts)"
@@ -999,7 +1200,7 @@ cmd_provision() {
     echo
     log "Final verification via the domain…"
     local problems=0
-    verify_url "${app_url}/" 'id="root"' 'Homepage loads' \
+    verify_shell_or_holding "${app_url}/" 'Homepage loads' \
       || problems=$((problems + 1))
     verify_api_health "${app_url}/api/health" 'API is healthy via the domain' \
       || problems=$((problems + 1))
@@ -1038,6 +1239,7 @@ case "$CMD" in
   seed)     cmd_seed "$@" ;;
   reset-admin) cmd_reset_admin "$@" ;;
   provision) require_root; cmd_provision "$@" ;;
+  maintenance) cmd_maintenance "$@" ;;
   doctor)   require_root; cmd_doctor ;;
   help|-h|--help) usage ;;
   *) err "Unknown command: $CMD"; echo; usage; exit 1 ;;

@@ -129,3 +129,12 @@
 ### تأیید نهایی انتشار
 
 commit کد `6a559fe` و commit مستندسازی `246f790` به شاخهٔ فعلی push شدند. آخرین بررسی پس از انتشار: شاخهٔ local برابر remote، working tree clean، PR #4 باز؛ برای branch هیچ GitHub check گزارش نشده است. در Linux آزمون واقعی PostgreSQL، Zarinpal Sandbox، Windows Firewall/WinForms و Wi‑Fi اجرا نشده‌اند.
+
+## صفحهٔ تعمیرات سمت سرور با کد عبور مدیر (2026-11-30)
+
+- `apps/web/public/maintenance.html`: صفحهٔ «سیستم در حال به‌روزرسانی است؛ به‌زودی برمی‌گردیم» با تم پیشخوان پیشکان (پس‌زمینهٔ نیوی تیره، نشان چرخان SVG، دکمهٔ طلایی/آبی)، کاملاً استاتیک، بدون وابستگی به JS روی کلاینت برای نمایش؛ فرم کد در پایین صفحه کوکی `pishkan_maintenance_bypass` را می‌سازد و صفحه را reload می‌کند.
+- `deploy/nginx/pishkan.conf`: بلوک `location = /maintenance.html` (داخلی، فقط از طریق `error_page`) اضافه شد؛ includeهای `pishkan-maintenance.conf` به `location /`, `/assets/`, `= /sw.js` و `= /manifest.webmanifest` افزوده شد. مسیرهای API، `/api/health` و ACME deliberately بدون gate ماندند؛ `error_page 503` داخل snippet (در محدودهٔ location) قرار گرفت تا 503های واقعی API به صفحه بازنویسی نشود.
+- `scripts/pishkan maintenance [on [CODE]|off|status]`: روشن/خاموش/وضعیت. بدون CODE یک کد ۶ رقمی تصادفی ساخته و یک‌بار نمایش داده می‌شود؛ `nginx -t` قبل از reload و بازگردانی خودکار snippet قبلی در صورت خطا؛ هشدار روشن اگر wiring نسخهٔ جاری نصب نشده باشد؛ در زمان روشن‌بودن، بررسی‌های «صفحه بارگذاری می‌شود» به انتظارِ 503 پاسخ holding page تغییر می‌کنند (cmd_doctor و تأیید نهایی provision).
+- `scripts/pishkan-panel` دکمهٔ ۱۶ «Site Maintenance Mode» (زیرمنوی روشن/خاموش/وضعیت) افزوده شد؛ شماره‌گذاری منو به `[0-16]` به‌روز شد.
+- `scripts/install.sh` و `pishkan provision`: snippet بی‌اثر فقط در صورت نبودن نصب می‌شود تا به‌روزرسانی، gateی که مدیر روشن کرده را خاموش نکند؛ صفحهٔ maintenance.html با build وب به `dist/` کپی می‌شود.
+- تأیید محلی: syntax هر سه اسکریپت (`bash -n`)، رندر snippet روشن (کد نمونه 123456)، تست ۱۲ حالت regex کوکی، تراز آکولادهای config رندر‌شده، عدم وجود placeholder جامانده، well-formed بودن maintenance.html و `node --check` اسکریپت درون آن. اجرای واقعی nginx/provision روی سرور هنوز انجام نشده است.
