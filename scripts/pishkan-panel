@@ -1,196 +1,157 @@
 #!/usr/bin/env bash
-# ---------------------------------------------------------------------------
-# pishkan-panel — dedicated terminal management panel for تک پیشخوان.
-#
-# Launched automatically on interactive SSH login (hook installed by install.sh).
-# It gives the operator one screen to run the common management tasks and enter
-# settings directly, without memorizing commands. Exiting the panel (option 0)
-# drops to a normal shell; nothing here deletes customer data.
-#
-# Skip it for one session:  PISHKAN_NO_PANEL=1 ssh root@server
-# ---------------------------------------------------------------------------
-
-# No `set -e`: a failed command must return to the menu, not close the panel.
+# Pishkan — SSH Server Control Panel (English CLI for clean terminal rendering)
 set -u
 
-PISHKAN_BIN="${PISHKAN_BIN:-pishkan}"
-CONFIG_DIR="/etc/pishkan"
-DEPLOY_CONF="${CONFIG_DIR}/deploy.conf"
+[ -t 0 ] && [ -t 1 ] || return 0 2>/dev/null || exit 0
+[ -n "${SSH_CONNECTION:-}" ] || [ "${PISHKAN_PANEL_FORCE:-0}" = "1" ] || return 0 2>/dev/null || exit 0
+[ "${PISHKAN_NO_PANEL:-0}" != "1" ] || return 0 2>/dev/null || exit 0
+
+PISHKAN_BIN="/usr/local/bin/pishkan"
+DEPLOY_CONF="/etc/pishkan/deploy.conf"
+ENV_FILE="/etc/pishkan/pishkan.env"
 REPORT_FILE="/var/log/pishkan/install-report.md"
+AGENT_REQ_CLI="/usr/local/bin/pishkan-agent-requests"
+MAIL_CLI="/usr/local/bin/pishkan-mail"
 
-if [ -t 1 ]; then
-  B=$'\033[1m'; G=$'\033[32m'; Y=$'\033[33m'; C=$'\033[36m'; R=$'\033[0m'
-else
-  B=""; G=""; Y=""; C=""; R=""
-fi
+SUDO=""
+[ "$(id -u)" -ne 0 ] && SUDO="sudo"
 
-pause() { printf '\n%s' "${Y}برای بازگشت به منو Enter بزنید…${R} "; read -r _ || true; }
+B=$'\033[1m'; R=$'\033[0m'; G=$'\033[32m'; Y=$'\033[33m'; C=$'\033[36m'; RED=$'\033[31m'
+
+pause() {
+  printf '\n'
+  read -r -p "Press Enter to return to menu…" _
+}
 
 run_cmd() {
-  printf '\n'
-  "$@"
+  printf '\n%s▶ %s%s\n\n' "$C" "$*" "$R"
+  $SUDO "$@"
   local rc=$?
-  printf '\n%s\n' "${C}(کد خروج: ${rc})${R}"
+  printf '\n'
+  [ "$rc" -eq 0 ] && printf '%s✔ Done (exit 0).%s\n' "$G" "$R" \
+                  || printf '%s✖ Exited with code %d.%s\n' "$Y" "$rc" "$R"
   pause
 }
 
-# Long operations (update/backup/restart/provision) run inside a tmux session
-# and the panel attaches to it: if SSH drops mid-operation, the work continues
-# on the server and re-opening the panel option re-attaches to the same session.
-# All arguments are fixed command words (never free user input), so "$*" is safe.
-run_protected() {
-  if command -v tmux >/dev/null 2>&1 && [ -z "${TMUX:-}" ] && [ -t 0 ]; then
-    tmux new-session -A -s pishkan-panel-op \
-      "$*; rc=\$?; printf '\n(کد خروج: %s)\n' \"\$rc\"; printf 'برای بازگشت به پنل Enter بزنید…'; read -r _"
-    pause
-  else
-    run_cmd "$@"
-  fi
-}
-
 watch_deploy_session() {
-  if command -v tmux >/dev/null 2>&1 && tmux has-session -t pishkan-deploy 2>/dev/null; then
-    echo "اتصال به نشست نصب/به‌روزرسانی (فقط تماشا؛ خروج: Ctrl-b سپس d)…"
-    sleep 1
-    tmux attach -r -t pishkan-deploy
-    pause
-  else
-    echo "نشست نصب فعالی در حال اجرا نیست. آخرین خروجی ثبت‌شده:"
-    tail -n 40 /var/log/pishkan/deploy-session.log 2>/dev/null || echo "(هنوز لاگی ثبت نشده است)"
-    pause
+  clear
+  printf '%s=== Live Deploy Session (tmux) ===%s\n\n' "$B" "$R"
+  if ! command -v tmux >/dev/null 2>&1; then
+    printf '%s✖ tmux is not installed.%s\n' "$RED" "$R"; pause; return
   fi
+  local sessions
+  sessions="$($SUDO tmux list-sessions -F '#{session_name}: #{session_windows} window(s), created #{session_created_string}' 2>/dev/null || true)"
+  if [ -z "$sessions" ]; then
+    printf '%sNo active deploy sessions.%s\n' "$Y" "$R"
+    pause; return
+  fi
+  printf '%s\n\n' "$sessions"
+  printf '%sNote: Press Ctrl-b then d to detach without stopping the deploy.%s\n\n' "$C" "$R"
+  read -r -p "Attach? [r=read-only / w=interactive / Enter=cancel]: " mode
+  case "$mode" in
+    r|R) $SUDO tmux attach -r -t pishkan-deploy || true ;;
+    w|W) $SUDO tmux attach -t pishkan-deploy || true ;;
+    *) return ;;
+  esac
+  pause
 }
 
-header() {
-  clear 2>/dev/null || true
-  printf '%s\n' "${B}${C}╔════════════════════════════════════════════════════════╗${R}"
-  printf '%s\n' "${B}${C}║          پنل مدیریت ترمینالی تک پیشخوان                  ║${R}"
-  printf '%s\n' "${B}${C}╚════════════════════════════════════════════════════════╝${R}"
-  if command -v "$PISHKAN_BIN" >/dev/null 2>&1; then
-    local ver
-    ver="$("$PISHKAN_BIN" version 2>/dev/null | head -1 || true)"
-    printf '  %s\n' "${G}${ver:-نصب شده}${R}"
-  else
-    printf '  %s\n' "${Y}هشدار: دستور pishkan یافت نشد (سامانه نصب نشده است).${R}"
-  fi
-  if [ "$(id -u)" -ne 0 ]; then
-    printf '  %s\n' "${Y}هشدار: کاربر شما root نیست؛ بیشتر دستورات مدیریتی کار نمی‌کنند. با root وارد شوید.${R}"
-  fi
-  printf '\n'
-}
-
-set_domain() {
-  printf '\n%s' "دامنه (مثلاً office.example.ir — خالی برای لغو): "
-  read -r d || return 0
-  if [ -z "$d" ]; then echo "لغو شد."; pause; return 0; fi
-  # Strict validation: only safe characters reach the sed rewrite below.
-  if ! printf '%s' "$d" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$' || ! printf '%s' "$d" | grep -q '\.'; then
-    echo "دامنه نامعتبر است (فقط حروف انگلیسی، رقم، نقطه و خط تیره؛ باید نقطه داشته باشد)."; pause; return 0
-  fi
-  printf '%s' "ایمیل برای Let's Encrypt: "
-  read -r e || return 0
-  if ! printf '%s' "$e" | grep -Eq '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'; then
-    echo "ایمیل نامعتبر است؛ لغو شد."; pause; return 0
-  fi
-  if [ ! -f "$DEPLOY_CONF" ]; then echo "فایل ${DEPLOY_CONF} یافت نشد."; pause; return 0; fi
-  sed -i "s|^DOMAIN=.*|DOMAIN=${d}|" "$DEPLOY_CONF"
-  # Keep a non-empty www alias in sync with the new domain; leave an empty one empty.
-  if grep -Eq '^DOMAIN_WWW=.+' "$DEPLOY_CONF"; then sed -i "s|^DOMAIN_WWW=.*|DOMAIN_WWW=www.${d}|" "$DEPLOY_CONF"; fi
-  if grep -q '^ACME_EMAIL=' "$DEPLOY_CONF"; then sed -i "s|^ACME_EMAIL=.*|ACME_EMAIL=${e}|" "$DEPLOY_CONF"; else printf 'ACME_EMAIL=%s\n' "$e" >>"$DEPLOY_CONF"; fi
-  if grep -q '^TLS_MODE=' "$DEPLOY_CONF"; then sed -i "s|^TLS_MODE=.*|TLS_MODE=auto|" "$DEPLOY_CONF"; else printf 'TLS_MODE=auto\n' >>"$DEPLOY_CONF"; fi
-  echo "اعمال تنظیمات و درخواست گواهی HTTPS…"
-  run_protected "$PISHKAN_BIN" provision --tls
-}
-
-confirm_update() {
-  printf '\n%s' "${Y}به‌روزرسانی انجام شود؟ پشتیبان خودکار گرفته می‌شود و در خطا بازمی‌گردد. (y/N): ${R}"
-  read -r a || return 0
-  case "$a" in y|Y|yes) run_protected "$PISHKAN_BIN" update ;; *) echo "لغو شد."; pause ;; esac
-}
-
-mail_menu() {
-  if ! command -v pishkan-mail >/dev/null 2>&1; then
-    echo "ابزار pishkan-mail نصب نشده است."; pause; return 0
+agent_requests_menu() {
+  if [ ! -x "$AGENT_REQ_CLI" ]; then
+    printf '\n%s✖ Agent requests CLI not installed (%s).%s\n' "$RED" "$AGENT_REQ_CLI" "$R"
+    pause; return
   fi
   while true; do
-    printf '\n%s\n' "${B}${C}── ایمیل سازمانی ──${R}"
-    pishkan-mail status || true
-    printf '  %s راه‌اندازی سرور ایمیل (نیازمند دامنه)\n' "${B}1)${R}"
-    printf '  %s ساخت صندوق تازه\n' "${B}2)${R}"
-    printf '  %s فهرست صندوق‌ها\n' "${B}3)${R}"
-    printf '  %s رکوردهای DNS\n' "${B}4)${R}"
-    printf '  %s تنظیمات اتصال Gmail\n' "${B}5)${R}"
-    printf '  %s بازگشت\n' "${B}q)${R}"
-    printf '%s' "انتخاب: "
-    read -r mc || return 0
-    case "$mc" in
-      1) printf '%s' "دامنهٔ ایمیل سازمانی (مثلاً office.ir): "; read -r md || continue
-         [ -n "$md" ] && pishkan-mail install --domain "$md"; pause ;;
-      2) printf '%s' "نشانی کامل صندوق (مثلاً admin@office.ir): "; read -r ma || continue
-         printf '%s' "رمز (حداقل ۸ نویسه): "; read -r mp || continue
-         [ -n "$ma" ] && [ -n "$mp" ] && pishkan-mail add "$ma" "$mp"; pause ;;
-      3) pishkan-mail list; pause ;;
-      4) pishkan-mail dns; pause ;;
-      5) pishkan-mail gmail; pause ;;
-      q|Q|"") return 0 ;;
-      *) echo "گزینهٔ نامعتبر." ;;
+    clear
+    printf '%s=== Agent Access Requests ===%s\n\n' "$B" "$R"
+    $SUDO "$AGENT_REQ_CLI" status || true
+    printf '\n'
+    $SUDO "$AGENT_REQ_CLI" list || true
+    printf '\nCommands:\n'
+    printf '  y         Approve latest request (requested duration)\n'
+    printf '  y <MIN>   Approve latest request for <MIN> minutes (e.g. y 20, y 120)\n'
+    printf '  x         Revoke all active agent approvals\n'
+    printf '  0         Back\n\n'
+    local line cmd mins
+    read -r -p "Choice: " line
+    read -r cmd mins _ <<<"$line"
+    case "${cmd:-}" in
+      y|Y)
+        local latest
+        latest="$($SUDO "$AGENT_REQ_CLI" latest-id 2>/dev/null || true)"
+        if [ -z "$latest" ]; then
+          printf '%sNo pending requests.%s\n' "$Y" "$R"; sleep 1; continue
+        fi
+        if [ -n "${mins:-}" ]; then
+          if [[ "$mins" =~ ^[0-9]+$ ]] && [ "$mins" -ge 1 ]; then
+            run_cmd "$AGENT_REQ_CLI" approve "$latest" "$mins"
+          else
+            printf '%sInvalid minutes: %s%s\n' "$RED" "$mins" "$R"; sleep 1
+          fi
+        else
+          run_cmd "$AGENT_REQ_CLI" approve "$latest"
+        fi
+        ;;
+      x|X) run_cmd "$AGENT_REQ_CLI" revoke ;;
+      0|'') return ;;
+      *) printf '%sInvalid choice.%s\n' "$Y" "$R"; sleep 1 ;;
     esac
   done
 }
 
-agent_requests_menu() {
-  if ! command -v pishkan-agent-requests >/dev/null 2>&1; then
-    echo "ابزار pishkan-agent-requests نصب نشده است."; pause; return 0
+mail_menu() {
+  if [ ! -x "$MAIL_CLI" ]; then
+    printf '\n%s✖ Org mail CLI not installed (%s).%s\n' "$RED" "$MAIL_CLI" "$R"
+    pause; return
   fi
   while true; do
-    printf '\n%s\n' "${B}${C}── درخواست‌های دسترسی عامل ──${R}"
-    pishkan-agent-requests list || true
-    printf '\n%s' "شناسه برای تأیید (x برای رد/لغو، q برای بازگشت): "
-    read -r rid || return 0
-    case "$rid" in
-      q|Q|"") return 0 ;;
-      x|X)
-        printf '%s' "شناسهٔ تأییدِ فعال برای لغو: "
-        read -r rvid || continue
-        [ -n "$rvid" ] && pishkan-agent-requests revoke "$rvid"
-        pause ;;
-      *)
-        printf '%s' "${Y}تأیید دسترسی فقط-خواندنی؟${R} بزنید ${B}y${R} (زمانِ درخواستیِ عامل) یا ${B}y 20${R} / ${B}y 120${R} (دقیقهٔ دلخواه): "
-        read -r ok mins || return 0
-        case "$ok" in
-          y|Y|yes)
-            if [ -n "$mins" ]; then
-              case "$mins" in (*[!0-9]*|'') echo "مدت باید عدد (دقیقه) باشد."; pause; continue ;; esac
-              pishkan-agent-requests approve "$rid" "$mins"
-            else
-              pishkan-agent-requests approve "$rid"
-            fi
-            pause ;;
-          *) echo "لغو شد." ;;
-        esac ;;
+    clear
+    printf '%s=== Organizational Mail (pishkan-mail) ===%s\n\n' "$B" "$R"
+    printf '  1) Status\n'
+    printf '  2) List mailboxes\n'
+    printf '  3) Add mailbox\n'
+    printf '  4) Show DNS records (MX / SPF / DKIM / DMARC)\n'
+    printf '  5) Show Gmail app setup guide\n'
+    printf '  0) Back\n\n'
+    local ch
+    read -r -p "Select [0-5]: " ch
+    case "$ch" in
+      1) run_cmd "$MAIL_CLI" status ;;
+      2) run_cmd "$MAIL_CLI" list ;;
+      3)
+        local addr pass
+        read -r -p "Email address (e.g. info@domain.ir): " addr
+        read -r -s -p "Password (min 8 chars): " pass; printf '\n'
+        [ -n "$addr" ] && [ -n "$pass" ] && run_cmd "$MAIL_CLI" add "$addr" "$pass"
+        ;;
+      4) run_cmd "$MAIL_CLI" dns ;;
+      5) run_cmd "$MAIL_CLI" gmail ;;
+      0|'') return ;;
+      *) printf '%sInvalid choice.%s\n' "$Y" "$R"; sleep 1 ;;
     esac
   done
 }
 
 domain_menu() {
   clear
-  printf '%s\n' "${B}=== تغییر / مدیریت دامنه ===${R}"
-  local env_file="/etc/pishkan/api.env"
-  [ -f "$env_file" ] || env_file="/opt/pishkan/shared/.env"
-  local nginx_conf="/etc/nginx/sites-available/pishkan"
+  printf '%s=== Domain & Alias Management ===%s\n\n' "$B" "$R"
+  local env_file="/etc/pishkan/pishkan.env"
+  [ -f "$env_file" ] || env_file="/etc/pishkan/api.env"
+  local nginx_conf="/etc/nginx/sites-available/pishkan-tls.conf"
+  [ -f "$nginx_conf" ] || nginx_conf="/etc/nginx/sites-available/pishkan.conf"
   local cur_url=""
   [ -f "$env_file" ] && cur_url="$(grep -E '^APP_URL=' "$env_file" | head -1 | cut -d= -f2- || true)"
-  printf 'دامنهٔ فعلی: %s\n\n' "${C}${cur_url:-نامشخص}${R}"
+  printf 'Current APP_URL: %s%s%s\n\n' "$C" "${cur_url:-unknown}" "$R"
 
   local primary alias_dom acme_email
-  read -r -p "دامنهٔ اصلی جدید (مثلاً takpishkhan.ir): " primary
+  read -r -p "New primary domain (e.g. takpishkhan.ir): " primary
   primary="$(printf '%s' "$primary" | tr -d '[:space:]')"
   if [ -z "$primary" ]; then
-    printf '%s\n' "${Y}لغو شد.${R}"; pause; return
+    printf '%sCancelled.%s\n' "$Y" "$R"; pause; return
   fi
-  read -r -p "دامنهٔ قبلی/کمکی برای جلوگیری از قطع کاربران اندروید (اختیاری؛ خالی = فقط دامنهٔ اصلی): " alias_dom
+  read -r -p "Optional alias/old domain (keep active for Android transition, blank = none): " alias_dom
   alias_dom="$(printf '%s' "$alias_dom" | tr -d '[:space:]')"
-  read -r -p "ایمیل برای گواهی SSL (مثلاً admin@${primary}): " acme_email
+  read -r -p "Email for SSL certificate (default admin@${primary}): " acme_email
   acme_email="$(printf '%s' "${acme_email:-admin@${primary}}" | tr -d '[:space:]')"
 
   local server_names="${primary} www.${primary}"
@@ -203,68 +164,79 @@ domain_menu() {
   fi
 
   if [ -f "$env_file" ]; then
-    sed -i "s|^APP_URL=.*|APP_URL=https://${primary}|" "$env_file"
+    $SUDO sed -i "s|^APP_URL=.*|APP_URL=https://${primary}|" "$env_file"
     if grep -q '^CORS_ORIGIN=' "$env_file"; then
-      sed -i "s|^CORS_ORIGIN=.*|CORS_ORIGIN=${cors_origins}|" "$env_file"
+      $SUDO sed -i "s|^CORS_ORIGIN=.*|CORS_ORIGIN=${cors_origins}|" "$env_file"
     else
-      printf 'CORS_ORIGIN=%s\n' "$cors_origins" >> "$env_file"
+      printf 'CORS_ORIGIN=%s\n' "$cors_origins" | $SUDO tee -a "$env_file" >/dev/null
     fi
   fi
 
   if [ -f "$nginx_conf" ]; then
-    sed -i -E "s|^([[:space:]]*server_name[[:space:]]+).*;|\\1${server_names};|" "$nginx_conf"
-    nginx -t && systemctl reload nginx
+    $SUDO sed -i -E "s|^([[:space:]]*server_name[[:space:]]+).*;|\\1${server_names};|" "$nginx_conf"
+    $SUDO nginx -t && $SUDO systemctl reload nginx
   fi
 
   if command -v certbot >/dev/null 2>&1; then
-    certbot --nginx "${cert_domains[@]}" --non-interactive --agree-tos -m "$acme_email" --redirect || \
-      printf '%s\n' "${Y}هشدار: صدور گواهی SSL کامل نشد؛ مطمئن شوید DNS هر دو دامنه به سرور متصل است.${R}"
+    $SUDO certbot --nginx "${cert_domains[@]}" --non-interactive --agree-tos -m "$acme_email" --redirect || \
+      printf '%sWarning: Certbot failed; ensure DNS for all domains points to this server.%s\n' "$Y" "$R"
   fi
 
-  systemctl restart pishkan-api 2>/dev/null || true
-  printf '%s\n' "${G}✓ دامنه با موفقیت به‌روزرسانی شد: ${server_names}${R}"
+  $SUDO systemctl restart pishkan-api 2>/dev/null || true
+  printf '%s✔ Domain updated: %s%s\n' "$G" "$server_names" "$R"
   pause
 }
 
 menu() {
   while true; do
-    header
-    printf '  %s وضعیت و سلامت سامانه\n'        "${B}1)${R}"
-    printf '  %s بررسی کامل (doctor)\n'           "${B}2)${R}"
-    printf '  %s مشاهده لاگ‌های API\n'            "${B}3)${R}"
-    printf '  %s پشتیبان‌گیری دستی\n'             "${B}4)${R}"
-    printf '  %s به‌روزرسانی امن\n'               "${B}5)${R}"
-    printf '  %s راه‌اندازی مجدد سرویس\n'         "${B}6)${R}"
-    printf '  %s بازنشانی رمز مدیر کل\n'          "${B}7)${R}"
-    printf '  %s تنظیم دامنه / HTTPS (ورود مستقیم)\n' "${B}8)${R}"
-    printf '  %s ویرایش deploy.conf با nano\n'    "${B}9)${R}"
-    printf '  %s گزارش نصب\n'                    "${B}10)${R}"
-    printf '  %s نسخه و بررسی به‌روزرسانی\n'      "${B}11)${R}"
-    printf '  %s تماشای زندهٔ نشست نصب/به‌روزرسانی (tmux)\n' "${B}12)${R}"
-    printf '  %s درخواست‌های دسترسی عامل (تأیید/رد)\n' "${B}13)${R}"
-    printf '  %s ایمیل سازمانی (صندوق‌ها / DNS / Gmail)\n' "${B}14)${R}"
-    printf '  %s تغییر / مدیریت دامنه (و دامنهٔ کمکی)\n' "${B}15)${R}"
-    printf '  %s خروج به ترمینال معمولی (سپس exit برای logout)\n' "${B}0)${R}"
-    printf '\n%s' "${B}انتخاب کنید:${R} "
-    read -r choice || return 0
+    clear
+    local url="" status_line="unknown"
+    [ -f "$ENV_FILE" ] && url="$(grep -E '^APP_URL=' "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- || true)"
+    if systemctl is-active --quiet pishkan-api 2>/dev/null; then
+      status_line="${G}running${R}"
+    else
+      status_line="${RED}stopped${R}"
+    fi
+    printf '%s=========================================%s\n' "$B" "$R"
+    printf '%s  Pishkan Server Control Panel%s\n' "$B" "$R"
+    printf '%s=========================================%s\n' "$B" "$R"
+    printf '  Service: %s  |  URL: %s%s%s\n\n' "$status_line" "$C" "${url:-not set}" "$R"
+    printf '  %s1)%s  Status (pishkan status)\n' "$B" "$R"
+    printf '  %s2)%s  Full Diagnostics (pishkan doctor)\n' "$B" "$R"
+    printf '  %s3)%s  Live Logs (pishkan logs -n 60)\n' "$B" "$R"
+    printf '  %s4)%s  Restart API (systemctl restart pishkan-api)\n' "$B" "$R"
+    printf '  %s5)%s  Update from GitHub (pishkan update)\n' "$B" "$R"
+    printf '  %s6)%s  Apply deploy.conf / TLS (pishkan provision)\n' "$B" "$R"
+    printf '  %s7)%s  Manual Backup (pishkan backup)\n' "$B" "$R"
+    printf '  %s8)%s  Rollback Release (pishkan rollback)\n' "$B" "$R"
+    printf '  %s9)%s  Edit deploy.conf\n' "$B" "$R"
+    printf '  %s10)%s View Install Report\n' "$B" "$R"
+    printf '  %s11)%s Check for Updates (pishkan check-update)\n' "$B" "$R"
+    printf '  %s12)%s Watch Live Deploy Session (tmux)\n' "$B" "$R"
+    printf '  %s13)%s Agent Access Requests (approve / revoke)\n' "$B" "$R"
+    printf '  %s14)%s Organizational Mail (mailboxes / DNS / Gmail)\n' "$B" "$R"
+    printf '  %s15)%s Change / Manage Domain (+ alias domain)\n' "$B" "$R"
+    printf '  %s0)%s  Exit to shell\n\n' "$B" "$R"
+    local choice
+    read -r -p "Select [0-15]: " choice
     case "$choice" in
       1) run_cmd "$PISHKAN_BIN" status ;;
       2) run_cmd "$PISHKAN_BIN" doctor ;;
-      3) run_cmd "$PISHKAN_BIN" logs api ;;
-      4) run_protected "$PISHKAN_BIN" backup ;;
-      5) confirm_update ;;
-      6) run_protected "$PISHKAN_BIN" restart ;;
-      7) run_cmd "$PISHKAN_BIN" reset-admin ;;
-      8) set_domain ;;
-      9) if command -v nano >/dev/null 2>&1; then nano "$DEPLOY_CONF"; else run_cmd cat "$DEPLOY_CONF"; fi ;;
-      10) if [ -f "$REPORT_FILE" ]; then run_cmd cat "$REPORT_FILE"; else echo "گزارشی نیست."; pause; fi ;;
+      3) run_cmd "$PISHKAN_BIN" logs -n 60 ;;
+      4) run_cmd systemctl restart pishkan-api ;;
+      5) run_cmd "$PISHKAN_BIN" update ;;
+      6) run_cmd "$PISHKAN_BIN" provision ;;
+      7) run_cmd "$PISHKAN_BIN" backup ;;
+      8) run_cmd "$PISHKAN_BIN" rollback ;;
+      9) if command -v nano >/dev/null 2>&1; then $SUDO nano "$DEPLOY_CONF"; else run_cmd cat "$DEPLOY_CONF"; fi ;;
+      10) if [ -f "$REPORT_FILE" ]; then run_cmd cat "$REPORT_FILE"; else echo "No report found."; pause; fi ;;
       11) run_cmd "$PISHKAN_BIN" check-update ;;
       12) watch_deploy_session ;;
       13) agent_requests_menu ;;
       14) mail_menu ;;
       15) domain_menu ;;
-      0) printf '%s\n' "${G}خروج به ترمینال معمولی. برای بازگشت به پنل: pishkan-panel${R}"; return 0 ;;
-      *) printf '%s\n' "${Y}گزینه نامعتبر.${R}"; sleep 1 ;;
+      0) printf '%sExited to shell. Run "pishkan-panel" to reopen.%s\n' "$G" "$R"; return 0 ;;
+      *) printf '%sInvalid choice.%s\n' "$Y" "$R"; sleep 1 ;;
     esac
   done
 }
