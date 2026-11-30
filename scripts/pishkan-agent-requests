@@ -92,7 +92,7 @@ def fetch_requests():
 def approval_path(request_id):
     safe = "".join(c for c in request_id if c.isalnum() or c in "-_")
     if not safe or safe != request_id:
-        raise SystemExit("شناسه درخواست نامعتبر است.")
+        raise SystemExit("Invalid request ID.")
     return os.path.join(APPROVAL_DIR, f"{safe}.conf")
 
 
