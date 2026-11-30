@@ -94,17 +94,17 @@ cmd_health() {
 }
 
 cmd_status() {
-  heading "وضعیت سامانه پشکان"
+  heading "Pishkan System Status"
   cmd_version || true
   echo
-  if service_active; then ok "سرویس ${SERVICE_NAME}: فعال"; else err "سرویس ${SERVICE_NAME}: غیرفعال"; fi
-  systemctl is-enabled --quiet "$SERVICE_NAME" 2>/dev/null && ok "راه‌اندازی خودکار: فعال" || warn "راه‌اندازی خودکار: غیرفعال"
+  if service_active; then ok "Service ${SERVICE_NAME}: active"; else err "Service ${SERVICE_NAME}: inactive"; fi
+  systemctl is-enabled --quiet "$SERVICE_NAME" 2>/dev/null && ok "Autostart: enabled" || warn "Autostart: disabled"
   echo
   if command -v nginx >/dev/null 2>&1; then
-    if systemctl is-active --quiet nginx; then ok "Nginx: فعال"; else err "Nginx: غیرفعال"; fi
+    if systemctl is-active --quiet nginx; then ok "Nginx: active"; else err "Nginx: inactive"; fi
   fi
   if command -v psql >/dev/null 2>&1; then
-    if systemctl is-active --quiet postgresql; then ok "PostgreSQL: فعال"; else err "PostgreSQL: غیرفعال"; fi
+    if systemctl is-active --quiet postgresql; then ok "PostgreSQL: active"; else err "PostgreSQL: inactive"; fi
   fi
   echo
   cmd_health || true
@@ -113,14 +113,14 @@ cmd_status() {
   backup_count="$(find "$BACKUP_DIR" -maxdepth 1 -name 'pishkan-backup-*.tar.gz' 2>/dev/null | wc -l | tr -d ' ')"
   latest="$(ls -1t "${BACKUP_DIR}"/pishkan-backup-*.tar.gz 2>/dev/null | head -1 || true)"
   if [ -n "$latest" ]; then
-    ok "پشتیبان‌ها: ${backup_count} نسخه • آخرین: $(basename "$latest") ($(date -r "$latest" '+%Y-%m-%d %H:%M'))"
+    ok "Backups: ${backup_count} file(s) • latest: $(basename "$latest") ($(date -r "$latest" '+%Y-%m-%d %H:%M'))"
   else
-    warn "هیچ نسخه پشتیبانی ایجاد نشده است. «pishkan backup» را اجرا کنید."
+    warn "No backups found yet. Run: pishkan backup"
   fi
   if systemctl is-active --quiet pishkan-backup.timer 2>/dev/null; then
-    ok "پشتیبان‌گیری خودکار: فعال (روزانه ۰۲:۳۰)"
+    ok "Scheduled backup: active (daily 02:30)"
   else
-    warn "پشتیبان‌گیری خودکار: غیرفعال (systemctl enable --now pishkan-backup.timer)"
+    warn "Scheduled backup: inactive (systemctl enable --now pishkan-backup.timer)"
   fi
 }
 
