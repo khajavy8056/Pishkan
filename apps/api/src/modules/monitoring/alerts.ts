@@ -255,6 +255,29 @@ export async function detectConditions(): Promise<{ detections: Detection[]; che
     }
   }
 
+  // 13. Android app crash reports (the customer app's own diagnostics).
+  // The app posts framework exceptions — the class of failure that on a phone
+  // looks like a single white «خطایی رخ داد» screen with no other evidence —
+  // to POST /api/app/client-error, which lands here as ordinary `system_logs`
+  // rows carrying the tag in `error_code`. Any occurrence in the window opens
+  // this detection; five or more make it critical. The row itself (exception,
+  // stack, context, app version) is what turns the report into a root-cause
+  // instead of a guess: it is read on the logs page of the monitoring centre.
+  const tourCrashes = await one<{ c: number }>(
+    "SELECT COUNT(*) AS c FROM system_logs WHERE action = 'client_error' AND error_code = 'android.tour.crash' AND created_at >= ?",
+    [minutesAgo(60 * 24)],
+  );
+  const tourCrashCount = Number(tourCrashes?.c ?? 0);
+  checks.androidTourCrash24h = tourCrashCount;
+  if (tourCrashCount > 0) {
+    detections.push({
+      key: 'android.tour.crash', severity: tourCrashCount >= 5 ? 'critical' : 'warning', category: 'background',
+      title: 'خطای برنامهٔ اندروید در لایهٔ راهنما',
+      message: `${tourCrashCount} گزارش خطای برنامهٔ اندروید با برچسب android.tour.crash در ۲۴ ساعت اخیر ثبت شده است. متن و ردیف خطا در گزارش رخدادهای پس‌زمینه (action=client_error) قابل مشاهده است.`,
+      metadata: { count: tourCrashCount, tag: 'android.tour.crash', windowHours: 24 },
+    });
+  }
+
   return { detections, checks };
 }
 

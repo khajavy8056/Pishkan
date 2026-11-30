@@ -2,7 +2,7 @@
 # ---------------------------------------------------------------------------
 # The one privilege the admin panel needs, described in exactly one place.
 #
-# The "به‌روزرسانی" button in the panel runs `sudo pishkan update` without a
+# The Update button in the panel runs `sudo pishkan update` without a
 # password, which is root. That is only safe if the grant is narrow, so the
 # narrow form is written here — once — and the checks in
 # `tools/check_deploy.sh` assert its shape. Read it as three deliberate choices:
@@ -41,14 +41,14 @@ EOF
 # `provision` can be run on every update without churning /etc.
 install_update_sudoers() {
   local user="${1:-pishkan}" bin="${2:-/usr/local/bin/pishkan}" tmp current
-  command -v visudo >/dev/null 2>&1 || { warn "visudo نصب نیست؛ مجوز به‌روزرسانی از پنل اضافه نشد."; return 1; }
-  [ -f "$bin" ] || { warn "مسیر ${bin} وجود ندارد؛ مجوز اضافه نشد (نصب کامل نشده است؟)."; return 1; }
+  command -v visudo >/dev/null 2>&1 || { warn "visudo is not installed; panel update permission was not added."; return 1; }
+  [ -f "$bin" ] || { warn "${bin} does not exist; permission not added (is the install complete?)."; return 1; }
 
   tmp="$(mktemp)"
   update_sudoers_content "$user" "$bin" >"$tmp"
   if ! visudo -cf "$tmp" >/dev/null 2>&1; then
     rm -f "$tmp"
-    err "فایل sudoers ساخته‌شده معتبر نیست؛ چیزی در /etc تغییر نکرد."
+    err "The generated sudoers file is invalid; nothing in /etc was changed."
     return 1
   fi
 
@@ -62,7 +62,7 @@ install_update_sudoers() {
 
   install -m 0440 -o root -g root "$tmp" "$UPDATE_SUDOERS_PATH"
   rm -f "$tmp"
-  ok "مجوز به‌روزرسانی از پنل نصب شد (${UPDATE_SUDOERS_PATH})."
+  ok "Panel update permission installed (${UPDATE_SUDOERS_PATH})."
 }
 
 # Used by `pishkan doctor` and the deploy check: is the grant present and exact?

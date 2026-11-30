@@ -71,7 +71,7 @@ def quiet(fn, *a, **k):
 
 
 # --- 1) approve uses the agent's requested minutes by default ----------------
-set_requests([{"id": "req-aaa-111", "action": "agent", "reason": "بررسی وضعیت پس از نصب",
+set_requests([{"id": "req-aaa-111", "action": "agent", "reason": "post-install status check",
                "requested_minutes": 20, "created_at": par.iso(now), "expires_at": future}])
 quiet(par.approve, "req-aaa-111")
 ap = par.read_approval("req-aaa-111")
@@ -123,7 +123,7 @@ try:
     par.approve("req-old-222")
     bad("expired request refused")
 except SystemExit as e:
-    expect("منقضی" in str(e), "expired request refused")
+    expect("expired" in str(e), "expired request refused")
 
 # --- 7) unknown id refused ----------------------------------------------------
 try:

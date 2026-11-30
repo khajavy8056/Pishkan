@@ -174,35 +174,35 @@ def requested_minutes_of(match):
 def list_requests():
     requests = fetch_requests()
     if not requests:
-        print("درخواست معلقی وجود ندارد.")
+        print("No pending requests.")
         return
-    print(f"{'شناسه':<24} {'دقیقه':<7} {'وضعیت':<14} دلیل")
+    print(f"{'ID':<24} {'MINUTES':<7} {'STATE':<14} REASON")
     print("-" * 84)
     for r in sorted(requests, key=lambda x: x.get("created_at", "")):
         rid = str(r.get("id", "?"))
         approval = read_approval(rid) if rid.replace("-", "").replace("_", "").isalnum() else None
         if approval and approval.get("EXPIRES_AT", "") > iso(now()):
             remaining = int((parse_iso(approval["EXPIRES_AT"]) - now()).total_seconds() // 60)
-            state = f"فعال ({remaining}د)"
+            state = f"active ({remaining}m)"
         elif approval:
-            state = "منقضی"
+            state = "expired"
         else:
-            state = "در انتظار" if str(r.get("expires_at", "")) > iso(now()) else "منقضی"
+            state = "pending" if str(r.get("expires_at", "")) > iso(now()) else "expired"
         minutes = str(requested_minutes_of(r))
         reason = str(r.get("reason", ""))[:44]
         print(f"{rid:<24} {minutes:<7} {state:<14} {reason}")
-    print("\nتأیید با زمان درخواستی:  pishkan-agent-requests approve <شناسه>")
-    print("تأیید با زمان دلخواه:    pishkan-agent-requests approve <شناسه> 20")
-    print("لغو دسترسی:              pishkan-agent-requests revoke <شناسه>")
+    print("\nApprove with the requested duration:  pishkan-agent-requests approve <id>")
+    print("Approve with a custom duration:      pishkan-agent-requests approve <id> 20")
+    print("Revoke access:                      pishkan-agent-requests revoke <id>")
 
 
 def approve(request_id, minutes=None):
     requests = fetch_requests()
     match = next((r for r in requests if str(r.get("id")) == request_id), None)
     if match is None:
-        raise SystemExit("این شناسه در شاخهٔ درخواست‌ها یافت نشد.")
+        raise SystemExit("No request found in the requests branch for this id.")
     if str(match.get("expires_at", "")) < iso(now()):
-        raise SystemExit("این درخواست منقضی شده است؛ عامل باید درخواست تازه بدهد.")
+        raise SystemExit("This request has expired; the agent must submit a new one.")
     if minutes is None:
         minutes = requested_minutes_of(match)
     else:
@@ -220,9 +220,9 @@ def approve(request_id, minutes=None):
         fh.write(f"MINUTES={minutes}\n")
     os.chmod(path, 0o600)
     rebuild_authorized_keys()
-    print(f"✓ تأیید شد. عامل به مدت {minutes} دقیقه (تا {expires}) می‌تواند وصل شود.")
-    print("  دسترسی فقط-خواندنی است و در پایان زمان خودکار بسته می‌شود.")
-    print("  برای بستن فوری:  pishkan-agent-requests revoke " + request_id)
+    print(f"✓ Approved. The agent may connect for {minutes} minute(s) (until {expires}).")
+    print("  Access is read-only and closes automatically when time expires.")
+    print("  To close immediately:  pishkan-agent-requests revoke " + request_id)
 
 
 def revoke(request_id):
@@ -230,7 +230,7 @@ def revoke(request_id):
     if os.path.isfile(path):
         os.remove(path)
     rebuild_authorized_keys()
-    print("✓ دسترسی این درخواست بسته شد.")
+    print("✓ Access for this request closed.")
 
 
 def prune():
@@ -241,22 +241,22 @@ def prune():
             os.remove(os.path.join(APPROVAL_DIR, a["_file"]))
             removed += 1
     rebuild_authorized_keys()
-    print(f"✓ {removed} تأیید منقضی پاک شد؛ کلید دسترسی بازسازی شد.")
+    print(f"✓ {removed} expired approval(s) pruned; the access key was rebuilt.")
 
 
 def status():
     active = active_approvals()
     if not active:
-        print("هیچ پنجرهٔ دسترسی فعالی وجود ندارد.")
+        print("No active access window.")
         return
     for a in active:
         remaining = int((parse_iso(a["EXPIRES_AT"]) - now()).total_seconds() // 60)
-        print(f"{a.get('REQUEST_ID', '?')}: فعال — {remaining} دقیقهٔ باقی‌مانده (تا {a.get('EXPIRES_AT')})")
+        print(f"{a.get('REQUEST_ID', '?')}: active — {remaining} minute(s) remaining (until {a.get('EXPIRES_AT')})")
 
 
 def main():
     if os.geteuid() != 0:
-        raise SystemExit("این دستور باید با root اجرا شود (sudo pishkan-agent-requests …).")
+        raise SystemExit("This command must run as root (sudo pishkan-agent-requests …).")
     args = sys.argv[1:]
     if not args or args[0] == "list":
         list_requests()

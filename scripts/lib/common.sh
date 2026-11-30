@@ -59,7 +59,7 @@ heading() {
 }
 
 require_root() {
-  [ "$(id -u)" -eq 0 ] || die "این دستور باید با دسترسی root اجرا شود: sudo bash $0"
+  [ "$(id -u)" -eq 0 ] || die "This command must run as root: sudo bash $0"
 }
 
 require_commands() {
@@ -68,7 +68,7 @@ require_commands() {
     command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
   done
   if [ ${#missing[@]} -gt 0 ]; then
-    die "این ابزارها نصب نیستند: ${missing[*]}"
+    die "Missing required tools: ${missing[*]}"
   fi
 }
 
@@ -76,16 +76,16 @@ is_full_commit() { [[ "${1:-}" =~ ^[0-9a-fA-F]{40}$ ]]; }
 
 clone_verified_commit() {
   local commit="$1" destination="$2" actual
-  is_full_commit "$commit" || die 'برای نصب نسخه تأییدشده، PISHKAN_COMMIT باید SHA کامل ۴۰ رقمی Git باشد.'
+  is_full_commit "$commit" || die 'PISHKAN_COMMIT must be a full 40-character Git SHA to install a pinned version.'
   mkdir -p "$destination"
   git -C "$destination" init -q
   git -C "$destination" remote add origin "$REPO_URL"
   git -C "$destination" fetch --quiet --depth 1 origin "$commit" \
-    || { rm -rf "$destination"; die "دریافت commit ${commit} ناموفق بود؛ SHA و دسترسی مخزن را بررسی کنید."; }
+    || { rm -rf "$destination"; die "Failed to fetch commit ${commit}; check the SHA and repository access."; }
   git -C "$destination" checkout --quiet --detach FETCH_HEAD \
-    || { rm -rf "$destination"; die 'Checkout نسخه تأییدشده ناموفق بود.'; }
+    || { rm -rf "$destination"; die 'Could not check out the pinned commit.'; }
   actual="$(git -C "$destination" rev-parse HEAD)"
-  [ "${actual,,}" = "${commit,,}" ] || { rm -rf "$destination"; die 'SHA دریافت‌شده با نسخه تأییدشده مطابقت ندارد.'; }
+  [ "${actual,,}" = "${commit,,}" ] || { rm -rf "$destination"; die 'The fetched SHA does not match the pinned version.'; }
   printf '%s\n' "$actual"
 }
 
@@ -223,7 +223,7 @@ run_cli_script() {
   if [ -f "$compiled" ]; then
     run_node_script "$release" apps/api node "${node_flags[@]}" "$compiled" "$@"
   else
-    warn "نسخه کامپایل‌شده ${name} یافت نشد؛ اجرا با tsx."
+    warn "Compiled build for ${name} not found; running with tsx."
     run_node_script "$release" apps/api npx --no-install tsx "${node_flags[@]}" "src/cli/${name}.ts" "$@"
   fi
 }
@@ -263,13 +263,13 @@ print_secret_once() {
   local label="$1" value="$2" fallback_file="$3"
   if [ -t 1 ] || [ -e /dev/tty ]; then
     {
-      printf '\n  ⚠ %s (فقط یک بار نمایش داده می‌شود؛ در لاگ نصب ذخیره نمی‌شود):\n' "$label"
+      printf '\n  ⚠ %s (shown only once; never stored in the install log):\n' "$label"
       printf '      %s\n\n' "$value"
     } >/dev/tty 2>/dev/null && return 0
   fi
   printf '%s\n' "$value" >"$fallback_file"
   chmod 0600 "$fallback_file"
-  warn "رمز اولیه در فایل محرمانه ${fallback_file} ذخیره شد (فقط root). پس از اولین ورود آن را تغییر دهید و فایل را حذف کنید."
+  warn "Initial password saved to root-only secret file ${fallback_file}. Change it after first login and delete the file."
 }
 
 # Render the Markdown install report from the journal. No secrets are ever
@@ -277,14 +277,14 @@ print_secret_once() {
 render_install_report() {
   local out="$1" final_status="$2" public_url="$3" version="$4"
   {
-    printf '# گزارش نصب تک پیشخوان\n\n'
-    printf -- '- تاریخ (UTC): %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    printf -- '- نتیجهٔ نهایی: %s\n' "$final_status"
-    printf -- '- نسخه: %s\n' "${version:-نامشخص}"
-    printf -- '- نشانی سامانه: %s\n' "${public_url:-نامشخص}"
-    printf -- '- سیستم‌عامل: %s\n' "$(grep PRETTY_NAME /etc/os-release 2>/dev/null | cut -d= -f2 | tr -d '"')"
-    printf '\n> این گزارش هیچ رمز، کلید یا اعتبارنامه‌ای ندارد و برای دانلود/اشتراک امن است.\n\n'
-    printf '## مراحل\n\n| مرحله | وضعیت | زمان (UTC) | توضیح |\n| --- | --- | --- | --- |\n'
+    printf '# Pishkan install report\n\n'
+    printf -- '- Date (UTC): %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    printf -- '- Result: %s\n' "$final_status"
+    printf -- '- Version: %s\n' "${version:-unknown}"
+    printf -- '- System URL: %s\n' "${public_url:-unknown}"
+    printf -- '- Operating system: %s\n' "$(grep PRETTY_NAME /etc/os-release 2>/dev/null | cut -d= -f2 | tr -d '"')"
+    printf '\n> This report contains no passwords, keys or credentials and is safe to download/share.\n\n'
+    printf '## Steps\n\n| Step | Status | Time (UTC) | Detail |\n| --- | --- | --- | --- |\n'
     if [ -f "$JOURNAL_FILE" ]; then
       # Parse the flat JSON lines with sed/grep — no jq dependency on a fresh box.
       while IFS= read -r line; do
@@ -296,11 +296,11 @@ render_install_report() {
         printf '| %s | %s | %s | %s |\n' "$step" "$status" "$at" "$detail"
       done <"$JOURNAL_FILE"
     fi
-    printf '\n## راهنمای پس از نصب\n\n'
-    printf -- '- وضعیت: `pishkan status` — سلامت: `pishkan health` — بررسی کامل: `pishkan doctor`\n'
-    printf -- '- به‌روزرسانی امن: `pishkan update` — بازگشت: `pishkan rollback`\n'
-    printf -- '- پشتیبان‌گیری: `pishkan backup` — بازیابی: `pishkan restore FILE`\n'
-    printf -- '- گواهی HTTPS پس از اصلاح DNS: `sudo pishkan provision --tls`\n'
+    printf '\n## Post-install guide\n\n'
+    printf -- '- Status: `pishkan status` — Health: `pishkan health` — Full check: `pishkan doctor`\n'
+    printf -- '- Safe update: `pishkan update` — Rollback: `pishkan rollback`\n'
+    printf -- '- Backup: `pishkan backup` — Restore: `pishkan restore FILE`\n'
+    printf -- '- HTTPS certificate after DNS fix: `sudo pishkan provision --tls`\n'
   } >"$out"
   chmod 0644 "$out"
 }

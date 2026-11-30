@@ -48,33 +48,33 @@ CHAIN: list[tuple[Path, tuple[str, ...], str]] = [
     (
         NOTIFIER,
         ("'/api/notifications/ack'", "await ackShown(events.map((event) => event.id), channel: 'poll')"),
-        'اعلانی که خود اپ در نوار اعلان گذاشته تأیید نمی‌شود؛ سرور آن را بی‌پاسخ می‌شمارد، '
-        'دوباره تلاش می‌کند و ممکن است پیامک پشتیبان بفرستد',
+        'notifications the app itself placed in the tray are never acknowledged; the server '
+        'counts them as undelivered, retries, and may send a fallback SMS',
     ),
     (
         PUSH_DART,
         ("case 'synchronise':", "channel: 'fcm'"),
-        'اعلانِ رسیده با فایربیس در حالت بسته تأیید نمی‌شود؛ همان حلقهٔ تکرار باز می‌ماند',
+        'a Firebase notification received while the app was closed is not acknowledged; the same retry loop stays open',
     ),
     (
         PUSH_KT,
         ('val shown = PushRenderer.show(', '.invokeMethod("synchronise", shown)'),
-        'کاتلین اعلان را می‌سازد ولی به دارت نمی‌گوید کدام را؛ تأیید تحویل از دست می‌رود',
+        'Kotlin builds the notification but never tells Dart which one; delivery acknowledgement is lost',
     ),
     (
         RENDER_KT,
         ('): String {', 'areNotificationsEnabled()', 'return ""'),
-        'نمایشِ ردشده (نوار اعلان خاموش) تحویل شمرده می‌شود و تلاش دوباره بی‌دلیل قطع می‌گردد',
+        'a refused display (notifications disabled) counts as delivered, and the retry stops for no reason',
     ),
     (
         ROUTES,
         ("notificationsRouter.post('/ack'", 'markDelivered(req.auth!.user.id'),
-        'پایانهٔ تأیید نیست؛ هیچ کلاینتی نمی‌تواند تحویل را گزارش کند',
+        'there is no acknowledge endpoint; no client can report delivery',
     ),
     (
         DELIVERY,
         ("'poll'", "'fcm'", 'UPDATE notifications SET delivered_at'),
-        'کانال‌های اپ در دفتر تحویل معنا ندارند و `delivered_at` هرگز پر نمی‌شود',
+        'the app channels mean nothing in the delivery ledger and `delivered_at` is never filled',
     ),
 ]
 
@@ -97,8 +97,8 @@ KEEP_ALIVE: list[tuple[Path, tuple[str, ...], str]] = [
             'android:foregroundServiceType="specialUse"',
             'android.permission.FOREGROUND_SERVICE_SPECIAL_USE',
         ),
-        'سرویس اتصال زنده در مانیفست نیست؛ اندروید آن را هرگز اجرا نمی‌کند و '
-        '«اتصال زندهٔ بدون فایربیس» در تنظیمات فقط یک سوئیچ توخالی می‌ماند',
+        'the live-connection service is not in the manifest; Android never runs it and '
+        '“live connection without Firebase” in settings is just an empty switch',
     ),
     (
         SERVICE_KT,
@@ -108,8 +108,8 @@ KEEP_ALIVE: list[tuple[Path, tuple[str, ...], str]] = [
             'PushRenderer.show(',
             'quietWhileForeground',
         ),
-        'سرویس یا سوکت را باز می‌کند یا تحویل را گزارش؛ هر دو با هم لازم‌اند، '
-        'وگرنه یا اعلانی نیست یا دفتری پر از «نرسیده» می‌ماند',
+        'the service opens the socket or reports delivery; both are needed, '
+        'otherwise either there is no notification or a ledger full of “never arrived”',
     ),
     (
         KEEPALIVE_DART,
@@ -120,7 +120,7 @@ KEEP_ALIVE: list[tuple[Path, tuple[str, ...], str]] = [
             'AppPrefs.keepAliveEnabled()',
             'class KeepAliveLink {',
         ),
-        'پل دارت قطع است: تنظیم روشن می‌ماند ولی هیچ‌کس سرویس را بیدار نمی‌کند',
+        'the Dart bridge is broken: the setting stays on but nothing wakes the service',
     ),
     (
         MAIN_ACTIVITY,
@@ -129,32 +129,32 @@ KEEP_ALIVE: list[tuple[Path, tuple[str, ...], str]] = [
             'KeepAliveService.start(this, base, token)',
             'KeepAliveState.quietWhileForeground = quiet',
         ),
-        'سمت اندروید پل را ثبت نمی‌کند: دارت دستور start می‌دهد و هیچ‌کس گوش نمی‌دهد، '
-        'پس سوئیچ «اتصال زنده» روشن می‌ماند و بی‌عمل می‌ماند',
+        'the Android side never registers the bridge: Dart issues start and nothing listens, '
+        'so the “live connection” switch stays on and does nothing',
     ),
     (
         SHELL,
         ('unawaited(KeepAliveLink.sync())', 'KeepAliveLink.setQuiet(true)', 'KeepAliveLink.setQuiet(false)'),
-        'اپ وقتی پیش‌زمینه است اعلان تکراری در نوار می‌گذارد، یا وقتی به پس‌زمینه '
-        'می‌رود چیزی را بازپخش نمی‌کند — همان «اعلان دیر رسید»',
+        'the app places duplicate notifications in the tray while foregrounded, or replays nothing '
+        'when backgrounded — the same “notification arrived late” bug',
     ),
     (
         LOGOUT,
         ('await KeepAliveLink.stop();',),
-        'اتصال با توکن مشتری قبلی روی گوشی اشتراکی زنده می‌ماند؛ نشتی اطلاعات، '
-        'نه فقط یک اعلان اضافه',
+        'the connection with the previous customer’s token stays live on a shared phone; '
+        'a data leak, not just a stray notification',
     ),
     (
         SETTINGS,
         ('اعلان آزمایشی', "'اتصال زندهٔ بدون فایربیس'"),
-        'راه چهارم هیچ جایی برای روشن/خاموش شدن ندارد؛ یعنی همان اعلان همیشگی '
-        'که مشتری نمی‌خواهد، بدون رضایت او می‌آید',
+        'the fourth path has nowhere to be turned on/off; the customer gets the always-on notification '
+        'they did not agree to',
     ),
     (
         LIVE_EVENT,
         ('tag: string;', 'row.dedupe_key'),
-        'چارچوب زنده برچسب تاشدن را ندارد؛ پس یک پرونده هم‌زمان دو ردیف در نوار '
-        'اعلان گوشی می‌سازد (یکی از فایربیس، یکی از اتصال خودمان)',
+        'the live frame has no collapse tag; one file produces two rows in the phone’s tray at once '
+        '(one from Firebase, one from our own connection)',
     ),
 ]
 
@@ -206,11 +206,11 @@ def main() -> int:
         try:
             text = path.read_text(encoding='utf-8')
         except OSError as exc:  # a moved file is also a broken chain
-            failures.append(f'{path.relative_to(ROOT)}: خوانده نشد ({exc}) — {why}')
+            failures.append(f'{path.relative_to(ROOT)}: unreadable ({exc}) — {why}')
             continue
         for needle in needles:
             if needle not in text:
-                failures.append(f'{path.relative_to(ROOT)}: «{needle}» یافت نشد — {why}')
+                failures.append(f'{path.relative_to(ROOT)}: needle {needle!r} not found — {why}')
 
     # The local test notification must NOT be acked: it has no row in
     # `notifications`, and a client reporting an id it invented is exactly the
@@ -219,8 +219,8 @@ def main() -> int:
     test_body = notifier.split('static Future<bool> showTestNotification()')[-1].split('static Future<void> _showSystem')[0]
     if 'ackShown' in test_body:
         failures.append(
-            f'{NOTIFIER.relative_to(ROOT)}: «اعلان آزمایشی» هم تأیید تحویل می‌فرستد — '
-            'این رکوردی در جدول ندارد و گزارش تحویل را پر از خطای الکی می‌کند',
+            f'{NOTIFIER.relative_to(ROOT)}: the trial notification also sends a delivery acknowledgement — '
+            'it has no row in the table, so the delivery report fills with bogus errors',
         )
 
     # `KeepAlive` is a widget class of Flutter's own (package:flutter/widgets,
@@ -233,9 +233,9 @@ def main() -> int:
         code = '\n'.join(line.split('//')[0] for line in path.read_text(encoding='utf-8').splitlines())
         if 'KeepAlive.' in code:
             failures.append(
-                f'{path.relative_to(ROOT)}: هنوز «KeepAlive.» نوشته می‌شود — نامِ خودِ فلاتر '
-                '(یک ویجت در package:flutter/widgets) که با material.dart در یک فایل '
-                'ambiguous_import می‌سازد و فقط در CI لو می‌رود؛ نامِ دارت «KeepAliveLink» است'
+                f'{path.relative_to(ROOT)}: “KeepAlive.” is still written — that is Flutter’s own name '
+                '(a widget in package:flutter/widgets) which collides with material.dart in one file '
+                'and only blows up in CI; the Dart name is KeepAliveLink'
             )
 
     # Nothing in this environment compiles Kotlin, so the *shape* of the bridge is
@@ -249,19 +249,19 @@ def main() -> int:
         code = line.strip()
         if code.startswith('MethodChannel(flutterEngine') and opened_at < 2:
             failures.append(
-                f'{MAIN_ACTIVITY.relative_to(ROOT)}: ثبتِ MethodChannel بیرون از بدنهٔ '
-                f'configureFlutterEngine افتاده (عمق {opened_at} نه ۲)؛ کاتلین این را '
-                '«Expecting member declaration» می‌خواند و ساخت APK می‌شکند'
+                f'{MAIN_ACTIVITY.relative_to(ROOT)}: the MethodChannel registration fell outside the '
+                f'configureFlutterEngine body (depth {opened_at}, not 2); Kotlin reads this as '
+                '“Expecting member declaration” and the APK build breaks'
             )
         if code.startswith('override fun ') and opened_at != 1:
             failures.append(
-                f'{MAIN_ACTIVITY.relative_to(ROOT)}: «{code[:40]}» در عمق {opened_at} است نه ۱ — '
-                'یعنی یک آکولادِ اضافه پیش از آن، بدنهٔ کلاس را زود بسته'
+                f'{MAIN_ACTIVITY.relative_to(ROOT)}: “{code[:40]}” is at depth {opened_at}, not 1 — '
+                'meaning an extra brace before it closed the class body early'
             )
     if depth != 0:
         failures.append(
-            f'{MAIN_ACTIVITY.relative_to(ROOT)}: عمق آکولاد در پایان فایل {depth} است نه صفر — '
-            'ساختار فایل شکسته است'
+            f'{MAIN_ACTIVITY.relative_to(ROOT)}: brace depth at end of file is {depth}, not zero — '
+            'the file structure is broken'
         )
 
     if failures:

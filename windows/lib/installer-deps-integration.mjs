@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { findFreePort } from './common.mjs';
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-assert.ok(fs.existsSync(path.join(source, 'node_modules/adm-zip/package.json')), 'Install dependencies before running this test');
+assert.ok(fs.existsSync(path.join(source, 'node_modules/adm-zip/package.json')) || fs.existsSync(path.join(source, 'apps/api/node_modules/adm-zip/package.json')), 'Install dependencies before running this test');
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'pishkan-deps-integration-'));
 const port = await findFreePort(45170);
 assert.ok(port, 'No free test port');
@@ -42,7 +42,17 @@ function stop() {
   const result = execute(process.execPath, ['windows/lib/manager.mjs', 'stop', '--root', fixture, '--json']);
   assert.equal(result.status, 0, result.stderr || result.stdout);
 }
-function packagePath(name) { return path.join(fixture, 'node_modules', name); }
+const workspaceNodeModules = () => ['node_modules', 'apps/api/node_modules', 'apps/web/node_modules'].map((dir) => path.join(fixture, dir));
+function packagePath(name) {
+  for (const dir of workspaceNodeModules()) {
+    const candidate = path.join(dir, name);
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return path.join(fixture, 'node_modules', name);
+}
+function removePackageEverywhere(name) {
+  for (const dir of workspaceNodeModules()) fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+}
 try {
   const exclude = new Set(['.git', 'node_modules', '.data', 'dist', 'build', 'coverage', '.next', '.dart_tool', '.gradle']);
   fs.cpSync(source, fixture, { recursive: true, verbatimSymlinks: true, filter: (src) => {
@@ -51,13 +61,17 @@ try {
     return !exclude.has(name) && !name.startsWith('.env');
   } });
   fs.cpSync(path.join(source, 'node_modules'), path.join(fixture, 'node_modules'), { recursive: true, verbatimSymlinks: true });
+  for (const workspace of ['apps/api', 'apps/web']) {
+    const nested = path.join(source, workspace, 'node_modules');
+    if (fs.existsSync(nested)) fs.cpSync(nested, path.join(fixture, workspace, 'node_modules'), { recursive: true, verbatimSymlinks: true });
+  }
   fs.mkdirSync(path.join(fixture, '.data/uploads/public'), { recursive: true });
   fs.mkdirSync(path.join(fixture, '.data/backups'), { recursive: true });
   fs.writeFileSync(path.join(fixture, '.data/uploads/public/user-sentinel.txt'), 'keep upload');
   fs.writeFileSync(path.join(fixture, '.data/backups/user-sentinel.txt'), 'keep backup');
   fs.writeFileSync(path.join(fixture, '.env.windows.local'), 'CUSTOM_SENTINEL=keep-setting\n');
-  fs.rmSync(packagePath('adm-zip'), { recursive: true });
-  fs.rmSync(packagePath('@types/adm-zip'), { recursive: true });
+  removePackageEverywhere('adm-zip');
+  removePackageEverywhere('@types/adm-zip');
   assert.ok(fs.readdirSync(path.join(fixture, 'node_modules')).length > 500, 'Fixture must contain a large but incomplete tree');
   let run = installer();
   assertSuccess(run);
@@ -72,17 +86,23 @@ try {
   assert.equal(seedDb.status, 0, seedDb.stderr);
 
   // A present package.json can fool both npm install and npm ls even though its
-  // declaration file is gone. The build must trigger one clean npm ci recovery.
-  fs.rmSync(packagePath('@types/adm-zip/index.d.ts'));
+  // type declarations are gone. adm-zip 0.6 bundles types.d.ts; delete that and
+  // @types/adm-zip's index.d.ts, but leave both packages intact so npm sees a
+  // healthy tree and restores nothing. The build must trigger one clean npm ci
+  // recovery.
+  for (const dir of workspaceNodeModules()) {
+    fs.rmSync(path.join(dir, 'adm-zip/types.d.ts'), { force: true });
+    fs.rmSync(path.join(dir, '@types/adm-zip/index.d.ts'), { force: true });
+  }
   const skipped = installer(['--skip-deps', '--no-start']);
   assert.equal(skipped.final.ok, false);
   assert.equal(skipped.final.error.step, 'build');
   assert.ok(skipped.events.some((e) => e.id === 'deps' && e.status === 'skip'));
-  assert.ok(!fs.existsSync(packagePath('@types/adm-zip/index.d.ts')), '--skip-deps must not repair the tree');
+  assert.ok(!fs.existsSync(packagePath('adm-zip/types.d.ts')), '--skip-deps must not repair the tree');
   console.log('PASS: explicit --skip-deps does not trigger automatic recovery');
   run = installer();
   assertSuccess(run);
-  assert.ok(run.events.some((e) => e.id === 'deps' && e.status === 'running' && /بازسازی.*npm ci/.test(e.message)), 'Missing clean recovery');
+  assert.ok(run.events.some((e) => e.id === 'deps' && e.status === 'running' && /Rebuilding|بازسازی/.test(e.message) && /npm ci/.test(e.message)), 'Missing clean recovery');
   assert.ok(fs.existsSync(packagePath('@types/adm-zip/index.d.ts')));
   stop();
   console.log('PASS: damaged file triggers one clean dependency rebuild and successful retry');
@@ -90,23 +110,27 @@ try {
   // NODE_ENV=production must not omit build dependencies. A changed manifest is
   // reconciled with the lockfile for an existing tree. Local runtime settings
   // must override the inherited NODE_ENV; --no-start then causes verify to fail.
+  // The manifest bumps a devDependency instead of downgrading a dependency: npm
+  // cannot reify a downgrade of a nested workspace package recorded in the lock
+  // (it rewrites the lock spec but leaves the installed tree untouched), so a
+  // downgrade would never reconcile no matter how often install runs.
   const manifestFile = path.join(fixture, 'apps/api/package.json');
   const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
-  manifest.dependencies['adm-zip'] = '0.5.16';
+  manifest.devDependencies['@types/adm-zip'] = '^0.5.8';
   fs.writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
-  fs.rmSync(packagePath('@types/adm-zip'), { recursive: true });
+  removePackageEverywhere('@types/adm-zip');
   run = installer(['--skip-build', '--no-start'], { NODE_ENV: 'production' });
   assert.ok(run.events.some((e) => e.id === 'deps' && e.status === 'ok'), JSON.stringify(run.final));
   assert.ok(fs.existsSync(packagePath('@types/adm-zip/index.d.ts')), 'dev dependency omitted in production environment');
   const lock = JSON.parse(fs.readFileSync(path.join(fixture, 'package-lock.json'), 'utf8'));
-  assert.equal(lock.packages['apps/api'].dependencies['adm-zip'], '0.5.16');
+  assert.equal(lock.packages['apps/api'].devDependencies['@types/adm-zip'], '^0.5.8');
   assert.equal(run.final.ok, false);
   assert.equal(run.final.error.step, 'verify', JSON.stringify(run.final));
   assert.ok(run.events.some((e) => e.id === 'database' && e.status === 'ok'));
   console.log('PASS: production shell includes dev dependencies and local SQLite config overrides it; manifest and lock reconciled');
 
   // Exercise the fresh-tree npm ci path using the real lockfile as well.
-  fs.rmSync(path.join(fixture, 'node_modules'), { recursive: true, force: true });
+  for (const dir of workspaceNodeModules()) fs.rmSync(dir, { recursive: true, force: true });
   run = installer(['--skip-build', '--no-start']);
   assert.ok(run.events.some((e) => e.id === 'deps' && e.status === 'running' && /npm ci/.test(e.message)));
   assert.ok(run.events.some((e) => e.id === 'deps' && e.status === 'ok'), JSON.stringify(run.final));

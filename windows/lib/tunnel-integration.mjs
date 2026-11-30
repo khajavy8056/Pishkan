@@ -166,5 +166,5 @@ if (process.argv[2] === 'user' && process.argv[3] === 'login') {
 }
 
 const failed = results.filter((r) => !r.ok);
-process.stdout.write(`\n${results.length - failed.length}/${results.length} بررسی تونل عمومی موفق بود.\n`);
+process.stdout.write(`\n${results.length - failed.length}/${results.length} public tunnel checks passed.\n`);
 process.exit(failed.length ? 1 : 0);

@@ -14,6 +14,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Persian window: spawned children (windows/lib/*.mjs engine) see Persian output; the GUI renders it.
+$env:PISHKAN_LANG = 'fa'
 . (Join-Path $PSScriptRoot 'ui.ps1')
 
 $settings = Load-UiSettings

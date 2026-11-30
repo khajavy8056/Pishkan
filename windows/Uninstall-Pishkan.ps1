@@ -27,15 +27,15 @@ function Write-Step([string]$Text) { Write-Host "`n==> $Text" -ForegroundColor C
 function Write-Ok([string]$Text) { Write-Host "  ✓ $Text" -ForegroundColor Green }
 function Write-Warn([string]$Text) { Write-Host "  ! $Text" -ForegroundColor Yellow }
 
-Write-Host 'حذف نصب محلی Pishkan' -ForegroundColor White
-Write-Host "پوشه: $RepoRoot"
+Write-Host 'Pishkan local uninstall' -ForegroundColor White
+Write-Host "Folder: $RepoRoot"
 
 $node = Get-Command node -ErrorAction SilentlyContinue
 if ($node) {
-  Write-Step 'توقف سرویس'
+  Write-Step 'Stop the service'
   & $node.Source (Join-Path $PSScriptRoot 'lib\manager.mjs') stop --root $RepoRoot
-  Write-Ok 'درخواست توقف ارسال شد.'
-  Write-Step 'پاک‌کردن قانون فایروال LAN'
+  Write-Ok 'Stop request sent.'
+  Write-Step 'Remove the LAN firewall rule'
   $lanOutput = & $node.Source (Join-Path $PSScriptRoot 'lib\manager.mjs') firewall-remove --root $RepoRoot --json 2>&1
   $lanLine = $lanOutput | Where-Object { "$_" -like 'RESULT_JSON:*' } | Select-Object -Last 1
   if ($lanLine) {
@@ -43,49 +43,49 @@ if ($node) {
       $lanResult = ("$lanLine".Substring(12) | ConvertFrom-Json)
       if ($lanResult.ok) { Write-Ok ([string]$lanResult.message) }
       else { Write-Warn ([string]$lanResult.message) }
-    } catch { Write-Warn 'وضعیت قانون فایروال خوانده نشد؛ برای پاک‌سازی، حذف نصب‌کننده را با Administrator اجرا کنید.' }
+    } catch { Write-Warn 'The firewall rule state could not be read; to clean it up, run the uninstaller as Administrator.' }
   } else {
-    Write-Warn 'قانون فایروال پاک نشد؛ حذف نصب‌کننده را با Administrator اجرا کنید.'
+    Write-Warn 'The firewall rule was not removed; run the uninstaller as Administrator.'
   }
 } else {
-  Write-Warn 'Node.js پیدا نشد؛ اگر سرویس در حال اجراست آن را از Task Manager ببندید.'
+  Write-Warn 'Node.js was not found; if the service is running, close it from Task Manager.'
 }
 
-Write-Step 'حذف میان‌برها'
+Write-Step 'Remove the shortcuts'
 & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Create-Shortcuts.ps1') -Remove
-Write-Ok 'میان‌برها حذف شدند.'
+Write-Ok 'Shortcuts removed.'
 
 if ($RemoveData) { $KeepData = $false }
 if (-not $KeepData -and -not $RemoveData) {
-  $answer = Read-Host 'داده‌های آزمون (پایگاه داده، فایل‌ها، پشتیبان‌ها) هم حذف شوند؟ (y/N)'
+  $answer = Read-Host 'Also delete the test data (database, files, backups)? (y/N)'
   if ($answer -match '^(y|Y|ب|بله)$') { $RemoveData = $true } else { $KeepData = $true }
 }
 
 if ($RemoveData) {
   if (Test-Path $DataDir) {
     $backupTarget = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ('Pishkan-backup-' + (Get-Date).ToString('yyyyMMdd-HHmm'))
-    Write-Step 'ساخت پشتیبان از داده‌های فعلی پیش از حذف'
+    Write-Step 'Back up the current data before deleting'
     try {
       if (-not (Test-Path $backupTarget)) { New-Item -ItemType Directory -Force -Path $backupTarget | Out-Null }
       Copy-Item -Path (Join-Path $DataDir '*') -Destination $backupTarget -Recurse -Force -ErrorAction SilentlyContinue
       Copy-Item -Path $EnvFile -Destination $backupTarget -Force -ErrorAction SilentlyContinue
-      Write-Ok "پشتیبان کپی شد: $backupTarget"
-      Write-Warn 'این پشتیبان شامل فایل تنظیمات (کلید رمزنگاری) است؛ آن را در جای امن نگه دارید.'
+      Write-Ok "Backup copied: $backupTarget"
+      Write-Warn 'This backup includes the environment file (encryption key); keep it somewhere safe.'
     } catch {
-      Write-Warn "ساخت پشتیبان ناموفق بود: $($_.Exception.Message)"
+      Write-Warn "Creating the backup failed: $($_.Exception.Message)"
       if (-not $Force) {
-        $continue = Read-Host 'بدون پشتیبان ادامه می‌دهید؟ (y/N)'
-        if ($continue -notmatch '^(y|Y|ب|بله)$') { Write-Warn 'حذف داده لغو شد.'; return }
+        $continue = Read-Host 'Continue without a backup? (y/N)'
+        if ($continue -notmatch '^(y|Y)$') { Write-Warn 'Data deletion cancelled.'; return }
       }
     }
   }
-  Write-Step 'حذف داده‌های محلی'
-  if (Test-Path $DataDir) { Remove-Item -Recurse -Force $DataDir; Write-Ok "پوشه داده حذف شد: $DataDir" }
-  if (Test-Path $EnvFile) { Remove-Item -Force $EnvFile; Write-Ok 'فایل تنظیمات محلی حذف شد.' }
+  Write-Step 'Delete local data'
+  if (Test-Path $DataDir) { Remove-Item -Recurse -Force $DataDir; Write-Ok "Data folder deleted: $DataDir" }
+  if (Test-Path $EnvFile) { Remove-Item -Force $EnvFile; Write-Ok 'Local environment file deleted.' }
 } else {
-  Write-Step 'داده‌های محلی حفظ شدند'
-  Write-Ok "پایگاه داده و فایل‌ها در $DataDir باقی ماندند."
+  Write-Step 'Local data was kept'
+  Write-Ok "The database and files remain in $DataDir."
 }
 
-Write-Host "`nحذف نصب پایان یافت." -ForegroundColor White
-Write-Host 'فایل‌های سورس پروژه دست‌نخورده‌اند؛ برای حذف کامل پوشه پروژه را خودتان پاک کنید.' -ForegroundColor Gray
+Write-Host "`nUninstall finished." -ForegroundColor White
+Write-Host 'The project source files are untouched; to remove everything, delete the project folder yourself.' -ForegroundColor Gray

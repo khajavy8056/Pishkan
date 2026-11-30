@@ -25,7 +25,7 @@ future="$(date -u -d '+20 minutes' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v
 
 echo "=== A) diagnostics refuses without approval ==="
 out="$(PISHKAN_STATE_DIR="$T/state" bash "$ROOT/scripts/pishkan-agent-diagnostics" 2>&1)"; rc=$?
-[ "$rc" -ne 0 ] && echo "$out" | grep -q "دسترسی فعالی وجود ندارد" && ok "A refused without approval" || bad "A not refused (rc=$rc)"
+[ "$rc" -ne 0 ] && echo "$out" | grep -q "No active agent approval" && ok "A refused without approval" || bad "A not refused (rc=$rc)"
 
 echo "=== B) diagnostics runs read-only with a live approval ==="
 printf 'REQUEST_ID=req-x\nACTION=agent\nEXPIRES_AT=%s\nMINUTES=20\n' "$future" > "$T/state/agent-approvals/req-x.conf"

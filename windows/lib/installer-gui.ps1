@@ -16,6 +16,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Persian window: make sure dot-sourced helpers (prereq.ps1) and every
+# spawned child (windows/lib/*.mjs engine) see Persian output; the GUI renders it.
+$env:PISHKAN_LANG = 'fa'
 . (Join-Path $PSScriptRoot 'ui.ps1')
 . (Join-Path $PSScriptRoot 'prereq.ps1')
 Register-PishkanErrorHandler (Get-RepositoryRoot $PSScriptRoot)

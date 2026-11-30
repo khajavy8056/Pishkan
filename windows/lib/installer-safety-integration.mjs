@@ -43,6 +43,12 @@ function fixture(root) {
   const exclude = new Set(['.git', 'node_modules', '.data', 'coverage', '.next', '.dart_tool', '.gradle', 'build']);
   fs.cpSync(source, root, { recursive: true, verbatimSymlinks: true, filter: (src) => src === source || (!exclude.has(path.basename(src)) && !path.basename(src).startsWith('.env')) });
   fs.symlinkSync(path.join(source, 'node_modules'), path.join(root, 'node_modules'), 'junction');
+  // npm workspaces may keep conflicting versions in per-workspace node_modules;
+  // link those too or the spawned API cannot resolve them.
+  for (const workspace of ['apps/api', 'apps/web']) {
+    const nested = path.join(source, workspace, 'node_modules');
+    if (fs.existsSync(nested)) fs.symlinkSync(nested, path.join(root, workspace, 'node_modules'), 'junction');
+  }
 }
 try {
   roots.forEach(fixture);
@@ -110,7 +116,7 @@ try {
   run = installer(roots[2], ports[1]);
   assert.equal(run.final.ok, false);
   assert.equal(run.final.error.step, 'database');
-  assert.match(run.final.error.message, /پایگاه داده موجود قابل تأیید نیست/);
+  assert.match(run.final.error.message, /could not be verified|قابل تأیید نیست/);
   assert.deepEqual(fs.readFileSync(db), damaged);
   assert.equal(fs.readFileSync(`${db}-wal`, 'utf8'), 'retain-wal');
   assert.equal(fs.readFileSync(`${db}-shm`, 'utf8'), 'retain-shm');

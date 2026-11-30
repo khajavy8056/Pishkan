@@ -1,4 +1,6 @@
 import 'package:flutter/rendering.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pishkan_app/core/tour.dart';
 
@@ -125,6 +127,98 @@ void main() {
       expect(rect.bottom, closeTo(screen.height - 12, 0.5));
       expect(rect.center.dx, closeTo(screen.width / 2, 0.5));
     });
+
+  group('stepping through a tour', () {
+    TourData sampleTour() => const TourData(
+          code: 'test-tour',
+          label: 'راهنمای آزمایشی',
+          anchor: 'home',
+          steps: [
+            TourStepData(id: 'one', targets: [], title: 'گام نخست', body: 'متن نخست', interactive: false),
+            TourStepData(id: 'two', targets: [], title: 'گام دوم', body: 'متن دوم', interactive: false),
+          ],
+        );
+
+    testWidgets('«بعدی» advances the step instead of taking the tree down', (tester) async {
+      final controller = TourController.instance;
+      controller.debugSetCatalogueForTest([sampleTour()]);
+      try {
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('fa', 'IR'),
+            supportedLocales: const [Locale('fa', 'IR')],
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            home: const Scaffold(body: Center(child: Text('صفحهٔ اصلی'))),
+            builder: (context, child) => Stack(
+              children: [
+                if (child != null) Positioned.fill(child: child),
+                const Positioned.fill(child: TourOverlay()),
+              ],
+            ),
+          ),
+        );
+        await controller.begin('test-tour', step: 0);
+        await tester.pump();
+
+        // The first step is on screen and the page underneath it is too.
+        expect(find.text('گام نخست'), findsOneWidget);
+        expect(find.text('صفحهٔ اصلی'), findsOneWidget);
+
+        await tester.tap(find.text('بعدی'));
+        await tester.pump();
+
+        // The advance button walked the guide forward and the app is intact —
+        // this is the exact gesture that used to end on the white fatal page.
+        expect(find.text('گام دوم'), findsOneWidget);
+        expect(find.text('صفحهٔ اصلی'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      } finally {
+        controller.debugResetForTest();
+      }
+    });
+
+    testWidgets('the last step turns «بعدی» into «فهمیدم» and closing ends quietly', (tester) async {
+      final controller = TourController.instance;
+      controller.debugSetCatalogueForTest([sampleTour()]);
+      try {
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('fa', 'IR'),
+            supportedLocales: const [Locale('fa', 'IR')],
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            home: const Scaffold(body: Center(child: Text('صفحهٔ اصلی'))),
+            builder: (context, child) => Stack(
+              children: [
+                if (child != null) Positioned.fill(child: child),
+                const Positioned.fill(child: TourOverlay()),
+              ],
+            ),
+          ),
+        );
+        await controller.begin('test-tour', step: 1);
+        await tester.pump();
+
+        // Already at the end: the button says «فهمیدم», and pressing it closes
+        // the tour instead of walking off the end of the list.
+        expect(find.text('فهمیدم'), findsOneWidget);
+        await tester.tap(find.text('فهمیدم'));
+        await tester.pump();
+        expect(find.text('گام دوم'), findsNothing);
+        expect(find.text('صفحهٔ اصلی'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      } finally {
+        controller.debugResetForTest();
+      }
+    });
+  });
 
     test('a narrow tip is never wider than the screen', () {
       // The phone picks min(screen - 32, 330) for a tip; on this screen that is

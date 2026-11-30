@@ -62,46 +62,46 @@ function contrast(a, b) {
 
 /** [label, foreground token, background token, minimum ratio] */
 const pairs = [
-  ['متن اصلی روی پس‌زمینه', '--navy-900', '--canvas', 7],
-  ['متن اصلی روی کارت', '--navy-900', '--surface', 7],
-  ['متن ثانویه روی کارت', '--navy-500', '--surface', 4.5],
-  ['راهنمای ریز روی کارت', '--navy-400', '--surface', 3.5],
-  ['عنوان جدول روی سرستون', '--navy-600', '--surface-2', 4.5],
-  ['متن جدول', '--navy-800', '--surface', 7],
-  ['لینک/تأکید روی کارت', '--accent', '--surface', 4.5],
-  ['لینک/تأکید روی نوار روشن', '--accent', '--brand-50', 4.5],
-  ['متن دکمه اصلی', '--primary-fg', '--primary', 4.5],
-  ['متن سایدبار', '--shell-fg', '--shell', 7],
-  ['متن کم‌رنگ سایدبار', '--shell-muted', '--shell', 4.5],
-  ['نشان موفقیت', '--color-emerald-700', '--color-emerald-50', 4.5],
-  ['نشان خطا', '--color-rose-700', '--color-rose-50', 4.5],
-  ['نشان هشدار', '--color-amber-800', '--color-amber-50', 4.5],
-  ['نشان اطلاع', '--color-sky-700', '--color-sky-50', 4.5],
-  ['سفید روی دکمه برند', '#ffffff', '--brand-700', 4.5],
-  ['سفید روی نشان خطا', '#ffffff', '--color-rose-600', 4.5],
-  ['سفید روی نشان موفقیت', '#ffffff', '--color-emerald-600', 4.5],
-  ['سفید روی نشان هشدار', '#ffffff', '--color-amber-600', 4.5],
+  ['Body text on canvas', '--navy-900', '--canvas', 7],
+  ['Body text on card', '--navy-900', '--surface', 7],
+  ['Secondary text on card', '--navy-500', '--surface', 4.5],
+  ['Fine print on card', '--navy-400', '--surface', 3.5],
+  ['Table heading on header row', '--navy-600', '--surface-2', 4.5],
+  ['Table text', '--navy-800', '--surface', 7],
+  ['Link/accent on card', '--accent', '--surface', 4.5],
+  ['Link/accent on light strip', '--accent', '--brand-50', 4.5],
+  ['Primary button text', '--primary-fg', '--primary', 4.5],
+  ['Sidebar text', '--shell-fg', '--shell', 7],
+  ['Muted sidebar text', '--shell-muted', '--shell', 4.5],
+  ['Success badge', '--color-emerald-700', '--color-emerald-50', 4.5],
+  ['Error badge', '--color-rose-700', '--color-rose-50', 4.5],
+  ['Warning badge', '--color-amber-800', '--color-amber-50', 4.5],
+  ['Info badge', '--color-sky-700', '--color-sky-50', 4.5],
+  ['White on brand button', '#ffffff', '--brand-700', 4.5],
+  ['White on error badge', '#ffffff', '--color-rose-600', 4.5],
+  ['White on success badge', '#ffffff', '--color-emerald-600', 4.5],
+  ['White on warning badge', '#ffffff', '--color-amber-600', 4.5],
 ];
 
 let failed = 0;
-for (const [themeName, theme] of [['روشن', light], ['تیره', dark]]) {
+for (const [themeName, theme] of [['Light', light], ['Dark', dark]]) {
   console.log(`\n${themeName}`);
-  console.log('| سنجه | پیش‌زمینه | نسبت | حد | نتیجه |');
+  console.log('| Check | Foreground | Ratio | Limit | Result |');
   console.log('| --- | --- | --- | --- | --- |');
   for (const [label, fg, bg, min] of pairs) {
     const fgValue = fg.startsWith('#') ? fg : theme[fg];
     const bgValue = bg.startsWith('#') ? bg : theme[bg];
     if (!fgValue || !bgValue) {
-      console.log(`| ${label} | ${bg} | — | ${min} | توکن پیدا نشد |`);
+      console.log(`| ${label} | ${bg} | — | ${min} | token not found |`);
       failed += 1;
       continue;
     }
     const ratio = contrast(fgValue, bgValue);
     const pass = ratio >= min;
     if (!pass) failed += 1;
-    console.log(`| ${label} | ${bg} ${bgValue} | ${ratio.toFixed(2)}:1 | ${min}:1 | ${pass ? 'قبول' : '**رد**'} |`);
+    console.log(`| ${label} | ${bg} ${bgValue} | ${ratio.toFixed(2)}:1 | ${min}:1 | ${pass ? 'pass' : '**FAIL**'} |`);
   }
 }
 
-console.log(failed === 0 ? '\nهمهٔ جفت‌های رنگ از حد WCAG عبور کردند.' : `\n${failed} جفت رنگ زیر حد است.`);
+console.log(failed === 0 ? '\nAll color pairs pass the WCAG limit.' : `\n${failed} color pair(s) below the limit.`);
 process.exit(failed === 0 ? 0 : 1);

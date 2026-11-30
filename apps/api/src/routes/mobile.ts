@@ -6,13 +6,14 @@ import { notFound } from '../http/errors.js';
 import { created, ok } from '../http/respond.js';
 import { param } from '../http/params.js';
 import { resolveStoragePath } from '../modules/media/service.js';
-import { q } from '../db/index.js';
+import { one, q } from '../db/index.js';
 import { env } from '../env.js';
 import { lanAccessInfo } from '../lib/server-bind.js';
 import {
   appConfig, bannersForCustomer, bannerImageFile, adminListBanners, createBanner,
   updateBanner, deleteBanner, reorderBanners, registerDevice, appStats,
 } from '../modules/mobile/service.js';
+import { logEvent } from '../modules/logging/service.js';
 
 /**
  * Endpoints for the native Android customer app (mounted at /api/app).
@@ -64,6 +65,61 @@ mobileRouter.post('/device', requireAuth, asyncRoute(async (req, res) => {
     pushToken: z.string().max(500).nullable().optional(),
   }).parse(req.body ?? {});
   ok(res, await registerDevice(req.auth!.user.id, body));
+}));
+
+/* --------------------------- client diagnostics --------------------------- */
+
+// The app reports its own *framework* errors (build/layout/paint) here: the
+// exact exception, its stack and the context the framework was rendering when
+// it happened. Stored as an ordinary `system_logs` row with the tag in
+// `error_code`, so the office has evidence (logs page) and the monitoring
+// worker has a counter (`android.tour.crash` detection) — instead of a
+// one-line «white screen» report with no way to reproduce it.
+const clientErrorTag = /^[a-z][a-z0-9]*(\.[a-z0-9][a-z0-9_-]*){0,7}$/;
+
+mobileRouter.post('/client-error', requireAuth, asyncRoute(async (req, res) => {
+  const body = z.object({
+    tag: z.string().trim().min(3).max(64).regex(clientErrorTag, 'برچسب گزارش نامعتبر است.'),
+    message: z.string().max(2000).optional(),
+    stack: z.string().max(8000).optional(),
+    context: z.string().max(400).optional(),
+    appVersion: z.string().max(40).optional(),
+    buildNumber: z.string().max(20).optional(),
+    platform: z.string().max(20).optional(),
+  }).parse(req.body ?? {});
+
+  // A crash loop (an error that fires on every frame) must not fill the log
+  // table. Twenty reports per account per hour is far above any real burst
+  // and far below any flood.
+  const since = new Date(Date.now() - 60 * 60_000).toISOString();
+  const recent = await one<{ c: number }>(
+    "SELECT COUNT(*) AS c FROM system_logs WHERE action = 'client_error' AND actor_id = ? AND created_at >= ?",
+    [req.auth!.user.id, since],
+  );
+  if (Number(recent?.c ?? 0) >= 20) {
+    ok(res, { accepted: false, reason: 'rate_limited' });
+    return;
+  }
+
+  await logEvent({
+    level: 'ERROR',
+    category: 'background',
+    action: 'client_error',
+    result: 'failure',
+    source: (body.platform ?? 'android').slice(0, 20),
+    actorId: req.auth!.user.id,
+    actorName: req.auth!.user.fullName,
+    ip: req.ip,
+    errorCode: body.tag,
+    message: (body.message ?? '').slice(0, 500) || 'خطای ثبت‌نشدهٔ برنامه',
+    details: {
+      stack: (body.stack ?? '').slice(0, 6000),
+      context: body.context ?? null,
+      appVersion: body.appVersion ?? null,
+      buildNumber: body.buildNumber ?? null,
+    },
+  });
+  ok(res, { accepted: true });
 }));
 
 /* --------------------------------- admin ---------------------------------- */

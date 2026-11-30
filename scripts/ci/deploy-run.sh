@@ -76,12 +76,12 @@ if [ "$ACTION" = "agent" ]; then
       "pishkan-agent@$VPS_HOST" "agent ${REQUEST_ID}" || rc=$?
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     {
-      echo "## نشست تشخیصی عامل (فقط-خواندنی)"
+      echo "## Agent diagnostic session (read-only)"
       echo ""
       if [ "$rc" -eq 0 ]; then
-        echo "✅ انجام شد — پنجرهٔ تأییدشدهٔ اپراتور."
+        echo "✅ Done — operator-approved session."
       else
-        echo "❌ ناموفق (کد $rc) — احتمالاً درخواست تأیید نشده یا پنجرهٔ دسترسی بسته/منقضی است."
+        echo "❌ Failed (code $rc) — probably an unapproved request or a closed/expired access window."
       fi
     } >> "$GITHUB_STEP_SUMMARY"
   fi
@@ -163,17 +163,17 @@ ssh "${SSH_BASE[@]}" -p "$VPS_PORT" "$TARGET" "rm -f '$REMOTE_PATH'" || true
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
-    echo "## استقرار تک پیشخوان روی VPS"
+    echo "## Pishkan deploy to VPS"
     echo ""
-    echo "| مورد | مقدار |"
+    echo "| Item | Value |"
     echo "| --- | --- |"
-    echo "| عملیات | \`$ACTION\` |"
-    if [ "$rc" -eq 0 ]; then echo "| نتیجه | ✅ موفق |"; else echo "| نتیجه | ❌ ناموفق (کد $rc) |"; fi
+    echo "| Action | \`$ACTION\` |"
+    if [ "$rc" -eq 0 ]; then echo "| Result | ✅ Success |"; else echo "| Result | ❌ Failed (code $rc) |"; fi
     echo "| commit | \`${REF:0:12}\` |"
-    echo "| شاخه | \`$BRANCH\` |"
+    echo "| Branch | \`$BRANCH\` |"
     echo ""
-    echo "گزارش کامل نصب روی سرور: \`/var/log/pishkan/install-report.md\`"
-    echo "راهنما: \`docs/DEPLOY-GITHUB-ACTIONS-FA.md\`"
+    echo "Full install report on the server: \`/var/log/pishkan/install-report.md\`"
+    echo "Guide: \`docs/DEPLOY-GITHUB-ACTIONS-FA.md\`"
   } >>"$GITHUB_STEP_SUMMARY"
 fi
 

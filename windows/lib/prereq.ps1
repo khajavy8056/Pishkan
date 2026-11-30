@@ -11,7 +11,14 @@
 #      (Windows Server, LTSC, Store removed, offline policy).
 #
 # Nothing is installed silently without the user pressing the button, and every
-# failure returns a Persian message instead of throwing an unhandled exception.
+# failure returns a bilingual message instead of throwing an unhandled exception.
+
+# Bilingual messages: the graphical installer renders this text in a Persian
+# window (PISHKAN_LANG=fa is set by the GUI host), while the console bootstrap
+# (ensure-node.ps1) prints to a plain terminal, which stays English by default.
+$script:PishkanLang = $env:PISHKAN_LANG
+if (-not $script:PishkanLang) { $script:PishkanLang = 'en' }
+function Bi ([string]$Fa, [string]$En) { if ($script:PishkanLang -match '^fa') { $Fa } else { $En } }
 
 $script:RequiredNodeVersion = '22.22.2'
 
@@ -73,15 +80,15 @@ function Get-NodeInstallSummary {
   $node = Get-Command node -ErrorAction SilentlyContinue
   if ($node) {
     $version = (& node -p "process.versions.node" 2>$null)
-    if (Test-NodeVersion $version) { return "Node.js $version نصب است." }
-    return "Node.js $version قدیمی است (حداقل $script:RequiredNodeVersion لازم است)."
+    if (Test-NodeVersion $version) { return (Bi "Node.js $version نصب است." "Node.js $version is installed.") }
+    return (Bi "Node.js $version قدیمی است (حداقل $script:RequiredNodeVersion لازم است)." "Node.js $version is too old (at least $script:RequiredNodeVersion is required).")
   }
-  return 'Node.js نصب نیست.'
+  return (Bi 'Node.js نصب نیست.' 'Node.js is not installed.')
 }
 
 function Install-NodeWithWinget {
   $winget = Get-Command winget -ErrorAction SilentlyContinue
-  if (-not $winget) { return @{ ok = $false; message = 'winget در دسترس نیست.' } }
+  if (-not $winget) { return @{ ok = $false; message = (Bi 'winget در دسترس نیست.' 'winget is not available.') } }
   try {
     $process = Start-Process -FilePath $winget.Source -ArgumentList @(
       'install', '--id', 'OpenJS.NodeJS.LTS', '--exact', '--silent',
@@ -91,12 +98,12 @@ function Install-NodeWithWinget {
     $node = Get-Command node -ErrorAction SilentlyContinue
     if ($node) {
       $version = (& node -p "process.versions.node" 2>$null)
-      if (Test-NodeVersion $version) { return @{ ok = $true; message = "Node.js $version با winget نصب شد." } }
-      return @{ ok = $false; message = "winget نسخه $version را نصب کرد که قدیمی است." }
+      if (Test-NodeVersion $version) { return @{ ok = $true; message = (Bi "Node.js $version با winget نصب شد." "Node.js $version was installed with winget.") } }
+      return @{ ok = $false; message = (Bi "winget نسخه $version را نصب کرد که قدیمی است." "winget installed version $version, which is too old.") }
     }
-    return @{ ok = $false; message = "winget با کد $($process.ExitCode) تمام شد ولی node در PATH پیدا نشد." }
+    return @{ ok = $false; message = (Bi "winget با کد $($process.ExitCode) تمام شد ولی node در PATH پیدا نشد." "winget exited with code $($process.ExitCode) but node was not found on PATH.") }
   } catch {
-    return @{ ok = $false; message = "نصب با winget ناموفق بود: $($_.Exception.Message)" }
+    return @{ ok = $false; message = (Bi "نصب با winget ناموفق بود: $($_.Exception.Message)" "Installation with winget failed: $($_.Exception.Message)") }
   }
 }
 
@@ -119,10 +126,10 @@ function Install-NodeWithMsi {
         break
       }
     }
-    if (-not $expected) { return @{ ok = $false; message = 'چک‌سام رسمی برای فایل نصب پیدا نشد.' } }
+    if (-not $expected) { return @{ ok = $false; message = (Bi 'چک‌سام رسمی برای فایل نصب پیدا نشد.' 'The official checksum for the installer file was not found.') } }
     $actual = (Get-FileHash -Algorithm SHA256 -Path $msi).Hash.ToLower()
     if ($actual -ne $expected.ToLower()) {
-      return @{ ok = $false; message = 'چک‌سام فایل دانلودشده با مقدار رسمی یکسان نیست؛ نصب متوقف شد.' }
+      return @{ ok = $false; message = (Bi 'چک‌سام فایل دانلودشده با مقدار رسمی یکسان نیست؛ نصب متوقف شد.' 'The downloaded file’s checksum does not match the official value; installation stopped.') }
     }
     # A machine-wide MSI needs an elevated token. Without it msiexec returns 1603
     # and the user only sees "installation failed"; with -Verb RunAs Windows shows
@@ -137,11 +144,11 @@ function Install-NodeWithMsi {
     $node = Get-Command node -ErrorAction SilentlyContinue
     if ($node) {
       $version = (& node -p "process.versions.node" 2>$null)
-      if (Test-NodeVersion $version) { return @{ ok = $true; message = "Node.js $version از نصب‌کننده رسمی نصب شد." } }
+      if (Test-NodeVersion $version) { return @{ ok = $true; message = (Bi "Node.js $version از نصب‌کننده رسمی نصب شد." "Node.js $version was installed from the official installer.") } }
     }
-    return @{ ok = $false; message = "نصب‌کننده MSI با کد $($process.ExitCode) تمام شد ولی Node.js در PATH پیدا نشد. PowerShell را ببندید و دوباره باز کنید." }
+    return @{ ok = $false; message = (Bi "نصب‌کننده MSI با کد $($process.ExitCode) تمام شد ولی Node.js در PATH پیدا نشد. PowerShell را ببندید و دوباره باز کنید." "The MSI installer exited with code $($process.ExitCode) but Node.js was not found on PATH. Close PowerShell and open it again.") }
   } catch {
-    return @{ ok = $false; message = "دریافت یا نصب Node.js ناموفق بود: $($_.Exception.Message)" }
+    return @{ ok = $false; message = (Bi "دریافت یا نصب Node.js ناموفق بود: $($_.Exception.Message)" "Downloading or installing Node.js failed: $($_.Exception.Message)") }
   } finally {
     Remove-Item -Recurse -Force -Path $temp -ErrorAction SilentlyContinue
   }
@@ -154,7 +161,7 @@ function Install-NodeRuntime {
 
   if (Get-Command node -ErrorAction SilentlyContinue) {
     $version = (& node -p "process.versions.node" 2>$null)
-    if (Test-NodeVersion $version) { return @{ ok = $true; message = "Node.js $version از قبل نصب است." } }
+    if (Test-NodeVersion $version) { return @{ ok = $true; message = (Bi "Node.js $version از قبل نصب است." "Node.js $version is already installed.") } }
   }
 
   $attempts = @()
@@ -199,15 +206,15 @@ function Ensure-NodeRuntime {
     if (-not $npmOk) {
       # npm is bundled with Node; if it is missing the installation is damaged.
       $repair = Install-NodeRuntime -PreferMsi
-      return @{ ok = $repair.ok; message = ("npm پیدا نشد؛ Node.js دوباره نصب شد.`n" + $repair.message); node = (Get-PishkanNodePath); version = (Get-PishkanNodeVersion); installed = $repair.ok }
+      return @{ ok = $repair.ok; message = ((Bi "npm پیدا نشد؛ Node.js دوباره نصب شد.`n" "npm was not found; Node.js was installed again.`n") + $repair.message); node = (Get-PishkanNodePath); version = (Get-PishkanNodeVersion); installed = $repair.ok }
     }
-    return @{ ok = $true; message = "Node.js $version و npm از قبل نصب هستند."; node = $node; version = $version; installed = $false }
+    return @{ ok = $true; message = (Bi "Node.js $version و npm از قبل نصب هستند." "Node.js $version and npm are already installed."); node = $node; version = $version; installed = $false }
   }
 
   if ($version -and -not (Test-NodeVersion $version)) {
-    $intro = "Node.js $version قدیمی است (حداقل $script:RequiredNodeVersion لازم است)؛ نسخهٔ جدید نصب می‌شود."
+    $intro = (Bi "Node.js $version قدیمی است (حداقل $script:RequiredNodeVersion لازم است)؛ نسخهٔ جدید نصب می‌شود." "Node.js $version is too old (at least $script:RequiredNodeVersion is required); the new version will be installed.")
   } else {
-    $intro = 'Node.js نصب نیست؛ نسخهٔ رسمی به‌صورت خودکار نصب می‌شود.'
+    $intro = (Bi 'Node.js نصب نیست؛ نسخهٔ رسمی به‌صورت خودکار نصب می‌شود.' 'Node.js is not installed; the official version will be installed automatically.')
   }
   $result = Install-NodeRuntime
   Update-SessionPath

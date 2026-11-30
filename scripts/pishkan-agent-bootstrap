@@ -36,14 +36,14 @@ C=$'\033[36m'; G=$'\033[32m'; Y=$'\033[33m'; R=$'\033[0m'; B=$'\033[1m'
 say() { printf '%s\n' "$*"; }
 die() { printf '✖ %s\n' "$*" >&2; exit 1; }
 
-[ "$(id -u)" -eq 0 ] || die "این دستور باید با root اجرا شود (sudo bash …)."
+[ "$(id -u)" -eq 0 ] || die "This command must run as root (sudo bash …)."
 
 install_tool() {
   local name="$1"
   if [ -f "${SCRIPT_DIR}/${name}" ]; then
     install -m 0755 "${SCRIPT_DIR}/${name}" "/usr/local/bin/${name}"
   else
-    curl -fsSL "${RAW}/${name}" -o "/usr/local/bin/${name}" || die "دانلود ${name} ناموفق بود."
+    curl -fsSL "${RAW}/${name}" -o "/usr/local/bin/${name}" || die "Downloading ${name} failed."
     chmod 0755 "/usr/local/bin/${name}"
   fi
 }
@@ -79,7 +79,7 @@ detect_port() {
 print_secrets() {
   local ip port hostkey deploy_priv agent_priv
   ip="$(detect_ip)"; port="$(detect_port)"
-  [ -n "$ip" ] || die "شناسایی IP عمومی ناموفق بود؛ دستی وارد کنید."
+  [ -n "$ip" ] || die "Could not detect the public IP; enter it manually."
   local hostpub
   hostpub="$(cat /etc/ssh/ssh_host_ed25519_key.pub 2>/dev/null | awk '{print $1" "$2}')"
   if [ "$port" = "22" ]; then hostkey="${ip} ${hostpub}"; else hostkey="[${ip}]:${port} ${hostpub}"; fi
@@ -88,8 +88,8 @@ print_secrets() {
 
   say ""
   say "${B}${C}══════════════════════════════════════════════════════════════════${R}"
-  say "${B} این مقادیر را در GitHub → Settings → Secrets and variables → Actions${R}"
-  say "${B} به‌عنوان Repository secret بسازید (New repository secret).${R}"
+  say "${B} Store these values in GitHub → Settings → Secrets and variables → Actions${R}"
+  say "${B} as repository secrets (New repository secret).${R}"
   say "${C}══════════════════════════════════════════════════════════════════${R}"
   say ""
   say "${Y}VPS_HOST${R}        = ${ip}"
@@ -97,25 +97,25 @@ print_secrets() {
   say "${Y}VPS_USER${R}        = ${DEPLOY_USER}"
   say "${Y}VPS_HOST_KEY${R}    = ${hostkey}"
   say ""
-  say "${Y}VPS_SSH_KEY${R}     = (کلید خصوصی کامل زیر — دسترسی کامل نصب/به‌روزرسانی)"
+  say "${Y}VPS_SSH_KEY${R}     = (the full private key below — full install/update access)"
   printf '%s\n' "$deploy_priv"
   say ""
-  say "${Y}AGENT_SSH_KEY${R}   = (کلید خصوصی کامل زیر — فقط-خواندنی، فعال فقط با تأیید شما)"
+  say "${Y}AGENT_SSH_KEY${R}   = (the full private key below — read-only, active only with your approval)"
   printf '%s\n' "$agent_priv"
   say ""
   say "${C}══════════════════════════════════════════════════════════════════${R}"
-  say "${G}نکات امنیتی:${R}"
-  say "  • این کلیدها را فقط در GitHub Secrets بگذارید؛ هرگز در چت نفرستید."
-  say "  • پس از کپی، دستور ${B}clear${R} را بزنید و ترمینال را ببندید."
-  say "  • VPS_SSH_KEY دسترسی کامل است؛ هر وقت خواستید با ${B}pishkan-agent-bootstrap revoke${R} ببندید."
-  say "  • AGENT_SSH_KEY بدون تأیید شما در پنل هیچ دسترسی ندارد (کلید روی سرور غیرفعال است)."
+  say "${G}Security notes:${R}"
+  say "  • Put these keys only in GitHub Secrets; never send them in chat."
+  say "  • After copying, run ${B}clear${R} and close the terminal."
+  say "  • VPS_SSH_KEY is full access; close it any time with ${B}pishkan-agent-bootstrap revoke${R}."
+  say "  • AGENT_SSH_KEY has no access without your approval in the panel (the key stays disabled on the server)."
   say ""
-  say "${G}مرحلهٔ بعد:${R} به عامل بگویید وصل شود و نصب را انجام دهد (workflow action=install)."
+  say "${G}Next step:${R} tell the agent to connect and run the install (workflow action=install)."
 }
 
 do_setup() {
-  say "${B}${C}── آماده‌سازی اتصال عامل ──${R}"
-  command -v ssh-keygen >/dev/null 2>&1 || die "openssh-client نصب نیست."
+  say "${B}${C}── Preparing agent connectivity ──${R}"
+  command -v ssh-keygen >/dev/null 2>&1 || die "openssh-client is not installed."
   install -d -m 0700 "$KEYDIR"
   install -d -m 0755 "$STATE_DIR"
 
@@ -136,8 +136,8 @@ do_setup() {
   chmod 0440 /etc/sudoers.d/pishkan-deploy
   printf '%s ALL=(root) NOPASSWD: /usr/local/bin/pishkan-agent-diagnostics\n' "$AGENT_USER" > /etc/sudoers.d/pishkan-agent
   chmod 0440 /etc/sudoers.d/pishkan-agent
-  visudo -cf /etc/sudoers.d/pishkan-deploy >/dev/null || die "sudoers deploy نامعتبر."
-  visudo -cf /etc/sudoers.d/pishkan-agent >/dev/null || die "sudoers agent نامعتبر."
+  visudo -cf /etc/sudoers.d/pishkan-deploy >/dev/null || die "pishkan-deploy sudoers is invalid."
+  visudo -cf /etc/sudoers.d/pishkan-agent >/dev/null || die "pishkan-agent sudoers is invalid."
 
   install_tool pishkan-agent-requests
   install_tool pishkan-agent-shell
@@ -147,12 +147,12 @@ do_setup() {
   printf '* * * * * root /usr/local/bin/pishkan-agent-requests prune >/dev/null 2>&1\n' > /etc/cron.d/pishkan-agent-prune
   chmod 0644 /etc/cron.d/pishkan-agent-prune
 
-  say "${G}✓ کاربران و کلیدها ساخته شدند؛ ابزار تأیید نصب شد.${R}"
+  say "${G}✓ Users and keys created; the approval tool was installed.${R}"
   print_secrets
 }
 
 do_revoke() {
-  say "${B}${Y}── بستن دسترسی کامل عامل ──${R}"
+  say "${B}${Y}── Closing full agent access ──${R}"
   if id "$DEPLOY_USER" >/dev/null 2>&1; then
     : > "/home/${DEPLOY_USER}/.ssh/authorized_keys"
     usermod -L "$DEPLOY_USER" 2>/dev/null || true
@@ -161,21 +161,21 @@ do_revoke() {
     : > "/home/${AGENT_USER}/.ssh/authorized_keys"
   fi
   rm -f "${STATE_DIR}/agent-approvals/"*.conf 2>/dev/null || true
-  say "${G}✓ دسترسی کامل بسته شد (کلید deploy خالی و حساب قفل شد).${R}"
-  say "  • از این پس عامل فقط با درخواست + تأیید شما در پنل (منوی ۱۳) و برای مدت محدود وصل می‌شود."
-  say "  • کلید AGENT_SSH_KEY در GitHub بماند؛ بدون تأیید شما غیرفعال است."
-  say "  • اگر می‌خواهید همه‌چیز را ببندید، secretهای VPS_SSH_KEY و AGENT_SSH_KEY را هم از GitHub حذف کنید."
+  say "${G}✓ Full access closed (deploy key emptied and account locked).${R}"
+  say "  • From now on the agent connects only with a request + your approval in the panel and for a limited time."
+  say "  • Keep the AGENT_SSH_KEY in GitHub; it stays disabled without your approval."
+  say "  • To close everything, also delete the VPS_SSH_KEY and AGENT_SSH_KEY secrets from GitHub."
 }
 
 do_status() {
-  say "${B}${C}── وضعیت دسترسی عامل ──${R}"
+  say "${B}${C}── Agent access status ──${R}"
   for u in "$DEPLOY_USER" "$AGENT_USER"; do
     if id "$u" >/dev/null 2>&1; then
       local n
       n="$(grep -c . "/home/${u}/.ssh/authorized_keys" 2>/dev/null || echo 0)"
-      say "  ${u}: موجود — ${n} کلید فعال"
+      say "  ${u}: exists — ${n} active key(s)"
     else
-      say "  ${u}: ساخته نشده"
+      say "  ${u}: not created"
     fi
   done
   if command -v pishkan-agent-requests >/dev/null 2>&1; then
@@ -188,5 +188,5 @@ case "${1:-setup}" in
   revoke) do_revoke ;;
   status) do_status ;;
   keys) print_secrets ;;
-  *) die "حالت نامعتبر: $1 (setup | revoke | status | keys)" ;;
+  *) die "Invalid mode: $1 (setup | revoke | status | keys)" ;;
 esac

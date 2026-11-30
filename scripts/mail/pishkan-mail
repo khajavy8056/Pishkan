@@ -32,7 +32,7 @@ C=$'\033[36m'; G=$'\033[32m'; Y=$'\033[33m'; R=$'\033[0m'; B=$'\033[1m'
 say() { printf '%s\n' "$*"; }
 die() { printf '✖ %s\n' "$*" >&2; exit 1; }
 
-[ "$(id -u)" -eq 0 ] || die "این دستور باید با root اجرا شود."
+[ "$(id -u)" -eq 0 ] || die "This command must run as root."
 
 load_env() {
   if [ -f "$ENV_FILE" ]; then
@@ -46,10 +46,10 @@ load_env() {
 
 ensure_docker() {
   if ! command -v docker >/dev/null 2>&1; then
-    say "${Y}نصب Docker…${R}"
-    curl -fsSL https://get.docker.com | sh || die "نصب Docker ناموفق بود."
+    say "${Y}Installing Docker…${R}"
+    curl -fsSL https://get.docker.com | sh || die "Installing Docker failed."
   fi
-  docker compose version >/dev/null 2>&1 || die "docker compose plugin در دسترس نیست."
+  docker compose version >/dev/null 2>&1 || die "The docker compose plugin is not available."
 }
 
 dexec() { docker exec "$CONTAINER" "$@"; }
@@ -59,7 +59,7 @@ valid_address() {
 }
 
 require_running() {
-  docker ps --format '{{.Names}}' | grep -qx "$CONTAINER" || die "سرور ایمیل در حال اجرا نیست. ابتدا: pishkan-mail install --domain <دامنه>"
+  docker ps --format '{{.Names}}' | grep -qx "$CONTAINER" || die "The mail server is not running. First: pishkan-mail install --domain <domain>"
 }
 
 cmd_install() {
@@ -73,13 +73,13 @@ cmd_install() {
           ghcr.io/docker-mailserver/docker-mailserver:*|mailserver/docker-mailserver:*|docker.io/mailserver/docker-mailserver:*)
             image="$2"; shift 2 ;;
           *)
-            die "ایمیج مجاز نیست؛ فقط ایمیج رسمی docker-mailserver مجاز است." ;;
+            die "Image not allowed; only the official docker-mailserver image is allowed." ;;
         esac ;;
-      *) die "گزینهٔ نامعتبر: $1" ;;
+      *) die "Invalid option: $1" ;;
     esac
   done
-  [ -n "$domain" ] || die "دامنه لازم است: pishkan-mail install --domain office.ir"
-  [[ "$domain" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || die "دامنه نامعتبر: $domain"
+  [ -n "$domain" ] || die "Domain required: pishkan-mail install --domain office.ir"
+  [[ "$domain" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || die "Invalid domain: $domain"
   ensure_docker
   install -d -m 0750 "$MAIL_ROOT"/{data,state,config,logs}
   cat > "$ENV_FILE" <<EOF
@@ -94,56 +94,56 @@ EOF
   local tpl
   tpl="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/docker-compose.mail.yml"
   [ -f "$tpl" ] || tpl="/usr/local/share/pishkan/docker-compose.mail.yml"
-  [ -f "$tpl" ] || die "قالب compose یافت نشد."
+  [ -f "$tpl" ] || die "Compose template not found."
   sed -e "s/\${MAIL_DOMAIN}/${MAIL_DOMAIN}/g" \
       -e "s/\${MAIL_HOSTNAME}/${MAIL_HOSTNAME}/g" \
       -e "s#\${MAIL_IMAGE:-ghcr.io/docker-mailserver/docker-mailserver:latest}#${MAIL_IMAGE}#g" \
       "$tpl" > "${MAIL_ROOT}/docker-compose.yml"
 
-  cmd_tls || say "${Y}هشدار: گواهی TLS آماده نشد؛ پس از تنظیم DNS دستور pishkan-mail tls را اجرا کنید.${R}"
+  cmd_tls || say "${Y}Warning: TLS certificate not ready; after setting DNS, run pishkan-mail tls.${R}"
 
   ( cd "$MAIL_ROOT" && docker compose up -d )
-  say "${G}✓ سرور ایمیل بالا آمد. در حال ساخت کلید DKIM…${R}"
+  say "${G}✓ Mail server is up. Generating DKIM key…${R}"
   sleep 8
-  dexec setup config dkim > "${MAIL_ROOT}/config/dkim-dns.txt" 2>&1 || say "${Y}ساخت DKIM خودکار انجام نشد؛ بعداً pishkan-mail dns را اجرا کنید.${R}"
+  dexec setup config dkim > "${MAIL_ROOT}/config/dkim-dns.txt" 2>&1 || say "${Y}Automatic DKIM generation did not complete; run pishkan-mail dns later.${R}"
   say ""
   cmd_dns
   say ""
-  say "${G}مرحلهٔ بعد:${R} رکوردهای بالا را در DNS (Cloudflare) بسازید، PTR را از پنل VPS تنظیم کنید،"
-  say "سپس با ${B}pishkan-mail add admin@${MAIL_DOMAIN} <رمز>${R} اولین صندوق را بسازید و در Gmail وصل کنید."
+  say "${G}Next step:${R} create the records above in DNS (Cloudflare), set PTR in the VPS panel,"
+  say "then create the first mailbox with ${B}pishkan-mail add admin@${MAIL_DOMAIN} <password>${R} and connect it in Gmail."
 }
 
 cmd_tls() {
   load_env
-  [ -n "$MAIL_DOMAIN" ] || die "ابتدا install را اجرا کنید."
+  [ -n "$MAIL_DOMAIN" ] || die "Run install first."
   local fqdn="${MAIL_HOSTNAME}.${MAIL_DOMAIN}"
-  command -v certbot >/dev/null 2>&1 || die "certbot نصب نیست (با نصب اصلی سامانه نصب می‌شود)."
+  command -v certbot >/dev/null 2>&1 || die "certbot is not installed (it is installed with the main system)."
   if command -v nginx >/dev/null 2>&1; then
     certbot --nginx -d "$fqdn" --non-interactive --agree-tos --register-unsafely-without-email || \
-    certbot certonly --nginx -d "$fqdn" --non-interactive --agree-tos --register-unsafely-without-email || die "صدور گواهی برای ${fqdn} ناموفق بود."
+    certbot certonly --nginx -d "$fqdn" --non-interactive --agree-tos --register-unsafely-without-email || die "Certificate issuance for ${fqdn} failed."
   else
-    certbot certonly --standalone -d "$fqdn" --non-interactive --agree-tos --register-unsafely-without-email || die "صدور گواهی برای ${fqdn} ناموفق بود."
+    certbot certonly --standalone -d "$fqdn" --non-interactive --agree-tos --register-unsafely-without-email || die "Certificate issuance for ${fqdn} failed."
   fi
-  say "${G}✓ گواهی TLS برای ${fqdn} آماده است.${R}"
+  say "${G}✓ TLS certificate for ${fqdn} is ready.${R}"
 }
 
 cmd_add() {
   load_env; require_running
   local address="${1:-}" password="${2:-}"
-  valid_address "$address" || die "نشانی نامعتبر: $address"
-  [ "${address#*@}" = "$MAIL_DOMAIN" ] || die "دامنهٔ نشانی باید ${MAIL_DOMAIN} باشد."
-  [ "${#password}" -ge 8 ] || die "رمز باید حداقل ۸ نویسه باشد."
-  dexec setup email add "$address" "$password" || die "ساخت صندوق ناموفق بود."
-  say "${G}✓ صندوق ${address} ساخته شد.${R}"
+  valid_address "$address" || die "Invalid address: $address"
+  [ "${address#*@}" = "$MAIL_DOMAIN" ] || die "The address domain must be ${MAIL_DOMAIN}."
+  [ "${#password}" -ge 8 ] || die "Password must be at least 8 characters."
+  dexec setup email add "$address" "$password" || die "Creating mailbox failed."
+  say "${G}✓ Mailbox ${address} created.${R}"
 }
 
 cmd_passwd() {
   load_env; require_running
   local address="${1:-}" password="${2:-}"
-  valid_address "$address" || die "نشانی نامعتبر: $address"
-  [ "${#password}" -ge 8 ] || die "رمز باید حداقل ۸ نویسه باشد."
-  dexec setup email update "$address" "$password" || die "تغییر رمز ناموفق بود."
-  say "${G}✓ رمز ${address} تغییر کرد.${R}"
+  valid_address "$address" || die "Invalid address: $address"
+  [ "${#password}" -ge 8 ] || die "Password must be at least 8 characters."
+  dexec setup email update "$address" "$password" || die "Changing password failed."
+  say "${G}✓ Password for ${address} changed.${R}"
 }
 
 # Suspend/restore by moving the account line (with its password hash) between
@@ -155,30 +155,30 @@ suspended_file() { printf '%s/config/suspended-accounts.cf' "$MAIL_ROOT"; }
 
 cmd_disable() {
   load_env; require_running
-  local address="${1:-}"; valid_address "$address" || die "نشانی نامعتبر: $address"
+  local address="${1:-}"; valid_address "$address" || die "Invalid address: $address"
   local af sf; af="$(accounts_file)"; sf="$(suspended_file)"
-  [ -f "$af" ] || die "این صندوق فعال نیست یا یافت نشد."
-  grep -F "${address}|" "$af" >> "$sf" || die "این صندوق فعال نیست یا یافت نشد."
+  [ -f "$af" ] || die "This mailbox is not active or was not found."
+  grep -F "${address}|" "$af" >> "$sf" || die "This mailbox is not active or was not found."
   grep -vF "${address}|" "$af" > "${af}.tmp" && mv "${af}.tmp" "$af"
-  say "${G}✓ صندوق ${address} معلق شد (ایمیل‌ها حفظ می‌شوند).${R}"
+  say "${G}✓ Mailbox ${address} suspended (mail is preserved).${R}"
 }
 
 cmd_enable() {
   load_env; require_running
-  local address="${1:-}"; valid_address "$address" || die "نشانی نامعتبر: $address"
+  local address="${1:-}"; valid_address "$address" || die "Invalid address: $address"
   local af sf; af="$(accounts_file)"; sf="$(suspended_file)"
-  { [ -f "$sf" ] && grep -F "${address}|" "$sf" >> "$af"; } || die "این صندوق معلق نیست."
+  { [ -f "$sf" ] && grep -F "${address}|" "$sf" >> "$af"; } || die "This mailbox is not suspended."
   grep -vF "${address}|" "$sf" > "${sf}.tmp" && mv "${sf}.tmp" "$sf"
-  say "${G}✓ صندوق ${address} دوباره فعال شد.${R}"
+  say "${G}✓ Mailbox ${address} reactivated.${R}"
 }
 
 cmd_del() {
   load_env; require_running
-  local address="${1:-}"; valid_address "$address" || die "نشانی نامعتبر: $address"
-  dexec setup email del -y "$address" || die "حذف صندوق ناموفق بود."
+  local address="${1:-}"; valid_address "$address" || die "Invalid address: $address"
+  dexec setup email del -y "$address" || die "Deleting mailbox failed."
   local sf; sf="$(suspended_file)"
   if [ -f "$sf" ]; then grep -vF "${address}|" "$sf" > "${sf}.tmp" && mv "${sf}.tmp" "$sf"; fi
-  say "${G}✓ صندوق ${address} حذف شد.${R}"
+  say "${G}✓ Mailbox ${address} deleted.${R}"
 }
 
 cmd_list() {
@@ -186,7 +186,7 @@ cmd_list() {
   local json=0; [ "${1:-}" = "--json" ] && json=1
   if ! docker ps --format '{{.Names}}' | grep -qx "$CONTAINER"; then
     [ "$json" = 1 ] && { echo "[]"; return 0; }
-    say "سرور ایمیل در حال اجرا نیست."; return 0
+    say "The mail server is not running."; return 0
   fi
   local raw; raw="$(dexec setup email list 2>/dev/null || true)"
   if [ "$json" = 1 ]; then
@@ -206,14 +206,14 @@ cmd_status() {
   if [ "$json" = 1 ]; then
     printf '{"installed":%s,"running":%s,"domain":"%s","hostname":"%s"}\n' "$installed" "$running" "$MAIL_DOMAIN" "$MAIL_HOSTNAME"
   else
-    say "نصب‌شده: ${installed} | در حال اجرا: ${running} | دامنه: ${MAIL_DOMAIN:-—} | میزبان: ${MAIL_HOSTNAME}"
+    say "Installed: ${installed} | Running: ${running} | Domain: ${MAIL_DOMAIN:-—} | Host: ${MAIL_HOSTNAME}"
   fi
 }
 
 cmd_dns() {
   load_env
   local json=0; [ "${1:-}" = "--json" ] && json=1
-  [ -n "$MAIL_DOMAIN" ] || die "ابتدا install را اجرا کنید."
+  [ -n "$MAIL_DOMAIN" ] || die "Run install first."
   local fqdn="${MAIL_HOSTNAME}.${MAIL_DOMAIN}"
   local dkim=""
   if [ -f "${MAIL_ROOT}/config/dkim-dns.txt" ]; then
@@ -223,13 +223,13 @@ cmd_dns() {
     printf '{"mx":"%s","a":"%s","spf":"v=spf1 mx ~all","dmarc":"v=DMARC1; p=quarantine; rua=mailto:postmaster@%s","dkim":"%s","ptr":"%s"}\n' \
       "$fqdn" "$fqdn" "$MAIL_DOMAIN" "${dkim//\"/\\\"}" "$fqdn"
   else
-    say "${B}${C}── رکوردهای DNS برای ${MAIL_DOMAIN} ──${R}"
-    say "MX     @              → ${fqdn}   (اولویت ۱۰)"
-    say "A      ${MAIL_HOSTNAME}           → IP سرور   (در Cloudflare: DNS only / خاکستری)"
+    say "${B}${C}── DNS records for ${MAIL_DOMAIN} ──${R}"
+    say "MX     @              → ${fqdn}   (priority 10)"
+    say "A      ${MAIL_HOSTNAME}           → server IP   (in Cloudflare: DNS only / grey cloud)"
     say "TXT    @              → \"v=spf1 mx ~all\""
     say "TXT    _dmarc         → \"v=DMARC1; p=quarantine; rua=mailto:postmaster@${MAIL_DOMAIN}\""
-    if [ -n "$dkim" ]; then say "TXT    mail._domainkey  → ${dkim}"; else say "TXT    mail._domainkey  → (پس از pishkan-mail install تولید می‌شود)"; fi
-    say "PTR    IP سرور        → ${fqdn}   (از پنل ارائه‌دهندهٔ VPS)"
+    if [ -n "$dkim" ]; then say "TXT    mail._domainkey  → ${dkim}"; else say "TXT    mail._domainkey  → (generated after pishkan-mail install)"; fi
+    say "PTR    server IP      → ${fqdn}   (from the VPS provider panel)"
   fi
 }
 
@@ -241,12 +241,12 @@ cmd_gmail() {
     printf '{"domain":"%s","incoming":{"host":"%s","port":993,"security":"SSL/TLS"},"outgoing":{"host":"%s","port":465,"security":"SSL/TLS"}}\n' \
       "$MAIL_DOMAIN" "$fqdn" "$fqdn"
   else
-    say "${B}${C}── اتصال اپ Gmail اندروید ──${R}"
+    say "${B}${C}── Connecting the Gmail Android app ──${R}"
     say "Gmail → Settings → Add account → Other (IMAP)"
-    say "نام کاربری: نشانی کامل صندوق (مثلاً admin@${MAIL_DOMAIN})"
+    say "Username: the full mailbox address (e.g. admin@${MAIL_DOMAIN})"
     say "Incoming (IMAP): ${fqdn}  port 993  SSL/TLS"
-    say "Outgoing (SMTP): ${fqdn}  port 465  SSL/TLS  (یا 587 STARTTLS)"
-    say "رمز: همان رمز صندوق"
+    say "Outgoing (SMTP): ${fqdn}  port 465  SSL/TLS  (or 587 STARTTLS)"
+    say "Password: the mailbox password"
   fi
 }
 
@@ -255,7 +255,7 @@ cmd_uninstall() {
   if [ -f "${MAIL_ROOT}/docker-compose.yml" ]; then
     ( cd "$MAIL_ROOT" && docker compose down ) || true
   fi
-  say "${G}✓ سرور ایمیل متوقف شد. داده‌ها در ${MAIL_ROOT} حفظ شدند.${R}"
+  say "${G}✓ Mail server stopped. Data preserved in ${MAIL_ROOT}.${R}"
 }
 
 case "${1:-}" in
@@ -271,5 +271,5 @@ case "${1:-}" in
   gmail) shift; cmd_gmail "$@" ;;
   tls) shift; cmd_tls "$@" ;;
   uninstall) shift; cmd_uninstall "$@" ;;
-  *) die "دستور نامعتبر. usage: pishkan-mail {install|add|passwd|enable|disable|del|list|status|dns|gmail|tls|uninstall}" ;;
+  *) die "Unknown command. usage: pishkan-mail {install|add|passwd|enable|disable|del|list|status|dns|gmail|tls|uninstall}" ;;
 esac

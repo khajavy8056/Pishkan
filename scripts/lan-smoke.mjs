@@ -51,20 +51,20 @@ const cookieOf = (res) => res.setCookie.map((value) => value.split(';')[0]).join
 
 async function main() {
   const loopback = await fetch(`http://127.0.0.1:${PORT}/api/health`).catch(() => null);
-  check('سرور روی 0.0.0.0 گوش می‌دهد و از loopback پاسخ می‌دهد', loopback?.status === 200, `status=${loopback?.status}`);
+  check('server listens on 0.0.0.0 and answers on loopback', loopback?.status === 200, `status=${loopback?.status}`);
 
   const adminLogin = await call(null, 'POST', '/api/auth/login', { identifier: ADMIN_USER, password: ADMIN_PASS });
-  check('ورود مدیر از دستگاه دوم در شبکه محلی', adminLogin.status === 200, `status=${adminLogin.status}`);
+  check('admin sign-in from a second device on the LAN', adminLogin.status === 200, `status=${adminLogin.status}`);
   const admin = cookieOf(adminLogin);
   if (!admin) return finish();
 
   const mobile = `0936${Math.floor(1000000 + Math.random() * 8999999)}`;
-  await call(null, 'POST', '/api/auth/register', { mobile, password: CUSTOMER_PASS, fullName: 'مشتری آزمون شبکه' });
+  await call(null, 'POST', '/api/auth/register', { mobile, password: CUSTOMER_PASS, fullName: 'LAN smoke customer' });
   const customerLogin = await call(null, 'POST', '/api/auth/login', { identifier: mobile, password: CUSTOMER_PASS });
-  check('ورود مشتری (گوشی) از شبکه محلی', customerLogin.status === 200, `status=${customerLogin.status}`);
+  check('customer sign-in (phone) from the LAN', customerLogin.status === 200, `status=${customerLogin.status}`);
   const customer = cookieOf(customerLogin);
   await call(customer, 'PATCH', '/api/auth/profile', {
-    firstName: 'مشتری', lastName: 'شبکه', nationalId: '0013546295', cityId: 'tehran',
+    firstName: 'LAN', lastName: 'Smoke', nationalId: '0013546295', cityId: 'tehran',
   });
 
   const settings = await call(admin, 'PUT', '/api/settings/admin', {
@@ -77,17 +77,17 @@ async function main() {
     },
     confirmCritical: true,
   });
-  check('تنظیم درگاه و کیف پول از دستگاه مدیر', settings.status === 200, `updated=${settings.json?.data?.updated?.length}`);
+  check('admin device sets the gateway and wallet settings', settings.status === 200, `updated=${settings.json?.data?.updated?.length}`);
 
-  check('مشتری از گوشی به مرکز پایش دسترسی ندارد',
+  check('customer on the phone cannot reach the monitoring centre',
     (await call(customer, 'GET', '/api/monitoring/health')).status === 403);
-  check('مشتری از گوشی به کیف پول مدیریتی دسترسی ندارد',
+  check('customer on the phone cannot reach the admin wallet summary',
     (await call(customer, 'GET', '/api/wallet/admin/summary')).status === 403);
-  check('درخواست بدون احراز هویت از شبکه رد می‌شود',
+  check('unauthenticated request from the network is rejected',
     (await fetch(`${BASE}/api/wallet/my`)).status === 401);
 
   const topup = await call(customer, 'POST', '/api/wallet/my/topup', { amount: 300000 });
-  check('شروع شارژ کیف پول از گوشی', topup.status === 200, `paymentId=${topup.json?.data?.paymentId}`);
+  check('wallet top-up starts from the phone', topup.status === 200, `paymentId=${topup.json?.data?.paymentId}`);
   const paymentUrl = topup.json?.data?.paymentUrl ?? '';
   const token = new URL(paymentUrl, BASE).searchParams.get('token');
   const paymentId = new URL(paymentUrl, BASE).pathname.split('/').pop();
@@ -97,12 +97,12 @@ async function main() {
     body: new URLSearchParams({ token, decision: 'paid' }).toString(),
     redirect: 'manual',
   });
-  check('تأیید پرداخت در شبیه‌ساز درگاه از گوشی', finished.status === 303, `location=${finished.headers.get('location')}`);
+  check('payment is verified in the sandbox gateway from the phone', finished.status === 303, `location=${finished.headers.get('location')}`);
   const wallet = await call(customer, 'GET', '/api/wallet/my');
-  check('موجودی کیف پول پس از شارژ', wallet.json?.data?.balance === 300000, `balance=${wallet.json?.data?.balance}`);
+  check('wallet balance after top-up', wallet.json?.data?.balance === 300000, `balance=${wallet.json?.data?.balance}`);
 
   const service = await call(admin, 'POST', '/api/catalog/services', {
-    title: 'خدمت آزمون شبکه محلی',
+    title: 'LAN smoke test service',
     slug: `lan-smoke-${Date.now()}`,
     baseFee: 120000,
     paymentMethods: ['wallet'],
@@ -111,25 +111,25 @@ async function main() {
   const created = await call(customer, 'POST', '/api/requests', {
     serviceId: service.json?.data?.id, formData: {}, paymentMethod: 'wallet',
   });
-  check('ثبت درخواست و پرداخت از کیف پول روی گوشی', created.status === 201,
+  check('request is created and paid from the phone', created.status === 201,
     `status=${created.status} payment=${created.json?.data?.paymentStatus}`);
   const afterPay = await call(customer, 'GET', '/api/wallet/my');
-  check('کسر هزینه خدمت از کیف پول گوشی', afterPay.json?.data?.balance === 180000, `balance=${afterPay.json?.data?.balance}`);
+  check('service fee is deducted from the phone wallet', afterPay.json?.data?.balance === 180000, `balance=${afterPay.json?.data?.balance}`);
 
   const requests = await call(admin, 'GET', '/api/requests?pageSize=5');
-  check('مدیر درخواست گوشی را از دستگاه دوم می‌بیند',
+  check('admin sees the phone request from the second device',
     requests.status === 200 && (requests.json?.meta?.total ?? 0) >= 1, `total=${requests.json?.meta?.total}`);
   const health = await call(admin, 'GET', '/api/monitoring/health');
-  check('سلامت سامانه از دستگاه مدیر', health.status === 200, `status=${health.json?.data?.status}`);
+  check('system health from the admin device', health.status === 200, `status=${health.json?.data?.status}`);
   const overview = await call(admin, 'GET', '/api/monitoring/overview');
-  check('نشست‌های آنلاین در پایش', (overview.json?.data?.sessions?.active ?? 0) >= 2, `active=${overview.json?.data?.sessions?.active}`);
+  check('online sessions show up in monitoring', (overview.json?.data?.sessions?.active ?? 0) >= 2, `active=${overview.json?.data?.sessions?.active}`);
   const lan = await call(admin, 'GET', '/api/system/lan');
-  check('اطلاعات شبکه محلی بدون افشای رمز',
+  check('LAN info is served without leaking secrets',
     lan.status === 200 && !/password|token|secret/i.test(JSON.stringify(lan.json)), `host=${lan.json?.data?.host}`);
 
   // A removed payment method must be rejected from any device.
   const cash = await call(customer, 'POST', '/api/requests', { serviceId: service.json?.data?.id, formData: {}, paymentMethod: 'cash' });
-  check('روش پرداخت حذف‌شده (نقدی) از گوشی رد می‌شود', cash.status === 400, `status=${cash.status}`);
+  check('removed (cash) payment method is rejected from the phone', cash.status === 400, `status=${cash.status}`);
 
   finish();
 }

@@ -75,7 +75,7 @@ function makeFixture({ dirty = false, behind = true, fresh = false } = {}) {
 const stubs = (calls, { backup = true, healthy = true } = {}) => ({
   backup: async () => {
     calls.push('backup');
-    if (!backup) return { ok: false, message: 'پشتیبان‌گیری ناموفق' };
+    if (!backup) return { ok: false, message: 'Backup failed' };
     const file = path.join(os.tmpdir(), `pishkan-test-backup-${Date.now()}.sqlite`);
     fs.writeFileSync(file, 'x');
     return { ok: true, file };
@@ -180,7 +180,7 @@ const stubs = (calls, { backup = true, healthy = true } = {}) => ({
     assert.equal(check.reason, 'current');
     const result = await runUpdate({ root: fx.install, deps: stubs([]) });
     assert.equal(result.ok, false);
-    assert.match(result.message, /چیزی برای به‌روزرسانی نیست|current/);
+    assert.match(result.message, /Nothing to update|چیزی برای به‌روزرسانی نیست|current/);
     ok('an install already at the tip says so instead of "succeeding"');
   } catch (error) { fail('an install already at the tip says so instead of "succeeding"', error); } finally {
     fs.rmSync(fx.base, { recursive: true, force: true });

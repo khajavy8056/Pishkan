@@ -1,5 +1,6 @@
 /** Discover only Pishkan's directly launched API processes; never kill generic node.exe. */
 import fs from 'node:fs';
+import { bi } from './i18n.mjs';
 import path from 'node:path';
 import net from 'node:net';
 import { spawnSync } from 'node:child_process';
@@ -22,14 +23,14 @@ function rootForEntry(entry) {
 function windowsProcesses() {
   const script = "[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false); $ErrorActionPreference='Stop'; @(Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Select-Object ProcessId,CommandLine) | ConvertTo-Json -Compress";
   const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', timeout: 30_000, windowsHide: true });
-  if (result.error || result.status !== 0) throw new Error('شناسایی امن فرایندهای ویندوز ممکن نشد؛ نصب متوقف شد.');
+  if (result.error || result.status !== 0) throw new Error(bi('شناسایی امن فرایندهای ویندوز ممکن نشد؛ نصب متوقف شد.', 'Could not safely identify Windows processes; install stopped.'));
   let rows;
-  try { rows = JSON.parse(result.stdout || '[]'); } catch { throw new Error('پاسخ فهرست فرایندهای ویندوز معتبر نیست؛ نصب متوقف شد.'); }
+  try { rows = JSON.parse(result.stdout || '[]'); } catch { throw new Error(bi('پاسخ فهرست فرایندهای ویندوز معتبر نیست؛ نصب متوقف شد.', 'The Windows process list response is invalid; install stopped.')); }
   return (Array.isArray(rows) ? rows : [rows]).map((row) => ({ pid: Number(row.ProcessId), command: row.CommandLine }));
 }
 
 function linuxProcesses() {
-  if (!fs.existsSync('/proc/self/cmdline')) throw new Error('شناسایی امن فرایندها در این سیستم پشتیبانی نمی‌شود.');
+  if (!fs.existsSync('/proc/self/cmdline')) throw new Error(bi('شناسایی امن فرایندها در این سیستم پشتیبانی نمی‌شود.', 'Safe process identification is not supported on this system.'));
   return fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name)).flatMap((pid) => {
     try {
       const argv = fs.readFileSync(`/proc/${pid}/cmdline`).toString().split('\0').filter(Boolean);
@@ -38,7 +39,7 @@ function linuxProcesses() {
       return [{ pid: Number(pid), argv, cwd }];
     } catch (error) {
       if (['ENOENT', 'ESRCH'].includes(error?.code)) return [];
-      throw new Error('دسترسی کافی برای بررسی فرایندهای موجود نیست؛ نصب متوقف شد.');
+      throw new Error(bi('دسترسی کافی برای بررسی فرایندهای موجود نیست؛ نصب متوقف شد.', 'Not enough access to inspect the current processes; install stopped.'));
     }
   });
 }
@@ -49,7 +50,7 @@ export function listPishkanServers() {
   for (const row of rows) {
     if (row.pid === process.pid || !Number.isInteger(row.pid) || row.pid <= 0) continue;
     if (process.platform === 'win32' && typeof row.command !== 'string') {
-      throw new Error('خط فرمان برخی فرایندهای Node قابل خواندن نیست؛ برای جلوگیری از توقف اشتباه، نصب متوقف شد.');
+      throw new Error(bi('خط فرمان برخی فرایندهای Node قابل خواندن نیست؛ برای جلوگیری از توقف اشتباه، نصب متوقف شد.', 'The command line of some Node processes is unreadable; install stopped to avoid killing the wrong process.'));
     }
     // Windows Node quotes an absolute script path when it contains spaces.
     const tokens = row.argv ?? [...row.command.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
@@ -57,7 +58,7 @@ export function listPishkanServers() {
     if (!candidate) continue;
     const entry = path.isAbsolute(candidate) ? candidate : row.cwd ? path.resolve(row.cwd, candidate) : null;
     const root = entry && rootForEntry(entry);
-    if (!root) throw new Error(`فرایند احتمالی Pishkan با شناسه ${row.pid} پیدا شد اما مسیر و مالکیت آن قابل تأیید نیست؛ نصب متوقف شد.`);
+    if (!root) throw new Error(bi(`فرایند احتمالی Pishkan با شناسه ${row.pid} پیدا شد اما مسیر و مالکیت آن قابل تأیید نیست؛ نصب متوقف شد.`, `A possible Pishkan process with pid ${row.pid} was found but its path/ownership cannot be verified; install stopped.`));
     found.push({ pid: row.pid, root });
   }
   return found;
@@ -129,7 +130,7 @@ export async function stopPishkanServers({ onStop = () => {}, root = null } = {}
   for (const server of servers) {
     if (!isAlive(server.pid)) continue;
     const current = listPishkanServers().find((s) => s.pid === server.pid && s.root === server.root);
-    if (!current) throw new Error(`هویت فرایند ${server.pid} تغییر کرد؛ نصب متوقف شد.`);
+    if (!current) throw new Error(bi(`هویت فرایند ${server.pid} تغییر کرد؛ نصب متوقف شد.`, `The identity of process ${server.pid} changed; install stopped.`));
     const config = readEnvFile(envFilePath(server.root));
     const pipes = config.PISHKAN_CONTROL_PIPE ? [config.PISHKAN_CONTROL_PIPE] : [controlPipePath(server.root),
       ...(process.platform === 'win32' ? [legacyWindowsControlPipePath(server.root)] : [])];
@@ -140,12 +141,12 @@ export async function stopPishkanServers({ onStop = () => {}, root = null } = {}
         : linuxPipeOwnedBy(server.pid, pipe) && await linuxShutdown(pipe);
       if (sent) break;
     }
-    if (!sent) throw new Error(`خاموشی امن Pishkan قبلی (PID ${server.pid}، مسیر ${server.root}) ممکن نشد. آن را از مدیر همان نصب متوقف و دوباره تلاش کنید؛ هیچ فرایند ناشناسی متوقف نشد.`);
+    if (!sent) throw new Error(bi(`خاموشی امن Pishkan قبلی (PID ${server.pid}، مسیر ${server.root}) ممکن نشد. آن را از مدیر همان نصب متوقف و دوباره تلاش کنید؛ هیچ فرایند ناشناسی متوقف نشد.`, `Could not safely stop the previous Pishkan (PID ${server.pid}, path ${server.root}). Stop it from that install’s manager and retry; no unknown process was stopped.`));
     for (let n = 0; n < 80 && isAlive(server.pid); n += 1) await sleep(250);
-    if (isAlive(server.pid)) throw new Error(`فرایند Pishkan قبلی (PID ${server.pid}) هنوز کاملاً متوقف نشده است؛ نصب برای حفاظت از داده ادامه نمی‌یابد.`);
+    if (isAlive(server.pid)) throw new Error(bi(`فرایند Pishkan قبلی (PID ${server.pid}) هنوز کاملاً متوقف نشده است؛ نصب برای حفاظت از داده ادامه نمی‌یابد.`, `The previous Pishkan process (PID ${server.pid}) has not fully stopped; install will not continue to protect your data.`));
     onStop(server);
   }
   const remaining = listPishkanServers().filter((server) => inScope(server) && isAlive(server.pid));
-  if (remaining.length) throw new Error('یک سرویس دیگر Pishkan هنگام نصب شروع شد؛ آن را متوقف و نصب را دوباره اجرا کنید.');
+  if (remaining.length) throw new Error(bi('یک سرویس دیگر Pishkan هنگام نصب شروع شد؛ آن را متوقف و نصب را دوباره اجرا کنید.', 'Another Pishkan service started during installation; stop it and run the install again.'));
   return servers.length;
 }

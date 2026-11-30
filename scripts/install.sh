@@ -32,7 +32,7 @@ else
   COMMONS_REF="${PISHKAN_COMMIT:-main}"
   for helper in common.sh config.sh net.sh; do
     curl -fsSL "https://raw.githubusercontent.com/khajavy8056/Pishkan/${COMMONS_REF}/scripts/lib/${helper}" -o "${TMP_LIB}/${helper}" \
-      || { echo "دریافت فایل‌های نصب (${helper}) ناموفق بود. اتصال شبکه و مرجع نسخه را بررسی کنید." >&2; exit 1; }
+      || { echo "Failed to download install helper (${helper}). Check network connectivity and the pinned ref." >&2; exit 1; }
   done
   # shellcheck source=lib/common.sh
   . "${TMP_LIB}/common.sh"
@@ -46,11 +46,11 @@ NODE_MAJOR="${NODE_MAJOR:-22}"
 
 on_error() {
   local exit_code=$?
-  journal_step "install" "failed" "خط $1 با کد $exit_code"
-  render_install_report "${LOG_DIR}/install-report.md" "ناموفق" "${PUBLIC_URL:-}" "${VERSION:-}" 2>/dev/null || true
-  err "نصب در خط $1 با کد $exit_code متوقف شد."
-  err "هیچ داده‌ای حذف نشده است. برای بررسی، فایل /var/log/pishkan/install.log را ببینید."
-  err "گزارش مراحل: ${LOG_DIR}/install-report.md"
+  journal_step "install" "failed" "line $1, exit code $exit_code"
+  render_install_report "${LOG_DIR}/install-report.md" "failed" "${PUBLIC_URL:-}" "${VERSION:-}" 2>/dev/null || true
+  err "Install stopped at line $1 with exit code $exit_code."
+  err "No data was deleted. See /var/log/pishkan/install.log for details."
+  err "Step report: ${LOG_DIR}/install-report.md"
   exit "$exit_code"
 }
 trap 'on_error $LINENO' ERR
@@ -67,9 +67,9 @@ mkdir -p "$LOG_DIR"
 # ---------------------------------------------------------------------------
 INSTALL_LOCK="${STATE_DIR}/.install-complete"
 if [ -f "$INSTALL_LOCK" ] && [ "${PISHKAN_FORCE_INSTALL:-0}" != "1" ]; then
-  err "این سرور قبلاً با موفقیت نصب شده است ($(cat "$INSTALL_LOCK" 2>/dev/null))."
-  err "برای به‌روزرسانی: sudo pishkan update — برای اعمال دوباره تنظیمات: sudo pishkan provision"
-  err "اگر واقعاً قصد اجرای دوباره نصب‌کننده را دارید: PISHKAN_FORCE_INSTALL=1 sudo bash scripts/install.sh"
+  err "This server is already installed ($(cat "$INSTALL_LOCK" 2>/dev/null))."
+  err "To update: sudo pishkan update — to re-apply configuration: sudo pishkan provision"
+  err "If you really intend to re-run the installer: PISHKAN_FORCE_INSTALL=1 sudo bash scripts/install.sh"
   exit 0
 fi
 
@@ -78,46 +78,46 @@ if [ -f "${LOG_DIR}/install-journal.jsonl" ]; then
   mv "${LOG_DIR}/install-journal.jsonl" "${LOG_DIR}/install-journal.prev.jsonl" 2>/dev/null || true
 fi
 : >"${LOG_DIR}/install-journal.jsonl"
-journal_step "install" "started" "نصب‌کننده v2"
+journal_step "install" "started" "installer v2"
 
 exec > >(tee -a "${LOG_DIR}/install.log") 2>&1
 
 # ---------------------------------------------------------------------------
 # 0. Pre-flight checks — abort with an actionable message, never half-install
 # ---------------------------------------------------------------------------
-heading "پیش‌بررسی سرور"
+heading "Server preflight"
 
-[ -f /etc/os-release ] || die "این سیستم‌عامل پشتیبانی نمی‌شود. Ubuntu Server 22.04 یا 24.04 LTS لازم است."
+[ -f /etc/os-release ] || die "Unsupported operating system. Ubuntu Server 22.04 or 24.04 LTS is required."
 # shellcheck disable=SC1091
 . /etc/os-release
 if [ "${ID:-}" != "ubuntu" ]; then
-  die "این نسخه نصب‌کننده فقط برای Ubuntu Server نوشته شده است (سیستم فعلی: ${PRETTY_NAME:-نامشخص})."
+  die "This installer supports Ubuntu Server only (current system: ${PRETTY_NAME:-unknown})."
 fi
 case "${VERSION_ID:-}" in
-  22.04|24.04) ok "سیستم‌عامل: ${PRETTY_NAME}" ;;
-  *) die "نسخه Ubuntu باید 22.04 یا 24.04 LTS باشد (نسخه فعلی: ${VERSION_ID:-نامشخص})." ;;
+  22.04|24.04) ok "Operating system: ${PRETTY_NAME}" ;;
+  *) die "Ubuntu version must be 22.04 or 24.04 LTS (current: ${VERSION_ID:-unknown})." ;;
 esac
 
 ARCH="$(uname -m)"
 case "$ARCH" in
-  x86_64|aarch64) ok "معماری: $ARCH" ;;
-  *) die "معماری $ARCH پشتیبانی نمی‌شود. سرور x86_64 یا aarch64 لازم است." ;;
+  x86_64|aarch64) ok "Architecture: $ARCH" ;;
+  *) die "Architecture $ARCH is not supported. An x86_64 or aarch64 server is required." ;;
 esac
 
 RAM_MB="$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)"
-[ "$RAM_MB" -ge 900 ] || die "حافظه سرور کافی نیست (${RAM_MB}MB). حداقل 1GB RAM لازم است."
-ok "حافظه: ${RAM_MB}MB"
+[ "$RAM_MB" -ge 900 ] || die "Not enough server memory (${RAM_MB}MB). At least 1GB RAM is required."
+ok "Memory: ${RAM_MB}MB"
 
 AVAILABLE_KB="$(df -Pk /var 2>/dev/null | awk 'NR==2 {print $4}')"
-[ -n "$AVAILABLE_KB" ] || die "خواندن فضای دیسک ممکن نشد."
+[ -n "$AVAILABLE_KB" ] || die "Could not read disk free space."
 if [ "$AVAILABLE_KB" -lt 4000000 ]; then
-  die "فضای دیسک کافی نیست ($((AVAILABLE_KB / 1024))MB آزاد). حداقل 4GB لازم است."
+  die "Not enough disk space ($((AVAILABLE_KB / 1024))MB free). At least 4GB is required."
 fi
-ok "فضای دیسک: $((AVAILABLE_KB / 1024))MB آزاد"
+ok "Disk free: $((AVAILABLE_KB / 1024))MB"
 journal_step "preflight" "ok" "RAM=${RAM_MB}MB disk=$((AVAILABLE_KB / 1024))MB arch=${ARCH}"
 
 if [ -f /etc/pishkan/pishkan.env ] && is_installed; then
-  warn "یک نصب قبلی پیدا شد. نصب‌کننده فقط موارد ناقص را تکمیل می‌کند و داده‌ها را تغییر نمی‌دهد."
+  warn "A previous installation was found. The installer only fills in what is missing and does not change your data."
   EXISTING_INSTALL=1
 else
   EXISTING_INSTALL=0
@@ -131,7 +131,7 @@ fi
 # means a typo in the domain aborts on an untouched server instead of halfway
 # through, with nginx already pointed at a hostname that does not exist.
 # ---------------------------------------------------------------------------
-heading "خواندن تنظیمات استقرار"
+heading "Reading deployment configuration"
 
 CONFIG_FILE_SOURCE=""
 if [ -n "${PISHKAN_DEPLOY_CONF:-}" ] && [ -f "${PISHKAN_DEPLOY_CONF}" ]; then
@@ -156,20 +156,20 @@ if [ -z "$CONFIG_FILE_SOURCE" ]; then
     if grep -q '^DOMAIN=' "${CONFIG_DIR}/deploy.conf.tmp"; then
       mv "${CONFIG_DIR}/deploy.conf.tmp" "${CONFIG_DIR}/deploy.conf"
       chmod 0640 "${CONFIG_DIR}/deploy.conf"
-      ok "قالب تنظیمات از مخزن دریافت شد: ${CONFIG_DIR}/deploy.conf"
+      ok "Configuration template fetched from the repository: ${CONFIG_DIR}/deploy.conf"
       CONFIG_FILE_SOURCE="${CONFIG_DIR}/deploy.conf"
     else
       rm -f "${CONFIG_DIR}/deploy.conf.tmp"
-      warn "فایل دریافتی قالب معتبری نبود؛ نصب بدون دامنه ادامه می‌یابد."
+      warn "The downloaded template was invalid; install continues without a domain."
     fi
   fi
 fi
 
 if [ -z "$CONFIG_FILE_SOURCE" ]; then
-  err "فایل تنظیمات استقرار پیدا نشد و دریافت قالب از مخزن هم ناموفق بود."
-  err "  اتصال شبکه را بررسی کنید، یا فایل را دستی بسازید:"
+  err "Deployment configuration file not found and fetching the template from the repository also failed."
+  err "  Check network connectivity, or create the file manually:"
   err "    sudo mkdir -p ${CONFIG_DIR}"
-  err "    sudo nano ${CONFIG_DIR}/deploy.conf   # از deploy/deploy.conf مخزن کپی کنید"
+  err "    sudo nano ${CONFIG_DIR}/deploy.conf   # copy from the repository’s deploy/deploy.conf"
   exit 1
 fi
 
@@ -191,17 +191,17 @@ if [ -n "${DOMAIN:-}" ]; then
 elif needs_domain "$CURRENT_DOMAIN"; then
   if [ -t 0 ]; then
     printf '\n'
-    printf 'دامنه‌ای که این سامانه روی آن اجرا می‌شود را وارد کنید\n'
-    printf '(مثلاً pishkan.example.ir — بدون https:// و بدون مسیر): '
+    printf 'Enter the domain this system will run on\n'
+    printf '(e.g. pishkan.example.ir — without https:// and without a path): '
     read -r REPLY_DOMAIN || REPLY_DOMAIN=""
     if [ -n "$REPLY_DOMAIN" ]; then
       config_set DOMAIN "$REPLY_DOMAIN"
       config_write "$CONFIG_FILE_SOURCE" DOMAIN "$REPLY_DOMAIN"
-      ok "دامنه ذخیره شد: ${REPLY_DOMAIN}"
+      ok "Domain saved: ${REPLY_DOMAIN}"
     fi
   else
-    warn "دامنه تنظیم نشده و ورودی تعاملی در دسترس نیست."
-    warn "  نسخه در حالت IP-only نصب می‌شود؛ بعداً dامنه را در deploy.conf بنویسید و provision بزنید."
+    warn "No domain configured and no interactive input available."
+    warn "  The system will be installed IP-only; write the domain in deploy.conf later and run provision."
   fi
 fi
 
@@ -211,7 +211,7 @@ config_load "$CONFIG_FILE_SOURCE"
 if [ -z "${EMAIL:-}" ] && [ "$(config_get TLS_MODE auto)" = "auto" ] \
    && needs_domain "$(config_get ACME_EMAIL)" ; then
   if [ -t 0 ]; then
-    printf 'ایمیل برای گواهی HTTPS (Let'\''s Encrypt — برای هشدار انقضا): '
+    printf 'Email for the HTTPS certificate (Let’s Encrypt expiry warnings): '
     read -r REPLY_EMAIL || REPLY_EMAIL=""
     if [ -n "$REPLY_EMAIL" ]; then
       config_set ACME_EMAIL "$REPLY_EMAIL"
@@ -223,12 +223,12 @@ fi
 
 config_load "$CONFIG_FILE_SOURCE"
 
-ok "تنظیمات خوانده شد: ${CONFIG_FILE_SOURCE}"
+ok "Configuration read: ${CONFIG_FILE_SOURCE}"
 
 if ! config_validate; then
   config_report
   err ""
-  err "نصب متوقف شد و هیچ تغییری روی سیستم اعمال نشد. ${CONFIG_FILE_SOURCE} را اصلاح کنید."
+  err "Install stopped; nothing on the system was changed. Fix ${CONFIG_FILE_SOURCE}."
   exit 1
 fi
 config_report
@@ -242,22 +242,22 @@ CONFIG_CORS="$(config_cors_origins)"
 CONFIG_BLOG_SUB="$(config_blog_subdomain || true)"
 CONFIG_TIMEZONE="$(config_get TIMEZONE Asia/Tehran)"
 
-ok "دامنه: ${CONFIG_DOMAIN}"
-[ -n "$CONFIG_BLOG_SUB" ] && ok "زیردامنهٔ وبلاگ: ${CONFIG_BLOG_SUB}"
-[ -n "$CONFIG_TLS_HOSTS" ] && ok "نام‌هایی که گواهی پوشش می‌دهد: ${CONFIG_TLS_HOSTS}"
-ok "نشانی عمومی: ${CONFIG_APP_URL}"
+ok "Domain: ${CONFIG_DOMAIN}"
+[ -n "$CONFIG_BLOG_SUB" ] && ok "Blog subdomain: ${CONFIG_BLOG_SUB}"
+[ -n "$CONFIG_TLS_HOSTS" ] && ok "Certificate covers: ${CONFIG_TLS_HOSTS}"
+ok "Public URL: ${CONFIG_APP_URL}"
 ok "HTTPS: ${CONFIG_TLS_MODE}"
 
 # Persist the file for later runs (update, provision, rollback all re-read it).
 if [ "$CONFIG_FILE_SOURCE" != "${CONFIG_DIR}/deploy.conf" ]; then
   install -d -m 0750 "$CONFIG_DIR"
   install -m 0640 "$CONFIG_FILE_SOURCE" "${CONFIG_DIR}/deploy.conf"
-  ok "نسخه‌ای از تنظیمات در ${CONFIG_DIR}/deploy.conf ذخیره شد."
+  ok "A copy of the configuration was saved to ${CONFIG_DIR}/deploy.conf."
 fi
 
 # DNS pre-flight: report, never block. A fresh server whose DNS has not
 # propagated yet must still install; TLS is retried later by `pishkan provision`.
-heading "بررسی DNS"
+heading "DNS check"
 for host in $(config_main_hosts); do
   dns_explain "$host" "$(dns_classify "$host")"
 done
@@ -267,50 +267,50 @@ fi
 
 export DEBIAN_FRONTEND=noninteractive
 
-heading "نصب پیش‌نیازهای سیستم"
+heading "Installing system prerequisites"
 apt-get update -qq
 apt-get install -y -qq \
   curl ca-certificates gnupg lsb-release git rsync build-essential \
   postgresql postgresql-contrib nginx certbot python3-certbot-nginx ufw jq >/dev/null
-ok "بسته‌های پایه نصب شدند."
+ok "Base packages installed."
 journal_step "prerequisites" "ok" "apt packages installed"
 
 node_version_supported() {
   command -v node >/dev/null 2>&1 && node -e 'const [major,minor,patch]=process.versions.node.split(".").map(Number); process.exit(major>22 || (major===22 && (minor>22 || (minor===22 && patch>=2))) ? 0 : 1)' >/dev/null 2>&1
 }
 if ! command -v node >/dev/null 2>&1 || [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -lt "$NODE_MAJOR" ] || ! node_version_supported; then
-  heading "نصب Node.js ${NODE_MAJOR} (حداقل 22.22.2)"
+  heading "Installing Node.js ${NODE_MAJOR} (minimum 22.22.2)"
   curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - >/dev/null
   apt-get install -y -qq nodejs >/dev/null
 fi
 NODE_VERSION="$(node -v)"
-node_version_supported || die "Node.js ${NODE_VERSION} نصب شد اما حداقل نسخهٔ پشتیبانی‌شده v22.22.2 است."
+node_version_supported || die "Node.js ${NODE_VERSION} was installed but the minimum supported version is v22.22.2."
 ok "Node.js ${NODE_VERSION}"
 if ! node --experimental-sqlite -e 'require("node:sqlite")' >/dev/null 2>&1; then
-  warn "ماژول node:sqlite در دسترس نیست؛ در محیط عملیاتی از PostgreSQL استفاده می‌شود."
+  warn "The node:sqlite module is not available; production uses PostgreSQL."
 fi
 
 # ---------------------------------------------------------------------------
 # 1. System user and directories. Data directories are never recreated.
 # ---------------------------------------------------------------------------
-heading "ساخت کاربر و مسیرهای سامانه"
+heading "Creating system user and paths"
 if ! id "$APP_USER" >/dev/null 2>&1; then
   useradd --system --home-dir "$APP_ROOT" --shell /usr/sbin/nologin "$APP_USER"
-  ok "کاربر سیستمی ${APP_USER} ساخته شد."
+  ok "System user ${APP_USER} created."
 else
-  ok "کاربر سیستمی ${APP_USER} از قبل وجود دارد."
+  ok "System user ${APP_USER} already exists."
 fi
 
 install -d -o "$APP_USER" -g "$APP_GROUP" "$APP_ROOT" "$RELEASES_DIR" "$STATE_DIR" "$LOG_DIR"
 install -d -o "$APP_USER" -g "$APP_GROUP" -m 0750 "$UPLOAD_DIR"
 install -d -o root -g "$APP_GROUP" -m 0750 "$BACKUP_DIR" "$CONFIG_DIR"
-ok "مسیرها آماده هستند."
+ok "Paths are ready."
 journal_step "paths" "ok" "user=${APP_USER} dirs ready"
 
 # ---------------------------------------------------------------------------
 # 2. Database. CREATE ... IF NOT EXISTS semantics; existing data is kept.
 # ---------------------------------------------------------------------------
-heading "پایگاه داده PostgreSQL"
+heading "PostgreSQL database"
 systemctl enable --now postgresql >/dev/null 2>&1 || true
 DB_PASSWORD="$(read_env_value DB_PASSWORD)"
 if [ -z "$DB_PASSWORD" ]; then
@@ -320,18 +320,18 @@ fi
 if [ "$(psql_admin "SELECT 1 FROM pg_roles WHERE rolname='${DB_USER}'")" != "1" ]; then
   runuser -u postgres -- psql -v ON_ERROR_STOP=1 -c \
     "CREATE ROLE ${DB_USER} LOGIN PASSWORD '${DB_PASSWORD}';" >/dev/null
-  ok "نقش پایگاه داده ${DB_USER} ساخته شد."
+  ok "Database role ${DB_USER} created."
 else
   runuser -u postgres -- psql -v ON_ERROR_STOP=1 -c \
     "ALTER ROLE ${DB_USER} WITH PASSWORD '${DB_PASSWORD}';" >/dev/null
-  ok "رمز نقش ${DB_USER} همگام شد."
+  ok "Password for role ${DB_USER} synchronized."
 fi
 
 if [ "$(psql_admin "SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'")" != "1" ]; then
   runuser -u postgres -- createdb -O "$DB_USER" "$DB_NAME"
-  ok "پایگاه داده ${DB_NAME} ساخته شد."
+  ok "Database ${DB_NAME} created."
 else
-  ok "پایگاه داده ${DB_NAME} از قبل وجود دارد (داده‌ها حفظ شدند)."
+  ok "Database ${DB_NAME} already exists (data preserved)."
 fi
 runuser -u postgres -- psql -v ON_ERROR_STOP=1 -d "$DB_NAME" -c "GRANT ALL ON SCHEMA public TO ${DB_USER};" >/dev/null
 journal_step "database" "ok" "PostgreSQL db=${DB_NAME} user=${DB_USER} (data preserved)"
@@ -339,30 +339,30 @@ journal_step "database" "ok" "PostgreSQL db=${DB_NAME} user=${DB_USER} (data pre
 # ---------------------------------------------------------------------------
 # 3. Application release
 # ---------------------------------------------------------------------------
-heading "دریافت کد سامانه"
+heading "Fetching the application code"
 RELEASE_ID="$(date -u +%Y%m%d%H%M%S)"
 RELEASE_DIR="${RELEASES_DIR}/${RELEASE_ID}"
 
 RELEASE_COMMIT=""
 if [ "$EXISTING_INSTALL" = "1" ] && [ "${FORCE_REINSTALL:-0}" != "1" ]; then
-  log "نصب موجود است؛ نسخه فعلی حفظ می‌شود. برای استقرار نسخه جدید از «pishkan update --ref SHA» استفاده کنید."
+  log "An installation exists; the current version is kept. To deploy a new version use «pishkan update --ref SHA»."
   RELEASE_DIR="$(current_release)"
   RELEASE_COMMIT="$(cat "${RELEASE_DIR}/.release-commit" 2>/dev/null || true)"
   if ! is_full_commit "$RELEASE_COMMIT"; then RELEASE_COMMIT="$(git -C "$RELEASE_DIR" rev-parse HEAD 2>/dev/null || true)"; fi
 else
   if [ -n "${SOURCE_DIR:-}" ] && [ -d "${SOURCE_DIR}/apps/api" ]; then
     SOURCE_COMMIT="$(git -C "$SOURCE_DIR" rev-parse HEAD 2>/dev/null || true)"
-    is_full_commit "$SOURCE_COMMIT" || die 'SOURCE_DIR باید clone گیت با commit مشخص باشد؛ از کپی بدون تاریخچه برای نصب تولید استفاده نکنید.'
+    is_full_commit "$SOURCE_COMMIT" || die 'SOURCE_DIR must be a git clone at a specific commit; do not use a history-less copy for production installs.'
     if [ -n "$PISHKAN_COMMIT" ] && [ "${SOURCE_COMMIT,,}" != "${PISHKAN_COMMIT,,}" ]; then
-      die 'commit مسیر SOURCE_DIR با PISHKAN_COMMIT مورد تأیید مطابقت ندارد.'
+      die 'The commit of SOURCE_DIR does not match the pinned PISHKAN_COMMIT.'
     fi
     rsync -a --exclude node_modules --exclude .git --exclude .data "${SOURCE_DIR}/" "$RELEASE_DIR/"
     RELEASE_COMMIT="$SOURCE_COMMIT"
-    ok "کد از ${SOURCE_DIR} با commit ${RELEASE_COMMIT} کپی شد."
+    ok "Code copied from ${SOURCE_DIR} at commit ${RELEASE_COMMIT}."
   else
-    is_full_commit "$PISHKAN_COMMIT" || die 'نصب تولیدی به PISHKAN_COMMIT کامل ۴۰ رقمی نیاز دارد؛ دریافت شناور شاخه main مجاز نیست.'
+    is_full_commit "$PISHKAN_COMMIT" || die 'A production install requires a full 40-character PISHKAN_COMMIT; floating main is not allowed.'
     RELEASE_COMMIT="$(clone_verified_commit "$PISHKAN_COMMIT" "$RELEASE_DIR")"
-    ok "کد تأییدشده با commit ${RELEASE_COMMIT} دریافت شد."
+    ok "Pinned code received at commit ${RELEASE_COMMIT}."
   fi
   printf '%s\n' "$RELEASE_COMMIT" >"${RELEASE_DIR}/.release-commit"
 fi
@@ -370,9 +370,9 @@ fi
 # ---------------------------------------------------------------------------
 # 4. Environment file with generated secrets (only created once)
 # ---------------------------------------------------------------------------
-heading "تنظیمات محیطی"
+heading "Environment configuration"
 if [ -f "$ENV_FILE" ]; then
-  ok "فایل تنظیمات موجود است؛ فقط شناسه commit نسخهٔ فعال در صورت نیاز تکمیل می‌شود: ${ENV_FILE}"
+  ok "Configuration file exists; only the active commit id is filled in if needed: ${ENV_FILE}"
   sed -i 's|^BOOTSTRAP_ADMIN_NAME=مدیر سامانه$|BOOTSTRAP_ADMIN_NAME="مدیر سامانه"|' "$ENV_FILE" 2>/dev/null || true
 else
   APP_ENCRYPTION_KEY="$(random_hex 32)"
@@ -421,7 +421,7 @@ PISHKAN_RELEASE_REF=${RELEASE_COMMIT}
 EOF
   chown "root:${APP_GROUP}" "$ENV_FILE"
   chmod 0640 "$ENV_FILE"
-  ok "فایل تنظیمات ساخته شد: ${ENV_FILE}"
+  ok "Configuration file created: ${ENV_FILE}"
 fi
 if is_full_commit "$RELEASE_COMMIT" && [ -n "$ENV_FILE" ] && [ -z "$(read_env_value PISHKAN_RELEASE_REF)" ]; then
   set_env_value PISHKAN_RELEASE_REF "$RELEASE_COMMIT"
@@ -431,24 +431,24 @@ fi
 # 5. Build
 # ---------------------------------------------------------------------------
 if [ "${RELEASE_DIR}" = "$(current_release)" ]; then
-  ok "نسخه فعلی آماده است؛ مرحله ساخت رد شد."
+  ok "Current version is ready; build step skipped."
 else
-  heading "ساخت سامانه (این مرحله ممکن است چند دقیقه طول بکشد)"
+  heading "Building the system (this can take a few minutes)"
   chown -R "$APP_USER:$APP_GROUP" "$RELEASE_DIR"
   run_as_app "$RELEASE_DIR" npm ci --no-audit --no-fund
   run_as_app "$RELEASE_DIR" npm run build --workspace apps/api
   run_as_app "$RELEASE_DIR" npm run build --workspace apps/web
-  ok "بسته تولیدی ساخته شد."
+  ok "Production bundle built."
   journal_step "build" "ok" "api+web production build"
 fi
 
 # ---------------------------------------------------------------------------
 # 6. Migrations + bootstrap admin
 # ---------------------------------------------------------------------------
-heading "اجرای مهاجرت‌های پایگاه داده"
+heading "Running database migrations"
 # Migrations are versioned and additive; they never drop customer data.
 run_cli_script "$RELEASE_DIR" migrate
-ok "مهاجرت‌ها اعمال شدند."
+ok "Migrations applied."
 journal_step "migrations" "ok" "additive migrations applied"
 
 BOOTSTRAP_PASSWORD="$(read_env_value BOOTSTRAP_ADMIN_PASSWORD)"
@@ -467,17 +467,17 @@ if [ "${ADMIN_COUNT:-0}" = "0" ]; then
     set_env_value BOOTSTRAP_ADMIN_PASSWORD "$BOOTSTRAP_PASSWORD"
   fi
   run_cli_script "$RELEASE_DIR" create-admin
-  ok "حساب مدیر کل ساخته شد."
+  ok "Super-admin account created."
   journal_step "admin" "ok" "bootstrap admin created (secret not logged)"
 else
-  ok "حساب مدیر کل از قبل وجود دارد (تغییر نکرد)."
+  ok "Super-admin account already exists (unchanged)."
   journal_step "admin" "skipped" "admin already exists"
 fi
 
 # Seed only fills an empty catalogue; it never overwrites admin edits.
 if [ "${ADMIN_COUNT:-0}" = "0" ] || [ "${SEED_CATALOG:-0}" = "1" ]; then
   run_cli_script "$RELEASE_DIR" seed --catalog-only \
-    || warn "بارگذاری کاتالوگ نمونه انجام نشد؛ می‌توانید بعداً seed را اجرا کنید."
+    || warn "Sample catalogue load did not run; you can seed it later."
 fi
 
 # ---------------------------------------------------------------------------
@@ -489,21 +489,21 @@ if [ "${RELEASE_DIR}" != "$(current_release)" ]; then
     ln -sfn "$PREVIOUS_TARGET" "${APP_ROOT}/previous"
   fi
   ln -sfn "$RELEASE_DIR" "$CURRENT_LINK"
-  ok "نسخه فعال: $RELEASE_DIR"
+  ok "Active version: $RELEASE_DIR"
 fi
 
-heading "سرویس systemd"
+heading "systemd service"
 install -m 0644 "${CURRENT_LINK}/deploy/systemd/pishkan-api.service" "/etc/systemd/system/${SERVICE_NAME}.service"
 systemctl daemon-reload
 systemctl enable "$SERVICE_NAME" >/dev/null 2>&1 || true
 systemctl restart "$SERVICE_NAME"
 
 if wait_for_health 90; then
-  ok "سرویس API پاسخ سالم داد."
+  ok "API service responded healthy."
   journal_step "service" "ok" "systemd ${SERVICE_NAME} healthy"
 else
-  err "سرویس API در زمان مورد انتظار پاسخ نداد."
-  err "برای بررسی: journalctl -u ${SERVICE_NAME} -n 100 --no-pager"
+  err "API service did not respond in time."
+  err "Inspect with: journalctl -u ${SERVICE_NAME} -n 100 --no-pager"
   exit 1
 fi
 
@@ -515,7 +515,7 @@ fi
 # HTTPS. Sharing the routing rules is what stops the blog sub-domain and the
 # main site from drifting apart.
 # ---------------------------------------------------------------------------
-heading "تنظیم Nginx"
+heading "Configuring Nginx"
 
 ACME_ROOT="/var/www/letsencrypt"
 install -d -m 0755 "${ACME_ROOT}/.well-known/acme-challenge"
@@ -549,34 +549,34 @@ ln -sfn "/etc/nginx/sites-available/${APP_NAME}.conf" "/etc/nginx/sites-enabled/
 rm -f /etc/nginx/sites-enabled/default
 
 if ! nginx -t >/dev/null 2>&1; then
-  err "پیکربندی Nginx معتبر نیست. نصب متوقف شد؛ سرویس فعلی دست‌نخورده ماند."
-  err "برای دیدن خطا: nginx -t"
+  err "Nginx configuration is invalid. Install stopped; the current service was left untouched."
+  err "See the error with: nginx -t"
   exit 1
 fi
 systemctl reload nginx
-ok "Nginx پیکربندی و بارگذاری شد (${NGINX_SERVER_NAME})."
+ok "Nginx configured and reloaded (${NGINX_SERVER_NAME})."
 journal_step "nginx" "ok" "vhost ${NGINX_SERVER_NAME}"
 
 if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then
   ufw allow 'Nginx Full' >/dev/null 2>&1 || true
-  ok "پورت‌های HTTP/HTTPS در فایروال باز هستند."
+  ok "HTTP/HTTPS ports are open in the firewall."
 fi
 
 # ---------------------------------------------------------------------------
 # 9. TLS — one certificate covering every hostname
 # ---------------------------------------------------------------------------
-heading "گواهی HTTPS"
+heading "HTTPS certificate"
 
 if [ "$CONFIG_TLS_MODE" = "off" ]; then
-  warn "TLS_MODE=off است؛ سامانه روی HTTP اجرا می‌شود."
-  warn "برای فعال‌سازی بعداً: sudo pishkan provision --tls"
+  warn "TLS_MODE=off; the system runs over HTTP."
+  warn "To enable later: sudo pishkan provision --tls"
 else
   CERT_HOSTS="$(config_tls_hosts)"
   CERT_PRIMARY="$(config_get DOMAIN)"
   CERT_ARGS=()
   for host in $CERT_HOSTS; do CERT_ARGS+=(-d "$host"); done
 
-  log "درخواست گواهی برای: ${CERT_HOSTS}"
+  log "Requesting certificate for: ${CERT_HOSTS}"
   # --cert-name keeps one renewable lineage. Without it, adding an alias later
   # creates a second certificate that shadows the first, and renewals start
   # failing silently.
@@ -584,7 +584,7 @@ else
        "${CERT_ARGS[@]}" \
        --non-interactive --agree-tos --email "$CONFIG_EMAIL" \
        --keep-until-expiring --expand >/dev/null 2>&1; then
-    ok "گواهی Let's Encrypt صادر شد: ${CERT_HOSTS}"
+    ok "Let's Encrypt certificate issued: ${CERT_HOSTS}"
     journal_step "tls" "ok" "Let's Encrypt cert: ${CERT_HOSTS}"
 
     render_site "$(nginx_fragment_listen_tls)" \
@@ -603,17 +603,17 @@ else
 
     if nginx -t >/dev/null 2>&1; then
       systemctl reload nginx
-      ok "HTTPS فعال شد؛ HTTP به HTTPS هدایت می‌شود."
+      ok "HTTPS enabled; HTTP redirects to HTTPS."
     else
-      err "بلوک HTTPS خطا دارد؛ به HTTP برمی‌گردیم تا سایت در دسترس بماند."
+      err "The HTTPS block failed validation; falling back to HTTP so the site stays reachable."
       rm -f "/etc/nginx/sites-enabled/${APP_NAME}-tls.conf"
       render_site "$(nginx_fragment_listen_http)" "" "" "/etc/nginx/sites-available/${APP_NAME}.conf"
       nginx -t >/dev/null 2>&1 && systemctl reload nginx
     fi
   else
-    warn "دریافت گواهی ناموفق بود."
-    warn "  رایج‌ترین علت‌ها: DNS هنوز منتشر نشده، پورت ۸۰ بسته است، یا Cloudflare روی Flexible است."
-    warn "  سایت روی HTTP کار می‌کند. پس از اصلاح DNS:"
+    warn "Certificate issuance failed."
+    warn "  Most common causes: DNS not propagated yet, port 80 closed, or Cloudflare on Flexible."
+    warn "  The site works over HTTP. After fixing DNS:"
     warn "    sudo pishkan provision --tls"
   fi
 fi
@@ -623,14 +623,14 @@ systemctl enable --now certbot.timer >/dev/null 2>&1 || true
 # ---------------------------------------------------------------------------
 # 10. Timer for scheduled backups
 # ---------------------------------------------------------------------------
-heading "تنظیم منطقه زمانی"
+heading "Setting the time zone"
 if [ -n "$CONFIG_TIMEZONE" ] && timedatectl set-timezone "$CONFIG_TIMEZONE" >/dev/null 2>&1; then
-  ok "منطقه زمانی: ${CONFIG_TIMEZONE}"
+  ok "Time zone: ${CONFIG_TIMEZONE}"
 else
-  warn "تنظیم منطقه زمانی ${CONFIG_TIMEZONE} ممکن نشد؛ ساعت سرور UTC می‌ماند."
+  warn "Could not set time zone ${CONFIG_TIMEZONE}; the server clock stays on UTC."
 fi
 
-heading "پشتیبان‌گیری زمان‌بندی‌شده"
+heading "Scheduled backups"
 install -m 0755 "${CURRENT_LINK}/scripts/pishkan" /usr/local/bin/pishkan
 
 # Dedicated terminal management panel + auto-launch on interactive SSH login.
@@ -652,10 +652,10 @@ if [ -f "${CURRENT_LINK}/scripts/mail/pishkan-mail" ]; then
   printf '%s ALL=(root) NOPASSWD: /usr/local/bin/pishkan-mail\n' "$APP_USER" > /etc/sudoers.d/pishkan-mail
   chmod 0440 /etc/sudoers.d/pishkan-mail
   if visudo -cf /etc/sudoers.d/pishkan-mail >/dev/null 2>&1; then
-    ok "ابزار ایمیل سازمانی نصب شد (pishkan-mail)."
+    ok "Organisational mail tool installed (pishkan-mail)."
   else
     rm -f /etc/sudoers.d/pishkan-mail
-    warn "قانون sudoers ایمیل نامعتبر بود؛ حذف شد."
+    warn "The mail sudoers rule was invalid; it was removed."
   fi
 fi
 if [ -f "${CURRENT_LINK}/scripts/pishkan-panel" ]; then
@@ -671,7 +671,7 @@ fi'
       printf '\n%s\n' "$PANEL_HOOK" >>"$pf"
     fi
   done
-  ok "پنل ترمینالی مدیریت نصب شد (با ورود SSH باز می‌شود؛ غیرفعال‌سازی موقت: PISHKAN_NO_PANEL=1)."
+  ok "Terminal management panel installed (opens on SSH login; temporarily disable with PISHKAN_NO_PANEL=1)."
   journal_step "panel" "ok" "pishkan-panel installed + SSH login hook"
 fi
 
@@ -681,7 +681,7 @@ fi
 if [ -f "${CURRENT_LINK}/scripts/lib/update-sudoers.sh" ]; then
   # shellcheck source=/dev/null
   . "${CURRENT_LINK}/scripts/lib/update-sudoers.sh"
-  install_update_sudoers "$APP_USER" /usr/local/bin/pishkan || warn "مجوز به‌روزرسانی از پنل نصب نشد؛ به‌روزرسانی فقط با sudo pishkan update انجام می‌شود."
+  install_update_sudoers "$APP_USER" /usr/local/bin/pishkan || warn "Panel update permission was not installed; updates run only via sudo pishkan update."
 fi
 cat >/etc/systemd/system/pishkan-backup.service <<EOF
 [Unit]
@@ -707,11 +707,11 @@ EOF
 systemctl daemon-reload
 if [ "$(config_get BACKUP_ENABLED true)" = "true" ]; then
   systemctl enable --now pishkan-backup.timer >/dev/null 2>&1 || true
-  ok "پشتیبان‌گیری روزانه ساعت ۰۲:۳۰ (${CONFIG_TIMEZONE}) فعال شد."
+  ok "Daily backup at 02:30 (${CONFIG_TIMEZONE}) enabled."
   journal_step "backup-timer" "ok" "daily 02:30 ${CONFIG_TIMEZONE}"
 else
-  warn "BACKUP_ENABLED=false است؛ پشتیبان‌گیری خودکار نصب نشد."
-  warn "  فعال‌سازی: sudo systemctl enable --now pishkan-backup.timer"
+  warn "BACKUP_ENABLED=false; automatic backups were not installed."
+  warn "  Enable with: sudo systemctl enable --now pishkan-backup.timer"
 fi
 
 # ---------------------------------------------------------------------------
@@ -723,14 +723,14 @@ fi
 # install either confirms itself or names the broken hop, instead of handing
 # over a server that only looks finished.
 # ---------------------------------------------------------------------------
-heading "بررسی نهایی"
+heading "Final verification"
 
 VERIFY_PROBLEMS=0
 if [ -n "$CONFIG_DOMAIN" ]; then
-  verify_url "${CONFIG_APP_URL}/" 'id="root"' 'صفحهٔ اصلی از طریق دامنه بارگذاری می‌شود' \
+  verify_url "${CONFIG_APP_URL}/" 'id="root"' 'Homepage loads via the domain' \
     || VERIFY_PROBLEMS=$((VERIFY_PROBLEMS + 1))
 
-  verify_api_health "${CONFIG_APP_URL}/api/health" 'API از طریق دامنه سالم است' \
+  verify_api_health "${CONFIG_APP_URL}/api/health" 'API is healthy via the domain' \
     || VERIFY_PROBLEMS=$((VERIFY_PROBLEMS + 1))
 
   verify_acme_reachable "$CONFIG_DOMAIN" || VERIFY_PROBLEMS=$((VERIFY_PROBLEMS + 1))
@@ -738,25 +738,25 @@ if [ -n "$CONFIG_DOMAIN" ]; then
   if [ "$CONFIG_TLS_MODE" != "off" ] && [ -f "/etc/letsencrypt/live/${CONFIG_DOMAIN}/fullchain.pem" ]; then
     verify_certificate "$CONFIG_DOMAIN" || VERIFY_PROBLEMS=$((VERIFY_PROBLEMS + 1))
   else
-    warn "گواهی TLS نصب نشده؛ بررسی HTTPS انجام نشد. بعد از اصلاح DNS: sudo pishkan provision --tls"
+    warn "No TLS certificate; HTTPS check skipped. After fixing DNS: sudo pishkan provision --tls"
   fi
 else
   SERVER_IP="$(server_public_ip)"
   if [ -n "$SERVER_IP" ]; then
-    verify_url "http://${SERVER_IP}/" 'id="root"' 'صفحهٔ اصلی روی IP بارگذاری می‌شود' \
+    verify_url "http://${SERVER_IP}/" 'id="root"' 'Homepage loads via the IP' \
       || VERIFY_PROBLEMS=$((VERIFY_PROBLEMS + 1))
-    verify_api_health "http://${SERVER_IP}/api/health" 'API روی IP سالم است' \
+    verify_api_health "http://${SERVER_IP}/api/health" 'API is healthy via the IP' \
       || VERIFY_PROBLEMS=$((VERIFY_PROBLEMS + 1))
   fi
-  warn "دامنه تنظیم نشده؛ سامانه روی IP نصب شد. برای HTTPS: دامنه را در ${CONFIG_DIR}/deploy.conf بنویسید و sudo pishkan provision --tls بزنید."
+  warn "No domain configured; the system was installed IP-only. For HTTPS: write the domain in ${CONFIG_DIR}/deploy.conf and run sudo pishkan provision --tls."
 fi
 
 if [ "$VERIFY_PROBLEMS" -gt 0 ]; then
-  warn "${VERIFY_PROBLEMS} مورد در بررسی نهایی ناموفق بود."
-  warn "  رایج‌ترین علت‌ها: DNS هنوز منتشر نشده (تا چند ساعت)، پورت ۸۰ بسته، یا Cloudflare روی Flexible."
-  warn "  بعد از اصلاح: sudo pishkan doctor"
+  warn "${VERIFY_PROBLEMS} problem(s) in the final verification."
+  warn "  Most common causes: DNS not propagated yet (up to a few hours), port 80 closed, or Cloudflare on Flexible."
+  warn "  After fixing: sudo pishkan doctor"
 else
-  ok "همهٔ بررسی‌های نهایی موفق بودند."
+  ok "All final checks passed."
   journal_step "verification" "ok" "all final checks passed"
 fi
 
@@ -767,33 +767,33 @@ PUBLIC_URL="$(read_env_value APP_URL)"
 [ -n "$PUBLIC_URL" ] || PUBLIC_URL="http://$(hostname -I | awk '{print $1}')"
 VERSION="$(read_env_value APP_VERSION)"
 
-heading "نصب با موفقیت پایان یافت"
+heading "Installation completed successfully"
 cat <<EOF
 
-  نسخه:            ${VERSION}
-  نشانی سامانه:    ${PUBLIC_URL}
-  ورود مشترک:      ${PUBLIC_URL}/login
-  ورود به پنل نقش: ${PUBLIC_URL}/panel
-  سرویس:           systemctl status ${SERVICE_NAME}
-  تنظیمات محرمانه:  ${ENV_FILE}
-  تنظیمات دامنه:    ${CONFIG_DIR}/deploy.conf
+  Version:          ${VERSION}
+  System URL:       ${PUBLIC_URL}
+  Customer sign-in: ${PUBLIC_URL}/login
+  Staff sign-in:    ${PUBLIC_URL}/panel
+  Service:          systemctl status ${SERVICE_NAME}
+  Secrets:          ${ENV_FILE}
+  Domain config:    ${CONFIG_DIR}/deploy.conf
 
-  تغییر دامنه، زیردامنه یا HTTPS:
-    ۱) فایل ${CONFIG_DIR}/deploy.conf را ویرایش کنید
-    ۲) sudo pishkan provision
-    (نصب دوباره لازم نیست و داده‌ها دست نمی‌خورند)
+  Change domain, subdomain or HTTPS:
+    1) Edit ${CONFIG_DIR}/deploy.conf
+    2) sudo pishkan provision
+    (No reinstall needed; your data is untouched)
 
-  دستورهای مدیریت سامانه:
-    pishkan status             وضعیت سرویس و سلامت
-    pishkan doctor             بررسی کامل: دامنه، DNS، گواهی، پایگاه داده
-    pishkan logs -f            مشاهده زنده لاگ‌ها
-    pishkan update             به‌روزرسانی امن با امکان بازگشت
-    pishkan update --dry-run   نمایش تغییرات بدون اجرا
-    pishkan provision          اعمال دوبارهٔ deploy.conf
-    pishkan rollback           بازگشت به نسخه قبلی
-    pishkan backup             پشتیبان‌گیری دستی
-    pishkan restore FILE       بازیابی نسخه پشتیبان
-    pishkan health             بررسی سلامت API
+  Management commands:
+    pishkan status             service status and health
+    pishkan doctor             full check: domain, DNS, certificate, database
+    pishkan logs -f            live logs
+    pishkan update             safe update with rollback
+    pishkan update --dry-run   show changes without applying
+    pishkan provision          re-apply deploy.conf
+    pishkan rollback           roll back to the previous version
+    pishkan backup             manual backup
+    pishkan restore FILE       restore a backup
+    pishkan health             API health check
 
 EOF
 
@@ -801,10 +801,10 @@ if [ -n "$GENERATED_PASSWORD" ]; then
   # SECURITY (installer v2): the initial admin password must NEVER reach
   # install.log or the downloadable report. It goes only to the controlling
   # terminal, or to a root-only 0600 file when there is no tty.
-  print_secret_once "رمز عبور اولیه مدیر کل (نام کاربری: admin)" "$GENERATED_PASSWORD" "${CONFIG_DIR}/initial-admin-secret.txt"
+  print_secret_once "Initial super-admin password (username: admin)" "$GENERATED_PASSWORD" "${CONFIG_DIR}/initial-admin-secret.txt"
   unset GENERATED_PASSWORD BOOTSTRAP_PASSWORD
-  log "این رمز را همین حالا در جای امن ذخیره کنید و پس از اولین ورود آن را تغییر دهید."
-  log "بازیابی بعدی: «تنظیمات → امنیت» یا دستور pishkan reset-admin"
+  log "Save this password somewhere safe now, and change it after your first sign-in."
+  log "Future recovery: «Settings → Security» or the command pishkan reset-admin"
 fi
 
 # ---------------------------------------------------------------------------
@@ -815,7 +815,7 @@ fi
 # essential API paths, API version, auth configuration and live health. No
 # secrets are included — the app authenticates per-user at runtime.
 # ---------------------------------------------------------------------------
-heading "بسته اطلاعات اتصال اندروید"
+heading "Android connection package"
 ANDROID_PKG="${CONFIG_DIR}/android-connection.json"
 API_BASE="${PUBLIC_URL}/api"
 # Embed the live health response as valid JSON; fall back to an empty object
@@ -850,27 +850,27 @@ cat >"$ANDROID_PKG" <<EOF
     "sessionCookie": "pishkan_session",
     "cookieSecure": ${COOKIE_SECURE:-true},
     "otpAudience": "customer",
-    "note": "هیچ رمز یا کلیدی در این بسته نیست؛ احراز هویت در زمان اجرا انجام می‌شود."
+    "note": "This package contains no passwords or keys; authentication happens at runtime."
   },
   "healthAtInstall": ${HEALTH_JSON}
 }
 EOF
 chmod 0644 "$ANDROID_PKG"
 journal_step "android-package" "ok" "${ANDROID_PKG}"
-ok "بسته اتصال اندروید ساخته شد: ${ANDROID_PKG} (بدون هیچ محرمانه‌ای)"
+ok "Android connection package created: ${ANDROID_PKG} (no secrets)"
 
 # ---------------------------------------------------------------------------
 # Final report + post-success lock (installer v2)
 # ---------------------------------------------------------------------------
-journal_step "install" "success" "نصب کامل شد"
-render_install_report "${LOG_DIR}/install-report.md" "موفق" "$PUBLIC_URL" "$VERSION"
-ok "گزارش نصب (بدون محرمانه): ${LOG_DIR}/install-report.md"
+journal_step "install" "success" "installation completed"
+render_install_report "${LOG_DIR}/install-report.md" "success" "$PUBLIC_URL" "$VERSION"
+ok "Install report (no secrets): ${LOG_DIR}/install-report.md"
 
 mkdir -p "$STATE_DIR"
 printf '%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ) version=${VERSION}" >"$INSTALL_LOCK"
 chmod 0644 "$INSTALL_LOCK"
-log "نصب‌کننده قفل شد؛ اجرای دوباره آن بدون PISHKAN_FORCE_INSTALL=1 ممکن نیست."
-log "به‌روزرسانی‌های بعدی با sudo pishkan update انجام می‌شود."
+log "The installer is now locked; re-running it requires PISHKAN_FORCE_INSTALL=1."
+log "Future updates run via sudo pishkan update."
 
-warn "اگر دامنه یا Cloudflare را خارج از این نصب تنظیم می‌کنید، راهنمای docs/DOMAIN-CLOUDFLARE.md را بخوانید."
-warn "ارسال پیامک تا زمانی که اعتبارنامه ملی پیامک را در تنظیمات وارد نکنید غیرفعال است."
+warn "If you configure the domain or Cloudflare outside this install, see docs/DOMAIN-CLOUDFLARE.md."
+warn "SMS sending stays disabled until you enter MeliPayamak credentials in the settings."

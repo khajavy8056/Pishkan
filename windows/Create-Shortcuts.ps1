@@ -36,7 +36,7 @@ if ($Remove) {
     }
   }
   if ((Test-Path $StartMenuRoot) -and -not (Get-ChildItem $StartMenuRoot)) { Remove-Item -Force $StartMenuRoot }
-  Write-Host 'میان‌برهای Pishkan حذف شدند.' -ForegroundColor Yellow
+  Write-Host 'Pishkan shortcuts were removed.' -ForegroundColor Yellow
   return
 }
 
@@ -60,5 +60,5 @@ foreach ($item in $items) {
   }
 }
 
-Write-Host "میان‌برها ساخته شدند:`n  $StartMenuRoot" -ForegroundColor Green
-if (-not $NoDesktop) { Write-Host '  Desktop: مدیریت Pishkan و اجرای Pishkan' -ForegroundColor Green }
+Write-Host "Shortcuts created:`n  $StartMenuRoot" -ForegroundColor Green
+if (-not $NoDesktop) { Write-Host "  Desktop: Pishkan Manager and Start Pishkan" -ForegroundColor Green }

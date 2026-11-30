@@ -21,7 +21,7 @@
  *    know a repository URL — and a wrong one, typed under pressure, installs the
  *    wrong code.
  *  * **Never skip the backup.** Not a flag, not a setting. The backup is taken with
- *    the same manager command the "پشتیبان‌گیری" button uses — one implementation,
+ *    the same manager command the Backup button uses — one implementation,
  *    not a copy that can drift — and if it fails, nothing else runs.
  *  * **Never claim success on faith.** After the code moves, the local health
  *    endpoint is polled; on failure the tree goes back to the exact commit it
@@ -38,6 +38,7 @@
  * that test; only the heavy, machine-specific steps are stubbed.
  */
 import fs from 'node:fs';
+import { bi } from './i18n.mjs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -89,40 +90,40 @@ export async function checkForUpdate({ root, deps = {} } = {}) {
   if (source.origin === 'none') {
     return {
       ok: false, available: false, reason: 'no-source',
-      message: 'این نصب از نسخهٔ git ساخته نشده و نشانی مخزن هم در .data/update-source.json ثبت نیست؛ '
-        + 'پس به‌روزرسانی خودکار ندارد. برای این حالت، نصب دوباره با فایل نصب همان کاری است که باید کرد.',
+      message: bi('این نصب از نسخهٔ git ساخته نشده و نشانی مخزن هم در .data/update-source.json ثبت نیست؛ ', 'This install was not built from a git checkout and no repository URL is recorded in .data/update-source.json; ')
+        + bi('پس به‌روزرسانی خودکار ندارد. برای این حالت، نصب دوباره با فایل نصب همان کاری است که باید کرد.', 'so there is no automatic update. In that case, reinstalling with the installer is the right move.'),
     };
   }
 
   try {
     head = (await (deps.git ?? exec)('git', ['-C', root, 'rev-parse', 'HEAD'])).stdout.trim();
   } catch {
-    problems.push('خواندن commit فعلی از نصب ممکن نشد.');
+    problems.push(bi('خواندن commit فعلی از نصب ممکن نشد.', 'Could not read the current commit of the installation.'));
   }
   try {
     dirty = (await (deps.git ?? exec)('git', ['-C', root, 'status', '--porcelain'])).stdout
       .split('\n').map((line) => line.trim()).filter(Boolean);
   } catch {
-    problems.push('وضعیت فایل‌های نصب قابل بررسی نیست.');
+    problems.push(bi('وضعیت فایل‌های نصب قابل بررسی نیست.', 'The state of the installed files cannot be checked.'));
   }
   try {
     const { stdout } = await (deps.lsRemote ?? exec)('git', ['-C', root, 'ls-remote', '--heads', source.repo, `refs/heads/${source.branch}`]);
     remoteCommit = stdout.trim().split(/\s+/)[0] ?? '';
   } catch (error) {
-    problems.push(`دسترسی به مخزن ناموفق بود (${String(error?.message ?? error).slice(0, 120)}).`);
+    problems.push(bi(`دسترسی به مخزن ناموفق بود (${String(error?.message ?? error).slice(0, 120)}).`, `Could not reach the repository (${String(error?.message ?? error).slice(0, 120)}).`));
   }
 
   if (dirty.length > 0) {
-    problems.push(`تغییر محلی در نصب هست (${dirty.length} فایل؛ نمونه: ${dirty[0]}). پیش از به‌روزرسانی آن‌ها را کامیت یا بردارید.`);
+    problems.push(bi(`تغییر محلی در نصب هست (${dirty.length} فایل؛ نمونه: ${dirty[0]}). پیش از به‌روزرسانی آن‌ها را کامیت یا بردارید.`, `There are local changes in the install (${dirty.length} file(s); e.g. ${dirty[0]}). Commit or stash them before updating.`));
   }
-  if (!isFullCommit(remoteCommit)) problems.push('commit شاخهٔ مقصد خوانده نشد.');
+  if (!isFullCommit(remoteCommit)) problems.push(bi('commit شاخهٔ مقصد خوانده نشد.', 'Could not read the target branch commit.'));
 
   const currentSizeKb = Math.round(dirSizeBytes(root) / 1024);
   const freeKb = freeSpaceKb(root);
   // An npm ci unpacks a second node_modules before the old one is replaced, so
   // the honest reservation is roughly twice the tree, not the size of the diff.
   if (freeKb > 0 && freeKb < currentSizeKb * 2) {
-    problems.push(`فضای آزاد کم است (${Math.round(freeKb / 1024)} مگابایت برای ${Math.round(currentSizeKb / 1024)} مگابایت داده).`);
+    problems.push(bi(`فضای آزاد کم است (${Math.round(freeKb / 1024)} مگابایت برای ${Math.round(currentSizeKb / 1024)} مگابایت داده).`, `Low disk space (${Math.round(freeKb / 1024)} MB free for ${Math.round(currentSizeKb / 1024)} MB of data).`));
   }
 
   return {
@@ -146,14 +147,14 @@ export async function runUpdate({ root, dryRun = false, deps = {} } = {}) {
   const startedAt = new Date().toISOString();
   const check = await checkForUpdate({ root, deps });
   if (!check.ok || !check.available) {
-    return { ok: false, stage: 'check', check, message: check.problems?.[0] ?? 'چیزی برای به‌روزرسانی نیست.' };
+    return { ok: false, stage: 'check', check, message: check.problems?.[0] ?? bi('چیزی برای به‌روزرسانی نیست.', 'Nothing to update.') };
   }
   const from = check.current.commit;
   const to = check.target.commit;
   if (dryRun) {
     return {
       ok: true, dryRun: true, from, to,
-      message: `آزمایش: از ${from.slice(0, 8)} به ${to.slice(0, 8)} (شاخهٔ ${check.target.branch}). چیزی تغییر نمی‌کند.`,
+      message: bi(`آزمایش: از ${from.slice(0, 8)} به ${to.slice(0, 8)} (شاخهٔ ${check.target.branch}). چیزی تغییر نمی‌کند.`, `Dry run: ${from.slice(0, 8)} -> ${to.slice(0, 8)} (branch ${check.target.branch}). Nothing will change.`),
     };
   }
 
@@ -162,7 +163,7 @@ export async function runUpdate({ root, dryRun = false, deps = {} } = {}) {
     log(root, `step ${name}…`);
     const value = await fn();
     steps.push({ name, ok: value?.ok !== false });
-    if (value?.ok === false) throw Object.assign(new Error(value.message ?? `مرحلهٔ ${name} ناموفق بود`), { stage: name });
+    if (value?.ok === false) throw Object.assign(new Error(value.message ?? bi(`مرحلهٔ ${name} ناموفق بود`, `Step ${name} failed`)), { stage: name });
     return value;
   };
 
@@ -173,14 +174,14 @@ export async function runUpdate({ root, dryRun = false, deps = {} } = {}) {
   let backupFile = '';
   try {
     await step('backup', async () => {
-    const result = await (deps.backup ?? (() => { throw new Error('مسیر پشتیبان در این محیط در دسترس نیست.'); }))();
-    if (!result?.ok || !result.file) return { ok: false, message: 'پشتیبان‌گیری ناموفق بود؛ به‌روزرسانی انجام نشد.' };
-    if (!fs.existsSync(result.file)) return { ok: false, message: 'فایل پشتیبان ساخته شد ولی وجود ندارد؛ به‌روزرسانی انجام نشد.' };
+    const result = await (deps.backup ?? (() => { throw new Error(bi('مسیر پشتیبان در این محیط در دسترس نیست.', 'Backup is not available in this environment.')); }))();
+    if (!result?.ok || !result.file) return { ok: false, message: bi('پشتیبان‌گیری ناموفق بود؛ به‌روزرسانی انجام نشد.', 'Backup failed; update was not applied.') };
+    if (!fs.existsSync(result.file)) return { ok: false, message: bi('فایل پشتیبان ساخته شد ولی وجود ندارد؛ به‌روزرسانی انجام نشد.', 'The backup file was reported but does not exist; update was not applied.') };
     backupFile = result.file;
-    return { ok: true, message: `پشتیبان: ${path.basename(result.file)}` };
+    return { ok: true, message: bi(`پشتیبان: ${path.basename(result.file)}`, `Backup: ${path.basename(result.file)}`) };
     });
   } catch (error) {
-    return { ok: false, stage: 'backup', from, to, steps, message: error?.message ?? 'پشتیبان‌گیری ناموفق بود؛ چیزی تغییر نکرد.' };
+    return { ok: false, stage: 'backup', from, to, steps, message: error?.message ?? bi('پشتیبان‌گیری ناموفق بود؛ چیزی تغییر نکرد.', 'Backup failed; nothing changed.') };
   }
 
   const envFile = envFilePath(root);
@@ -205,27 +206,27 @@ export async function runUpdate({ root, dryRun = false, deps = {} } = {}) {
 
   let healthy = false;
   try {
-    await step('stop', async () => (deps.stop ? await deps.stop() : { ok: true, message: 'بدون سرویس در حال اجرا.' }));
+    await step('stop', async () => (deps.stop ? await deps.stop() : { ok: true, message: bi('بدون سرویس در حال اجرا.', 'No running service.') }));
     if (envBackup) fs.copyFileSync(envFile, envBackup);
     // 2. Move only a tree we already proved is clean, and only forward.
     await step('fetch', async () => {
       await (deps.git ?? exec)('git', ['-C', root, 'fetch', '--depth', '50', 'origin', check.target.branch]);
       const ahead = (await (deps.git ?? exec)('git', ['-C', root, 'rev-list', '--count', `HEAD..origin/${check.target.branch}`])).stdout.trim();
-      if (ahead === '0') return { ok: true, message: 'همین commit جلوتر است.' };
+      if (ahead === '0') return { ok: true, message: bi('همین commit جلوتر است.', 'Already ahead at this commit.') };
       await (deps.git ?? exec)('git', ['-C', root, 'merge', '--ff-only', `origin/${check.target.branch}`]);
-      return { ok: true, message: `${ahead} commit با fast-forward اعمال شد.` };
+      return { ok: true, message: bi(`${ahead} commit با fast-forward اعمال شد.`, `${ahead} commit(s) applied via fast-forward.`) };
     });
     // 3. Dependencies and build only if the manifest actually moved — a typo fix
     //    in a doc must not cost ten minutes of npm ci on a small machine.
     const lockChanged = readLock() !== previousLockfile;
     await step('install', async () => (lockChanged && deps.install
       ? deps.install()
-      : { ok: true, message: lockChanged ? 'npm ci' : 'بدون تغییر در وابستگی‌ها.' }));
-    await step('migrate', async () => (deps.migrate ? deps.migrate() : { ok: true, message: 'مهاجرت‌ها اجرا شد.' }));
+      : { ok: true, message: lockChanged ? 'npm ci' : bi('بدون تغییر در وابستگی‌ها.', 'No dependency changes.') }));
+    await step('migrate', async () => (deps.migrate ? deps.migrate() : { ok: true, message: bi('مهاجرت‌ها اجرا شد.', 'Migrations applied.') }));
     await step('start', async () => (deps.start ? deps.start() : { ok: true }));
     await step('health', async () => {
-      const result = await (deps.verify ?? (async () => ({ ok: true, message: 'بدون بررسی سلامت.' })))();
-      return result?.ok ? { ok: true, message: 'سرویس سالم است.' } : { ok: false, message: result?.message ?? 'سرویس پس از به‌روزرسانی سالم نبود.' };
+      const result = await (deps.verify ?? (async () => ({ ok: true, message: bi('بدون بررسی سلامت.', 'No health check.') })))();
+      return result?.ok ? { ok: true, message: bi('سرویس سالم است.', 'Service is healthy.') } : { ok: false, message: result?.message ?? bi('سرویس پس از به‌روزرسانی سالم نبود.', 'Service was not healthy after the update.') };
     });
     healthy = true;
   } catch (error) {
@@ -239,8 +240,8 @@ export async function runUpdate({ root, dryRun = false, deps = {} } = {}) {
       rolledBack,
       steps,
       message: rolledBack
-        ? `به‌روزرسانی در مرحلهٔ «${error?.stage ?? 'ناشناخته'}» ناموفق بود و به ${from.slice(0, 8)} بازگشتید. پشتیبان: ${path.basename(backupFile || '')}`
-        : `به‌روزرسانی ناموفق بود و بازگشت خودکار هم ممکن نشد. کد را دستی به ${from} برگردانید و از ${backupFile || 'آخرین پشتیبان'} بازیابی کنید.`,
+        ? bi(`به‌روزرسانی در مرحلهٔ «${error?.stage ?? 'ناشناخته'}» ناموفق بود و به ${from.slice(0, 8)} بازگشتید. پشتیبان: ${path.basename(backupFile || '')}`, `Update failed at stage «${error?.stage ?? 'unknown'}» and you are back on ${from.slice(0, 8)}. Backup: ${path.basename(backupFile || '')}`)
+        : bi(`به‌روزرسانی ناموفق بود و بازگشت خودکار هم ممکن نشد. کد را دستی به ${from} برگردانید و از ${backupFile || 'آخرین پشتیبان'} بازیابی کنید.`, `Update failed and automatic rollback was not possible. Revert the code to ${from} manually and restore from ${backupFile || 'the latest backup'}.`),
     };
   }
 
@@ -253,7 +254,7 @@ export async function runUpdate({ root, dryRun = false, deps = {} } = {}) {
     fs.writeFileSync(path.join(dataDir(root), 'last-update.json'), JSON.stringify(state, null, 2));
   } catch { /* reporting is not worth failing an update over */ }
 
-  return { ok: true, ...state, message: `نسخهٔ تازه فعال شد (${to.slice(0, 8)})؛ پشتیبان ${path.basename(backupFile)} است.` };
+  return { ok: true, ...state, message: bi(`نسخهٔ تازه فعال شد (${to.slice(0, 8)})؛ پشتیبان ${path.basename(backupFile)} است.`, `New version active (${to.slice(0, 8)}); backup is ${path.basename(backupFile)}.`) };
 }
 
 // ---------------------------------------------------------------------------

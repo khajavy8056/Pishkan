@@ -119,15 +119,15 @@ dns_explain() {
   ips="$(dns_resolve "$name" | tr '\n' ' ')"
   case "$kind" in
     cloudflare)
-      ok "DNS ${name} → Cloudflare (${ips% }) — حالت پروکسی شناسایی شد." ;;
+      ok "DNS ${name} → Cloudflare (${ips% }) — proxied mode detected." ;;
     direct)
-      ok "DNS ${name} → ${ips% } — مستقیم به این سرور." ;;
+      ok "DNS ${name} → ${ips% } — direct to this server." ;;
     elsewhere)
-      warn "DNS ${name} به این سرور اشاره نمی‌کند (${ips% })."
-      warn "  رکورد A را به IP عمومی این سرور تغییر دهید، یا اگر پشت Cloudflare است آن را Proxied کنید." ;;
+      warn "DNS ${name} does not point at this server (${ips% })."
+      warn "  Point the A record at this server’s public IP, or enable Proxied if it is behind Cloudflare." ;;
     unresolved)
-      warn "DNS ${name} هنوز منتشر نشده است (پاسخ خالی)."
-      warn "  انتشار DNS می‌تواند تا چند ساعت طول بکشد. نصب ادامه می‌یابد؛ HTTPS بعداً با «pishkan provision --tls» انجام می‌شود." ;;
+      warn "DNS ${name} is not published yet (empty response)."
+      warn "  DNS propagation can take hours. Install continues; HTTPS can be enabled later with «pishkan provision --tls»." ;;
   esac
 }
 
@@ -155,11 +155,11 @@ verify_url() {
   local url="$1" needle="$2" label="$3" body
   body="$(curl -fsS --max-time 15 -L "$url" 2>/dev/null || true)"
   if [ -z "$body" ]; then
-    err "${label}: پاسخی از ${url} نرسید."
+    err "${label}: no response from ${url}."
     return 1
   fi
   if ! printf '%s' "$body" | grep -q "$needle"; then
-    err "${label}: پاسخ آمد ولی محتوای مورد انتظار نبود (${url})."
+    err "${label}: response received but unexpected content (${url})."
     return 1
   fi
   ok "${label}"
@@ -174,7 +174,7 @@ verify_api_health() {
     ok "${label}"
     return 0
   fi
-  err "${label}: ${url} پاسخ سلامت نداد."
+  err "${label}: ${url} did not return a healthy response."
   return 1
 }
 
@@ -189,16 +189,16 @@ verify_acme_reachable() {
     404|403)
       # 404 is the correct answer: nginx looked for the file and did not find
       # it. A 200 here means the SPA answered instead, which breaks certbot.
-      ok "مسیر چالش ACME روی ${host} به nginx می‌رسد (${code})."
+      ok "ACME challenge path on ${host} reaches nginx (${code})."
       return 0 ;;
     200)
-      err "مسیر چالش ACME روی ${host} به SPA می‌رسد نه nginx — تمدید گواهی شکست می‌خورد."
+      err "ACME challenge path on ${host} reaches the SPA, not nginx — certificate renewal will fail."
       return 1 ;;
     ''|000)
-      warn "بررسی مسیر ACME روی ${host} ممکن نشد (پاسخ نداد)."
+      warn "Could not check the ACME path on ${host} (no response)."
       return 0 ;;
     *)
-      warn "مسیر ACME روی ${host} کد ${code} داد؛ بررسی دستی لازم است."
+      warn "ACME path on ${host} returned ${code}; manual check required."
       return 0 ;;
   esac
 }
@@ -209,9 +209,9 @@ verify_certificate() {
   expiry="$(echo | timeout 15 openssl s_client -servername "$host" -connect "${host}:443" 2>/dev/null \
     | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)"
   if [ -n "$expiry" ]; then
-    ok "گواهی TLS روی ${host} معتبر است (تا ${expiry})."
+    ok "TLS certificate on ${host} is valid (until ${expiry})."
     return 0
   fi
-  err "گواهی TLS روی ${host} خوانده نشد."
+  err "Could not read the TLS certificate on ${host}."
   return 1
 }
