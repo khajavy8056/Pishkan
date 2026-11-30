@@ -571,6 +571,7 @@ class _TourOverlayState extends State<TourOverlay> {
 
   @override
   Widget build(BuildContext context) {
+    try {
     final controller = TourController.instance;
     final step = controller.currentStep;
     final tip = controller.tip;
@@ -605,6 +606,9 @@ class _TourOverlayState extends State<TourOverlay> {
           _TourTipCard(key: ValueKey('tip-${tip!.key}'), tip: tip!, target: target, controller: controller, bottomInset: bottomInset),
       ]),
     );
+    } catch (_) {
+      return const SizedBox.shrink();
+    }
   }
 }
 
