@@ -2,7 +2,7 @@ name: Android (Customer App)
 
 # Builds the native Flutter customer app in apps/mobile.
 # - Push to the working branch / main → analyze + tests + installable APKs as CI artifacts.
-# - Tag `android-vX.Y.Z`              → additionally publishes a GitHub Release with split APKs + AAB.
+# - Tag `android-vX.Y.Z`              → additionally publishes a GitHub Release with split APKs + Universal APK + AAB.
 # Signing: when the ANDROID_* repository secrets exist, release builds are
 # signed with the official key; otherwise they fall back to the debug key
 # (fine for testing, never for a public release — see apps/mobile/README.md).
@@ -95,6 +95,12 @@ jobs:
             --dart-define=APP_ENV="$APP_ENV" \
             --dart-define=API_BASE_URL="$API_BASE_URL"
 
+      - name: Build Universal APK (all ABIs)
+        run: |
+          flutter build apk --release \
+            --dart-define=APP_ENV="$APP_ENV" \
+            --dart-define=API_BASE_URL="$API_BASE_URL"
+
       - name: Build App Bundle (AAB)
         run: |
           flutter build appbundle --release \
@@ -123,7 +129,7 @@ jobs:
           body: |
             نسخهٔ اندروید مشتریان پیشخوان.
 
-            **نصب روی گوشی:** فایل `app-arm64-v8a-release.apk` برای بیشتر گوشی‌های امروزی؛ برای گوشی‌های قدیمی‌تر `app-armeabi-v7a-release.apk`.
+            **نصب روی گوشی:** فایل `app-release.apk` (نسخهٔ یونیورسال برای همهٔ گوشی‌ها) یا `app-arm64-v8a-release.apk` برای گوشی‌های امروزی و `app-armeabi-v7a-release.apk` برای گوشی‌های قدیمی‌تر.
             فایل `.aab` برای انتشار در فروشگاه‌هاست.
 
             بعد از نصب، اپ را به آدرس سامانهٔ دفترتان وصل کنید (اگر در این بیلد از پیش تنظیم نشده باشد، در اولین اجرا آدرس را می‌پرسد).
