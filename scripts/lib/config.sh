@@ -300,6 +300,7 @@ config_main_hosts() {
   printf '%s' "$domain"
   [ -n "$www" ] && printf ' %s' "$www"
   [ -n "$aliases" ] && printf ' %s' "$aliases"
+  return 0
 }
 
 # Hostnames that need their own certificate.
