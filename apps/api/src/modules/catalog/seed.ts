@@ -121,7 +121,11 @@ export async function ensureAdmin(admin: SeedOptions['admin'] = undefined, log: 
   const existing = await one<{ id: string }>('SELECT id FROM users WHERE kind = ?', ['admin']);
   if (existing) return null;
 
-  const role = await one<{ id: string }>('SELECT id FROM roles WHERE code = ?', ['super_admin']);
+  let role = await one<{ id: string }>('SELECT id FROM roles WHERE code = ?', ['super_admin']);
+  if (!role) {
+    await upsertRoles(log);
+    role = await one<{ id: string }>('SELECT id FROM roles WHERE code = ?', ['super_admin']);
+  }
   if (!role) throw new Error('super_admin role is missing; run the role seed first');
 
   const ts = nowIso();
