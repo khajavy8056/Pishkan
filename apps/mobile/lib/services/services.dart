@@ -770,3 +770,38 @@ Future<String> currentAppVersion() async {
     return '1.0.0';
   }
 }
+
+/// ---------- Client crash diagnostics ----------
+
+/// Reports a framework error from the app to the server, fire-and-forget.
+///
+/// The report lands in the office's monitoring stream as an ordinary log row
+/// (`action = client_error`, the tag in `error_code`), which is what the
+/// monitoring worker counts as `android.tour.crash`. That is the difference
+/// between «the white screen appeared» and «the exception was X, while
+/// building Y, at file Z»: the first cannot be fixed, the second can.
+///
+/// Never throws: a crash reporter that can itself crash is worse than none.
+Future<void> reportClientCrash({required String tag, required String message, String? stack, String? context}) async {
+  try {
+    if (!session.hasServer) return;
+    String? appVersion;
+    try {
+      final info = await PackageInfo.fromPlatform();
+      appVersion = '${info.version}+${info.buildNumber}';
+    } catch (_) {
+      appVersion = null;
+    }
+    String cap(String value, int max) => value.length > max ? value.substring(0, max) : value;
+    await api.postData('/api/app/client-error', body: {
+      'tag': tag,
+      'message': cap(message, 1800),
+      if (stack != null) 'stack': cap(stack, 7900),
+      if (context != null) 'context': cap(context, 380),
+      if (appVersion != null) 'appVersion': appVersion,
+      'platform': Platform.isAndroid ? 'android' : (Platform.isIOS ? 'ios' : 'other'),
+    });
+  } catch (_) {
+    // Diagnostics must never break the app they diagnose.
+  }
+}

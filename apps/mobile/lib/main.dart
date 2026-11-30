@@ -7,9 +7,34 @@ import 'core/session.dart';
 import 'core/theme_mode.dart';
 import 'services/notifier.dart';
 import 'services/push.dart';
+import 'services/services.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Surface every framework error in the console with its stack, instead of
+  // swallowing it or dying on the native splash — and report it to the
+  // server, which is where the office (and this fix) will see it. The tag
+  // separates tour-layer failures, which on a phone look like a white
+  // «خطایی رخ داد» page, from anything else.
+  final previousOnError = FlutterError.onError;
+  FlutterError.onError = (details) {
+    final message = details.exceptionAsString();
+    final stack = details.stack?.toString() ?? '';
+    final context = details.context?.toString() ?? '';
+    debugPrint('FlutterError: $message');
+    debugPrint(stack);
+    final fromTour = context.toLowerCase().contains('tour') ||
+        stack.toLowerCase().contains('tour.dart') ||
+        context.contains('_Spotlight') ||
+        context.contains('_ScrimPainter');
+    unawaited(reportClientCrash(
+      tag: fromTour ? 'android.tour.crash' : 'android.crash',
+      message: message,
+      stack: stack,
+      context: context,
+    ));
+    previousOnError?.call(details);
+  };
   // The first frame must never wait for storage or platform plugins. Load
   // the session behind a hard cap, put the UI on screen, and only then
   // start the notification plumbing — a slow KeyStore, a restricted vendor

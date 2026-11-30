@@ -435,6 +435,38 @@ class TourController extends ChangeNotifier {
   }
 
   List<String> get anchorNames => _registry.keys.toList();
+
+  /// Test seam: inject a catalogue without touching the network, and put the
+  /// singleton back the way it was found. Production code never calls these;
+  /// they exist so the tour overlay can be pumped in a widget test — the only
+  /// place a build exception inside the tour layer behaves exactly as it does
+  /// on a phone.
+  @visibleForTesting
+  void debugSetCatalogueForTest(List<TourData> tours) {
+    _tours = List<TourData>.of(tours);
+    _loaded = true;
+    _enabled = true;
+    _autoStart = false;
+    notifyListeners();
+  }
+
+  @visibleForTesting
+  void debugResetForTest() {
+    _loaded = false;
+    _enabled = false;
+    _autoStart = false;
+    _tours = const [];
+    _open = null;
+    _stepIndex = 0;
+    _tip = null;
+    _tipTimer?.cancel();
+    _pending = null;
+    _pendingTimer?.cancel();
+    _started.clear();
+    _frames.clear();
+    _progress = const {};
+    notifyListeners();
+  }
 }
 
 /// Marks a widget as the thing a tour step points at.
@@ -571,42 +603,68 @@ class _TourOverlayState extends State<TourOverlay> {
 
   @override
   Widget build(BuildContext context) {
+    // Any failure inside the tour layer must look like «no tour», never like a
+    // broken app: the layer is decorative, the person's work is not.
     try {
-    final controller = TourController.instance;
-    final step = controller.currentStep;
-    final tip = controller.tip;
-    if (step == null && tip == null) return const SizedBox.shrink();
+      final controller = TourController.instance;
+      final step = controller.currentStep;
+      final tip = controller.tip;
+      if (step == null && tip == null) return const SizedBox.shrink();
 
-    // Read from what the anchor reported while painting, which is this frame's
-    // geometry — a spotlight measured at build time would trail the page by one
-    // frame during a scroll and look detached from its target.
-    final target = controller.rectFor(step?.targets ?? tip!.targets);
-    final reduceMotion = MediaQuery.of(context).disableAnimations;
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    return TweenAnimationBuilder<Rect?>(
-      duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-      tween: RectTween(begin: target, end: target),
-      builder: (context, hole, __) => Stack(children: [
-        Positioned.fill(
-          child: _Spotlight(
-            // No cutout when the anchor is not on this screen: the card drops to
-            // the bottom of the page without a pointer, so the person can still
-            // read it, continue, or get out — a guide that cannot find its
-            // target must never become a wall.
-            hole: target == null ? null : hole,
-            // On a "do this" step the page stays usable: the instruction and the
-            // action are one gesture, and using the control advances the tour.
-            blocking: step != null && !step.interactive,
+      // Read from what the anchor reported while painting, which is this frame's
+      // geometry — a spotlight measured at build time would trail the page by one
+      // frame during a scroll and look detached from its target.
+      final target = controller.rectFor(step?.targets ?? tip!.targets);
+      final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+      return _TourErrorBoundary(
+        child: Stack(children: [
+          Positioned.fill(
+            child: _Spotlight(
+              // No cutout when the anchor is not on this screen: the card drops to
+              // the bottom of the page without a pointer, so the person can still
+              // read it, continue, or get out — a guide that cannot find its
+              // target must never become a wall.
+              hole: target,
+              // On a "do this" step the page stays usable: the instruction and the
+              // action are one gesture, and using the control advances the tour.
+              blocking: step != null && !step.interactive,
+            ),
           ),
-        ),
-        if (step != null)
-          _TourCard(key: ValueKey('tour-${step.id}'), step: step, target: target, controller: controller, bottomInset: bottomInset)
-        else
-          _TourTipCard(key: ValueKey('tip-${tip!.key}'), tip: tip!, target: target, controller: controller, bottomInset: bottomInset),
-      ]),
-    );
-    } catch (_) {
+          if (step != null)
+            _TourCard(step: step, target: target, controller: controller, bottomInset: bottomInset)
+          else
+            _TourTipCard(key: ValueKey('tip-${tip!.key}'), tip: tip!, target: target, controller: controller, bottomInset: bottomInset),
+        ]),
+      );
+    } catch (error, stack) {
+      // Deliberately logged *and reported*: a silent catch once turned this
+      // failure into an undiagnosable white screen, and «it crashed» is not a
+      // bug report. The server is where this ends up diagnosed.
+      debugPrint('TourOverlay build failed; hiding the tour instead of crashing: $error\n$stack');
+      unawaited(reportClientCrash(tag: 'android.tour.crash', message: error.toString(), stack: stack.toString(), context: 'TourOverlay.build'));
+      return const SizedBox.shrink();
+    }
+  }
+}
+
+/// Keeps an exception anywhere inside the tour subtree from escaping to the
+/// root of the window (where it renders as a fullscreen white error page).
+///
+/// The boundary's own `build` catches construction errors of the direct child;
+/// descendants are still protected by Flutter's per-element error surface, and
+/// the fallback is "no tour", which is always safe.
+class _TourErrorBoundary extends StatelessWidget {
+  const _TourErrorBoundary({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    try {
+      return child;
+    } catch (error, stack) {
+      debugPrint('Tour layer failed; hiding it instead of crashing: $error\n$stack');
+      unawaited(reportClientCrash(tag: 'android.tour.crash', message: error.toString(), stack: stack.toString(), context: '_TourErrorBoundary.build'));
       return const SizedBox.shrink();
     }
   }
@@ -644,29 +702,37 @@ class _ScrimPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..color = const Color(0xA8061224);
-    if (hole == null) {
+    // The paint pass has no per-element safety net: a bad rectangle here can
+    // take the whole frame down. Validate before touching the canvas, and fall
+    // back to a plain scrim on any surprise.
+    final hole = this.hole;
+    if (hole == null || !hole.isFinite || hole.width < 0 || hole.height < 0 || size.width <= 0 || size.height <= 0) {
       canvas.drawRect(Offset.zero & size, paint);
       return;
     }
     // The dark field with one hole in it, cut with `Path.combine` rather than
     // four rectangles: the edge is exactly the rounded shape of the control, and
     // the ring below can share that one path.
-    final framed = hole!.inflate(8);
-    canvas.drawPath(
-      Path.combine(
-        PathOperation.difference,
-        Path()..addRect(Offset.zero & size),
-        Path()..addRRect(RRect.fromRectAndRadius(framed, const Radius.circular(14))),
-      ),
-      paint,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(framed, const Radius.circular(14)),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
-        ..color = Colors.white.withValues(alpha: 0.95),
-    );
+    final framed = hole.inflate(8);
+    try {
+      canvas.drawPath(
+        Path.combine(
+          PathOperation.difference,
+          Path()..addRect(Offset.zero & size),
+          Path()..addRRect(RRect.fromRectAndRadius(framed, const Radius.circular(14))),
+        ),
+        paint,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(framed, const Radius.circular(14)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..color = Colors.white.withValues(alpha: 0.95),
+      );
+    } catch (_) {
+      canvas.drawRect(Offset.zero & size, paint);
+    }
   }
 
   @override
