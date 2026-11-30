@@ -11,6 +11,7 @@
  */
 import fs from 'node:fs';
 import os from 'node:os';
+import { bi } from './i18n.mjs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import {
@@ -41,10 +42,10 @@ function commandVersion(command, commandArgs) {
 
 add(
   'platform',
-  'سیستم‌عامل',
+  bi('سیستم‌عامل', "Operating system"),
   process.platform === 'win32' ? 'ok' : 'warn',
   `${os.type()} ${os.release()} · ${os.arch()}`,
-  process.platform === 'win32' ? '' : 'این اجرا برای آزمون روی لینوکس است؛ نصب واقعی باید روی Windows 10/11 انجام شود.',
+  process.platform === 'win32' ? '' : bi('این اجرا برای آزمون روی لینوکس است؛ نصب واقعی باید روی Windows 10/11 انجام شود.', "This run is for testing on Linux; the real install must happen on Windows 10/11."),
 );
 
 if (process.platform === 'win32') {
@@ -52,15 +53,15 @@ if (process.platform === 'win32') {
   const supported = build >= 19041;
   add(
     'windows-version',
-    'نسخه Windows',
+    bi('نسخه Windows', "Windows version"),
     supported ? 'ok' : 'fail',
     `Build ${build}${build >= 22000 ? ' (Windows 11)' : build >= 19041 ? ' (Windows 10 2004+)' : ''}`,
-    supported ? '' : 'Windows 10 نسخه 2004 (Build 19041) یا جدیدتر لازم است.',
+    supported ? '' : bi('Windows 10 نسخه 2004 (Build 19041) یا جدیدتر لازم است.', "Windows 10 version 2004 (Build 19041) or later is required."),
   );
-  add('arch', 'معماری پردازنده', ['x64', 'arm64'].includes(os.arch()) ? 'ok' : 'warn',
-    os.arch() === 'x64' ? '64 بیتی (x64)' : os.arch(), os.arch() === 'x64' ? '' : 'نسخه 64 بیتی Windows توصیه می‌شود.');
+  add('arch', bi('معماری پردازنده', "Processor architecture"), ['x64', 'arm64'].includes(os.arch()) ? 'ok' : 'warn',
+    os.arch() === 'x64' ? bi('64 بیتی (x64)', "64-bit (x64)") : os.arch(), os.arch() === 'x64' ? '' : bi('نسخه 64 بیتی Windows توصیه می‌شود.', "A 64-bit Windows edition is recommended."));
 } else {
-  add('windows-version', 'نسخه Windows', 'warn', 'قابل بررسی نیست (اجرای غیر Windows)', 'بررسی واقعی پس از نصب روی Windows انجام می‌شود.');
+  add('windows-version', bi('نسخه Windows', "Windows version"), 'warn', bi('قابل بررسی نیست (اجرای غیر Windows)', "Not checkable (non-Windows run)"), bi('بررسی واقعی پس از نصب روی Windows انجام می‌شود.', "The real check runs after installation on Windows."));
 }
 
 /* --------------------------------- node ---------------------------------- */
@@ -70,12 +71,12 @@ add(
   'node',
   'Node.js',
   compareVersions(nodeVersion, MIN_NODE_VERSION) >= 0 ? 'ok' : 'fail',
-  `نسخه ${nodeVersion} (حداقل ${MIN_NODE_VERSION})`,
-  compareVersions(nodeVersion, MIN_NODE_VERSION) >= 0 ? '' : `نصب Node.js نسخه ${MIN_NODE_VERSION} یا جدیدتر لازم است.`,
+  bi(`نسخه ${nodeVersion} (حداقل ${MIN_NODE_VERSION})`, `Version ${nodeVersion} (minimum ${MIN_NODE_VERSION})`),
+  compareVersions(nodeVersion, MIN_NODE_VERSION) >= 0 ? '' : bi(`نصب Node.js نسخه ${MIN_NODE_VERSION} یا جدیدتر لازم است.`, `Node.js ${MIN_NODE_VERSION} or later must be installed.`),
 );
 
 const npmVersion = commandVersion(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['--version']);
-add('npm', 'npm', npmVersion ? 'ok' : 'fail', npmVersion ? `نسخه ${npmVersion}` : 'پیدا نشد', npmVersion ? '' : 'npm همراه Node.js نصب می‌شود؛ Node.js را دوباره نصب کنید.');
+add('npm', 'npm', npmVersion ? 'ok' : 'fail', npmVersion ? bi(`نسخه ${npmVersion}`, `Version ${npmVersion}`) : bi('پیدا نشد', "Not found"), npmVersion ? '' : bi('npm همراه Node.js نصب می‌شود؛ Node.js را دوباره نصب کنید.', "npm is bundled with Node.js; reinstall Node.js."));
 
 /* --------------------------------- disk ---------------------------------- */
 
@@ -84,10 +85,10 @@ const freeMb = freeKb === null ? null : Math.floor(freeKb / 1024);
 const requiredMb = 3000;
 add(
   'disk',
-  'فضای آزاد دیسک',
+  bi('فضای آزاد دیسک', "Free disk space"),
   freeMb === null ? 'warn' : freeMb >= requiredMb ? 'ok' : 'fail',
-  freeMb === null ? 'قابل محاسبه نیست' : `${freeMb} MB آزاد`,
-  freeMb !== null && freeMb < requiredMb ? 'حداقل ۳ گیگابایت فضای آزاد لازم است (node_modules و build).' : '',
+  freeMb === null ? bi('قابل محاسبه نیست', "Not computable") : bi(`${freeMb} MB آزاد`, `${freeMb} MB free`),
+  freeMb !== null && freeMb < requiredMb ? bi('حداقل ۳ گیگابایت فضای آزاد لازم است (node_modules و build).', "At least 3 GB of free disk space is required (node_modules and build).") : '',
 );
 
 /* ----------------------------- write access ------------------------------ */
@@ -107,19 +108,19 @@ function canWrite(dir) {
 const writableRoot = canWrite(root);
 add(
   'write-access',
-  'اجازه نوشتن در مسیر نصب',
+  bi('اجازه نوشتن در مسیر نصب', "Write permission in the install path"),
   writableRoot ? 'ok' : 'fail',
-  writableRoot ? root : `بدون دسترسی: ${root}`,
-  writableRoot ? '' : 'پوشهٔ دیگری انتخاب کنید یا نصب‌کننده را با دسترسی Administrator اجرا کنید.',
+  writableRoot ? root : bi(`بدون دسترسی: ${root}`, `Not writable: ${root}`),
+  writableRoot ? '' : bi('پوشهٔ دیگری انتخاب کنید یا نصب‌کننده را با دسترسی Administrator اجرا کنید.', "Choose another folder or run the installer as Administrator."),
 );
 const writableData = canWrite(dataDir(root));
-add('write-data', 'اجازه نوشتن در پوشه داده', writableData ? 'ok' : 'fail', dataDir(root),
-  writableData ? '' : 'پوشه داده باید قابل نوشتن باشد؛ مسیر نصب را تغییر دهید.');
+add('write-data', bi('اجازه نوشتن در پوشه داده', "Write permission in the data folder"), writableData ? 'ok' : 'fail', dataDir(root),
+  writableData ? '' : bi('پوشه داده باید قابل نوشتن باشد؛ مسیر نصب را تغییر دهید.', "The data folder must be writable; change the install path."));
 
 /* -------------------------------- network -------------------------------- */
 
 if (skipNetwork) {
-  add('network', 'اتصال شبکه', 'warn', 'بررسی شبکه رد شد (--skip-network)', '');
+  add('network', bi('اتصال شبکه', "Network connection"), 'warn', bi('بررسی شبکه رد شد (--skip-network)', "Network check skipped (--skip-network)"), '');
 } else {
   const started = Date.now();
   let networkOk = false;
@@ -129,10 +130,10 @@ if (skipNetwork) {
     networkOk = response.ok;
     detail = `registry.npmjs.org · ${Date.now() - started} ms`;
   } catch (error) {
-    detail = `اتصال برقرار نشد: ${error?.message ?? error}`;
+    detail = bi(`اتصال برقرار نشد: ${error?.message ?? error}`, `Connection failed: ${error?.message ?? error}`);
   }
-  add('network', 'اتصال شبکه', networkOk ? 'ok' : 'fail', detail,
-    networkOk ? '' : 'اینترنت (یا دسترسی به registry.npmjs.org) برای دانلود وابستگی‌ها لازم است.');
+  add('network', bi('اتصال شبکه', "Network connection"), networkOk ? 'ok' : 'fail', detail,
+    networkOk ? '' : bi('اینترنت (یا دسترسی به registry.npmjs.org) برای دانلود وابستگی‌ها لازم است.', "Internet (or access to registry.npmjs.org) is required to download dependencies."));
 }
 
 /* ---------------------------------- port --------------------------------- */
@@ -140,21 +141,21 @@ if (skipNetwork) {
 const busy = await isPortBusy(port);
 if (busy) {
   const fallback = await findFreePort(port + 1);
-  add('port', 'پورت برنامه', 'warn', `پورت ${port} در حال استفاده است`,
-    fallback ? `پورت آزاد پیشنهادی: ${fallback}` : 'پورت دیگری انتخاب کنید.');
+  add('port', bi('پورت برنامه', "Application port"), 'warn', bi(`پورت ${port} در حال استفاده است`, `Port ${port} is in use`),
+    fallback ? bi(`پورت آزاد پیشنهادی: ${fallback}`, `Suggested free port: ${fallback}`) : bi('پورت دیگری انتخاب کنید.', "Choose another port."));
 } else {
-  add('port', 'پورت برنامه', 'ok', `پورت ${port} آزاد است`);
+  add('port', bi('پورت برنامه', "Application port"), 'ok', bi(`پورت ${port} آزاد است`, `Port ${port} is free`));
 }
 
 /* --------------------------------- extras -------------------------------- */
 
 const gitVersion = commandVersion('git', ['--version']);
-add('git', 'Git (اختیاری)', gitVersion ? 'ok' : 'warn', gitVersion || 'نصب نیست',
-  gitVersion ? '' : 'برای دریافت به‌روزرسانی از GitHub لازم است؛ نصب برنامه بدون آن ممکن است.');
+add('git', bi('Git (اختیاری)', "Git (optional)"), gitVersion ? 'ok' : 'warn', gitVersion || bi('نصب نیست', "Not installed"),
+  gitVersion ? '' : bi('برای دریافت به‌روزرسانی از GitHub لازم است؛ نصب برنامه بدون آن ممکن است.', "Required to fetch updates from GitHub; installing without it works too."));
 
 if (process.platform === 'win32') {
   const psVersion = commandVersion('powershell', ['-NoProfile', '-Command', '$PSVersionTable.PSVersion.ToString()']);
-  add('powershell', 'PowerShell', psVersion ? 'ok' : 'warn', psVersion || 'پیدا نشد', '');
+  add('powershell', 'PowerShell', psVersion ? 'ok' : 'warn', psVersion || bi('پیدا نشد', "Not found"), '');
 }
 
 /* --------------------------------- report -------------------------------- */

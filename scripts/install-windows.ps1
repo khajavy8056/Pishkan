@@ -27,19 +27,19 @@ function New-RandomHex([int]$Bytes) {
   return [BitConverter]::ToString($Buffer).Replace('-', '')
 }
 
-Write-Host 'Pishkan — نصب محلی Windows (SQLite، فقط برای توسعه و آزمون)' -ForegroundColor White
-Write-Host "مسیر نصب: $Root"
+Write-Host 'Pishkan — local Windows install (SQLite, for development and testing only)' -ForegroundColor White
+Write-Host "Install path: $Root"
 
 $Node = Get-Command node -ErrorAction SilentlyContinue
 $Npm = Get-Command npm -ErrorAction SilentlyContinue
 if (-not $Node -or -not $Npm) {
-  Write-Fail 'Node.js و npm پیدا نشد. Node.js نسخه 22.22.2 یا جدیدتر را نصب کنید، PowerShell را ببندید و دوباره باز کنید.'
+  Write-Fail 'Node.js or npm was not found. Install Node.js 22.22.2 or newer, close PowerShell and open it again.'
 }
 $NodeVersion = (& node -p "process.versions.node" 2>$null).Trim()
 $MinimumNodeVersion = [version]'22.22.2'
-try { $ParsedNodeVersion = [version]$NodeVersion } catch { Write-Fail "نسخه Node.js قابل تشخیص نیست: $NodeVersion" }
+try { $ParsedNodeVersion = [version]$NodeVersion } catch { Write-Fail "Could not detect the Node.js version: $NodeVersion" }
 if ($ParsedNodeVersion -lt $MinimumNodeVersion) {
-  Write-Fail "نسخه Node.js نصب‌شده $NodeVersion است؛ نسخه 22.22.2 یا جدیدتر لازم است."
+  Write-Fail "The installed Node.js version is $NodeVersion; 22.22.2 or newer is required."
 }
 Write-Ok "Node.js $NodeVersion"
 
@@ -47,7 +47,7 @@ New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 if (-not (Test-Path $EnvFile)) {
   if ($Port -le 0) { $Port = 3000 }
   if (Test-Path $Database) {
-    Write-Fail 'پایگاه داده موجود است ولی فایل تنظیمات این نصب پیدا نشد. برای جلوگیری از اتصال اشتباه یا بازنویسی حساب‌ها، نصب متوقف شد؛ فایل تنظیمات/پشتیبان را بازیابی کنید یا یک پوشه خالی جدا برای آزمون انتخاب کنید.'
+    Write-Fail 'A database exists but this install’s environment file was not found. To avoid a wrong connection or overwriting accounts, installation stopped; restore the environment file or a backup, or pick a separate empty folder for testing.'
   }
   $AdminPassword = 'Pk!7' + (New-RandomHex 16)
   $EncryptionKey = New-RandomHex 32
@@ -69,20 +69,20 @@ if (-not (Test-Path $EnvFile)) {
   ) -join "`n"
   Write-Utf8NoBom $EnvFile ($Config + "`n")
   $CredentialText = @(
-    'اعتبارنامه اولیه مدیر کل — فقط برای نصب محلی و آزمون'
-    'نام کاربری: admin'
-    "رمز عبور: $AdminPassword"
-    "نشانی محلی: http://127.0.0.1:$Port"
-    'این فایل را منتشر یا برای سامانه عملیاتی استفاده نکنید.'
+    'Initial super-admin credentials — for local development and testing only'
+    'Username: admin'
+    "Password: $AdminPassword"
+    "Local address: http://127.0.0.1:$Port"
+    'Do not publish this file or use it for production.'
   ) -join "`n"
   Write-Utf8NoBom $CredentialsFile ($CredentialText + "`n")
   $GeneratedConfiguration = $true
   $PendingInitialCredentials = $true
-  Write-Ok 'پیکربندی تازه SQLite و کلیدهای تصادفی محلی ساخته شد.'
+  Write-Ok 'New SQLite configuration and local random keys created.'
 } else {
   $ExistingConfig = Get-Content -Raw -Path $EnvFile
   if ($ExistingConfig -notmatch '(?m)^DB_DRIVER=sqlite\s*$') {
-    Write-Fail '.env.windows.local موجود است اما DB_DRIVER=sqlite نیست؛ این نصب‌کننده فقط برای داده محلی SQLite است و تنظیمات موجود را تغییر نمی‌دهد.'
+    Write-Fail '.env.windows.local exists but DB_DRIVER is not sqlite; this installer only handles local SQLite data and will not change your existing settings.'
   }
   $PortMatch = [regex]::Match($ExistingConfig, '(?m)^PORT=(\d+)[ \t]*\r?$')
   if ($Port -le 0 -and $PortMatch.Success) { $Port = [int]$PortMatch.Groups[1].Value }
@@ -92,7 +92,7 @@ if (-not (Test-Path $EnvFile)) {
     $ExistingConfig = [regex]::Replace($ExistingConfig, '(?m)^API_URL=.*$', "API_URL=http://127.0.0.1:$Port")
     $ExistingConfig = [regex]::Replace($ExistingConfig, '(?m)^CORS_ORIGINS=.*$', "CORS_ORIGINS=http://127.0.0.1:$Port,http://localhost:$Port")
     Write-Utf8NoBom $EnvFile $ExistingConfig
-    Write-Host "پورت محلی به $Port تغییر می‌کند؛ پایگاه داده و حساب‌ها حفظ می‌شوند." -ForegroundColor Yellow
+    Write-Host "The local port changes to $Port; the database and accounts are kept." -ForegroundColor Yellow
   }
   if ($Port -le 0) { $Port = 3000 }
   $BootstrapMatch = [regex]::Match($ExistingConfig, '(?m)^BOOTSTRAP_ADMIN_PASSWORD=(.+)\s*$')
@@ -100,50 +100,50 @@ if (-not (Test-Path $EnvFile)) {
     $AdminPassword = $BootstrapMatch.Groups[1].Value
     $PendingInitialCredentials = $true
   }
-  Write-Ok 'تنظیمات موجود حفظ می‌شود؛ رمز/حساب و پایگاه داده بازنشانی نخواهند شد.'
+  Write-Ok 'Existing settings are kept; the password/account and database will not be reset.'
 }
 
-Write-Step 'نصب بسته‌های قفل‌شده'
+Write-Step 'Install locked dependencies'
 Push-Location $Root
 try {
   & npm ci
-  if ($LASTEXITCODE -ne 0) { Write-Fail "npm ci ناموفق بود (کد $LASTEXITCODE). اتصال اینترنت و registry.npmjs.org را بررسی کنید؛ داده محلی حذف نشده است." }
+  if ($LASTEXITCODE -ne 0) { Write-Fail "npm ci failed (code $LASTEXITCODE). Check the network connection and registry.npmjs.org; no local data was deleted." }
 
-  Write-Step 'ساخت API و رابط کاربری'
+  Write-Step 'Build the API and UI'
   & npm run build
-  if ($LASTEXITCODE -ne 0) { Write-Fail "Build ناموفق بود (کد $LASTEXITCODE). فایل‌های داده دست‌نخورده‌اند." }
+  if ($LASTEXITCODE -ne 0) { Write-Fail "Build failed (code $LASTEXITCODE). Data files are untouched." }
 
   $env:PISHKAN_ENV_FILE = $EnvFile
   if ($GeneratedConfiguration) {
-    Write-Step 'ساخت پایگاه داده، اجرای مهاجرت‌ها، نقش‌ها و کاتالوگ'
+    Write-Step 'Create the database and run migrations, roles and the catalog'
     if ($IncludeDemoData) { & npm run seed --workspace apps/api -- --demo }
     else { & npm run seed --workspace apps/api -- --catalog-only }
-    if ($LASTEXITCODE -ne 0) { Write-Fail "ایجاد پایگاه داده/مدیر اولیه شکست خورد (کد $LASTEXITCODE). داده‌ها را حذف نکنید؛ خروجی خطا را بررسی کنید." }
+    if ($LASTEXITCODE -ne 0) { Write-Fail "Creating the database/initial admin failed (code $LASTEXITCODE). Do not delete the data; check the error output." }
   } elseif ($IncludeDemoData) {
-    Write-Host 'داده نمایشی به نصب موجود اضافه نمی‌شود؛ برای جلوگیری از مخلوط شدن داده‌های نمونه با اطلاعات قبلی از پوشه SQLite خالی استفاده کنید.' -ForegroundColor Yellow
+    Write-Host 'Demo data is not added to the existing install; to avoid mixing sample data with previous data, use an empty SQLite folder.' -ForegroundColor Yellow
   }
 
-  Write-Step 'راه‌اندازی سرور محلی'
+  Write-Step 'Start the local server'
   & (Join-Path $PSScriptRoot 'start-windows.ps1') -Port $Port -NoBrowser:$NoBrowser
-  if ($LASTEXITCODE -ne 0) { Write-Fail 'راه‌اندازی سرور کامل نشد. گزارش در .data\pishkan-windows-server.log است.' }
+  if ($LASTEXITCODE -ne 0) { Write-Fail 'The server did not start. The report is in .data\pishkan-windows-server.log.' }
 
   if ($PendingInitialCredentials) {
     # The bootstrap secret is no longer needed after the first admin was created.
     $Sanitized = Get-Content -Raw -Path $EnvFile
     $Sanitized = [regex]::Replace($Sanitized, '(?m)^BOOTSTRAP_ADMIN_PASSWORD=.*(?:\r?\n|$)', '')
     Write-Utf8NoBom $EnvFile $Sanitized
-    Write-Host "`n================ رمز مدیر کل ================" -ForegroundColor Yellow
-    Write-Host 'نام کاربری: admin' -ForegroundColor White
-    Write-Host "رمز عبور: $AdminPassword" -ForegroundColor White
-    Write-Host "ذخیرهٔ محلی: $CredentialsFile" -ForegroundColor Gray
-    Write-Host 'پس از ورود، این رمز را از بخش کارکنان/امنیت تغییر دهید. رمز در Git یا API قرار نگرفته است.' -ForegroundColor Yellow
+    Write-Host "`n================ Super-admin password ================" -ForegroundColor Yellow
+    Write-Host 'Username: admin' -ForegroundColor White
+    Write-Host "Password: $AdminPassword" -ForegroundColor White
+    Write-Host "Saved locally: $CredentialsFile" -ForegroundColor Gray
+    Write-Host 'After signing in, change this password from the staff/security section. The password is not in Git or the API.' -ForegroundColor Yellow
     Write-Host '==============================================='
   }
 
-  Write-Host "`nپیش‌نمایش: http://127.0.0.1:$Port" -ForegroundColor Green
-  Write-Host 'ورود مدیر/کارکنان از دکمه «ورود کارکنان و مدیران» انجام می‌شود. دیتابیس در .data\pishkan-windows.sqlite است.'
+  Write-Host "`nPreview: http://127.0.0.1:$Port" -ForegroundColor Green
+  Write-Host 'Staff/admin sign-in happens via the “Staff and admin sign-in” button. The database is in .data\pishkan-windows.sqlite.'
   if ($IncludeDemoData -and $GeneratedConfiguration) {
-    Write-Host 'داده‌های نمایشی فعال‌اند؛ حساب‌های نمونه فقط برای آزمایش محلی‌اند: sara / Demo@12345، reza / Demo@12345، maryam / Demo@12345، hesam / Demo@12345.' -ForegroundColor Yellow
+    Write-Host 'Demo data is enabled; the sample accounts are for local testing only: sara / Demo@12345, reza / Demo@12345, maryam / Demo@12345, hesam / Demo@12345.' -ForegroundColor Yellow
   }
 } finally {
   Pop-Location

@@ -7,6 +7,7 @@
  * call the same functions, which is why they cannot drift apart.
  */
 import crypto from 'node:crypto';
+import { bi } from './i18n.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
@@ -68,22 +69,22 @@ export function tunnelVersion(root) {
  */
 export function ensureDevTunnelCli(root, { log = () => {} } = {}) {
   if (process.platform !== 'win32') {
-    return { ok: false, reason: 'unsupported-platform', message: 'این قابلیت فقط در نصب ویندوز پشتیبانی می‌شود.' };
+    return { ok: false, reason: 'unsupported-platform', message: bi('این قابلیت فقط در نصب ویندوز پشتیبانی می‌شود.', "This capability is only supported on Windows installs.") };
   }
   const existing = tunnelVersion(root);
   if (existing) {
-    log(`devtunnel از قبل نصب است: ${existing}`);
+    log(bi(`devtunnel از قبل نصب است: ${existing}`, `devtunnel is already installed: ${existing}`));
     return { ok: true, alreadyInstalled: true, version: existing, path: tunnelBinPath(root) };
   }
 
   const script = path.join(root, 'windows', 'lib', 'tunnel-download.ps1');
   if (!fs.existsSync(script)) {
-    return { ok: false, reason: 'script-missing', message: 'فایل دانلود ابزار تونل در بستهٔ نصب پیدا نشد.' };
+    return { ok: false, reason: 'script-missing', message: bi('فایل دانلود ابزار تونل در بستهٔ نصب پیدا نشد.', "The tunnel download tool file was not found in the install package.") };
   }
   const powershell = process.env.SystemRoot
     ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
     : 'powershell.exe';
-  log('دانلود Microsoft Dev Tunnels CLI…');
+  log(bi('دانلود Microsoft Dev Tunnels CLI…', "Downloading the Microsoft Dev Tunnels CLI…"));
   const result = spawnSync(powershell, [
     '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script,
     '-Target', tunnelBinPath(root),
@@ -95,11 +96,11 @@ export function ensureDevTunnelCli(root, { log = () => {} } = {}) {
   try { payload = line ? JSON.parse(line) : null; } catch { payload = null; }
   if (payload?.ok) {
     const version = tunnelVersion(root);
-    log(`devtunnel نصب شد: ${version || payload.version} (منبع: ${payload.source || '—'})`);
+    log(bi(`devtunnel نصب شد: ${version || payload.version} (منبع: ${payload.source || '—'})`, `devtunnel installed: ${version || payload.version} (source: ${payload.source || '—'})`));
     return { ok: true, version: version || payload.version, source: payload.source, path: tunnelBinPath(root) };
   }
-  const message = payload?.message || (result.stderr ?? '').trim() || 'دانلود ابزار تونل ناموفق بود.';
-  log(`دانلود devtunnel ناموفق: ${message}`);
+  const message = payload?.message || (result.stderr ?? '').trim() || bi('دانلود ابزار تونل ناموفق بود.', "The tunnel tool download failed.");
+  log(bi(`دانلود devtunnel ناموفق: ${message}`, `devtunnel download failed: ${message}`));
   return {
     ok: false,
     reason: 'download-failed',
@@ -107,9 +108,9 @@ export function ensureDevTunnelCli(root, { log = () => {} } = {}) {
     downloadUrl: downloadUrl(),
     // The installer turns this into an actionable sentence rather than a stack trace.
     hints: [
-      'هر سه مسیر امتحان شد: aka.ms، نصب با winget، و فایل دستی.',
-      'فایل devtunnel.exe را روی رایانهٔ دیگری از aka.ms/TunnelsCliDownload/win-x64 بگیرید و با نام devtunnel.exe.download در پوشهٔ windows\\bin همین نصب بگذارید؛ نصب‌کننده آن را بررسی و جای‌گذاری می‌کند.',
-      'این گزینه را خاموش بگذارید تا نصب ادامه یابد؛ بعداً از Pishkan Manager دکمهٔ «لینک عمومی / تونل» همان کار را انجام می‌دهد و بقیهٔ نصب تحت تأثیر نیست.',
+      bi('هر سه مسیر امتحان شد: aka.ms، نصب با winget، و فایل دستی.', "All three paths were tried: aka.ms, winget install, and the manual file."),
+      bi('فایل devtunnel.exe را روی رایانهٔ دیگری از aka.ms/TunnelsCliDownload/win-x64 بگیرید و با نام devtunnel.exe.download در پوشهٔ windows\\bin همین نصب بگذارید؛ نصب‌کننده آن را بررسی و جای‌گذاری می‌کند.', "Download devtunnel.exe on another PC from aka.ms/TunnelsCliDownload/win-x64 and place it as devtunnel.exe.download in the windows\\bin folder of this install; the installer verifies and installs it."),
+      bi('این گزینه را خاموش بگذارید تا نصب ادامه یابد؛ بعداً از Pishkan Manager دکمهٔ «لینک عمومی / تونل» همان کار را انجام می‌دهد و بقیهٔ نصب تحت تأثیر نیست.', "Leave this option off so the install continues; later press “Public link / tunnel” in Pishkan Manager to do the same thing — the rest of the install is not affected."),
     ],
   };
 }
@@ -137,7 +138,7 @@ export function runDevTunnelStreaming(root, args, { onLine = () => {}, timeoutMs
     };
     const timer = setTimeout(() => {
       try { child.kill(); } catch { /* already gone */ }
-      finish({ ok: false, timedOut: true, output: buffer, message: 'زمان ورود به پایان رسید.' });
+      finish({ ok: false, timedOut: true, output: buffer, message: bi('زمان ورود به پایان رسید.', "The sign-in timed out.") });
     }, timeoutMs);
     const consume = (chunk) => {
       buffer += chunk;
@@ -161,7 +162,7 @@ export function runDevTunnelStreaming(root, args, { onLine = () => {}, timeoutMs
 export function loginStatus(root) {
   const result = runDevTunnel(root, ['user', 'show'], { timeoutMs: 30_000 });
   if (!result.ok) {
-    return { loggedIn: false, account: '', message: result.output || 'وضعیت ورود مشخص نیست.' };
+    return { loggedIn: false, account: '', message: result.output || bi('وضعیت ورود مشخص نیست.', "Sign-in status is unknown.") };
   }
   // The CLI prints the signed-in account among other lines. Take the line that
   // looks like an identity rather than parsing a fixed offset of a preview CLI.
@@ -184,7 +185,7 @@ export function loginStatus(root) {
  * one.
  */
 export async function loginInteractive(root, { log = () => {}, timeoutMs = 10 * 60_000 } = {}) {
-  log('در حال باز کردن صفحهٔ ورود مایکروسافت/گیت‌هاب در مرورگر… اگر باز نشد، آدرس چاپ‌شده را دستی باز کنید.');
+  log(bi('در حال باز کردن صفحهٔ ورود مایکروسافت/گیت‌هاب در مرورگر… اگر باز نشد، آدرس چاپ‌شده را دستی باز کنید.', "Opening the Microsoft/GitHub sign-in page in the browser… if it does not open, open the printed address manually."));
   // Streamed rather than captured: the CLI prints the URL it is waiting on and
   // periodic "waiting" lines, which is the only feedback the operator gets
   // while a browser round-trip is in flight.
@@ -194,14 +195,14 @@ export async function loginInteractive(root, { log = () => {}, timeoutMs = 10 * 
   });
   const status = loginStatus(root);
   if (status.loggedIn) {
-    log(`ورود انجام شد: ${status.account}`);
+    log(bi(`ورود انجام شد: ${status.account}`, `Signed in: ${status.account}`));
     return { ok: true, account: status.account };
   }
   return {
     ok: false,
     message: result.timedOut
-      ? 'زمان ورود (۱۰ دقیقه) تمام شد. دوباره تلاش کنید یا از روش «کد دستگاه» استفاده کنید.'
-      : (result.output?.trim() || 'ورود به حساب مایکروسافت/گیت‌هاب ناموفق بود.'),
+      ? bi('زمان ورود (۱۰ دقیقه) تمام شد. دوباره تلاش کنید یا از روش «کد دستگاه» استفاده کنید.', "The sign-in window (10 minutes) ended. Try again or use the “device code” method.")
+      : (result.output?.trim() || bi('ورود به حساب مایکروسافت/گیت‌هاب ناموفق بود.', "Signing in to the Microsoft/GitHub account failed.")),
     account: status.account,
     output: result.output ?? '',
   };
@@ -215,7 +216,7 @@ export async function loginInteractive(root, { log = () => {}, timeoutMs = 10 * 
  * reach the operator while the process is still waiting, hence streaming.
  */
 export async function loginDeviceCode(root, { log = () => {}, timeoutMs = 10 * 60_000 } = {}) {
-  log('ورود با کد دستگاه…');
+  log(bi('ورود با کد دستگاه…', "Signing in with a device code…"));
   const result = await runDevTunnelStreaming(root, ['user', 'login', '-d'], {
     timeoutMs,
     onLine: (line) => log(line),
@@ -225,8 +226,8 @@ export async function loginDeviceCode(root, { log = () => {}, timeoutMs = 10 * 6
   return {
     ok: false,
     message: result.timedOut
-      ? 'زمان ورود با کد دستگاه تمام شد.'
-      : (result.output?.trim() || 'ورود با کد دستگاه ناموفق بود.'),
+      ? bi('زمان ورود با کد دستگاه تمام شد.', "The device-code sign-in timed out.")
+      : (result.output?.trim() || bi('ورود با کد دستگاه ناموفق بود.', "Device-code sign-in failed.")),
     output: result.output ?? '',
   };
 }
@@ -251,18 +252,18 @@ export function ensureTunnel(root, { port, log = () => {} }) {
   const exists = shown.ok && /Tunnel ID/i.test(shown.output);
 
   if (!exists) {
-    log(`ساخت تونل «${name}»…`);
+    log(bi(`ساخت تونل «${name}»…`, `Creating tunnel “${name}”…`));
     // 30d is the service maximum; the manager re-runs this on every start, so
     // an expired tunnel is recreated rather than silently dead.
     let created = runDevTunnel(root, ['create', name, '--allow-anonymous', '--expiration', '30d'], { timeoutMs: 60_000 });
     if (!created.ok && /exist|already|conflict|taken/i.test(created.output)) {
       const suffix = crypto.randomBytes(3).toString('hex');
       name = `${name}-${suffix}`;
-      log(`نام تونل قبلاً استفاده شده بود؛ تلاش با «${name}»…`);
+      log(bi(`نام تونل قبلاً استفاده شده بود؛ تلاش با «${name}»…`, `The tunnel name was already taken; trying “${name}”…`));
       created = runDevTunnel(root, ['create', name, '--allow-anonymous', '--expiration', '30d'], { timeoutMs: 60_000 });
     }
     if (!created.ok) {
-      return { ok: false, step: 'create', message: created.output || 'ساخت تونل ناموفق بود.' };
+      return { ok: false, step: 'create', message: created.output || bi('ساخت تونل ناموفق بود.', "Creating the tunnel failed.") };
     }
   } else {
     // Re-arm the expiry and the access entry: a tunnel created 29 days ago and
@@ -276,10 +277,10 @@ export function ensureTunnel(root, { port, log = () => {} }) {
   const ports = runDevTunnel(root, ['port', 'list', name], { timeoutMs: 40_000 });
   const hasPort = new RegExp(`\\b${port}\\b`).test(ports.output);
   if (!hasPort) {
-    log(`افزودن پورت ${port} به تونل…`);
+    log(bi(`افزودن پورت ${port} به تونل…`, `Adding port ${port} to the tunnel…`));
     const added = runDevTunnel(root, ['port', 'create', name, '-p', String(port), '--protocol', 'http'], { timeoutMs: 60_000 });
     if (!added.ok && !/already|exists/i.test(added.output)) {
-      return { ok: false, step: 'port', message: added.output || 'افزودن پورت به تونل ناموفق بود.' };
+      return { ok: false, step: 'port', message: added.output || bi('افزودن پورت به تونل ناموفق بود.', "Adding the port to the tunnel failed.") };
     }
   }
   return { ok: true, tunnelName: name };
@@ -298,7 +299,7 @@ export async function startHosting(root, { port, log = () => {} } = {}) {
   const previous = readTunnelState(root);
 
   if (previous?.pid && pidLikelyAlive(previous.pid) && previous.publicUrl) {
-    log('تونل از قبل در حال اجراست؛ همان لینک استفاده می‌شود.');
+    log(bi('تونل از قبل در حال اجراست؛ همان لینک استفاده می‌شود.', "The tunnel is already running; the same link will be used."));
     return {
       ok: true,
       alreadyRunning: true,
@@ -330,8 +331,8 @@ export async function startHosting(root, { port, log = () => {} } = {}) {
       // The two failure modes seen in the wild, named so the UI can say
       // something better than "failed".
       message: /login|sign\s*in|401|unauthor/i.test(tail)
-        ? 'توکن ورود منقضی شده است؛ دوباره وارد شوید.'
-        : 'پورت در تونل بالا نیامد. اگر تازه نصب کرده‌اید، یک بار دیگر تلاش کنید.',
+        ? bi('توکن ورود منقضی شده است؛ دوباره وارد شوید.', "The sign-in token has expired; sign in again.")
+        : bi('پورت در تونل بالا نیامد. اگر تازه نصب کرده‌اید، یک بار دیگر تلاش کنید.', "The port did not come up in the tunnel. If you just installed, try once more."),
       output: tail.slice(-1500),
     };
   }
@@ -344,7 +345,7 @@ export async function startHosting(root, { port, log = () => {} } = {}) {
     pid,
     startedAt: new Date().toISOString(),
     account: status.account,
-    message: 'تونل فعال است.',
+    message: bi('تونل فعال است.', "The tunnel is active."),
   }));
 
   return { ok: true, publicUrl, pid, account: status.account, tunnelName: name, inspectUrl: inspectUrlFor(publicUrl) };
@@ -366,9 +367,9 @@ export function stopHosting(root, { log = () => {} } = {}) {
     const taskkill = spawnSync('taskkill', ['/F', '/IM', 'devtunnel.exe'], { encoding: 'utf8', windowsHide: true });
     if (taskkill.status === 0) killed.push('devtunnel.exe');
   }
-  log(`تونل متوقف شد (${killed.length ? killed.join(', ') : 'پروسه‌ای در حال اجرا نبود'}).`);
-  writeTunnelState(root, sanitizeTunnelState({ ok: false, tunnelName: name, message: 'تونل خاموش است.' }));
-  return { ok: true, stopped: killed, message: 'تونل خاموش شد.' };
+  log(bi(`تونل متوقف شد (${killed.length ? killed.join(', ') : 'پروسه‌ای در حال اجرا نبود'}).`, `Tunnel stopped (${killed.length ? killed.join(', ') : 'no process was running'}).`));
+  writeTunnelState(root, sanitizeTunnelState({ ok: false, tunnelName: name, message: bi('تونل خاموش است.', "The tunnel is off.") }));
+  return { ok: true, stopped: killed, message: bi('تونل خاموش شد.', "The tunnel was turned off.") };
 }
 
 /** Public URL as the CLI currently sees it, without starting anything. */
@@ -402,12 +403,12 @@ export function tunnelStatus(root) {
     stateFile: tunnelStatePath(root),
     logFile: tunnelLogPath(root),
     message: !present
-      ? 'ابزار Microsoft Dev Tunnels نصب نشده است.'
+      ? bi('ابزار Microsoft Dev Tunnels نصب نشده است.', "The Microsoft Dev Tunnels tool is not installed.")
       : !login.loggedIn
-        ? 'وارد حساب مایکروسافت/گیت‌هاب نشده‌اید.'
+        ? bi('وارد حساب مایکروسافت/گیت‌هاب نشده‌اید.', "You are not signed in to a Microsoft/GitHub account.")
         : running
-          ? 'تونل فعال است.'
-          : 'تونل خاموش است.',
+          ? bi('تونل فعال است.', "The tunnel is active.")
+          : bi('تونل خاموش است.', "The tunnel is off."),
   };
 }
 

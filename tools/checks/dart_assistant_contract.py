@@ -30,20 +30,20 @@ MODELS = LIB / 'models' / 'models.dart'
 
 # (file, required substring, why it matters)
 REQUIREMENTS: list[tuple[Path, str, str]] = [
-    (SERVICES, "'/api/assistant/draft'", 'بدون این مسیر، اپ نمی‌تواند پیش‌نویس بسازد یا بخواند'),
-    (SERVICES, "'/api/assistant/draft/preview'", 'پیش‌نمایش سمت سرور از اپ صدا زده نمی‌شود'),
-    (SERVICES, "'/api/assistant/draft/confirm'", 'تنها مسیر ثبت واقعی از اپ حذف شده است'),
-    (SERVICES, "'/api/assistant/draft/cancel'", 'لغو پیش‌نویس از اپ ممکن نیست'),
-    (SERVICES, "'/api/assistant/draft/documents'", 'پیوست مدرک به پیش‌نویس از اپ ممکن نیست'),
-    (SERVICES, "'confirm': true", 'پرچم تأیید صریح ارسال نمی‌شود'),
-    (MODELS, "'awaiting_confirmation'", 'اپ مرحلهٔ آمادهٔ تأیید را تشخیص نمی‌دهد'),
-    (MODELS, "'collecting'", 'اپ مرحلهٔ تکمیل اطلاعات را تشخیص نمی‌دهد'),
-    (SCREEN, 'awaitingConfirmation', 'مرحلهٔ آمادهٔ تأیید در رابط استفاده نمی‌شود'),
-    (SCREEN, "'تأیید و ثبت نهایی'", 'دکمهٔ تأیید صریح در رابط نیست'),
-    (SCREEN, "pickDocumentFile", 'بارگذاری مدرک در پیش‌نویس از اپ حذف شده است'),
-    (MODELS, 'class AssistantDraft', 'مدل پیش‌نویس از اپ حذف شده است'),
-    (MODELS, 'class AssistantAction', 'مدل اقدام سرور از اپ حذف شده است'),
-    (MODELS, 'class AssistantCard', 'مدل کارت‌های ساختاریافته از اپ حذف شده است'),
+    (SERVICES, "'/api/assistant/draft'", 'without this route the app cannot create or read a draft'),
+    (SERVICES, "'/api/assistant/draft/preview'", 'the server-side preview is not called from the app'),
+    (SERVICES, "'/api/assistant/draft/confirm'", 'the only real-creation path is missing from the app'),
+    (SERVICES, "'/api/assistant/draft/cancel'", 'cancelling a draft is not possible from the app'),
+    (SERVICES, "'/api/assistant/draft/documents'", 'attaching a document to a draft is not possible from the app'),
+    (SERVICES, "'confirm': true", 'the explicit-confirm flag is not sent'),
+    (MODELS, "'awaiting_confirmation'", 'the app does not recognise the awaiting-confirmation stage'),
+    (MODELS, "'collecting'", 'the app does not recognise the information-collection stage'),
+    (SCREEN, 'awaitingConfirmation', 'the awaiting-confirmation stage is not used in the UI'),
+    (SCREEN, "'تأیید و ثبت نهایی'", 'the explicit confirm button is not in the UI'),
+    (SCREEN, "pickDocumentFile", 'document upload in a draft is gone from the app'),
+    (MODELS, 'class AssistantDraft', 'the draft model is gone from the app'),
+    (MODELS, 'class AssistantAction', 'the server-action model is gone from the app'),
+    (MODELS, 'class AssistantCard', 'the structured-card model is gone from the app'),
 ]
 
 # Every card type the server can send; the Dart screen must know each one, or
@@ -56,7 +56,7 @@ def main() -> int:
     for path, needle, why in REQUIREMENTS:
         text = path.read_text(encoding='utf-8')
         if needle not in text:
-            failures.append(f'{path.relative_to(ROOT)}: «{needle}» یافت نشد — {why}')
+            failures.append(f'{path.relative_to(ROOT)}: needle {needle!r} not found — {why}')
 
     screen = SCREEN.read_text(encoding='utf-8')
     models = MODELS.read_text(encoding='utf-8')
@@ -65,12 +65,12 @@ def main() -> int:
         getter = 'is' + card.capitalize()
         if f"type == '{card}'" not in models:
             failures.append(
-                f'{MODELS.relative_to(ROOT)}: نوع کارت «{card}» در مدل شناخته نمی‌شود — '
-                'این پاسخ در اندروید خالی می‌ماند در حالی که وب آن را نشان می‌دهد',
+                f'{MODELS.relative_to(ROOT)}: card type {card} is not recognised by the model — '
+                'this answer renders empty on Android while the web shows it',
             )
         if getter not in screen:
             failures.append(
-                f'{SCREEN.relative_to(ROOT)}: کارت «{card}» در رابط رندر نمی‌شود ({getter} استفاده نشده)',
+                f'{SCREEN.relative_to(ROOT)}: card {card} is not rendered in the UI ({getter} unused)',
             )
 
     if failures:

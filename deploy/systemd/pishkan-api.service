@@ -1,5 +1,5 @@
 [Unit]
-Description=Pishkan API (دفتر پیشخوان دولت)
+Description=Pishkan API
 Documentation=https://github.com/khajavy8056/Pishkan/blob/main/docs/INSTALL.md
 After=network-online.target postgresql.service
 Wants=network-online.target

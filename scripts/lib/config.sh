@@ -87,7 +87,7 @@ config_load() {
 
     case "$line" in
       *=*) ;;
-      *) warn "deploy.conf خط ${lineno}: «${line}» قالب KEY=value ندارد؛ نادیده گرفته شد." ; continue ;;
+      *) warn "deploy.conf line ${lineno}: «${line}» is not KEY=value; ignored." ; continue ;;
     esac
 
     key="$(config_trim "${line%%=*}")"
@@ -102,10 +102,10 @@ config_load() {
     case "$key" in
       [A-Z_]*)
         case "$key" in
-          *[!A-Z0-9_]*) warn "deploy.conf خط ${lineno}: نام کلید «${key}» نامعتبر است." ; continue ;;
+          *[!A-Z0-9_]*) warn "deploy.conf line ${lineno}: invalid key name «${key}»." ; continue ;;
         esac
         ;;
-      *) warn "deploy.conf خط ${lineno}: نام کلید «${key}» باید با حرف بزرگ لاتین شروع شود." ; continue ;;
+      *) warn "deploy.conf line ${lineno}: key «${key}» must start with an uppercase Latin letter." ; continue ;;
     esac
 
     config_set "$key" "$value"
@@ -173,7 +173,7 @@ config_validate() {
   local www_cfg
   www_cfg="$(config_get DOMAIN_WWW)"
   if [ -n "$www_cfg" ] && is_placeholder_domain "$www_cfg" && ! is_placeholder_domain "$domain"; then
-    config_caution "DOMAIN_WWW هنوز مقدار نمونه است (${www_cfg}) و نادیده گرفته شد. آن را با دامنهٔ واقعی هماهنگ کنید."
+    config_caution "DOMAIN_WWW is still the sample value (${www_cfg}) and was ignored. Set it to match the real domain."
     config_set DOMAIN_WWW ""
   fi
 
@@ -183,29 +183,29 @@ config_validate() {
   # like a domain but is malformed, because nginx would accept the config and
   # then answer to nobody.
   if is_placeholder_domain "$domain"; then
-    config_caution "DOMAIN تنظیم نشده (یا مقدار نمونه است). سامانه روی IP و HTTP نصب می‌شود."
-    config_caution "  بعداً: دامنه را در deploy.conf بنویسید و «sudo pishkan provision --tls» را اجرا کنید."
+    config_caution "DOMAIN is not set (or is the sample value). The system will be installed on IP over HTTP."
+    config_caution "  Later: write the domain in deploy.conf and run «sudo pishkan provision --tls»."
     domain=""
   elif ! is_domain_name "$domain"; then
-    config_problem "DOMAIN نامعتبر است: «${domain}». باید شکل pishkan.example.ir داشته باشد، بدون https:// و بدون /."
+    config_problem "Invalid DOMAIN: «${domain}». Expected form pishkan.example.ir, without https:// and without a trailing slash."
   fi
 
   case "$domain" in
     *'/'*|*' '*|*':'*)
-      config_problem "DOMAIN نباید شامل مسیر، فاصله یا پورت باشد: «${domain}»." ;;
+      config_problem "DOMAIN must not contain a path, spaces or a port: «${domain}»." ;;
   esac
 
   case "$tls" in
     auto|off) ;;
-    *) config_problem "TLS_MODE باید auto یا off باشد (مقدار فعلی: «${tls}»)." ;;
+    *) config_problem "TLS_MODE must be auto or off (current: «${tls}»)." ;;
   esac
 
   # The address only matters when a certificate will actually be requested.
   if [ "$tls" = "auto" ] && [ -n "$domain" ]; then
     if [ -z "$email" ]; then
-      config_problem "ACME_EMAIL خالی است. برای دریافت گواهی HTTPS ایمیل لازم است."
+      config_problem "ACME_EMAIL is empty. A contact email is required to obtain the HTTPS certificate."
     elif ! [[ "$email" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[A-Za-z]{2,}$ ]]; then
-      config_problem "ACME_EMAIL نامعتبر است: «${email}»."
+      config_problem "Invalid ACME_EMAIL: «${email}»."
     fi
   fi
 
@@ -213,44 +213,44 @@ config_validate() {
     inline) ;;
     subdomain)
       if [ -n "$blog_sub" ] && is_placeholder_domain "$blog_sub" && ! is_placeholder_domain "$domain"; then
-        config_problem "BLOG_SUBDOMAIN هنوز مقدار نمونه است (${blog_sub}); آن را زیر DOMAIN=${domain} اصلاح کنید (مثلاً blog.${domain})."
+        config_problem "BLOG_SUBDOMAIN is still the sample value (${blog_sub}); fix it to a subdomain of DOMAIN=${domain} (e.g. blog.${domain})."
       elif [ -z "$blog_sub" ]; then
-        config_problem "BLOG_MODE=subdomain است ولی BLOG_SUBDOMAIN خالی است."
+        config_problem "BLOG_MODE=subdomain but BLOG_SUBDOMAIN is empty."
       elif ! is_domain_name "$blog_sub"; then
-        config_problem "BLOG_SUBDOMAIN نامعتبر است: «${blog_sub}»."
+        config_problem "Invalid BLOG_SUBDOMAIN: «${blog_sub}»."
       elif [ -n "$domain" ] && ! is_subdomain_of "$blog_sub" "$domain"; then
-        config_problem "BLOG_SUBDOMAIN (${blog_sub}) باید زیردامنهٔ DOMAIN (${domain}) باشد."
+        config_problem "BLOG_SUBDOMAIN (${blog_sub}) must be a subdomain of DOMAIN (${domain})."
       fi
       ;;
     *)
-      config_problem "BLOG_MODE باید inline یا subdomain باشد (مقدار فعلی: «${blog_mode}»)." ;;
+      config_problem "BLOG_MODE must be inline or subdomain (current: «${blog_mode}»)." ;;
   esac
 
   case "$cf_mode" in
     full_strict) ;;
     full)
-      config_caution "CLOUDFLARE_SSL_MODE=full گواهی مبدأ را اعتبارسنجی نمی‌کند؛ full_strict امن‌تر است." ;;
+      config_caution "CLOUDFLARE_SSL_MODE=full does not validate the origin certificate; full_strict is safer." ;;
     flexible)
-      config_problem "CLOUDFLARE_SSL_MODE=flexible با کوکی HTTPS-only کار نمی‌کند: کاربر در حلقهٔ ریدایرکت گیر می‌کند و ورود انجام نمی‌شود. آن را روی full_strict بگذارید و در پنل Cloudflare هم SSL/TLS را Full (strict) کنید." ;;
+      config_problem "CLOUDFLARE_SSL_MODE=flexible breaks HTTPS-only cookies: the user lands in a redirect loop and cannot sign in. Set it to full_strict and set Cloudflare SSL/TLS to Full (strict)." ;;
     *)
-      config_problem "CLOUDFLARE_SSL_MODE باید full_strict، full یا flexible باشد." ;;
+      config_problem "CLOUDFLARE_SSL_MODE must be full_strict, full or flexible." ;;
   esac
 
   case "$keep" in
-    ''|*[!0-9]*) config_problem "KEEP_RELEASES باید عدد باشد (مقدار فعلی: «${keep}»)." ;;
-    *) [ "$keep" -ge 2 ] || config_problem "KEEP_RELEASES باید دست‌کم ۲ باشد تا بازگشت ممکن بماند." ;;
+    ''|*[!0-9]*) config_problem "KEEP_RELEASES must be a number (current: «${keep}»)." ;;
+    *) [ "$keep" -ge 2 ] || config_problem "KEEP_RELEASES must be at least 2 so rollback stays possible." ;;
   esac
 
   if [ -n "$tz" ] && [ -d /usr/share/zoneinfo ]; then
-    [ -f "/usr/share/zoneinfo/${tz}" ] || config_problem "TIMEZONE ناشناخته است: «${tz}»."
+    [ -f "/usr/share/zoneinfo/${tz}" ] || config_problem "Unknown TIMEZONE: «${tz}»."
   fi
 
   local alias
   for alias in $aliases; do
     if ! is_domain_name "$alias"; then
-      config_problem "DOMAIN_ALIASES شامل نام نامعتبر «${alias}» است."
+      config_problem "DOMAIN_ALIASES contains an invalid name: «${alias}»."
     elif [ "$alias" = "$domain" ]; then
-      config_caution "DOMAIN_ALIASES تکراری است: ${alias} همان DOMAIN است."
+      config_caution "DOMAIN_ALIASES duplicates DOMAIN: ${alias}."
     fi
   done
 

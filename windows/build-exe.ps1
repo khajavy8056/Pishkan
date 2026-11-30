@@ -31,16 +31,16 @@ $Icon = Join-Path $PSScriptRoot 'assets\pishkan.ico'
 if (-not $OutputPath) { $OutputPath = Join-Path $PSScriptRoot 'PishkanSetup.exe' }
 
 if (-not $IsWindows -and $env:OS -ne 'Windows_NT') {
-  Write-Error 'این اسکریپت فقط روی ویندوز اجرا می‌شود: ساخت فایل EXE نیاز به ویندوز و .NET دارد.'
+  Write-Error 'This script only runs on Windows: building the EXE requires Windows and .NET.'
 }
 
 if ((Test-Path $OutputPath) -and -not $Force) {
-  Write-Error "فایل خروجی از قبل وجود دارد: $OutputPath (برای بازنویسی از -Force استفاده کنید)"
+  Write-Error "The output file already exists: $OutputPath (use -Force to overwrite it)"
 }
 
-Write-Host 'بررسی ماژول ps2exe…' -ForegroundColor Cyan
+Write-Host 'Checking the ps2exe module…' -ForegroundColor Cyan
 if (-not (Get-Module -ListAvailable -Name ps2exe)) {
-  Write-Host 'نصب ماژول ps2exe برای کاربر جاری…' -ForegroundColor Yellow
+  Write-Host 'Installing the ps2exe module for the current user…' -ForegroundColor Yellow
   Install-Module -Name ps2exe -Scope CurrentUser -Force -AllowClobber
 }
 Import-Module ps2exe
@@ -64,9 +64,9 @@ Invoke-PS2EXE @arguments
 
 if (Test-Path $OutputPath) {
   $size = [Math]::Round((Get-Item $OutputPath).Length / 1048576, 2)
-  Write-Host "`nساخته شد: $OutputPath ($size MB)" -ForegroundColor Green
-  Write-Host 'یادآوری: فایل امضا نشده است؛ برای توزیع عمومی باید امضای دیجیتال داشته باشد.' -ForegroundColor Yellow
-  Write-Host 'پس از ساخت، فایل را کنار PishkanSetup.cmd و پوشه lib نگه دارید.' -ForegroundColor Gray
+  Write-Host "`nBuild succeeded: $OutputPath ($size MB)" -ForegroundColor Green
+  Write-Host 'Reminder: the file is unsigned; public distribution requires a digital signature.' -ForegroundColor Yellow
+  Write-Host 'After the build, keep the file next to PishkanSetup.cmd and the lib folder.' -ForegroundColor Gray
 } else {
-  Write-Error 'ساخت فایل EXE ناموفق بود.'
+  Write-Error 'Building the EXE failed.'
 }

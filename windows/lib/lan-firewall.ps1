@@ -3,6 +3,12 @@
   [Parameter(Mandatory = $true)][string]$ResultFile
 )
 
+# Bilingual messages: the GUI renders this text in a Persian window
+# (PISHKAN_LANG=fa); the console/engine path stays English by default.
+$script:PishkanLang = $env:PISHKAN_LANG
+if (-not $script:PishkanLang) { $script:PishkanLang = 'en' }
+function Bi ([string]$Fa, [string]$En) { if ($script:PishkanLang -match '^fa') { $Fa } else { $En } }
+
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
@@ -143,17 +149,17 @@ function Find-BlockerRules([string]$RuleName, [int]$Port, [string]$Program) {
 try {
   $request = Get-Content -LiteralPath $RequestFile -Raw -Encoding UTF8 | ConvertFrom-Json
   $action = [string]$request.action
-  if ($action -notin @('ensure', 'remove', 'status')) { throw 'درخواست مدیریت فایروال معتبر نیست.' }
+  if ($action -notin @('ensure', 'remove', 'status')) { throw (Bi 'درخواست مدیریت فایروال معتبر نیست.' 'The firewall management request is invalid.') }
 
   $ruleName = [string]$request.ruleName
-  if ($ruleName -notmatch '^PishkanLAN_[a-f0-9]{16}$') { throw 'شناسهٔ قانون فایروال معتبر نیست.' }
+  if ($ruleName -notmatch '^PishkanLAN_[a-f0-9]{16}$') { throw (Bi 'شناسهٔ قانون فایروال معتبر نیست.' 'The firewall rule id is invalid.') }
   $port = 0
   if (-not [int]::TryParse([string]$request.port, [ref]$port) -or $port -lt 1024 -or $port -gt 65535) {
-    throw 'شمارهٔ پورت LAN معتبر نیست.'
+    throw (Bi 'شمارهٔ پورت LAN معتبر نیست.' 'The LAN port number is invalid.')
   }
   $program = [string]$request.program
   if (-not [IO.Path]::IsPathRooted($program) -or -not (Test-Path -LiteralPath $program -PathType Leaf)) {
-    throw 'مسیر برنامهٔ Node.js معتبر نیست.'
+    throw (Bi 'مسیر برنامهٔ Node.js معتبر نیست.' 'The Node.js program path is invalid.')
   }
   $program = [IO.Path]::GetFullPath($program)
 
@@ -164,16 +170,16 @@ try {
     $exists = $false
     foreach ($name in $allRuleNames) { if (Get-Rule $name) { $exists = $true } }
     if (-not $exists) {
-      Write-Result @{ ok = $true; removed = $false; message = 'قانون فایروال این نصب وجود نداشت.' }
+      Write-Result @{ ok = $true; removed = $false; message = (Bi 'قانون فایروال این نصب وجود نداشت.' 'The firewall rule for this install did not exist.') }
       exit 0
     }
     if (-not (Test-Administrator)) {
-      throw 'برای حذف قانون LAN باید با دسترسی Administrator اجرا شود. خود برنامه در حالت loopback امن می‌ماند.'
+      throw (Bi 'برای حذف قانون LAN باید با دسترسی Administrator اجرا شود. خود برنامه در حالت loopback امن می‌ماند.' 'Removing the LAN rule must be run with Administrator privileges. The app itself stays safe on loopback.')
     }
     foreach ($name in $allRuleNames) {
       Get-NetFirewallRule -PolicyStore PersistentStore -Name $name -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
     }
-    Write-Result @{ ok = $true; removed = $true; message = 'قانون‌های فایروال LAN این نصب حذف شدند.' }
+    Write-Result @{ ok = $true; removed = $true; message = (Bi 'قانون‌های فایروال LAN این نصب حذف شدند.' 'The LAN firewall rules for this install were removed.') }
     exit 0
   }
 
@@ -181,22 +187,22 @@ try {
 
   if ($action -eq 'status') {
     if ($profilesInfo.allOff) {
-      Write-Result @{ ok = $true; configured = $own.configured; firewallOff = $true; profiles = $profilesInfo.profiles; message = 'فایروال Windows خاموش است؛ گوشی‌های همان شبکه بدون قانون هم می‌توانند وصل شوند.' }
+      Write-Result @{ ok = $true; configured = $own.configured; firewallOff = $true; profiles = $profilesInfo.profiles; message = (Bi 'فایروال Windows خاموش است؛ گوشی‌های همان شبکه بدون قانون هم می‌توانند وصل شوند.' 'The Windows firewall is off; phones on the same network can connect without a rule.') }
       exit 0
     }
     $blockerNames = @((Find-BlockerRules $ruleName $port $program) | ForEach-Object { [string]$_.DisplayName })
     $ok = $own.configured -and @($blockerNames).Count -eq 0
-    $message = if ($ok) { 'فایروال LAN آماده است؛ گوشی‌های همان Wi-Fi می‌توانند به این رایانه وصل شوند.' }
-      elseif (@($blockerNames).Count -gt 0) { "یک قانون «مسدودکننده» جلوی اتصال گوشی را می‌گیرد: $($blockerNames -join '، '). در Pishkan Manager دکمهٔ «باز کردن فایروال برای موبایل» را بزنید تا خنثی شود." }
-      elseif ($own.allowRule -or $own.legacyRules) { 'قانون فایروال LAN این نصب نیازمند به‌روزرسانی است؛ در Pishkan Manager دکمهٔ «باز کردن فایروال برای موبایل» را یک بار بزنید.' }
-      else { 'قانون فایروال LAN هنوز ساخته نشده است؛ سرویس در حال اجراست، اما اگر گوشی وصل نشد در Pishkan Manager دکمهٔ «باز کردن فایروال برای موبایل» را بزنید.' }
+    $message = if ($ok) { Bi 'فایروال LAN آماده است؛ گوشی‌های همان Wi-Fi می‌توانند به این رایانه وصل شوند.' 'The LAN firewall is ready; phones on the same Wi-Fi can connect to this PC.' }
+      elseif (@($blockerNames).Count -gt 0) { Bi "یک قانون «مسدودکننده» جلوی اتصال گوشی را می‌گیرد: $($blockerNames -join '، '). در Pishkan Manager دکمهٔ «باز کردن فایروال برای موبایل» را بزنید تا خنثی شود." "A blocker rule is preventing phones from connecting: $($blockerNames -join ', '). Press “Open firewall for mobile” in Pishkan Manager to neutralize it." }
+      elseif ($own.allowRule -or $own.legacyRules) { Bi 'قانون فایروال LAN این نصب نیازمند به‌روزرسانی است؛ در Pishkan Manager دکمهٔ «باز کردن فایروال برای موبایل» را یک بار بزنید.' 'This install’s LAN firewall rule needs updating; press “Open firewall for mobile” once in Pishkan Manager.' }
+      else { Bi 'قانون فایروال LAN هنوز ساخته نشده است؛ سرویس در حال اجراست، اما اگر گوشی وصل نشد در Pishkan Manager دکمهٔ «باز کردن فایروال برای موبایل» را بزنید.' 'The LAN firewall rule has not been created yet; the service is running, but if a phone cannot connect press “Open firewall for mobile” in Pishkan Manager.' }
     Write-Result @{ ok = $ok; configured = $own.configured; allowRule = $own.allowRule; blockers = @($blockerNames); profiles = $profilesInfo.profiles; message = $message }
     if ($ok) { exit 0 } else { exit 1 }
   }
 
   # ----- ensure -----
   if ($profilesInfo.allOff) {
-    Write-Result @{ ok = $true; configured = $own.configured; created = $false; firewallOff = $true; profiles = $profilesInfo.profiles; message = 'فایروال Windows خاموش است و نیازی به ساخت قانون نیست؛ گوشی‌های همان شبکه می‌توانند وصل شوند.' }
+    Write-Result @{ ok = $true; configured = $own.configured; created = $false; firewallOff = $true; profiles = $profilesInfo.profiles; message = (Bi 'فایروال Windows خاموش است و نیازی به ساخت قانون نیست؛ گوشی‌های همان شبکه می‌توانند وصل شوند.' 'The Windows firewall is off and no rule needs to be created; phones on the same network can connect.') }
     exit 0
   }
 
@@ -204,14 +210,14 @@ try {
   $needsWork = (-not $own.configured) -or $own.legacyRules -or @($blockerRules).Count -gt 0
 
   if (-not $needsWork) {
-    Write-Result @{ ok = $true; configured = $true; created = $false; profiles = $profilesInfo.profiles; message = 'قانون LAN از قبل درست پیکربندی شده است.' }
+    Write-Result @{ ok = $true; configured = $true; created = $false; profiles = $profilesInfo.profiles; message = (Bi 'قانون LAN از قبل درست پیکربندی شده است.' 'The LAN rule is already configured correctly.') }
     exit 0
   }
   if (-not (Test-Administrator)) {
     if ($own.configured) {
-      throw 'قانون اجازه ساخته شده است، اما یک قانون مسدودکنندهٔ قدیمی باید با دسترسی Administrator خنثی شود؛ در Pishkan Manager دکمهٔ «باز کردن فایروال برای موبایل» را بزنید و تأیید Windows را قبول کنید.'
+      throw (Bi 'قانون اجازه ساخته شده است، اما یک قانون مسدودکنندهٔ قدیمی باید با دسترسی Administrator خنثی شود؛ در Pishkan Manager دکمهٔ «باز کردن فایروال برای موبایل» را بزنید و تأیید Windows را قبول کنید.' 'An allow rule was created, but an old blocker rule must be neutralized with Administrator privileges; press “Open firewall for mobile” in Pishkan Manager and accept the Windows confirmation.')
     }
-    throw 'برای ساخت قانون LAN باید یک بار تأیید Administrator داده شود؛ در Pishkan Manager دکمهٔ «باز کردن فایروال برای موبایل» را بزنید و تأیید Windows را قبول کنید. سرویس بدون قانون هم در حال اجراست.'
+    throw (Bi 'برای ساخت قانون LAN باید یک بار تأیید Administrator داده شود؛ در Pishkan Manager دکمهٔ «باز کردن فایروال برای موبایل» را بزنید و تأیید Windows را قبول کنید. سرویس بدون قانون هم در حال اجراست.' 'Creating the LAN rule needs one Administrator confirmation; press “Open firewall for mobile” in Pishkan Manager and accept the Windows prompt. The service keeps running even without the rule.')
   }
 
   foreach ($name in $allRuleNames) {
@@ -237,15 +243,15 @@ try {
   $verified = Get-OwnRuleState $ruleName $port $program
   if (-not $verified.configured) {
     Get-NetFirewallRule -PolicyStore PersistentStore -Name "$ruleName-LanAllow" -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
-    throw 'راستی‌آزمایی قانون فایروال LAN ناموفق بود؛ قانون ساخته‌شده پاک شد.'
+    throw (Bi 'راستی‌آزمایی قانون فایروال LAN ناموفق بود؛ قانون ساخته‌شده پاک شد.' 'Verifying the LAN firewall rule failed; the created rule was removed.')
   }
   if (@($stubbornBlockers).Count -gt 0) {
-    Write-Result @{ ok = $false; configured = $true; created = $true; disabledBlockers = @($disabledBlockers); blockers = @($stubbornBlockers); profiles = $profilesInfo.profiles; message = "قانون اجازه ساخته شد، اما این قانون‌های مسدودکننده (احتمالاً از Group Policy) خنثی نشدند و ممکن است جلوی اتصال گوشی را بگیرند: $($stubbornBlockers -join '، ')" }
+    Write-Result @{ ok = $false; configured = $true; created = $true; disabledBlockers = @($disabledBlockers); blockers = @($stubbornBlockers); profiles = $profilesInfo.profiles; message = (Bi "قانون اجازه ساخته شد، اما این قانون‌های مسدودکننده (احتمالاً از Group Policy) خنثی نشدند و ممکن است جلوی اتصال گوشی را بگیرند: $($stubbornBlockers -join '، ')" "The allow rule was created, but these blocker rules (probably from Group Policy) could not be neutralized and may block phones from connecting: $($stubbornBlockers -join ', ')") }
     exit 1
   }
 
-  $note = if (@($disabledBlockers).Count -gt 0) { " قانون مسدودکنندهٔ قدیمی هم خنثی شد: $($disabledBlockers -join '، ')." } else { '' }
-  Write-Result @{ ok = $true; configured = $true; created = $true; disabledBlockers = @($disabledBlockers); profiles = $profilesInfo.profiles; message = "قانون LAN برای شبکهٔ محلی (همهٔ پروفایل‌ها، فقط LocalSubnet) ساخته شد؛ حالا گوشی روی همان Wi-Fi می‌تواند وصل شود.$note" }
+  $note = if (@($disabledBlockers).Count -gt 0) { Bi " قانون مسدودکنندهٔ قدیمی هم خنثی شد: $($disabledBlockers -join '، ')." " The old blocker rule was also neutralized: $($disabledBlockers -join ', ')." } else { '' }
+  Write-Result @{ ok = $true; configured = $true; created = $true; disabledBlockers = @($disabledBlockers); profiles = $profilesInfo.profiles; message = (Bi "قانون LAN برای شبکهٔ محلی (همهٔ پروفایل‌ها، فقط LocalSubnet) ساخته شد؛ حالا گوشی روی همان Wi-Fi می‌تواند وصل شود.$note" "The LAN rule for the local network (all profiles, LocalSubnet only) was created; phones on the same Wi-Fi can now connect.$note") }
   exit 0
 } catch {
   try { Write-Result @{ ok = $false; configured = $false; message = [string]$_.Exception.Message } } catch { }

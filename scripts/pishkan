@@ -44,52 +44,52 @@ BACKUP_KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"
 
 usage() {
   cat <<'EOF'
-سامانه پشکان — مدیریت نصب
+Pishkan — install lifecycle management
 
-  pishkan status                 وضعیت سرویس، نسخه و سلامت API
-  pishkan health                 بررسی سلامت (کد خروج ۰ یعنی سالم)
-  pishkan version                نسخه نصب‌شده و شناسه نسخه (commit)
-  pishkan logs [api|nginx] [-f]  مشاهده لاگ‌ها
-  pishkan restart                راه‌اندازی مجدد سرویس API
-  pishkan update [--ref SHA]     به‌روزرسانی از commit کامل تأییدشده؛ در خطا بازمی‌گردد
-  pishkan provision [--tls]      اعمال دوبارهٔ deploy.conf روی nginx، TLS و تنظیمات
-  pishkan rollback [--to ID]     بازگشت به نسخه قبلی
-  pishkan check-update [--json]  بررسی وجود نسخه تازه در مخزن (بدون تغییر، بدون root)
-  pishkan backup [--dest DIR]    پشتیبان‌گیری از پایگاه داده و مدارک
-  pishkan restore FILE [--yes]   بازیابی (نیازمند تأیید صریح)
-  pishkan migrate                اجرای مهاجرت‌های نسخه‌بندی‌شده
-  pishkan seed [--catalog-only]  بارگذاری/به‌روزرسانی کاتالوگ نمونه
-  pishkan reset-admin            رمز جدید برای مدیر کل (نمایش یک‌باره)
-  pishkan doctor                 بررسی کامل پیش‌نیازها و تنظیمات
+  pishkan status                 service status, version and API health
+  pishkan health                 health check (exit 0 means healthy)
+  pishkan version                installed version and release id (commit)
+  pishkan logs [api|nginx] [-f]  view logs
+  pishkan restart                restart the API service
+  pishkan update [--ref SHA]     update from a pinned full commit; rolls back on failure
+  pishkan provision [--tls]      re-apply deploy.conf to nginx, TLS and settings
+  pishkan rollback [--to ID]     roll back to the previous version
+  pishkan check-update [--json]  check the repository for a newer version (no changes, no root)
+  pishkan backup [--dest DIR]    back up the database and uploaded files
+  pishkan restore FILE [--yes]   restore (requires explicit confirmation)
+  pishkan migrate                run versioned migrations
+  pishkan seed [--catalog-only]  load/refresh the sample catalogue
+  pishkan reset-admin            new password for the super-admin (shown once)
+  pishkan doctor                 full check of prerequisites and configuration
 EOF
 }
 
 cmd_version() {
   if ! is_installed; then
-    err "Pishkan روی این سرور نصب نشده است."
+    err "Pishkan is not installed on this server."
     exit 1
   fi
   local release version commit
   release="$(current_release)"
   version="$(read_env_value APP_VERSION)"
-  commit="$(cat "${release}/.release-commit" 2>/dev/null || git -C "$release" rev-parse --short HEAD 2>/dev/null || echo 'نامشخص')"
-  printf 'Pishkan %s\nنسخه فعال: %s\nشناسه نسخه: %s\nمسیر: %s\n' "${version:-?}" "$(basename "$release")" "$commit" "$release"
+  commit="$(cat "${release}/.release-commit" 2>/dev/null || git -C "$release" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
+  printf 'Pishkan %s\nActive version: %s\nRelease id:     %s\nPath:           %s\n' "${version:-?}" "$(basename "$release")" "$commit" "$release"
 }
 
 cmd_health() {
   local url
   url="$(health_url)"
   if ! command -v curl >/dev/null 2>&1; then
-    err "curl نصب نیست؛ بررسی سلامت ممکن نیست."
+    err "curl is not installed; health check is not possible."
     return 1
   fi
   local response
   if response="$(curl -fsS --max-time 5 "$url")"; then
-    ok "API سالم است: $url"
+    ok "API is healthy: $url"
     printf '%s\n' "$response"
     return 0
   fi
-  err "API پاسخ سالم نداد: $url"
+  err "API did not respond healthy: $url"
   return 1
 }
 
@@ -130,22 +130,22 @@ cmd_logs() {
     case "$arg" in
       -f|--follow) follow=1 ;;
       api|nginx) target="$arg" ;;
-      *) die "پارامتر نامعتبر برای logs: $arg" ;;
+      *) die "Invalid argument for logs: $arg" ;;
     esac
   done
   case "$target" in
     nginx) if [ "$follow" = "1" ]; then journalctl -u nginx -f; else journalctl -u nginx -n 100 --no-pager; fi ;;
     api|""|"*") if [ "$follow" = "1" ]; then journalctl -u "$SERVICE_NAME" -f
                else journalctl -u "$SERVICE_NAME" -n 150 --no-pager; fi ;;
-    *) die "هدف لاگ نامعتبر است. از api یا nginx استفاده کنید." ;;
+    *) die "Invalid log target. Use api or nginx." ;;
   esac
 }
 
 cmd_restart() {
   require_root
-  log "راه‌اندازی مجدد ${SERVICE_NAME}…"
+  log "Restarting ${SERVICE_NAME}…"
   systemctl restart "$SERVICE_NAME"
-  if wait_for_health 60; then ok "سرویس با موفقیت راه‌اندازی شد."; else die "سرویس پس از راه‌اندازی پاسخ نداد. journalctl -u ${SERVICE_NAME} -n 100"; fi
+  if wait_for_health 60; then ok "Service restarted successfully."; else die "Service did not respond after restart. journalctl -u ${SERVICE_NAME} -n 100"; fi
 }
 
 # ---------------------------------------------------------------------------
@@ -158,7 +158,7 @@ cmd_backup() {
     case "$1" in
       --quiet) quiet=1 ;;
       --dest) shift; dest="${1:-}" ;;
-      *) die "پارامتر ناشناخته برای backup: $1" ;;
+      *) die "Unknown argument for backup: $1" ;;
     esac
     shift
   done
@@ -171,17 +171,17 @@ cmd_backup() {
   workdir="$(mktemp -d)"
   driver="$(read_env_value DB_DRIVER)"
 
-  [ "$quiet" = "1" ] || log "پشتیبان‌گیری از پایگاه داده (${driver:-postgres})…"
+  [ "$quiet" = "1" ] || log "Backing up the database (${driver:-postgres})…"
   if [ "$driver" = "sqlite" ]; then
     database_file="database.sqlite"
     local sqlite_file
     sqlite_file="$(read_env_value SQLITE_FILE)"
-    [ -f "$sqlite_file" ] || die "فایل SQLite یافت نشد: ${sqlite_file:-تنظیم نشده}"
+    [ -f "$sqlite_file" ] || die "SQLite file not found: ${sqlite_file:-not configured}"
     # Use the SQLite backup-safe copy: dump via sqlite3 when available.
     if command -v sqlite3 >/dev/null 2>&1; then
       sqlite3 "$sqlite_file" ".backup '${workdir}/database.sqlite'"
     else
-      die 'sqlite3 نصب نیست؛ کپی خام دیتابیس زنده ناامن است و پشتیبان‌گیری لغو شد.'
+      die 'sqlite3 is not installed; a raw copy of a live database is unsafe, backup cancelled.'
     fi
   else
     database_file="database.dump"
@@ -190,9 +190,9 @@ cmd_backup() {
       --format=custom --no-owner --no-privileges --file "${workdir}/${database_file}"
   fi
 
-  [ "$quiet" = "1" ] || log "پشتیبان‌گیری از مدارک و فایل‌ها…"
+  [ "$quiet" = "1" ] || log "Backing up uploaded files…"
   mkdir -p "$UPLOAD_DIR"
-  tar -C "$UPLOAD_DIR" -czf "${workdir}/uploads.tar.gz" . || die "آرشیو مدارک ناقص است؛ پشتیبان‌گیری ناموفق بود."
+  tar -C "$UPLOAD_DIR" -czf "${workdir}/uploads.tar.gz" . || die "File archive incomplete; backup failed."
   database_checksum="$(sha256sum "${workdir}/${database_file}" | awk '{print $1}')"
   uploads_checksum="$(sha256sum "${workdir}/uploads.tar.gz" | awk '{print $1}')"
 
@@ -217,20 +217,20 @@ EOF
   chmod 0600 "$file" "${file}.sha256"
   rm -rf "$workdir"
 
-  [ "$quiet" = "1" ] || ok "نسخه پشتیبان ساخته شد: $file ($(du -h "$file" | cut -f1))"
+  [ "$quiet" = "1" ] || ok "Backup created: $file ($(du -h "$file" | cut -f1))"
 
   # Retention is local-only; long-term copies must live off the server.
   find "$dest" -maxdepth 1 -name 'pishkan-backup-*.tar.gz' -mtime "+${BACKUP_KEEP_DAYS}" -delete 2>/dev/null || true
   find "$dest" -maxdepth 1 -name 'pishkan-backup-*.tar.gz.sha256' -mtime "+${BACKUP_KEEP_DAYS}" -delete 2>/dev/null || true
 
   if [ "$quiet" != "1" ]; then
-    warn "این نسخه روی همان سرور است. برای محافظت واقعی، آن را به مقصد خارج از سرور منتقل کنید:"
-    warn "  rsync -av ${file}* backup-host:/backups/pishkan/    یا    rclone copy ${file}* remote:pishkan"
+    warn "This backup lives on the same server. For real protection, copy it off-server:"
+    warn "  rsync -av ${file}* backup-host:/backups/pishkan/    or    rclone copy ${file}* remote:pishkan"
   fi
 }
 
 safe_extract() {
-  command -v python3 >/dev/null 2>&1 || die "python3 برای اعتبارسنجی آرشیو لازم است."
+  command -v python3 >/dev/null 2>&1 || die "python3 is required to validate the archive."
   python3 - "$1" "$2" <<'PYARCHIVE'
 import pathlib, shutil, sys, tarfile
 archive, target = sys.argv[1:]
@@ -259,37 +259,37 @@ cmd_restore() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --yes) assume_yes=1 ;;
-      -*) die "پارامتر ناشناخته: $1" ;;
+      -*) die "Unknown argument: $1" ;;
       *) file="$1" ;;
     esac
     shift
   done
-  [ -n "$file" ] || die "مسیر فایل پشتیبان را وارد کنید: pishkan restore /var/backups/pishkan/pishkan-backup-…tar.gz"
-  [ -f "$file" ] || die "فایل پشتیبان یافت نشد: $file"
+  [ -n "$file" ] || die "Provide the backup file path: pishkan restore /var/backups/pishkan/pishkan-backup-…tar.gz"
+  [ -f "$file" ] || die "Backup file not found: $file"
 
   if [ -f "${file}.sha256" ]; then
-    log "بررسی صحت فایل پشتیبان…"
+    log "Verifying backup archive…"
     ( cd "$(dirname "$file")" && sha256sum -c "$(basename "$file").sha256" >/dev/null ) \
-      || die "چک‌سام مطابقت ندارد. فایل پشتیبان ناقص یا تغییر یافته است."
-    ok "چک‌سام تأیید شد."
+      || die "Checksum mismatch. The backup is incomplete or was modified."
+    ok "Checksum verified."
   else
-    die "فایل چک‌سام یافت نشد؛ بازیابی بدون تأیید صحت مجاز نیست."
+    die "Checksum file not found; restoring without integrity verification is not allowed."
   fi
 
-  warn "بازیابی، داده‌های فعلی (مشتریان، فاکتورها، تراکنش‌ها، تنظیمات) را با محتوای این نسخه جایگزین می‌کند."
+  warn "Restore replaces the current data (customers, invoices, transactions, settings) with the contents of this backup."
   if [ "$assume_yes" != "1" ]; then
-    confirm_phrase RESTORE "برای ادامه عبارت RESTORE را تایپ کنید: " || die "بازیابی لغو شد."
+    confirm_phrase RESTORE "Type RESTORE to continue: " || die "Restore cancelled."
   fi
 
   local workdir driver upload_previous
   workdir="$(mktemp -d)"
-  safe_extract "$file" "$workdir" || { rm -rf "$workdir"; die "استخراج امن فایل پشتیبان ناموفق بود."; }
-  [ -f "${workdir}/manifest.json" ] || { rm -rf "$workdir"; die "ساختار فایل پشتیبان معتبر نیست."; }
+  safe_extract "$file" "$workdir" || { rm -rf "$workdir"; die "Safe extraction of the backup failed."; }
+  [ -f "${workdir}/manifest.json" ] || { rm -rf "$workdir"; die "The backup file structure is invalid."; }
   if [ ! -f "${workdir}/database.dump" ] && [ ! -f "${workdir}/database.sqlite" ]; then
-    rm -rf "$workdir"; die "فایل پایگاه داده در نسخه پشتیبان موجود نیست."
+    rm -rf "$workdir"; die "The backup does not contain a database file."
   fi
-  [ -f "${workdir}/uploads.tar.gz" ] || { rm -rf "$workdir"; die "آرشیو مدارک به این نسخه پشتیبان پیوست نیست؛ بازیابی کامل لغو شد."; }
-  python3 - "${workdir}/manifest.json" "$workdir" <<'PYMANIFEST' || { rm -rf "$workdir"; die "manifest یا checksum اجزای پشتیبان معتبر نیست."; }
+  [ -f "${workdir}/uploads.tar.gz" ] || { rm -rf "$workdir"; die "This backup has no file archive attached; full restore cancelled."; }
+  python3 - "${workdir}/manifest.json" "$workdir" <<'PYMANIFEST' || { rm -rf "$workdir"; die "Backup manifest or component checksums are invalid."; }
 import hashlib, json, pathlib, sys
 manifest_path, root = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
@@ -308,19 +308,19 @@ for filename, key in ((database, 'databaseChecksum'), (uploads, 'uploadsChecksum
         if digest.hexdigest().lower() != expected.lower(): raise SystemExit('Component checksum mismatch')
 PYMANIFEST
   mkdir -p "${workdir}/uploads-stage"
-  safe_extract "${workdir}/uploads.tar.gz" "${workdir}/uploads-stage" || { rm -rf "$workdir"; die "استخراج امن مدارک ناموفق بود؛ هیچ داده‌ای جایگزین نشد."; }
+  safe_extract "${workdir}/uploads.tar.gz" "${workdir}/uploads-stage" || { rm -rf "$workdir"; die "Safe extraction of files failed; nothing was replaced."; }
 
-  log "ایجاد نسخه پشتیبان ایمنی از وضعیت فعلی…"
-  cmd_backup --quiet || { rm -rf "$workdir"; die "ایجاد نسخه ایمنی ناموفق بود؛ بازیابی لغو شد."; }
+  log "Creating a safety backup of the current state…"
+  cmd_backup --quiet || { rm -rf "$workdir"; die "Safety backup failed; restore cancelled."; }
 
   driver="$(read_env_value DB_DRIVER)"
   if [ -f "${workdir}/database.dump" ]; then
-    log "بازیابی پایگاه داده…"
-    systemctl stop "$SERVICE_NAME" || die "توقف سرویس ناموفق بود؛ بازیابی لغو شد."
+    log "Restoring the database…"
+    systemctl stop "$SERVICE_NAME" || die "Stopping the service failed; restore cancelled."
     PGPASSWORD="$(read_env_value DB_PASSWORD)" pg_restore \
       --host "$DB_HOST" --port "$DB_PORT" --username "$DB_USER" --dbname "$DB_NAME" \
       --single-transaction --exit-on-error --clean --if-exists --no-owner --no-privileges "${workdir}/database.dump" \
-      || die "pg_restore ناموفق بود؛ تراکنش بازیابی برگشت داده شد و سرویس متوقف است. از پشتیبان ایمنی استفاده کنید."
+      || die "pg_restore failed; the restore transaction was rolled back and the service is stopped. Use the safety backup."
   elif [ -f "${workdir}/database.sqlite" ]; then
     # A SQLite snapshot is a file. If this server runs PostgreSQL, copying that
     # file somewhere changes nothing: the service keeps reading the (empty)
@@ -330,10 +330,10 @@ PYMANIFEST
     # point at the supported path instead of silently losing the data.
     if [ "$driver" != "sqlite" ]; then
       rm -rf "$workdir"
-      die "این نسخه پشتیبان از پایگاه دادهٔ SQLite است، اما این سرور روی ${driver} اجرا می‌شود. بازیابی مستقیم ممکن نیست و داده‌ها منتقل نمی‌شوند. برای انتقال از نسخهٔ ویندوزی به سرور، از «pishkan migrate-sqlite <فایل>» استفاده کنید."
+      die "This backup is from a SQLite database, but this server runs on ${driver}. Direct restore is not possible; data will not be migrated. To migrate from the Windows edition to the server, use «pishkan migrate-sqlite <file>»."
     fi
-    log "بازیابی پایگاه داده SQLite…"
-    systemctl stop "$SERVICE_NAME" || die "توقف سرویس ناموفق بود؛ بازیابی لغو شد."
+    log "Restoring the SQLite database…"
+    systemctl stop "$SERVICE_NAME" || die "Stopping the service failed; restore cancelled."
     local sqlite_target
     sqlite_target="$(read_env_value SQLITE_FILE)"
     rm -f "${sqlite_target}-wal" "${sqlite_target}-shm"
@@ -342,17 +342,17 @@ PYMANIFEST
     chmod 0600 "$sqlite_target"
   else
     rm -rf "$workdir"
-    die "پایگاه داده‌ای در فایل پشتیبان یافت نشد."
+    die "No database found in the backup file."
   fi
 
-  log "جایگزینی آرشیو مدارک با نسخه بررسی‌شده…"
+  log "Replacing the file archive with the verified version…"
   mkdir -p "$(dirname "$UPLOAD_DIR")"
   upload_previous="${UPLOAD_DIR}.pre-restore-$(date -u +%Y%m%d%H%M%S)-$$"
   if [ -e "$UPLOAD_DIR" ] || [ -L "$UPLOAD_DIR" ]; then mv "$UPLOAD_DIR" "$upload_previous"; fi
   if ! mv "${workdir}/uploads-stage" "$UPLOAD_DIR"; then
     [ ! -e "$upload_previous" ] || mv "$upload_previous" "$UPLOAD_DIR"
     rm -rf "$workdir"
-    die "جایگزینی آرشیو مدارک انجام نشد؛ نسخه پایگاه داده ایمنی ${BACKUP_DIR} حفظ شده است."
+    die "Replacing the file archive did not happen; the safety backup is preserved in ${BACKUP_DIR}."
   fi
   chown -R "$APP_USER:$APP_GROUP" "$UPLOAD_DIR"
   rm -rf "$workdir"
@@ -360,11 +360,11 @@ PYMANIFEST
   systemctl start "$SERVICE_NAME"
   if wait_for_health 90; then
     [ ! -e "$upload_previous" ] || rm -rf "$upload_previous"
-    ok "بازیابی پایگاه داده و آرشیو مدارک با موفقیت انجام شد."
+    ok "Database and file archive restored successfully."
   else
-    die "سرویس پس از بازیابی پاسخ نداد. نسخه ایمنی در ${BACKUP_DIR} و فایل مدارک قبلی در ${upload_previous} حفظ شده است."
+    die "Service did not respond after restore. The safety backup is in ${BACKUP_DIR} and the previous files are in ${upload_previous}."
   fi
-  [ "$driver" = "sqlite" ] && warn "در محیط SQLite، لاگ‌های WAL ممکن است نیاز به راه‌اندازی مجدد داشته باشند."
+  [ "$driver" = "sqlite" ] && warn "On SQLite, WAL logs may require a restart."
   return 0
 }
 
@@ -409,7 +409,7 @@ prune_releases() {
     removed=$((removed + 1))
     to_remove=$((to_remove - 1))
   done
-  [ "$removed" -gt 0 ] && log "${removed} نسخه قدیمی حذف شد (نگه‌داشتن ${keep} نسخهٔ آخر)."
+  [ "$removed" -gt 0 ] && log "${removed} old release(s) removed (keeping the latest ${keep})."
   return 0
 }
 
@@ -427,12 +427,12 @@ cmd_update() {
       --json) json_out=1 ;;
       --no-backup) no_backup=1 ;;
       --dry-run) dry_run=1 ;;
-      *) die "پارامتر ناشناخته برای update: $1" ;;
+      *) die "Unknown argument for update: $1" ;;
     esac
     shift
   done
 
-  is_installed || die "Pishkan نصب نشده است."
+  is_installed || die "Pishkan is not installed."
 
   # With no --ref, look up the branch tip. An explicit PISHKAN_COMMIT still
   # wins, so the piped installer examples keep working unchanged.
@@ -440,71 +440,71 @@ cmd_update() {
     ref="${PISHKAN_COMMIT:-}"
   fi
   if [ -z "$ref" ]; then
-    log "بررسی مخزن برای نسخهٔ تازه…"
+    log "Checking the repository for a newer version…"
     ref="$(resolve_remote_branch_commit "$REPO_BRANCH" || true)"
     if ! is_full_commit "$ref"; then
-      die "دریافت آخرین نسخه از مخزن ناموفق بود. اتصال شبکه یا دسترسی مخزن را بررسی کنید."
+      die "Fetching the latest version from the repository failed. Check network connectivity and repository access."
     fi
   fi
 
-  is_full_commit "$ref" || die 'به‌روزرسانی فقط با SHA کامل ۴۰ رقمی commit مجاز است: pishkan update --ref <SHA>'
+  is_full_commit "$ref" || die 'Updates require a full 40-character commit SHA: pishkan update --ref <SHA>'
 
   local old_release new_dir commit old_commit
   old_release="$(current_release)"
   old_commit="$(read_env_value PISHKAN_RELEASE_REF)"
 
   if [ "${ref,,}" = "${old_commit,,}" ]; then
-    ok "نسخهٔ نصب‌شده همین ${ref:0:12} است؛ چیزی برای به‌روزرسانی نیست."
+    ok "The installed version is already ${ref:0:12}; nothing to update."
     return 0
   fi
 
   if [ "$dry_run" = "1" ]; then
-    heading "بررسی به‌روزرسانی (آزمایشی)"
-    echo "  نسخه فعلی:   ${old_commit:0:12}"
-    echo "  نسخه تازه:   ${ref:0:12}"
-    echo "  پشتیبان:     $(config_get BACKUP_ENABLED true | sed 's/true/بله/;s/false/خیر/')"
-    echo "  نسخه‌های نگه‌داشته: $(config_get KEEP_RELEASES 5)"
+    heading "Update check (dry run)"
+    echo "  Current version: ${old_commit:0:12}"
+    echo "  New version:     ${ref:0:12}"
+    echo "  Backup:          $(config_get BACKUP_ENABLED true | sed 's/true/yes/;s/false/no/')"
+    echo "  Releases kept:   $(config_get KEEP_RELEASES 5)"
     echo
-    log "هیچ تغییری اعمال نشد. برای اجرا: sudo pishkan update"
+    log "Nothing was changed. To apply: sudo pishkan update"
     return 0
   fi
 
   new_dir="${RELEASES_DIR}/$(date -u +%Y%m%d%H%M%S)"
 
-  heading "به‌روزرسانی پشکان (${ref})"
+  heading "Updating Pishkan (${ref})"
   if [ "$no_backup" != "1" ]; then
-    log "پشتیبان‌گیری پیش از به‌روزرسانی…"
-    cmd_backup --quiet || die "پشتیبان‌گیری ناموفق بود؛ به‌روزرسانی متوقف شد."
+    log "Backing up before update…"
+    cmd_backup --quiet || die "Backup failed; update stopped."
   else
-    warn "پشتیبان‌گیری پیش از به‌روزرسانی با درخواست شما رد شد."
+    warn "Pre-update backup was skipped at your request."
   fi
 
-  log "دریافت commit تأییدشده…"
+  log "Fetching the pinned commit…"
   commit="$(clone_verified_commit "$ref" "$new_dir")"
   printf '%s\n' "$commit" >"${new_dir}/.release-commit"
   chown -R "$APP_USER:$APP_GROUP" "$new_dir"
-  ok "نسخه جدید: $commit"
+  ok "New version: $commit"
 
-  log "نصب وابستگی‌ها و ساخت…"
+  log "Installing dependencies and building…"
   run_as_app "$new_dir" npm ci --no-audit --no-fund >/dev/null
 
   local failed=0
   run_as_app "$new_dir" npm run build --workspace apps/api >/dev/null || failed=1
   run_as_app "$new_dir" npm run build --workspace apps/web >/dev/null || failed=1
   if [ "$failed" = "1" ]; then
-    err "ساخت نسخه جدید ناموفق بود. نسخه فعلی دست‌نخورده باقی ماند."
+    err "Building the new version failed. The current version was left untouched."
     rm -rf "$new_dir"
     exit 1
   fi
 
-  log "اجرای مهاجرت‌ها…"
+  log "Running migrations…"
   if ! run_cli_script "$new_dir" migrate; then
-    err "مهاجرت ناموفق بود. نسخه فعلی حفظ شد (داده‌ها تغییر نکردند)."
+    err "Migration failed. The current version is kept (no data changed)."
     rm -rf "$new_dir"
     exit 1
   fi
 
-  log "فعال‌سازی نسخه جدید…"
+  log "Activating the new version…"
   ln -sfn "$old_release" "${APP_ROOT}/previous"
   ln -sfn "$new_dir" "$CURRENT_LINK"
   install -m 0644 "${CURRENT_LINK}/deploy/systemd/pishkan-api.service" "/etc/systemd/system/${SERVICE_NAME}.service"
@@ -522,9 +522,9 @@ cmd_update() {
     new_version="$(node -p "require('${CURRENT_LINK}/apps/api/package.json').version" 2>/dev/null || echo '')"
     if [ -n "$new_version" ]; then
       set_env_value APP_VERSION "$new_version"
-      log "نسخهٔ فعال: ${new_version}"
+      log "Active version: ${new_version}"
     fi
-    ok "به‌روزرسانی انجام شد (commit تأییدشده ${commit})."
+    ok "Update completed (pinned commit ${commit})."
     [ "$json_out" = "1" ] && printf '{"ok":true,"updated":true,"commit":"%s","version":"%s","release":"%s"}\n' \
       "$commit" "${new_version:-}" "$(basename "$new_dir")"
     install -m 0755 "${CURRENT_LINK}/scripts/pishkan" /usr/local/bin/pishkan
@@ -544,12 +544,12 @@ cmd_update() {
     # makes those changes reach the running config; without it, template edits
     # only take effect on a fresh install and drift silently forever.
     if [ -f "${CONFIG_DIR}/deploy.conf" ]; then
-      log "اعمال تنظیمات استقرار روی نسخه جدید…"
+      log "Re-applying deployment configuration on the new version…"
       if cmd_provision >/dev/null 2>&1; then
-        ok "پیکربندی Nginx و TLS با نسخه جدید هم‌راستا شد."
+        ok "Nginx and TLS configuration aligned with the new version."
       else
-        warn "بازاعمال تنظیمات استقرار ناموفق بود؛ سایت با تنظیمات قبلی کار می‌کند."
-        warn "  برای بررسی: sudo pishkan provision"
+        warn "Re-applying deployment configuration failed; the site keeps working with the previous settings."
+        warn "  To re-apply: sudo pishkan provision"
       fi
     fi
 
@@ -557,13 +557,13 @@ cmd_update() {
     prune_releases "$(config_get KEEP_RELEASES 5)"
   else
     [ "$json_out" = "1" ] && printf '{"ok":false,"updated":false,"error":"unhealthy_rolled_back","commit":"%s"}\n' "$commit"
-    err "سرویس جدید سالم نبود؛ بازگشت به نسخه قبلی…"
+    err "The new service was not healthy; rolling back…"
     ln -sfn "$old_release" "$CURRENT_LINK"
     systemctl restart "$SERVICE_NAME"
     if wait_for_health 60; then
-      err "بازگشت انجام شد. نسخه جدید در ${new_dir} برای بررسی باقی ماند."
+      err "Rollback completed. The new version remains at ${new_dir} for inspection."
     else
-      err "بازگشت خودکار ناموفق بود. بررسی دستی لازم است: journalctl -u ${SERVICE_NAME} -n 200"
+      err "Automatic rollback failed. Manual inspection required: journalctl -u ${SERVICE_NAME} -n 200"
     fi
     exit 1
   fi
@@ -575,25 +575,25 @@ cmd_rollback() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --to) shift; target="${1:-}" ;;
-      *) die "پارامتر ناشناخته برای rollback: $1" ;;
+      *) die "Unknown argument for rollback: $1" ;;
     esac
     shift
   done
-  is_installed || die "Pishkan نصب نشده است."
+  is_installed || die "Pishkan is not installed."
 
   [ -n "$target" ] || target="$(previous_release)"
-  [ -n "$target" ] || die "نسخه قبلی موجود نیست."
+  [ -n "$target" ] || die "No previous version exists."
   local target_dir="${RELEASES_DIR}/${target}"
-  [ -d "$target_dir" ] || die "نسخه ${target} یافت نشد."
+  [ -d "$target_dir" ] || die "Version ${target} not found."
 
-  warn "بازگشت به نسخه ${target}. پایگاه داده بازگردانی نمی‌شود؛ فقط کد تغییر می‌کند."
-  warn "اگر نسخه جدید مهاجرت داده انجام داده باشد، ممکن است کد قدیمی با ساختار جدید سازگار نباشد."
-  confirm_phrase ROLLBACK "برای ادامه عبارت ROLLBACK را تایپ کنید: " || die "بازگشت لغو شد."
+  warn "Rolling back to version ${target}. The database is not reverted; only the code changes."
+  warn "If the newer version ran data migrations, the old code may not be compatible with the new schema."
+  confirm_phrase ROLLBACK "Type ROLLBACK to continue: " || die "Rollback cancelled."
 
   ln -sfn "$(current_release)" "${APP_ROOT}/previous"
   ln -sfn "$target_dir" "$CURRENT_LINK"
   systemctl restart "$SERVICE_NAME"
-  if wait_for_health 60; then ok "بازگشت به ${target} انجام شد."; else die "سرویس پاسخ نداد؛ journalctl را بررسی کنید."; fi
+  if wait_for_health 60; then ok "Rolled back to ${target}."; else die "Service did not respond; check journalctl."; fi
 }
 
 # ---------------------------------------------------------------------------
@@ -612,20 +612,20 @@ cmd_rollback() {
 # compromised web process can read the repo but cannot point the server at a
 # commit of its choosing. The version *number* is not guessed: it comes from a
 # release tag, and when the office has not tagged one, `latestVersion` stays
-# empty and the panel says «بر اساس commit» instead of inventing a figure.
+# empty and the panel falls back to the commit instead of inventing a figure.
 cmd_check_update() {
   local as_json=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --json) as_json=1 ;;
-      *) die "پارامتر ناشناخته برای check-update: $1" ;;
+      *) die "Unknown argument for check-update: $1" ;;
     esac
     shift
   done
 
   if ! is_installed; then
     if [ "$as_json" = "1" ]; then printf '{"ok":false,"error":"not_installed"}\n'; return 0; fi
-    die "Pishkan روی این سرور نصب نشده است."
+    die "Pishkan is not installed on this server."
   fi
 
   local release version commit remote pinned free_mb backup keep latest_tag tag_version available
@@ -654,19 +654,19 @@ cmd_check_update() {
     return 0
   fi
 
-  heading "بررسی به‌روزرسانی"
-  echo "  نسخه نصب‌شده:  ${version:-?}"
+  heading "Update check"
+  echo "  Installed:      ${version:-?}"
   echo  "  commit:        ${commit:0:12}"
-  echo "  شاخه:          ${REPO_BRANCH}"
-  echo "  تازه‌ترین:      ${remote:0:12}"
-  echo "  بکاپ خودکار:   $( [ "$backup" = "false" ] && echo 'خاموش' || echo 'روشن' ) — پیش از هر به‌روزرسانی یک‌بار گرفته می‌شود"
-  echo "  فضای آزاد:     ${free_mb:-?} مگابایت"
+  echo "  Branch:         ${REPO_BRANCH}"
+  echo "  Latest:         ${remote:0:12}"
+  echo "  Auto backup:    $( [ "$backup" = "false" ] && echo 'off' || echo 'on' ) — taken once before each update"
+  echo "  Free disk:      ${free_mb:-?} MB"
   if [ "$available" = "true" ]; then
     echo
-    log "نسخهٔ تازه در مخزن هست: sudo pishkan update"
+    log "A newer version exists in the repository: sudo pishkan update"
   else
     echo
-    ok "همین نسخه، تازه‌ترین commit شاخهٔ ${REPO_BRANCH} است."
+    ok "This is the latest commit of branch ${REPO_BRANCH}."
   fi
 }
 
@@ -674,9 +674,9 @@ cmd_migrate() {
   require_root
   local release
   release="$(current_release)"
-  is_installed || die "Pishkan نصب نشده است."
+  is_installed || die "Pishkan is not installed."
   run_cli_script "$release" migrate
-  ok "مهاجرت‌ها اجرا شدند."
+  ok "Migrations applied."
 }
 
 cmd_seed() {
@@ -684,18 +684,18 @@ cmd_seed() {
   local release
   release="$(current_release)"
   run_cli_script "$release" seed "$@"
-  ok "داده‌های اولیه/کاتالوگ به‌روزرسانی شد."
+  ok "Seed data / catalogue refreshed."
 }
 
 cmd_reset_admin() {
   require_root
   local release
   release="$(current_release)"
-  command -v psql >/dev/null 2>&1 || die "psql در دسترس نیست."
+  command -v psql >/dev/null 2>&1 || die "psql is not available."
   local username="${1:-admin}"
-  log "تعیین رمز جدید برای مدیر کل «${username}»…"
+  log "Setting a new password for the super-admin «${username}»…"
   run_cli_script "$release" reset-password --username "$username" --generate --unlock
-  warn "رمز نمایش‌داده‌شده فقط یک بار قابل مشاهده است. آن را در جای امن ذخیره کنید."
+  warn "The displayed password is shown only once. Store it somewhere safe."
 }
 
 cmd_doctor() {
@@ -717,23 +717,23 @@ cmd_doctor() {
 
   if command -v psql >/dev/null 2>&1; then
     if PGPASSWORD="$(read_env_value DB_PASSWORD)" psql -h "$DB_HOST" -U "$DB_USER" -d "$DB_NAME" -tAc 'SELECT 1' >/dev/null 2>&1; then
-      ok "اتصال به پایگاه داده برقرار است."
+      ok "Database connection is up."
     else
-      err "اتصال به پایگاه داده ناموفق بود."
+      err "Database connection failed."
       problems=$((problems + 1))
     fi
   fi
 
-  if nginx -t >/dev/null 2>&1; then ok "پیکربندی Nginx معتبر است."; else warn "پیکربندی Nginx ایراد دارد."; fi
-  if systemctl is-active --quiet pishkan-backup.timer; then ok "پشتیبان‌گیری خودکار فعال است."; else warn "پشتیبان‌گیری خودکار غیرفعال است."; fi
+  if nginx -t >/dev/null 2>&1; then ok "Nginx configuration is valid."; else warn "Nginx configuration has a problem."; fi
+  if systemctl is-active --quiet pishkan-backup.timer; then ok "Automatic backups are enabled."; else warn "Automatic backups are disabled."; fi
 
   # The panel's update button is a convenience, so a missing grant is a warning,
   # not a failed doctor run. A *wider* one is the case worth shouting about.
   if command -v update_sudoers_state >/dev/null 2>&1; then
     case "$(update_sudoers_state "${APP_USER:-pishkan}" /usr/local/bin/pishkan)" in
-      exact) ok "مجوز به‌روزرسانی از پنل نصب است (فقط check-update و update)." ;;
-      wider) err "فایل ${UPDATE_SUDOERS_PATH} مجوزی بیش از دو دستور مورد نیاز می‌دهد؛ همان دو خط را نگه دارید."; problems=$((problems + 1)) ;;
-      *) warn "مجوز به‌روزرسانی از پنل نصب نشده؛ «sudo pishkan provision» آن را اضافه می‌کند." ;;
+      exact) ok "Panel update permission is installed (check-update and update only)." ;;
+      wider) err "${UPDATE_SUDOERS_PATH} grants more than the two required commands; keep only those two lines."; problems=$((problems + 1)) ;;
+      *) warn "Panel update permission is not installed; «sudo pishkan provision» adds it." ;;
     esac
   fi
 
@@ -743,14 +743,14 @@ cmd_doctor() {
   local deploy_file domain kind
   deploy_file="$(config_resolve_file || true)"
   if [ -z "$deploy_file" ]; then
-    err "فایل deploy.conf پیدا نشد؛ تنظیمات دامنه مدیریت نمی‌شود."
+    err "deploy.conf not found; domain configuration is not managed."
     problems=$((problems + 1))
   else
     if config_load "$deploy_file" && config_validate; then
-      ok "deploy.conf معتبر است (${deploy_file})."
+      ok "deploy.conf is valid (${deploy_file})."
     else
       config_report
-      err "deploy.conf ایراد دارد؛ «pishkan provision» اجرا نمی‌شود تا اصلاح شود."
+      err "deploy.conf has a problem; «pishkan provision» will not run until it is fixed."
       problems=$((problems + 1))
     fi
 
@@ -760,17 +760,17 @@ cmd_doctor() {
       case "$kind" in
         cloudflare|direct) ok "DNS ${domain}: ${kind}" ;;
         elsewhere)
-          err "DNS ${domain} به این سرور اشاره نمی‌کند."
+          err "DNS for ${domain} does not point at this server."
           problems=$((problems + 1)) ;;
         unresolved)
-          err "DNS ${domain} منتشر نشده است."
+          err "DNS for ${domain} is not published yet."
           problems=$((problems + 1)) ;;
       esac
 
-      if verify_url "$(config_app_url)/" 'id="root"' 'صفحهٔ اصلی از دامنه بارگذاری می‌شود'; then :; else
+      if verify_url "$(config_app_url)/" 'id="root"' 'Homepage loads via the domain'; then :; else
         problems=$((problems + 1))
       fi
-      if verify_api_health "$(config_app_url)/api/health" 'API از طریق دامنه سالم است'; then :; else
+      if verify_api_health "$(config_app_url)/api/health" 'API is healthy via the domain'; then :; else
         problems=$((problems + 1))
       fi
       if verify_acme_reachable "$domain"; then :; else
@@ -787,26 +787,26 @@ cmd_doctor() {
         if [ -n "$enddate" ]; then
           days_left=$(( ( $(date -d "$enddate" +%s) - $(date +%s) ) / 86400 ))
           if [ "$days_left" -lt 10 ]; then
-            err "گواهی TLS فقط ${days_left} روز اعتبار دارد — تمدید خودکار کار نمی‌کند."
+            err "TLS certificate expires in ${days_left} day(s) — automatic renewal is not working."
             problems=$((problems + 1))
           else
-            ok "گواهی TLS: ${days_left} روز باقی مانده."
+            ok "TLS certificate: ${days_left} day(s) remaining."
           fi
         fi
       else
-        warn "گواهی TLS برای ${domain} پیدا نشد (HTTPS فعال نیست)."
+        warn "No TLS certificate found for ${domain} (HTTPS is not active)."
       fi
     else
-      warn "دامنه تنظیم نشده؛ سامانه روی IP کار می‌کند."
+      warn "No domain configured; the system works over IP."
     fi
   fi
 
   local free_gb
   free_gb="$(df -Pm "$STATE_DIR" 2>/dev/null | awk 'NR==2 {printf "%d", $4/1024}')"
-  if [ -n "$free_gb" ] && [ "$free_gb" -lt 2 ]; then warn "فضای دیسک کم است: ${free_gb}GB آزاد."; fi
+  if [ -n "$free_gb" ] && [ "$free_gb" -lt 2 ]; then warn "Low disk space: ${free_gb}GB free."; fi
 
   echo
-  if [ "$problems" -eq 0 ]; then ok "همه بررسی‌ها بدون مشکل گذشتند."; else err "${problems} مورد نیازمند بررسی است."; exit 1; fi
+  if [ "$problems" -eq 0 ]; then ok "All checks passed."; else err "${problems} item(s) need attention."; exit 1; fi
 }
 
 # ---------------------------------------------------------------------------
@@ -825,23 +825,23 @@ cmd_provision() {
     case "$1" in
       --tls) force_tls=1 ;;
       --dry-run) PROVISION_DRY_RUN=1 ;;
-      *) die "پارامتر ناشناخته برای provision: $1" ;;
+      *) die "Unknown argument for provision: $1" ;;
     esac
     shift
   done
 
-  is_installed || die "Pishkan نصب نشده است. ابتدا نصب‌کننده را اجرا کنید."
+  is_installed || die "Pishkan is not installed. Run the installer first."
   local deploy_file
   deploy_file="$(config_resolve_file)"
-  [ -n "$deploy_file" ] || die "فایل deploy.conf پیدا نشد. آن را در ${CONFIG_DIR}/deploy.conf بسازید."
-  config_load "$deploy_file" || die "خواندن ${deploy_file} ناموفق بود."
+  [ -n "$deploy_file" ] || die "deploy.conf not found. Create it at ${CONFIG_DIR}/deploy.conf."
+  config_load "$deploy_file" || die "Reading ${deploy_file} failed."
 
-  heading "اعمال تنظیمات استقرار"
-  ok "فایل: ${deploy_file}"
+  heading "Applying deployment configuration"
+  ok "File: ${deploy_file}"
 
   if ! config_validate; then
     config_report
-    die "تنظیمات معتبر نیست؛ هیچ تغییری اعمال نشد."
+    die "Configuration is invalid; nothing was changed."
   fi
   config_report
 
@@ -854,22 +854,22 @@ cmd_provision() {
   tls_hosts="$(config_tls_hosts)"
   [ "$force_tls" = "1" ] && tls_mode="auto"
 
-  ok "دامنه: ${domain}"
-  [ -n "$blog_sub" ] && ok "وبلاگ: ${blog_sub} (زیردامنه)"
+  ok "Domain: ${domain}"
+  [ -n "$blog_sub" ] && ok "Blog: ${blog_sub} (subdomain)"
   ok "CORS: ${cors}"
 
   if [ "${PROVISION_DRY_RUN:-0}" = "1" ]; then
     echo
-    log "حالت آزمایشی — هیچ فایلی نوشته نشد. تغییرات زیر اعمال می‌شد:"
+    log "Dry run — no files were written. The following changes would be applied:"
     log "  • nginx server_name: $(config_main_hosts)${blog_sub:+ $blog_sub}"
-    log "  • گواهی برای: ${tls_hosts}"
+    log "  • Certificate for: ${tls_hosts}"
     log "  • APP_URL=${app_url}"
     log "  • CORS_ORIGINS=${cors}"
     return 0
   fi
 
   # --- 1. environment file: the API must agree with nginx -------------------
-  log "به‌روزرسانی تنظیمات API…"
+  log "Updating API settings…"
   local changed=0
   if [ "$(read_env_value APP_URL)" != "$app_url" ]; then
     set_env_value APP_URL "$app_url"; set_env_value API_URL "$app_url"; changed=1
@@ -882,10 +882,10 @@ cmd_provision() {
   if [ "$(read_env_value COOKIE_SECURE)" != "$cookie_secure" ]; then
     set_env_value COOKIE_SECURE "$cookie_secure"; changed=1
   fi
-  [ "$changed" = "1" ] && ok "تنظیمات API به‌روز شد." || ok "تنظیمات API از قبل هم‌راستا بود."
+  [ "$changed" = "1" ] && ok "API settings updated." || ok "API settings were already aligned."
 
   # --- 2. nginx -------------------------------------------------------------
-  log "بازنویسی پیکربندی Nginx…"
+  log "Rewriting Nginx configuration…"
   local acme_root="/var/www/letsencrypt"
   install -d -m 0755 "${acme_root}/.well-known/acme-challenge"
   install -d -m 0755 /etc/nginx/snippets
@@ -906,11 +906,11 @@ cmd_provision() {
     local -a cert_args=()
     local host
     for host in $cert_hosts; do cert_args+=(-d "$host"); done
-    log "گسترش/تمدید گواهی برای: ${cert_hosts}"
+    log "Expanding/renewing certificate for: ${cert_hosts}"
     if certbot certonly --nginx --cert-name "$cert_primary" "${cert_args[@]}" \
          --non-interactive --agree-tos --email "$(config_get ACME_EMAIL)" \
          --keep-until-expiring --expand >/dev/null 2>&1; then
-      ok "گواهی آماده است."
+      ok "Certificate is ready."
       ssl_fragment="$(nginx_fragment_ssl "$cert_primary")"
       redirect_fragment="$(nginx_fragment_http_redirect)"
 
@@ -930,13 +930,13 @@ cmd_provision() {
           esac
         done
         if [ -n "$stray" ]; then
-          warn "این نام‌ها دیگر سرو نمی‌شوند ولی روی گواهی مانده‌اند: ${stray}"
-          warn "  در تمدید بعدی، اگر DNS‌شان حذف شده باشد، تمدید کل گواهی شکست می‌خورد."
-          warn "  برای برداشتنشان: sudo certbot --nginx --cert-name ${cert_primary} -d $(echo $cert_hosts | tr ' ' ',' | sed 's/,/ -d /g') --force-renewal"
+          warn "These names are no longer served but remain on the certificate: ${stray}"
+          warn "  On the next renewal, if their DNS was removed, the whole renewal will fail."
+          warn "  To remove them: sudo certbot --nginx --cert-name ${cert_primary} -d $(echo $cert_hosts | tr ' ' ',' | sed 's/,/ -d /g') --force-renewal"
         fi
       fi
     else
-      warn "گواهی صادر نشد؛ سایت روی HTTP می‌ماند. DNS و پورت ۸۰ را بررسی کنید."
+      warn "Certificate was not issued; the site stays on HTTP. Check DNS and port 80."
     fi
   fi
 
@@ -968,13 +968,13 @@ cmd_provision() {
 
   # --- 3. restart only if the environment actually changed ------------------
   if [ "$changed" = "1" ]; then
-    log "راه‌اندازی مجدد API برای اعمال تنظیمات…"
+    log "Restarting the API to apply settings…"
     systemctl restart "$SERVICE_NAME"
     if wait_for_health 60; then
-      ok "API سالم است."
+      ok "API is healthy."
     else
-      err "API پس از تغییر تنظیمات پاسخ نداد."
-      err "بررسی: journalctl -u ${SERVICE_NAME} -n 100 --no-pager"
+      err "API did not respond after the configuration change."
+      err "Inspect with: journalctl -u ${SERVICE_NAME} -n 100 --no-pager"
       exit 1
     fi
   fi
@@ -991,30 +991,30 @@ cmd_provision() {
   # reinstall; and because the file is generated from the release, a change to the
   # grant ships with an update instead of drifting behind it.
   if command -v install_update_sudoers >/dev/null 2>&1; then
-    install_update_sudoers "${APP_USER:-pishkan}" /usr/local/bin/pishkan || warn "مجوز به‌روزرسانی از پنل اعمال نشد."
+    install_update_sudoers "${APP_USER:-pishkan}" /usr/local/bin/pishkan || warn "Panel update permission was not applied."
   fi
 
   # --- 5. verify the path a browser actually takes ---------------------------
   if [ -n "$domain" ]; then
     echo
-    log "بررسی نهایی از طریق دامنه…"
+    log "Final verification via the domain…"
     local problems=0
-    verify_url "${app_url}/" 'id="root"' 'صفحهٔ اصلی بارگذاری می‌شود' \
+    verify_url "${app_url}/" 'id="root"' 'Homepage loads' \
       || problems=$((problems + 1))
-    verify_api_health "${app_url}/api/health" 'API از طریق دامنه سالم است' \
+    verify_api_health "${app_url}/api/health" 'API is healthy via the domain' \
       || problems=$((problems + 1))
     verify_acme_reachable "$domain" || problems=$((problems + 1))
     if [ -f "/etc/letsencrypt/live/${domain}/fullchain.pem" ]; then
       verify_certificate "$domain" || problems=$((problems + 1))
     fi
     if [ "$problems" -gt 0 ]; then
-      warn "${problems} مورد ناموفق بود؛ برای جزئیات بیشتر: sudo pishkan doctor"
+      warn "${problems} check(s) failed; for details: sudo pishkan doctor"
     fi
   fi
 
   echo
-  ok "تنظیمات استقرار اعمال شد."
-  ok "نشانی سامانه: ${app_url}"
+  ok "Deployment configuration applied."
+  ok "System URL: ${app_url}"
 }
 
 # ---------------------------------------------------------------------------
@@ -1040,5 +1040,5 @@ case "$CMD" in
   provision) require_root; cmd_provision "$@" ;;
   doctor)   require_root; cmd_doctor ;;
   help|-h|--help) usage ;;
-  *) err "دستور ناشناخته: $CMD"; echo; usage; exit 1 ;;
+  *) err "Unknown command: $CMD"; echo; usage; exit 1 ;;
 esac

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { bi } from './i18n.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -31,19 +32,19 @@ function powershellPath() {
  */
 export function runLanFirewall(action, { root, port, program = process.execPath, timeoutMs = 60_000 } = {}) {
   if (!['ensure', 'remove', 'status'].includes(action)) {
-    return { ok: false, message: 'درخواست مدیریت فایروال معتبر نیست.' };
+    return { ok: false, message: bi('درخواست مدیریت فایروال معتبر نیست.', "The firewall management request is invalid.") };
   }
   if (process.platform !== 'win32') {
-    return { ok: false, message: 'مدیریت فایروال LAN فقط در نصب Windows انجام می‌شود.' };
+    return { ok: false, message: bi('مدیریت فایروال LAN فقط در نصب Windows انجام می‌شود.', "LAN firewall management is only available in Windows installs.") };
   }
   const requestedPort = Number(port);
   const validPort = Number.isInteger(requestedPort) && requestedPort >= 1024 && requestedPort <= 65535;
-  if (!validPort && action !== 'remove') return { ok: false, message: 'شمارهٔ پورت LAN معتبر نیست.' };
+  if (!validPort && action !== 'remove') return { ok: false, message: bi('شمارهٔ پورت LAN معتبر نیست.', "The LAN port number is invalid.") };
   // The rule names are per-installation, so removal does not depend on the
   // current port; pass a safe placeholder if a damaged env file has no port.
   const numericPort = validPort ? requestedPort : 3000;
   if (!root || !program || !path.isAbsolute(program)) {
-    return { ok: false, message: 'مسیر نصب یا Node.js برای تنظیم فایروال معتبر نیست.' };
+    return { ok: false, message: bi('مسیر نصب یا Node.js برای تنظیم فایروال معتبر نیست.', "The install path or Node.js for firewall configuration is invalid.") };
   }
 
   let tempDir;
@@ -85,12 +86,12 @@ export function runLanFirewall(action, { root, port, program = process.execPath,
         message: payload?.message
           || child.error?.message
           || (child.stderr || '').trim().slice(-1200)
-          || 'تنظیم یا بررسی قانون فایروال LAN ناموفق بود.',
+          || bi('تنظیم یا بررسی قانون فایروال LAN ناموفق بود.', "Configuring or checking the LAN firewall rule failed."),
       };
     }
     return payload;
   } catch (error) {
-    return { ok: false, message: `اجرای تنظیم فایروال LAN ناموفق بود: ${error?.message ?? error}` };
+    return { ok: false, message: bi(`اجرای تنظیم فایروال LAN ناموفق بود: ${error?.message ?? error}`, `Running the LAN firewall configuration failed: ${error?.message ?? error}`) };
   } finally {
     if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
   }
@@ -104,7 +105,7 @@ function psQuote(value) {
 /**
  * Ensure the LAN firewall rule exists, asking for elevation once (UAC) when
  * the current process is not an administrator. This is the one-click path the
- * Manager's «باز کردن فایروال برای موبایل» button uses: the customer sees the
+ * The Manager's “Open firewall for mobile” button uses: the customer sees the
  * standard Windows prompt, clicks Yes, and phones on the office Wi-Fi can
  * reach Pishkan — whatever the firewall profile defaults were. The rule stays
  * narrow (LocalSubnet only, this install's program and exact port, all
@@ -118,10 +119,10 @@ export function ensureLanFirewallElevated({ root, port, program = process.execPa
 
   const requestedPort = Number(port);
   if (!Number.isInteger(requestedPort) || requestedPort < 1024 || requestedPort > 65535) {
-    return { ok: false, message: 'شمارهٔ پورت LAN معتبر نیست.' };
+    return { ok: false, message: bi('شمارهٔ پورت LAN معتبر نیست.', "The LAN port number is invalid.") };
   }
   if (!root || !program || !path.isAbsolute(program)) {
-    return { ok: false, message: 'مسیر نصب یا Node.js برای تنظیم فایروال معتبر نیست.' };
+    return { ok: false, message: bi('مسیر نصب یا Node.js برای تنظیم فایروال معتبر نیست.', "The install path or Node.js for firewall configuration is invalid.") };
   }
 
   let tempDir;
@@ -159,15 +160,15 @@ export function ensureLanFirewallElevated({ root, port, program = process.execPa
     }
 
     if (payload?.ok) return payload;
-    if (payload) return { ...payload, ok: false, message: payload.message || 'تنظیم فایروال با دسترسی مدیر هم انجام نشد.' };
+    if (payload) return { ...payload, ok: false, message: payload.message || bi('تنظیم فایروال با دسترسی مدیر هم انجام نشد.', "Firewall configuration with administrator privileges also failed.") };
     // No result file: the UAC prompt was most likely cancelled.
     return {
       ok: false,
       cancelled: true,
-      message: 'پنجرهٔ تأیید Windows لغو شد یا دسترسی مدیر داده نشد؛ قانون فایروال ساخته نشد. سرویس همچنان در حال اجراست و هر وقت خواستید می‌توانید دوباره تلاش کنید.',
+      message: bi('پنجرهٔ تأیید Windows لغو شد یا دسترسی مدیر داده نشد؛ قانون فایروال ساخته نشد. سرویس همچنان در حال اجراست و هر وقت خواستید می‌توانید دوباره تلاش کنید.', "The Windows confirmation window was cancelled or administrator access was not granted; the firewall rule was not created. The service keeps running and you can try again any time."),
     };
   } catch (error) {
-    return { ok: false, message: `اجرای تنظیم فایروال با دسترسی مدیر ناموفق بود: ${error?.message ?? error}` };
+    return { ok: false, message: bi(`اجرای تنظیم فایروال با دسترسی مدیر ناموفق بود: ${error?.message ?? error}`, `Running the firewall configuration with administrator privileges failed: ${error?.message ?? error}`) };
   } finally {
     if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
   }

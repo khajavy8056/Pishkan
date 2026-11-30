@@ -12,6 +12,7 @@
  * produces, so both installers can be used interchangeably.
  */
 import fs from 'node:fs';
+import { bi } from './i18n.mjs';
 import path from 'node:path';
 
 const KEY_PATTERN = /^[A-Z0-9_]+$/;
@@ -50,7 +51,7 @@ export function readEnvFile(file) {
 export function formatEnvValue(value) {
   const text = String(value ?? '');
   if (UNSAFE_VALUE.test(text)) {
-    throw new Error(`مقدار تنظیمات شامل کاراکتر غیرمجاز (گیومه یا خط جدید) است: ${text.slice(0, 20)}`);
+    throw new Error(bi(`مقدار تنظیمات شامل کاراکتر غیرمجاز (گیومه یا خط جدید) است: ${text.slice(0, 20)}`, `Configuration value contains an illegal character (quote or newline): ${text.slice(0, 20)}`));
   }
   return `"${text}"`;
 }
@@ -58,7 +59,7 @@ export function formatEnvValue(value) {
 export function renderEnvFile(values, header = []) {
   const lines = [...header];
   for (const [key, value] of Object.entries(values)) {
-    if (!KEY_PATTERN.test(key)) throw new Error(`کلید تنظیمات نامعتبر است: ${key}`);
+    if (!KEY_PATTERN.test(key)) throw new Error(bi(`کلید تنظیمات نامعتبر است: ${key}`, `Invalid configuration key: ${key}`));
     lines.push(`${key}=${formatEnvValue(value)}`);
   }
   return `${lines.join('\n')}\n`;
@@ -82,7 +83,7 @@ export function upsertEnvFile(file, values, options = {}) {
 
   const pending = new Map(Object.entries(values));
   for (const [key, value] of pending) {
-    if (!KEY_PATTERN.test(key)) throw new Error(`کلید تنظیمات نامعتبر است: ${key}`);
+    if (!KEY_PATTERN.test(key)) throw new Error(bi(`کلید تنظیمات نامعتبر است: ${key}`, `Invalid configuration key: ${key}`));
     formatEnvValue(value); // validate before touching the disk
   }
 

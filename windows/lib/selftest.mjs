@@ -13,6 +13,7 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { bi } from './i18n.mjs';
 import { readFileSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -66,14 +67,14 @@ async function testAsync(name, fn) {
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pishkan-selftest-'));
 
-test('گزارش مدیر خطاهای فنی را با حذف اسرار و داده هویتی ثبت می‌کند', () => {
+test(bi('گزارش مدیر خطاهای فنی را با حذف اسرار و داده هویتی ثبت می‌کند', "the manager report logs technical errors with secrets and identity data removed"), () => {
   const sample = 'password="hunter2" Bearer abc.def token=secrettoken authority=AUTH-123 database_url=postgres://dbuser:dbpass@db.local/pishkan raw=redis://cache:cachepass@cache.local/0 callback_url=https://gateway.example.test/callback?paymentId=PAY-456 username=manager_admin full_name=AliceExample national=1234567890 mobile=09123456789 email=person@example.com path=/home/alice/Pishkan\nstack line';
   const safe = sanitizeManagerLogMessage(sample);
   for (const secret of ['hunter2', 'abc.def', 'secrettoken', 'AUTH-123', 'dbpass', 'cachepass', 'PAY-456', 'gateway.example.test', 'manager_admin', 'AliceExample', '1234567890', '09123456789', 'person@example.com', '/home/alice']) {
-    assert.equal(safe.includes(secret), false, `مقدار حساس در گزارش مانده است: ${secret}`);
+    assert.equal(safe.includes(secret), false, bi(`مقدار حساس در گزارش مانده است: ${secret}`, `a sensitive value is still in the report: ${secret}`));
   }
   assert.equal(safe.includes('stack line'), true);
-  assert.equal(safe.includes('\n'), false, 'پیام چندخطی باید به یک خط تبدیل شود');
+  assert.equal(safe.includes('\n'), false, bi('پیام چندخطی باید به یک خط تبدیل شود', "a multi-line message must be flattened to one line"));
   const line = formatManagerLogLine(sample, new Date('2026-10-31T12:00:00.000Z'));
   assert.match(line, /^\[2026-10-31T12:00:00\.000Z\] /);
   assert.ok(line.endsWith('\n'));
@@ -81,46 +82,46 @@ test('گزارش مدیر خطاهای فنی را با حذف اسرار و د�
 
 /* ------------------------- Windows script encoding ----------------------- */
 
-test('همهٔ فایل‌های PowerShell دارای BOM و بدون مشکل ساختاری‌اند', () => {
+test(bi('همهٔ فایل‌های PowerShell دارای BOM و بدون مشکل ساختاری‌اند', "every PowerShell file has a BOM and is structurally sound"), () => {
   const results = lintAll();
-  assert.ok(results.length >= 8, 'فایل‌های PowerShell پیدا نشدند');
+  assert.ok(results.length >= 8, bi('فایل‌های PowerShell پیدا نشدند', "no PowerShell files were found"));
   const broken = results.filter((result) => !result.ok);
   assert.deepEqual(
     broken.map((result) => `${result.file}: ${result.problems.join(' | ')}`),
     [],
-    'فایل ویندوزی ناسالم وجود دارد',
+    bi('فایل ویندوزی ناسالم وجود دارد', "an unhealthy Windows file exists"),
   );
   const launchers = results.filter((result) => result.file.endsWith('.cmd'));
-  assert.ok(launchers.length >= 4, 'لانچرهای .cmd پیدا نشدند');
+  assert.ok(launchers.length >= 4, bi('لانچرهای .cmd پیدا نشدند', "no .cmd launchers were found"));
 });
 
-test('نبود BOM در یک اسکریپت فارسی توسط بررسی‌کننده شناسایی می‌شود', () => {
+test(bi('نبود BOM در یک اسکریپت فارسی توسط بررسی‌کننده شناسایی می‌شود', "a missing BOM in a Persian script is detected by the linter"), () => {
   // Regression guard for the 2026-10-30 bug: PowerShell 5.1 read the BOM-less
   // script as ANSI, turned «—» into «”» and failed with "Unexpected token ')'".
   const file = path.join(tmp, 'bom-check.ps1');
   fs.writeFileSync(file, '# پیام فارسی — آزمون\nWrite-Host "سلام"\n', 'utf8');
   const broken = lintFile(file);
-  assert.equal(broken.ok, false, 'نبود BOM تشخیص داده نشد');
-  assert.ok(broken.problems.some((problem) => problem.includes('BOM')), 'پیام BOM داده نشد');
+  assert.equal(broken.ok, false, bi('نبود BOM تشخیص داده نشد', "a missing BOM was not detected"));
+  assert.ok(broken.problems.some((problem) => problem.includes('BOM')), bi('پیام BOM داده نشد', "no BOM message was produced"));
   fs.writeFileSync(file, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), fs.readFileSync(file)]));
-  assert.equal(lintFile(file).ok, true, 'پس از افزودن BOM باز هم خطا گزارش شد');
+  assert.equal(lintFile(file).ok, true, bi('پس از افزودن BOM باز هم خطا گزارش شد', "an error is still reported after adding a BOM"));
 });
 
-await testAsync('پارس واقعی PowerShell برای همهٔ اسکریپت‌های ویندوز', async () => {
+await testAsync(bi('پارس واقعی PowerShell برای همهٔ اسکریپت‌های ویندوز', "a real PowerShell parse for every Windows script"), async () => {
   const parsed = await parseAll();
   if (!parsed.available) {
     // Never fake a pass: the check is recorded as skipped with the reason.
-    skipped.push(`پارس PowerShell: ${parsed.reason}`);
+    skipped.push(bi(`پارس PowerShell: ${parsed.reason}`, `PowerShell parse: ${parsed.reason}`));
     return;
   }
   const broken = parsed.results.filter((result) => !result.ok);
   assert.deepEqual(broken.map((result) => `${result.file}: ${result.problems.join(' | ')}`), []);
-  assert.ok(parsed.results.length >= 6, 'تعداد اسکریپت‌های پارس‌شده کم است');
+  assert.ok(parsed.results.length >= 6, bi('تعداد اسکریپت‌های پارس‌شده کم است', "too few scripts were parsed"));
 });
 
 /* ------------------------------- env file -------------------------------- */
 
-test('مقدار شامل # در فایل تنظیمات سالم می‌ماند', () => {
+test(bi('مقدار شامل # در فایل تنظیمات سالم می‌ماند', "a value containing # survives in the environment file"), () => {
   const file = path.join(tmp, 'a.env');
   upsertEnvFile(file, { BOOTSTRAP_ADMIN_PASSWORD: 'WinTest#Pass123', PORT: '3000' });
   const values = readEnvFile(file);
@@ -128,7 +129,7 @@ test('مقدار شامل # در فایل تنظیمات سالم می‌مان�
   assert.equal(values.PORT, '3000');
 });
 
-test('مسیر ویندوزی با فاصله در فایل تنظیمات سالم می‌ماند', () => {
+test(bi('مسیر ویندوزی با فاصله در فایل تنظیمات سالم می‌ماند', "a Windows path with spaces survives in the environment file"), () => {
   const file = path.join(tmp, 'b.env');
   upsertEnvFile(file, { UPLOAD_DIR: 'C:\\Program Files\\Pishkan\\data\\uploads' });
   const text = fs.readFileSync(file, 'utf8');
@@ -136,13 +137,13 @@ test('مسیر ویندوزی با فاصله در فایل تنظیمات سا�
   assert.equal(readEnvFile(file).UPLOAD_DIR, 'C:\\Program Files\\Pishkan\\data\\uploads');
 });
 
-test('مقدار شامل گیومه رد می‌شود (dotenv نمی‌تواند آن را برگرداند)', () => {
-  assert.throws(() => formatEnvValue('bad"value'), /غیرمجاز/);
-  assert.throws(() => formatEnvValue("bad'value"), /غیرمجاز/);
-  assert.throws(() => formatEnvValue('bad\nvalue'), /غیرمجاز/);
+test(bi('مقدار شامل گیومه رد می‌شود (dotenv نمی‌تواند آن را برگرداند)', "a value containing a quote is rejected (dotenv cannot round-trip it)"), () => {
+  assert.throws(() => formatEnvValue('bad"value'), /غیرمجاز|illegal/);
+  assert.throws(() => formatEnvValue("bad'value"), /غیرمجاز|illegal/);
+  assert.throws(() => formatEnvValue('bad\nvalue'), /غیرمجاز|illegal/);
 });
 
-test('نوشتن تنظیمات، مقادیر موجود را حفظ و کلیدهای تکراری را به‌روزرسانی می‌کند', () => {
+test(bi('نوشتن تنظیمات، مقادیر موجود را حفظ و کلیدهای تکراری را به‌روزرسانی می‌کند', "writing the environment preserves existing values and updates duplicate keys"), () => {
   const file = path.join(tmp, 'c.env');
   upsertEnvFile(file, { PORT: '3000', APP_ENCRYPTION_KEY: 'k1' }, { header: ['# سرآغاز'] });
   upsertEnvFile(file, { PORT: '3100', NEW_KEY: 'x' });
@@ -152,10 +153,10 @@ test('نوشتن تنظیمات، مقادیر موجود را حفظ و کلی�
   assert.equal(values.NEW_KEY, 'x');
   assert.match(fs.readFileSync(file, 'utf8'), /^# سرآغاز/);
   const backups = fs.readdirSync(tmp).filter((name) => name.startsWith('c.env.bak-'));
-  assert.ok(backups.length >= 1, 'نسخه پشتیبان ساخته نشد');
+  assert.ok(backups.length >= 1, bi('نسخه پشتیبان ساخته نشد', "no backup copy was created"));
 });
 
-test('بازگردانی نسخه پشتیبان تنظیمات', () => {
+test(bi('بازگردانی نسخه پشتیبان تنظیمات', "restore an environment backup"), () => {
   const file = path.join(tmp, 'd.env');
   upsertEnvFile(file, { PORT: '3000' });
   upsertEnvFile(file, { PORT: '3100' }); // the second write creates the backup
@@ -164,12 +165,12 @@ test('بازگردانی نسخه پشتیبان تنظیمات', () => {
   assert.equal(readEnvFile(file).PORT, '3000');
 });
 
-test('renderEnvFile همه مقادیر را نقل‌قول می‌کند', () => {
+test(bi('renderEnvFile همه مقادیر را نقل‌قول می‌کند', "renderEnvFile quotes every value"), () => {
   const text = renderEnvFile({ A: '1', B: 'x y' });
   assert.equal(text, 'A="1"\nB="x y"\n');
 });
 
-test('دسترسی LAN در نصب‌کننده فقط با انتخاب صریح فعال می‌شود و پیش‌فرض loopback است', () => {
+test(bi('دسترسی LAN در نصب‌کننده فقط با انتخاب صریح فعال می‌شود و پیش‌فرض loopback است', "LAN access in the installer is enabled only with an explicit choice, and the default is loopback"), () => {
   assert.deepEqual(resolveLanAccess(undefined, {}), { enabled: false, host: '127.0.0.1', value: 'false' });
   assert.deepEqual(resolveLanAccess(undefined, { LAN_ACCESS: 'true' }), { enabled: true, host: '0.0.0.0', value: 'true' });
   assert.deepEqual(resolveLanAccess(false, { LAN_ACCESS: 'true' }), { enabled: false, host: '127.0.0.1', value: 'false' });
@@ -180,7 +181,7 @@ test('دسترسی LAN در نصب‌کننده فقط با انتخاب صری�
   assert.equal(isSafeWindowsBindConfig('192.168.1.5', true), false);
 });
 
-test('محیط فرزند از فایل تازه ساخته می‌شود، نه از نسخهٔ خوانده‌شده در آغاز', () => {
+test(bi('محیط فرزند از فایل تازه ساخته می‌شود، نه از نسخهٔ خوانده‌شده در آغاز', "the child environment is built from the fresh file, not the copy read at startup"), () => {
   // The bug this guards: a long-lived process caches .env at startup, the tunnel
   // then rewrites COOKIE_SECURE/CORS_ORIGINS, and the restart spawns the server
   // with the cached values. dotenv does not override existing variables, so the
@@ -206,7 +207,7 @@ test('محیط فرزند از فایل تازه ساخته می‌شود، نه
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('آدرس عمومی تونل از خروجی devtunnel host درست استخراج می‌شود', () => {
+test(bi('آدرس عمومی تونل از خروجی devtunnel host درست استخراج می‌شود', "the public tunnel URL is correctly extracted from devtunnel host output"), () => {
   // The real output contains the URL three times (browser line, the port table
   // and a bare line) plus the `-inspect` variant, which must never be returned.
   const real = [
@@ -233,7 +234,7 @@ test('آدرس عمومی تونل از خروجی devtunnel host درست اس�
   assert.equal(inspectUrlFor('http://127.0.0.1:3000'), '');
 });
 
-test('تنظیمات تونل، HTTPS و مبدأ مجاز را درست تغییر می‌دهد', () => {
+test(bi('تنظیمات تونل، HTTPS و مبدأ مجاز را درست تغییر می‌دهد', "tunnel settings correctly change HTTPS and the allowed origin"), () => {
   // extraOrigins models what the .env already allowed before the tunnel flipped:
   // here, the operator's LAN address. It must survive the round-trip.
   const base = { port: 3000, lanAccess: true, extraOrigins: ['http://192.168.1.20:3000'] };
@@ -263,7 +264,7 @@ test('تنظیمات تونل، HTTPS و مبدأ مجاز را درست تغی�
   assert.ok(!back.CORS_ORIGINS.includes('devtunnels'));
 });
 
-test('وضعیت تونل فقط وقتی «تنظیم‌شده» است که آدرس HTTPS معتبر باشد', () => {
+test(bi('وضعیت تونل فقط وقتی «تنظیم‌شده» است که آدرس HTTPS معتبر باشد', "the tunnel is only “configured” when a valid HTTPS address exists"), () => {
   assert.equal(tunnelIsConfigured({ TUNNEL_ENABLED: 'true', TUNNEL_URL: 'https://x-3000.region.devtunnels.ms' }), true);
   assert.equal(tunnelIsConfigured({ TUNNEL_ENABLED: 'TRUE', TUNNEL_URL: 'https://x-3000.region.devtunnels.ms' }), true);
   // Half-configured states must read as off, otherwise the manager offers a
@@ -274,7 +275,7 @@ test('وضعیت تونل فقط وقتی «تنظیم‌شده» است که آ
   assert.equal(tunnelIsConfigured({}), false);
 });
 
-test('نام تونل پایدار، یکتا و مجاز است', () => {
+test(bi('نام تونل پایدار، یکتا و مجاز است', "tunnel names are stable, unique and legal"), () => {
   const a = tunnelName('C:\\Pishkan', crypto);
   const b = tunnelName('C:\\Pishkan', crypto);
   const c = tunnelName('C:\\Pishkan2', crypto);
@@ -286,7 +287,7 @@ test('نام تونل پایدار، یکتا و مجاز است', () => {
   assert.equal(tunnelName('c:/pishkan', crypto), tunnelName('C:\\Pishkan', crypto));
 });
 
-test('فایل وضعیت تونل هیچ راز یا توکنی ذخیره نمی‌کند', () => {
+test(bi('فایل وضعیت تونل هیچ راز یا توکنی ذخیره نمی‌کند', "the tunnel state file stores no secret or token"), () => {
   const sanitized = sanitizeTunnelState({
     ok: true, tunnelName: 'pishkan-1', publicUrl: 'https://x-3000.r.devtunnels.ms', port: 3000,
     pid: 42, startedAt: 'now', account: 'someone@example.com',
@@ -300,13 +301,13 @@ test('فایل وضعیت تونل هیچ راز یا توکنی ذخیره نم
   assert.ok(sanitized.updatedAt);
 });
 
-test('مسیر ابزار تونل داخل پوشه برنامه و منبع دانلود برای هر سکو تعریف شده است', () => {
+test(bi('مسیر ابزار تونل داخل پوشه برنامه و منبع دانلود برای هر سکو تعریف شده است', "the tunnel tool path inside the app folder and the download source are defined for every platform"), () => {
   assert.ok(tunnelBinPath('/x/Pishkan').includes(path.join('windows', 'bin')));
   assert.match(downloadUrl('win32', 'x64'), /^https:\/\/aka\.ms\//);
   assert.equal(downloadUrl('plan9', 'pdp11'), null);
 });
 
-test('انتظار برای آدرس تونل با ورود تدریجی لاگ پایان می‌یابد و تایم‌اوت می‌شود', async () => {
+test(bi('انتظار برای آدرس تونل با ورود تدریجی لاگ پایان می‌یابد و تایم‌اوت می‌شود', "waiting for the tunnel URL ends on incremental log input and times out"), async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pishkan-tunnel-'));
   const logFile = path.join(dir, 'devtunnel.log');
   fs.writeFileSync(logFile, 'connecting...\n');
@@ -328,7 +329,7 @@ test('انتظار برای آدرس تونل با ورود تدریجی لاگ 
   assert.equal(readTail(path.join(dir, 'nope.log')), '');
 });
 
-test('آدرس‌های موبایل فقط IPv4 خصوصی را نمایش می‌دهند', () => {
+test(bi('آدرس‌های موبایل فقط IPv4 خصوصی را نمایش می‌دهند', "the mobile addresses shown are private IPv4 only"), () => {
   const interfaces = {
     wifi: [
       { address: '192.168.1.18', family: 'IPv4', internal: false },
@@ -350,7 +351,7 @@ test('آدرس‌های موبایل فقط IPv4 خصوصی را نمایش می
   assert.deepEqual(privateLanUrls(70000, interfaces), []);
 });
 
-test('QR دسترسی محلی ساختار و اندازه استاندارد دارد و فقط آدرس را کد می‌کند', () => {
+test(bi('QR دسترسی محلی ساختار و اندازه استاندارد دارد و فقط آدرس را کد می‌کند', "the local-access QR has the standard structure and size and encodes only the address"), () => {
   const v1 = qrMatrix('http://8.8.8.8');
   assert.equal(v1.size, 21);
   assert.equal(v1.version, 1);
@@ -374,7 +375,7 @@ test('QR دسترسی محلی ساختار و اندازه استاندارد �
   assert.ok(ascii.every((line) => /^[█▀▄ ]+$/.test(line)));
 });
 
-test('QR به‌صورت PNG معتبر تولید می‌شود و متن در آن قابل اسکن است', () => {
+test(bi('QR به‌صورت PNG معتبر تولید می‌شود و متن در آن قابل اسکن است', "QR is produced as a valid PNG and the text in it is scannable"), () => {
   const png = qrPng('http://192.168.1.10:3000', { scale: 4 });
   assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const width = png.readUInt32BE(16);
@@ -390,24 +391,24 @@ test('QR به‌صورت PNG معتبر تولید می‌شود و متن در 
   assert.equal(qrMatrix('http://192.168.1.10:3000').size, qrMatrix('http://192.168.1.10:3000').size);
 });
 
-test('اجرای مدیریت Firewall خارج از Windows بدون تغییر تنظیمات رد می‌شود', () => {
+test(bi('اجرای مدیریت Firewall خارج از Windows بدون تغییر تنظیمات رد می‌شود', "running firewall management outside Windows is refused without touching settings"), () => {
   if (process.platform === 'win32') {
-    skipped.push('بررسی عدم اجرای PowerShell خارج از Windows: پلتفرم جاری Windows است.');
+    skipped.push(bi('بررسی عدم اجرای PowerShell خارج از Windows: پلتفرم جاری Windows است.', "verify PowerShell is not executed outside Windows: the current platform is Windows."));
     return;
   }
   const result = runLanFirewall('ensure', { root: tmp, port: 3000, program: process.execPath });
   assert.equal(result.ok, false);
-  assert.match(result.message, /فقط در نصب Windows/);
+  assert.match(result.message, /فقط در نصب Windows|only available in Windows/);
 });
 
-test('شناسه‌های قانون فایروال به نصب محدود و پایدارند', () => {
+test(bi('شناسه‌های قانون فایروال به نصب محدود و پایدارند', "firewall rule ids are install-scoped and stable"), () => {
   const first = firewallRuleName(path.join(tmp, 'Pishkan'));
   assert.equal(first, firewallRuleName(path.join(tmp, 'Pishkan')));
   assert.notEqual(first, firewallRuleName(path.join(tmp, 'Other')));
   assert.match(first, /^PishkanLAN_[a-f0-9]{16}$/);
 });
 
-test('اسکریپت فایروال: یک قانون اجازهٔ محدود (همهٔ پروفایل‌ها + LocalSubnet)، بدون ردّ به‌خاطر قوانین دیگر', () => {
+test(bi('اسکریپت فایروال: یک قانون اجازهٔ محدود (همهٔ پروفایل‌ها + LocalSubnet)، بدون ردّ به‌خاطر قوانین دیگر', "firewall script: one restricted allow rule (all profiles + LocalSubnet), not rejected because of other rules"), () => {
   const firewall = readFileSync(path.join(MODULE_DIR, 'lan-firewall.ps1'), 'utf8').replace(/^\uFEFF/, '');
   // The office Wi-Fi is often categorised Public; the narrow scope is the
   // exact port + this install's program + LocalSubnet, not the profile name.
@@ -430,12 +431,12 @@ test('اسکریپت فایروال: یک قانون اجازهٔ محدود (ه
   assert.doesNotMatch(firewall, /Set-NetFirewallProfile/);
 });
 
-test('ناظر LAN نحو JavaScript معتبر دارد', () => {
+test(bi('ناظر LAN نحو JavaScript معتبر دارد', "the LAN watcher has valid JavaScript syntax"), () => {
   const guard = spawnSync(process.execPath, ['--check', path.join(MODULE_DIR, 'lan-guard.mjs')], { encoding: 'utf8' });
   assert.equal(guard.status, 0, guard.stderr || guard.stdout);
 });
 
-test('installer، manager و API: LAN با انتخاب نصاب فعال می‌شود؛ گیت سخت فایروال فقط در حالت سخت‌گیرانه', () => {
+test(bi('installer، manager و API: LAN با انتخاب نصاب فعال می‌شود؛ گیت سخت فایروال فقط در حالت سخت‌گیرانه', "installer, manager and API: LAN turns on only with the operator’s explicit choice; the strict-firewall guard only in strict mode"), () => {
   const installer = readFileSync(path.join(MODULE_DIR, 'installer.mjs'), 'utf8');
   const manager = readFileSync(path.join(MODULE_DIR, 'manager.mjs'), 'utf8');
   const lanGuard = readFileSync(path.join(MODULE_DIR, 'lan-guard.mjs'), 'utf8');
@@ -466,7 +467,7 @@ test('installer، manager و API: LAN با انتخاب نصاب فعال می�
   assert.match(apiGate, /PISHKAN_LAN_FIREWALL_VERIFIED/);
 });
 
-test('حساب مدیر کل نصاب تضمینی است: ساخت/به‌روزرسانی با --upsert و ورود واقعی در آزمون نهایی', () => {
+test(bi('حساب مدیر کل نصاب تضمینی است: ساخت/به‌روزرسانی با --upsert و ورود واقعی در آزمون نهایی', "the installer’s super-admin account is guaranteed: create/update with --upsert and a real login in the final check"), () => {
   const installer = readFileSync(path.join(MODULE_DIR, 'installer.mjs'), 'utf8');
   const verify = readFileSync(path.join(MODULE_DIR, 'verify.mjs'), 'utf8');
   const createAdmin = readFileSync(path.join(MODULE_DIR, '..', '..', 'apps', 'api', 'src', 'cli', 'create-admin.ts'), 'utf8');
@@ -495,7 +496,7 @@ test('حساب مدیر کل نصاب تضمینی است: ساخت/به‌رو�
   assert.match(installer, /adminLoginUrl: `http:\/\/127\.0\.0\.1:\$\{config\.port\}\/login-admin`/);
 });
 
-test('پنجره نصب اطلاعات مدیر کل را واقعاً به موتور می‌رساند و نصب بدون مدیر موفق گزارش نمی‌شود', () => {
+test(bi('پنجره نصب اطلاعات مدیر کل را واقعاً به موتور می‌رساند و نصب بدون مدیر موفق گزارش نمی‌شود', "the install window really passes the super-admin details to the engine, and an install without an admin is not reported as successful"), () => {
   const gui = readFileSync(path.join(MODULE_DIR, 'installer-gui.ps1'), 'utf8').replace(/^\uFEFF/, '');
   const installer = readFileSync(path.join(MODULE_DIR, 'installer.mjs'), 'utf8');
   const consoleInstaller = readFileSync(path.join(MODULE_DIR, 'setup-console.mjs'), 'utf8');
@@ -503,22 +504,22 @@ test('پنجره نصب اطلاعات مدیر کل را واقعاً به مو
   // scriptblock, not a hashtable — ConvertTo-Json then never delivered the
   // typed username/password to the engine and every GUI install silently
   // skipped creating the super admin. The job must use `@{ ... }`.
-  assert.ok(gui.includes('    admin = @{'), 'job.admin باید hashtable با @{} باشد');
-  assert.ok(!/^\s*admin = \{/m.test(gui), 'admin = {} (scriptblock) نباید برگردد');
+  assert.ok(gui.includes('    admin = @{'), bi('job.admin باید hashtable با @{} باشد', "job.admin must be a hashtable created with @{}"));
+  assert.ok(!/^\s*admin = \{/m.test(gui), bi('admin = {} (scriptblock) نباید برگردد', "admin = {} (scriptblock) must not come back"));
   // Clean install is wired end-to-end (GUI checkbox + console question + engine).
   assert.match(gui, /cleanInstallCheckBox/);
   assert.match(gui, /cleanInstall = \[bool\]\$cleanInstallCheckBox\.Checked/);
   assert.match(consoleInstaller, /cleanInstall/);
   assert.match(installer, /function validateJobShape/);
   assert.match(installer, /countExistingAdmins/);
-  assert.match(installer, /هیچ حساب مدیر کلی وجود ندارد/);
+  assert.match(installer, /هیچ حساب مدیر کلی وجود ندارد|No super-admin account exists/);
   assert.match(installer, /stepClean/);
   assert.match(installer, /previous-install-/);
   // Validation must run before the destructive clean step.
   assert.ok(installer.indexOf('validateJobShape(job);') < installer.indexOf('await stepClean(job);'));
 });
 
-await testAsync('installer dry-run: admin بدشکل رد می‌شود و نصب تمیز در dry-run داده‌ای را جابه‌جا نمی‌کند', async () => {
+await testAsync(bi('installer dry-run: admin بدشکل رد می‌شود و نصب تمیز در dry-run داده‌ای را جابه‌جا نمی‌کند', "installer dry-run: a malformed admin is rejected and a clean install in dry-run moves no data"), async () => {
   const root = path.join(tmp, 'installer-clean-dry');
   fs.mkdirSync(path.join(root, '.data'), { recursive: true });
   fs.writeFileSync(envFilePath(root), 'PORT=45910\nDB_DRIVER=sqlite\n', 'utf8');
@@ -533,7 +534,7 @@ await testAsync('installer dry-run: admin بدشکل رد می‌شود و نص�
   // A string admin is the exact scriptblock-bug signature: fail fast.
   const malformed = runDry({ port: 45910, lanAccess: false, admin: 'fullName = x; username = admin' });
   assert.notEqual(malformed.status, 0, malformed.stdout || malformed.stderr);
-  assert.match(`${malformed.stdout}\n${malformed.stderr}`, /به‌درستی نرسیده است/);
+  assert.match(`${malformed.stdout}\n${malformed.stderr}`, /به‌درستی نرسیده است|did not carry the super-admin/);
 
   // Clean-install in dry-run must not move or delete anything.
   const clean = runDry({
@@ -543,7 +544,7 @@ await testAsync('installer dry-run: admin بدشکل رد می‌شود و نص�
   assert.equal(clean.status, 0, clean.stderr || clean.stdout);
   assert.equal(fs.readFileSync(fakeDb, 'utf8'), 'previous-install-marker');
   const quarantines = fs.readdirSync(path.join(root, '.data')).filter((name) => name.startsWith('previous-install-'));
-  assert.equal(quarantines.length, 0, 'dry-run نباید پوشه قرنطینه بسازد');
+  assert.equal(quarantines.length, 0, bi('dry-run نباید پوشه قرنطینه بسازد', "dry-run must not create a quarantine folder"));
 });
 
 await testAsync('installer dry-run persists opt-in LAN exactly and never touches Windows Firewall', async () => {
@@ -564,7 +565,7 @@ await testAsync('installer dry-run persists opt-in LAN exactly and never touches
   }
 });
 
-test('شروع Manager هرگز به‌خاطر LAN قفل نمی‌شود و دلیل توقف دیده می‌شود', () => {
+test(bi('شروع Manager هرگز به‌خاطر LAN قفل نمی‌شود و دلیل توقف دیده می‌شود', "the Manager never locks up because of LAN, and the reason for stopping is visible"), () => {
   const manager = readFileSync(path.join(MODULE_DIR, 'manager.mjs'), 'utf8');
   const gui = readFileSync(path.join(MODULE_DIR, 'manager-gui.ps1'), 'utf8').replace(/^\uFEFF/, '');
   // LAN failure falls back to loopback instead of refusing to run.
@@ -583,14 +584,14 @@ test('شروع Manager هرگز به‌خاطر LAN قفل نمی‌شود و د
   assert.doesNotMatch(gui, /\$autoRefresh\.Checked -and \$status\.running/);
 });
 
-await testAsync('manager: بایند LAN از انتخاب نصاب پیروی می‌کند و خرابی فایروال فقط هشدار می‌شود', async () => {
+await testAsync(bi('manager: بایند LAN از انتخاب نصاب پیروی می‌کند و خرابی فایروال فقط هشدار می‌شود', "manager: the LAN bind follows the installer’s choice and a firewall failure is only a warning"), async () => {
   if (process.platform === 'win32') {
-    skipped.push('manager LAN bind: روی Windows واقعی فایروال ممکن است سالم باشد؛ مسیر bind در Linux اثبات می‌شود.');
+    skipped.push(bi('manager LAN bind: روی Windows واقعی فایروال ممکن است سالم باشد؛ مسیر bind در Linux اثبات می‌شود.', "manager LAN bind: on real Windows the firewall might be healthy; the bind path is proven on Linux."));
     return;
   }
   const repoRoot = path.join(MODULE_DIR, '..', '..');
   if (!fs.existsSync(path.join(repoRoot, 'apps', 'api', 'dist', 'index.js'))) {
-    skipped.push('manager LAN bind: خروجی ساخت API (apps/api/dist) در این محیط وجود ندارد.');
+    skipped.push(bi('manager LAN bind: خروجی ساخت API (apps/api/dist) در این محیط وجود ندارد.', "manager LAN bind: the API build output (apps/api/dist) does not exist in this environment."));
     return;
   }
   const root = path.join(tmp, 'manager-fallback');
@@ -604,7 +605,7 @@ await testAsync('manager: بایند LAN از انتخاب نصاب پیروی �
   fs.mkdirSync(path.join(root, 'windows', 'lib'), { recursive: true });
   fs.writeFileSync(path.join(root, 'windows', 'lib', 'manager.mjs'), '// fixture marker\n', 'utf8');
   const port = await findFreePort(46100);
-  assert.ok(port, 'پورت آزاد برای آزمون پیدا نشد');
+  assert.ok(port, bi('پورت آزاد برای آزمون پیدا نشد', "no free port found for the test"));
   fs.writeFileSync(envFilePath(root), [
     'NODE_ENV=development',
     'DB_DRIVER=sqlite',
@@ -628,17 +629,17 @@ await testAsync('manager: بایند LAN از انتخاب نصاب پیروی �
     // The field bug this guards: a failed firewall rule used to silently pin
     // the server to loopback, so phones could never connect. Simple mode now
     // binds the LAN because the install opted in; the firewall is a warning.
-    assert.equal(started.lanAccess, true, 'بایند LAN باید از انتخاب نصاب پیروی کند، نه از نتیجهٔ فایروال');
-    assert.ok(started.lanWarning, 'هشدار فایروال باید در نتیجه باشد');
+    assert.equal(started.lanAccess, true, bi('بایند LAN باید از انتخاب نصاب پیروی کند، نه از نتیجهٔ فایروال', "the LAN bind must follow the installer’s choice, not the firewall result"));
+    assert.ok(started.lanWarning, bi('هشدار فایروال باید در نتیجه باشد', "a firewall warning must be in the result"));
     const st = payload(runManager('status'));
-    assert.equal(st.running, true, 'سرویس باید روی loopback پاسخ‌گو باشد');
+    assert.equal(st.running, true, bi('سرویس باید روی loopback پاسخ‌گو باشد', "the service must answer on loopback"));
   } finally {
     runManager('stop');
   }
 });
 
-test('کلید تنظیمات نامعتبر رد می‌شود', () => {
-  assert.throws(() => renderEnvFile({ 'bad key': '1' }), /نامعتبر/);
+test(bi('کلید تنظیمات نامعتبر رد می‌شود', "an invalid configuration key is rejected"), () => {
+  assert.throws(() => renderEnvFile({ 'bad key': '1' }), /نامعتبر|Invalid/);
 });
 
 /* -------------------------------- helpers -------------------------------- */
@@ -652,20 +653,20 @@ test('Windows control pipes distinguish copies with the same folder name', () =>
   assert.ok(windowsControlPipePath(a).startsWith('\\\\.\\pipe\\pishkan-'));
 });
 
-test('مقایسه نسخه Node', () => {
+test(bi('مقایسه نسخه Node', "Node version comparison"), () => {
   assert.equal(compareVersions('22.22.3', '22.22.2'), 1);
   assert.equal(compareVersions('22.22.2', '22.22.2'), 0);
   assert.equal(compareVersions('22.9.0', '22.22.2'), -1);
   assert.equal(compareVersions('v20.11.1', '22.22.2'), -1);
 });
 
-test('قالب‌بندی حجم', () => {
+test(bi('قالب‌بندی حجم', "size formatting"), () => {
   assert.equal(formatBytes(512), '512 B');
   assert.equal(formatBytes(2048), '2.0 KB');
   assert.equal(formatBytes(5 * 1024 * 1024), '5.0 MB');
 });
 
-test('نوشتن و خواندن JSON اتمیک', () => {
+test(bi('نوشتن و خواندن JSON اتمیک', "atomic JSON write and read"), () => {
   const file = path.join(tmp, 'state.json');
   writeJson(file, { pid: 42 });
   assert.deepEqual(readJson(file), { pid: 42 });
@@ -673,7 +674,7 @@ test('نوشتن و خواندن JSON اتمیک', () => {
   assert.equal(readJson(file, 'fallback'), 'fallback');
 });
 
-test('parseArgs پرچم و مقدار را جدا می‌کند', () => {
+test(bi('parseArgs پرچم و مقدار را جدا می‌کند', "parseArgs separates flags from values"), () => {
   const parsed = parseArgs(['--root', '/tmp/x', '--json', '--lines', '20']);
   assert.equal(parsed.get('root'), '/tmp/x');
   assert.equal(parsed.get('lines'), '20');
@@ -681,9 +682,9 @@ test('parseArgs پرچم و مقدار را جدا می‌کند', () => {
   assert.equal(parsed.has('root'), false);
 });
 
-await testAsync('تشخیص پورت آزاد و اشغال‌شده', async () => {
+await testAsync(bi('تشخیص پورت آزاد و اشغال‌شده', "detect free and occupied ports"), async () => {
   const port = await findFreePort(45100);
-  assert.ok(port >= 45100, 'پورت آزاد پیدا نشد');
+  assert.ok(port >= 45100, bi('پورت آزاد پیدا نشد', "no free port found"));
   const server = net.createServer();
   await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
   try {
@@ -697,30 +698,30 @@ await testAsync('تشخیص پورت آزاد و اشغال‌شده', async () 
 
 /* ------------------------------- syscheck -------------------------------- */
 
-await testAsync('syscheck گزارش JSON ساخت‌یافته می‌دهد', async () => {
+await testAsync(bi('syscheck گزارش JSON ساخت‌یافته می‌دهد', "syscheck emits a structured JSON report"), async () => {
   const result = spawnSync(process.execPath, [path.join(MODULE_DIR, 'syscheck.mjs'), '--root', tmp, '--port', '45999', '--skip-network'], {
     encoding: 'utf8',
   });
   const line = result.stdout.split('\n').find((row) => row.startsWith('RESULT_JSON:'));
-  assert.ok(line, 'خروجی syscheck خوانده نشد');
+  assert.ok(line, bi('خروجی syscheck خوانده نشد', "could not read the syscheck output"));
   const report = JSON.parse(line.slice(12));
-  assert.ok(Array.isArray(report.items) && report.items.length >= 8, 'تعداد بررسی‌ها کم است');
+  assert.ok(Array.isArray(report.items) && report.items.length >= 8, bi('تعداد بررسی‌ها کم است', "too few checks"));
   const ids = report.items.map((item) => item.id);
   for (const required of ['platform', 'node', 'npm', 'disk', 'write-access', 'network', 'port']) {
-    assert.ok(ids.includes(required), `بررسی ${required} وجود ندارد`);
+    assert.ok(ids.includes(required), bi(`بررسی ${required} وجود ندارد`, `check ${required} is missing`));
   }
   assert.equal(report.items.find((item) => item.id === 'node').status, 'ok');
 });
 
 /* --------------------------- one-line JSON payloads ---------------------- */
 
-test('لینتر ConvertTo-Json بدون -Compress را رد می‌کند', () => {
+test(bi('لینتر ConvertTo-Json بدون -Compress را رد می‌کند', "the linter rejects ConvertTo-Json without -Compress"), () => {
   const dir = path.join(tmp, 'lint-json');
   fs.mkdirSync(dir, { recursive: true });
   const bad = path.join(dir, 'bad.ps1');
   fs.writeFileSync(bad, '\uFEFF$job = @{ admin = $admin } | ConvertTo-Json -Depth 4\n');
   const result = lintFile(bad);
-  assert.equal(result.ok, false, 'خروجی چندخطی JSON رد نشد');
+  assert.equal(result.ok, false, bi('خروجی چندخطی JSON رد نشد', "multi-line JSON output was not rejected"));
   assert.ok(result.problems.some((p) => p.includes('-Compress')), result.problems.join(' | '));
 
   const good = path.join(dir, 'good.ps1');
@@ -729,10 +730,10 @@ test('لینتر ConvertTo-Json بدون -Compress را رد می‌کند', () 
 
   // The real installer must satisfy it too (the GUI sends this payload on stdin).
   const gui = readFileSync(path.join(MODULE_DIR, 'installer-gui.ps1'), 'utf8');
-  assert.match(gui, /ConvertTo-Json[^\n]*-Compress/, 'پنجرهٔ نصب خروجی JSON را فشرده نمی‌کند');
+  assert.match(gui, /ConvertTo-Json[^\n]*-Compress/, bi('پنجرهٔ نصب خروجی JSON را فشرده نمی‌کند', "the install window does not compress JSON output"));
 });
 
-await testAsync('نصب‌کننده JSON چندخطی PowerShell 5.1 را می‌پذیرد', async () => {
+await testAsync(bi('نصب‌کننده JSON چندخطی PowerShell 5.1 را می‌پذیرد', "the installer accepts multi-line PowerShell 5.1 JSON"), async () => {
   const sandbox = path.join(tmp, 'pretty-job');
   fs.mkdirSync(sandbox, { recursive: true });
   writeJson(path.join(sandbox, 'package.json'), { name: 'pishkan-pretty', version: '0.0.0' });
@@ -752,40 +753,40 @@ await testAsync('نصب‌کننده JSON چندخطی PowerShell 5.1 را می�
   ], { input: `${pretty}\r\n`, encoding: 'utf8' });
   const events = child.stdout.split('\n').filter(Boolean).map((line) => JSON.parse(line));
   const result = events.find((event) => event.type === 'result');
-  assert.ok(result, 'رویداد نتیجه صادر نشد');
-  assert.equal(result.ok, true, `نصب با JSON چندخطی شکست خورد: ${JSON.stringify(result.error)}`);
-  assert.ok(!events.some((event) => event.level === 'error'), 'خطای JSON گزارش شد');
+  assert.ok(result, bi('رویداد نتیجه صادر نشد', "the result event was not emitted"));
+  assert.equal(result.ok, true, bi(`نصب با JSON چندخطی شکست خورد: ${JSON.stringify(result.error)}`, `install with multi-line JSON failed: ${JSON.stringify(result.error)}`));
+  assert.ok(!events.some((event) => event.level === 'error'), bi('خطای JSON گزارش شد', "a JSON error was reported"));
 });
 
-await testAsync('JSON خراب پیام روشن و نتیجهٔ ساخت‌یافته می‌دهد', async () => {
+await testAsync(bi('JSON خراب پیام روشن و نتیجهٔ ساخت‌یافته می‌دهد', "broken JSON produces a clear message and a structured result"), async () => {
   const sandbox = path.join(tmp, 'bad-job');
   fs.mkdirSync(sandbox, { recursive: true });
   writeJson(path.join(sandbox, 'package.json'), { name: 'pishkan-bad', version: '0.0.0' });
   const child = spawnSync(process.execPath, [
     path.join(MODULE_DIR, 'installer.mjs'), '--root', sandbox, '--json-lines', '--dry-run', '--job-stdin',
   ], { input: 'this is not json\n', encoding: 'utf8' });
-  assert.notEqual(child.status, 0, 'ورودی خراب باید کد خروج غیر صفر بدهد');
+  assert.notEqual(child.status, 0, bi('ورودی خراب باید کد خروج غیر صفر بدهد', "broken input must exit with a non-zero code"));
   const events = child.stdout.split('\n').filter(Boolean).map((line) => JSON.parse(line));
   const result = events.find((event) => event.type === 'result');
-  assert.ok(result && result.ok === false, 'رویداد نتیجهٔ ناموفق صادر نشد');
+  assert.ok(result && result.ok === false, bi('رویداد نتیجهٔ ناموفق صادر نشد', "the failure result event was not emitted"));
   assert.match(result.error.message, /JSON/);
   // No Node stack trace in the machine-readable output.
-  assert.ok(!child.stdout.includes('    at '), 'خروجی شامل ردپای استثناست');
+  assert.ok(!child.stdout.includes('    at '), bi('خروجی شامل ردپای استثناست', "the output contains a stack trace"));
 });
 
-test('--fix فایل .cmd با پایان خط LF را به CRLF برمی‌گرداند', () => {
+test(bi('--fix فایل .cmd با پایان خط LF را به CRLF برمی‌گرداند', "--fix converts .cmd files with LF line endings back to CRLF"), () => {
   const dir = path.join(tmp, 'fix-eol');
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, 'broken.cmd');
   fs.writeFileSync(file, '@echo off\ngoto end\n:end\n', 'latin1');
   const changes = fixFile(file);
-  assert.ok(changes.length > 0, 'تغییری گزارش نشد');
+  assert.ok(changes.length > 0, bi('تغییری گزارش نشد', "no change was reported"));
   assert.equal(readFileSync(file, 'latin1'), '@echo off\r\ngoto end\r\n:end\r\n');
 });
 
 /* --------------------------- .NET compatibility --------------------------- */
 
-test('لینتر انتساب StandardInputEncoding بدون گارد وجود را رد می‌کند', () => {
+test(bi('لینتر انتساب StandardInputEncoding بدون گارد وجود را رد می‌کند', "the linter rejects a StandardInputEncoding assignment without an existence guard"), () => {
   const dir = path.join(tmp, 'lint-dotnet');
   fs.mkdirSync(dir, { recursive: true });
   const bad = path.join(dir, 'bad.ps1');
@@ -795,10 +796,10 @@ test('لینتر انتساب StandardInputEncoding بدون گارد وجود �
     '$info.StandardInputEncoding = New-Object System.Text.UTF8Encoding($false)\n',
   );
   const result = lintFile(bad);
-  assert.equal(result.ok, false, 'انتساب بدون گارد رد نشد');
+  assert.equal(result.ok, false, bi('انتساب بدون گارد رد نشد', "an assignment without a guard was not rejected"));
   assert.ok(
     result.problems.some((problem) => problem.includes('StandardInputEncoding')),
-    `پیام مرتبط صادر نشد: ${result.problems.join(' | ')}`,
+    bi(`پیام مرتبط صادر نشد: ${result.problems.join(' | ')}`, `related message not produced: ${result.problems.join(' | ')}`),
   );
 
   // The shipped windows must satisfy the very same rule.
@@ -813,8 +814,8 @@ test('لینتر انتساب StandardInputEncoding بدون گارد وجود �
 
 /* ------------------------------ process helpers --------------------------- */
 
-test('pidAlive فرایند زنده را درست تشخیص می‌دهد', () => {
-  assert.equal(pidAlive(process.pid), true, 'فرایند جاری زنده تشخیص داده نشد');
+test(bi('pidAlive فرایند زنده را درست تشخیص می‌دهد', "pidAlive correctly detects a live process"), () => {
+  assert.equal(pidAlive(process.pid), true, bi('فرایند جاری زنده تشخیص داده نشد', "the current process was not detected as alive"));
   assert.equal(pidAlive(0), false);
   // A PID that is very unlikely to exist: the call must answer, not throw.
   assert.equal(typeof pidAlive(999999), 'boolean');
@@ -822,7 +823,7 @@ test('pidAlive فرایند زنده را درست تشخیص می‌دهد', ()
 
 /* ------------------------- installer: dry-run wiring ---------------------- */
 
-await testAsync('installer در حالت dry-run بدون تغییر چیزی گزارش کامل می‌دهد', async () => {
+await testAsync(bi('installer در حالت dry-run بدون تغییر چیزی گزارش کامل می‌دهد', "installer in dry-run mode reports fully without changing anything"), async () => {
   const sandbox = path.join(tmp, 'dry');
   fs.mkdirSync(sandbox, { recursive: true });
   // A minimal project skeleton: the installer only requires package.json to exist
@@ -833,20 +834,20 @@ await testAsync('installer در حالت dry-run بدون تغییر چیزی گ
   ], { input: `${JSON.stringify({ admin: { username: 'admin', password: 'DryRun#12345', fullName: 'مدیر آزمون' } })}\n`, encoding: 'utf8' });
   const events = child.stdout.split('\n').filter(Boolean).map((line) => JSON.parse(line));
   const result = events.find((event) => event.type === 'result');
-  assert.ok(result, 'رویداد نتیجه صادر نشد');
-  assert.equal(result.ok, true, `dry-run شکست خورد: ${JSON.stringify(result.error)}`);
+  assert.ok(result, bi('رویداد نتیجه صادر نشد', "the result event was not emitted"));
+  assert.equal(result.ok, true, bi(`dry-run شکست خورد: ${JSON.stringify(result.error)}`, `dry-run failed: ${JSON.stringify(result.error)}`));
   const env = readEnvFile(path.join(sandbox, '.env.windows.local'));
   assert.equal(env.PORT, '45551');
   assert.equal(env.DB_DRIVER, 'sqlite');
-  assert.ok((env.APP_ENCRYPTION_KEY || '').length >= 32, 'کلید رمزنگاری ساخته نشد');
+  assert.ok((env.APP_ENCRYPTION_KEY || '').length >= 32, bi('کلید رمزنگاری ساخته نشد', "the encryption key was not created"));
   const steps = events.filter((event) => event.type === 'step' && event.status !== 'running').map((event) => `${event.id}:${event.status}`);
-  assert.ok(steps.includes('deps:skip'), 'گام وابستگی‌ها اجرا شد');
-  assert.ok(steps.includes('verify:skip'), 'گام بررسی نهایی گزارش نشد');
+  assert.ok(steps.includes('deps:skip'), bi('گام وابستگی‌ها اجرا شد', "the dependency step ran"));
+  assert.ok(steps.includes('verify:skip'), bi('گام بررسی نهایی گزارش نشد', "the final-check step was not reported"));
 });
 
 /* ----------------------- verify: root/env discovery ----------------------- */
 
-await testAsync('verify پوشه و فایل تنظیمات را خودش پیدا می‌کند', async () => {
+await testAsync(bi('verify پوشه و فایل تنظیمات را خودش پیدا می‌کند', "verify finds the folder and environment file by itself"), async () => {
   const sandbox = path.join(tmp, 'discover');
   fs.mkdirSync(sandbox, { recursive: true });
   fs.writeFileSync(
@@ -867,27 +868,27 @@ await testAsync('verify پوشه و فایل تنظیمات را خودش پید
     path.join(MODULE_DIR, 'verify.mjs'), '--mode', 'core', '--url', 'http://127.0.0.1:45998', '--root', sandbox,
   ], { encoding: 'utf8', cwd: tmp });
   const line = child.stdout.split('\n').find((row) => row.startsWith('RESULT_JSON:'));
-  assert.ok(line, 'خروجی verify خوانده نشد');
+  assert.ok(line, bi('خروجی verify خوانده نشد', "could not read the verify output"));
   const report = JSON.parse(line.slice(12));
   const config = report.checks.find((item) => item.id === 'config');
-  assert.equal(config.ok, true, `فایل تنظیمات پیدا نشد: ${config.detail}`);
+  assert.equal(config.ok, true, bi(`فایل تنظیمات پیدا نشد: ${config.detail}`, `environment file not found: ${config.detail}`));
   assert.match(config.detail, /sqlite/);
 });
 
 /* --------------------------- manager safeguards --------------------------- */
 
-await testAsync('مدیر پروژه‌ای را که سرویس ندارد با پیام روشن گزارش می‌کند', async () => {
+await testAsync(bi('مدیر پروژه‌ای را که سرویس ندارد با پیام روشن گزارش می‌کند', "the manager reports a project with no service with a clear message"), async () => {
   const sandbox = path.join(tmp, 'empty');
   fs.mkdirSync(sandbox, { recursive: true });
   const result = spawnSync(process.execPath, [path.join(MODULE_DIR, 'manager.mjs'), 'start', '--root', sandbox, '--json'], { encoding: 'utf8' });
   const line = result.stdout.split('\n').find((row) => row.startsWith('RESULT_JSON:'));
-  assert.ok(line, 'خروجی مدیر خوانده نشد');
+  assert.ok(line, bi('خروجی مدیر خوانده نشد', "could not read the manager output"));
   const payload = JSON.parse(line.slice(12));
   assert.equal(payload.ok, false);
-  assert.match(payload.message, /تنظیمات|ساخت/);
+  assert.match(payload.message, /تنظیمات|ساخت|not found|build/);
 });
 
-await testAsync('مدیر پاسخ 200 یک برنامه دیگر را «Pishkan در حال اجرا» حساب نمی‌کند', async () => {
+await testAsync(bi('مدیر پاسخ 200 یک برنامه دیگر را «Pishkan در حال اجرا» حساب نمی‌کند', "the manager does not mistake another app’s 200 response for “Pishkan is running”"), async () => {
   const sandbox = path.join(tmp, 'foreign');
   fs.mkdirSync(sandbox, { recursive: true });
   const port = await findFreePort(45600);
@@ -901,27 +902,27 @@ await testAsync('مدیر پاسخ 200 یک برنامه دیگر را «Pishkan
     const result = spawnSync(process.execPath, [path.join(MODULE_DIR, 'manager.mjs'), 'start', '--root', sandbox, '--json'], { encoding: 'utf8' });
     const line = result.stdout.split('\n').find((row) => row.startsWith('RESULT_JSON:'));
     const payload = JSON.parse(line.slice(12));
-    assert.equal(payload.ok, false, 'برنامه بیگانه به‌عنوان سرویس Pishkan شناسایی شد');
-    assert.match(payload.message, /اشغال/);
+    assert.equal(payload.ok, false, bi('برنامه بیگانه به‌عنوان سرویس Pishkan شناسایی شد', "a foreign app was identified as the Pishkan service"));
+    assert.match(payload.message, /اشغال|taken by another program/);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
 });
 
-await testAsync('پشتیبان‌گیری بدون پایگاه داده با پیام روشن رد می‌شود', async () => {
+await testAsync(bi('پشتیبان‌گیری بدون پایگاه داده با پیام روشن رد می‌شود', "backup without a database is refused with a clear message"), async () => {
   const sandbox = path.join(tmp, 'nobackup');
   fs.mkdirSync(sandbox, { recursive: true });
   upsertEnvFile(path.join(sandbox, '.env.windows.local'), { PORT: '45700', SQLITE_FILE: path.join(sandbox, 'missing.sqlite') });
   const result = spawnSync(process.execPath, [path.join(MODULE_DIR, 'manager.mjs'), 'backup', '--root', sandbox, '--json'], { encoding: 'utf8' });
   const payload = JSON.parse(result.stdout.split('\n').find((row) => row.startsWith('RESULT_JSON:')).slice(12));
   assert.equal(payload.ok, false);
-  assert.match(payload.message, /پیدا نشد/);
+  assert.match(payload.message, /پیدا نشد|not found/);
 });
 
 /* -------------------------------- reporting ------------------------------ */
 
 if (process.platform !== 'win32') {
-  skipped.push('قانون واقعی Windows Defender Firewall و دسترسی موبایل روی Wi‑Fi: فقط روی Windows واقعی قابل اجراست.');
+  skipped.push(bi('قانون واقعی Windows Defender Firewall و دسترسی موبایل روی Wi‑Fi: فقط روی Windows واقعی قابل اجراست.', "the real Windows Defender Firewall rule and mobile Wi‑Fi access: only runnable on real Windows."));
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });
@@ -937,5 +938,7 @@ const payload = {
   executedAt: new Date().toISOString(),
 };
 process.stdout.write(`RESULT_JSON:${JSON.stringify(payload)}\n`);
-process.stdout.write(`\n${payload.passed}/${payload.total} آزمون کتابخانه ویندوز موفق بود.\n`);
+process.stdout.write(bi(`\n${payload.passed}/${payload.total} آزمون کتابخانه ویندوز موفق بود.\n`, `
+${payload.passed}/${payload.total} Windows library tests passed.
+`));
 process.exit(payload.ok ? 0 : 1);

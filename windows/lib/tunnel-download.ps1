@@ -1,7 +1,7 @@
 ﻿# Pishkan — download the Microsoft Dev Tunnels CLI (devtunnel.exe)
 #
 # Called by the installer before anything else runs when the operator ticks
-# «انتشار روی اینترنت». Never throws: it prints one JSON line on stdout and
+# “Internet publishing”. Never throws: it prints one JSON line on stdout and
 # exits 0 for success, 1 for failure, so the Node installer can decide what to
 # tell the user.
 #
@@ -158,13 +158,13 @@ if (-not (Test-Path $Target)) {
               exit 0
             }
           }
-          $lastError = 'winget کپی‌شده اجرا نشد'
+          $lastError = 'the copied winget binary did not run'
           Remove-Item -Force $Target -ErrorAction SilentlyContinue
         } else {
-          $lastError = 'winget اجرا شد ولی فایل devtunnel.exe پیدا نشد'
+          $lastError = 'winget ran but devtunnel.exe was not found'
         }
       } else {
-        $lastError = 'پوشهٔ بسته‌های winget پیدا نشد'
+        $lastError = 'the winget packages folder was not found'
       }
     } catch {
       $lastError = "winget failed: $($_.Exception.Message)"
@@ -179,6 +179,6 @@ if (-not $lastError) { $lastError = 'no download source was usable' }
 Write-Log "FAILED: $lastError"
 $tried = @('aka.ms')
 if ($wingetTried) { $tried += 'winget' }
-$tried += 'فایل دستی'
+$tried += 'manual file'
 Write-Output (ConvertTo-Json -Compress @{ ok = $false; path = $Target; message = $lastError; sourcesTried = $tried })
 exit 1

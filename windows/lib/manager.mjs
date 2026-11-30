@@ -26,6 +26,7 @@
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { bi } from './i18n.mjs';
 import net from 'node:net';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -61,11 +62,11 @@ const BIND_HOST = env.HOST || '127.0.0.1';
 const URL_BASE = `http://127.0.0.1:${PORT}`;
 
 function networkConfigError() {
-  if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65535) return 'پورت برنامه در فایل تنظیمات معتبر نیست.';
+  if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65535) return bi('پورت برنامه در فایل تنظیمات معتبر نیست.', "The application port in the environment file is invalid.");
   if (!isSafeWindowsBindConfig(BIND_HOST, LAN_ACCESS)) {
     return LAN_ACCESS
-      ? 'تنظیم LAN با HOST سازگار نیست؛ برای LAN باید HOST=0.0.0.0 باشد.'
-      : 'اتصال عمومی در فایل تنظیمات غیرفعال نیست؛ برای امنیت، HOST را روی 127.0.0.1 بگذارید یا LAN را از نصب‌کننده با فایروال محدود فعال کنید.';
+      ? bi('تنظیم LAN با HOST سازگار نیست؛ برای LAN باید HOST=0.0.0.0 باشد.', "LAN settings are incompatible with HOST; LAN requires HOST=0.0.0.0.")
+      : bi('اتصال عمومی در فایل تنظیمات غیرفعال نیست؛ برای امنیت، HOST را روی 127.0.0.1 بگذارید یا LAN را از نصب‌کننده با فایروال محدود فعال کنید.', "Public access is not disabled in the environment file; for security set HOST=127.0.0.1 or enable LAN from the installer with a restricted firewall.");
   }
   return '';
 }
@@ -76,7 +77,7 @@ function lanAddresses() {
 
 function publicAccessDetails() {
   const urls = lanAddresses();
-  return urls.length ? ` · موبایل (همان Wi‑Fi): ${urls.join('، ')}` : ' · LAN فعال است ولی آدرس IPv4 خصوصی پیدا نشد؛ این رایانه به شبکهٔ محلی خصوصی وصل نیست؛ آن را به Wi‑Fi دفتر وصل کنید.';
+  return urls.length ? bi(` · موبایل (همان Wi‑Fi): ${urls.join('، ')}`, ` · Mobile (same Wi‑Fi): ${urls.join(', ')}`) : bi(' · LAN فعال است ولی آدرس IPv4 خصوصی پیدا نشد؛ این رایانه به شبکهٔ محلی خصوصی وصل نیست؛ آن را به Wi‑Fi دفتر وصل کنید.', " · LAN is enabled but no private IPv4 address was found; this PC is not on a private LAN — connect it to the office Wi‑Fi.");
 }
 const PIPE = env.PISHKAN_CONTROL_PIPE || controlPipePath(ROOT);
 const DB = env.SQLITE_FILE || dbFile(ROOT);
@@ -211,16 +212,16 @@ async function discoverListenerPid() {
 
 async function start({ lanAllowed = true, lanWarning: inheritedWarning = '', recycled = false } = {}) {
   if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65535) {
-    return out({ ok: false, port: PORT, url: URL_BASE, message: 'پورت برنامه در فایل تنظیمات معتبر نیست.' });
+    return out({ ok: false, port: PORT, url: URL_BASE, message: bi('پورت برنامه در فایل تنظیمات معتبر نیست.', "The application port in the environment file is invalid.") });
   }
 
   // Effective network mode. LAN is an add-on: it must never brick the local
   // service. Whatever the firewall state, the office app always starts —
-  // loopback-only with a clear warning beats «Manager می‌گوید متوقف است» forever.
+  // loopback-only with a clear warning beats a perpetual “Manager says stopped” report.
   // Simple mode: when the install opted into LAN, the server always listens on
   // the LAN — the firewall rule is attempted and reported, but a world where
-  // rule creation failed silently pinned to loopback is exactly the «شبکه
-  // نمی‌شود» report from the field. Strict mode keeps the old fail-closed gate.
+  // a silently-loopback-pinned rule is exactly the “office phone can’t connect”
+  // report from the field. Strict mode keeps the old fail-closed gate.
   let effectiveLan = false;
   let lanWarning = inheritedWarning;
   let firewall = null;
@@ -229,21 +230,21 @@ async function start({ lanAllowed = true, lanWarning: inheritedWarning = '', rec
     firewall = runLanFirewall('ensure', { root: ROOT, port: PORT, program: process.execPath });
     if (LAN_STRICT) {
       if (firewall.ok) effectiveLan = true;
-      else lanWarning = lanWarning || `دسترسی LAN در حالت سخت‌گیرانه فعال نشد (${firewall.message})؛ سرویس فقط روی همین رایانه اجرا می‌شود.`;
+      else lanWarning = lanWarning || bi(`دسترسی LAN در حالت سخت‌گیرانه فعال نشد (${firewall.message})؛ سرویس فقط روی همین رایانه اجرا می‌شود.`, `LAN access was not enabled in strict mode (${firewall.message}); the service runs on this PC only.`);
     } else {
       effectiveLan = true;
       if (!firewall.ok) {
-        lanWarning = lanWarning || `سرویس روی شبکهٔ محلی در حال اجراست؛ اگر گوشی وصل نشد، قانون فایروال لازم است (${firewall.message}) — در Pishkan Manager دکمهٔ «📱 باز کردن فایروال برای موبایل» را بزنید.`;
+        lanWarning = lanWarning || bi(`سرویس روی شبکهٔ محلی در حال اجراست؛ اگر گوشی وصل نشد، قانون فایروال لازم است (${firewall.message}) — در Pishkan Manager دکمهٔ «📱 باز کردن فایروال برای موبایل» را بزنید.`, `The service is running on the LAN; if a phone cannot connect, a firewall rule is required (${firewall.message}) — press «📱 Open firewall for mobile» in Pishkan Manager.`);
       }
     }
   } else if (LAN_ACCESS || BIND_HOST.trim().toLowerCase() === '0.0.0.0') {
-    lanWarning = lanWarning || 'تنظیم HOST/LAN_ACCESS در فایل تنظیمات ناسازگار است؛ سرویس فقط روی همین رایانه اجرا می‌شود.';
+    lanWarning = lanWarning || bi('تنظیم HOST/LAN_ACCESS در فایل تنظیمات ناسازگار است؛ سرویس فقط روی همین رایانه اجرا می‌شود.', "The HOST/LAN_ACCESS settings in the environment file are incompatible; the service runs on this PC only.");
   }
   const bindHost = effectiveLan ? '0.0.0.0' : '127.0.0.1';
   const lanUrlsNow = () => (effectiveLan ? privateLanUrls(PORT) : []);
   const lanDetailsNow = () => {
     const urls = lanUrlsNow();
-    return urls.length ? ` · موبایل (همان Wi‑Fi): ${urls.join('، ')}` : ' · LAN فعال است ولی آدرس IPv4 خصوصی پیدا نشد؛ این رایانه به شبکهٔ محلی خصوصی وصل نیست؛ آن را به Wi‑Fi دفتر وصل کنید.';
+    return urls.length ? bi(` · موبایل (همان Wi‑Fi): ${urls.join('، ')}`, ` · Mobile (same Wi‑Fi): ${urls.join(', ')}`) : bi(' · LAN فعال است ولی آدرس IPv4 خصوصی پیدا نشد؛ این رایانه به شبکهٔ محلی خصوصی وصل نیست؛ آن را به Wi‑Fi دفتر وصل کنید.', " · LAN is enabled but no private IPv4 address was found; this PC is not on a private LAN — connect it to the office Wi‑Fi.");
   };
   if (lanWarning) log(lanWarning);
   const withLan = (payload) => ({
@@ -261,17 +262,17 @@ async function start({ lanAllowed = true, lanWarning: inheritedWarning = '', rec
     const guardMissing = effectiveLan && LAN_STRICT && !lanGuardHealthy(current);
     if (previousHost !== bindHost || Boolean(current?.lanAccess) !== effectiveLan || guardMissing) {
       const stopped = await stop({ quiet: true });
-      if (!stopped.ok) return out(withLan({ ok: false, port: PORT, url: URL_BASE, message: 'پیکربندی شبکه تغییر کرده اما سرویس قبلی متوقف نشد؛ تنظیم جدید اعمال نشد.' }));
+      if (!stopped.ok) return out(withLan({ ok: false, port: PORT, url: URL_BASE, message: bi('پیکربندی شبکه تغییر کرده اما سرویس قبلی متوقف نشد؛ تنظیم جدید اعمال نشد.', "The network configuration changed but the previous service did not stop; the new setting was not applied.") }));
       if (!effectiveLan && current?.lanAccess) {
         const removed = runLanFirewall('remove', { root: ROOT, port: PORT, program: process.execPath });
-        if (!removed.ok) log(`قانون فایروال قدیمی حذف نشد؛ سرویس جدید loopback-only خواهد بود: ${removed.message}`);
+        if (!removed.ok) log(bi(`قانون فایروال قدیمی حذف نشد؛ سرویس جدید loopback-only خواهد بود: ${removed.message}`, `The old firewall rule was not removed; the new service will be loopback-only: ${removed.message}`));
       }
       await sleep(600);
       return start({ lanAllowed, lanWarning, recycled });
     }
     return out(withLan({
       ok: true, alreadyRunning: true, port: PORT, url: URL_BASE, pid: current.pid, mobileUrls: lanUrlsNow(),
-      message: `Pishkan این نصب از قبل در حال اجراست: ${URL_BASE}${effectiveLan ? lanDetailsNow() : ''}${lanWarning ? ` — ${lanWarning}` : ''}`,
+      message: bi(`Pishkan این نصب از قبل در حال اجراست: ${URL_BASE}${effectiveLan ? lanDetailsNow() : ''}${lanWarning ? ` — ${lanWarning}` : ''}`, `Pishkan is already running from this install: ${URL_BASE}${effectiveLan ? lanDetailsNow() : ''}${lanWarning ? ` — ${lanWarning}` : ''}`),
     }));
   }
   if (existing.up) {
@@ -287,7 +288,7 @@ async function start({ lanAllowed = true, lanWarning: inheritedWarning = '', rec
       });
       return out(withLan({
         ok: true, alreadyRunning: true, adopted: true, port: PORT, url: URL_BASE, pid, mobileUrls: [],
-        message: `Pishkan این نصب از قبل در حال اجراست: ${URL_BASE}${lanWarning ? ` — ${lanWarning}` : ''}`,
+        message: bi(`Pishkan این نصب از قبل در حال اجراست: ${URL_BASE}${lanWarning ? ` — ${lanWarning}` : ''}`, `Pishkan is already running from this install: ${URL_BASE}${lanWarning ? ` — ${lanWarning}` : ''}`),
       }));
     }
     if (ours && effectiveLan && !recycled) {
@@ -298,7 +299,7 @@ async function start({ lanAllowed = true, lanWarning: inheritedWarning = '', rec
     }
     return out(withLan({
       ok: false, port: PORT, url: URL_BASE, foreignOccupied: true,
-      message: `پورت ${PORT} به یک سرویس دیگر (نصب دیگر Pishkan یا برنامه‌ای دیگر) تعلق دارد. آن را ببندید یا پورت این نصب را در فایل تنظیمات تغییر دهید.`,
+      message: bi(`پورت ${PORT} به یک سرویس دیگر (نصب دیگر Pishkan یا برنامه‌ای دیگر) تعلق دارد. آن را ببندید یا پورت این نصب را در فایل تنظیمات تغییر دهید.`, `Port ${PORT} belongs to another service (another Pishkan install or another application). Stop it, or change this install’s port in the environment file.`),
     }));
   }
   if (owned) {
@@ -312,15 +313,15 @@ async function start({ lanAllowed = true, lanWarning: inheritedWarning = '', rec
   if (await isPortBusy(PORT)) {
     return out(withLan({
       ok: false, port: PORT, url: URL_BASE,
-      message: `پورت ${PORT} توسط برنامه دیگری اشغال است. پورت را در فایل تنظیمات تغییر دهید یا برنامه اشغال‌کننده را ببندید (در Task Manager فرایندهای قدیمی node.exe را هم بررسی کنید).`,
+      message: bi(`پورت ${PORT} توسط برنامه دیگری اشغال است. پورت را در فایل تنظیمات تغییر دهید یا برنامه اشغال‌کننده را ببندید (در Task Manager فرایندهای قدیمی node.exe را هم بررسی کنید).`, `Port ${PORT} is taken by another program. Change the port in the environment file, or close the program holding it (also check for stale node.exe processes in Task Manager).`),
     }));
   }
   const apiEntry = path.join(ROOT, 'apps', 'api', 'dist', 'index.js');
   if (!fs.existsSync(apiEntry)) {
-    return out(withLan({ ok: false, message: 'خروجی ساخت API پیدا نشد (apps/api/dist). ابتدا نصب/ساخت را اجرا کنید.' }));
+    return out(withLan({ ok: false, message: bi('خروجی ساخت API پیدا نشد (apps/api/dist). ابتدا نصب/ساخت را اجرا کنید.', "API build output not found (apps/api/dist). Run the install/build first.") }));
   }
   if (!fs.existsSync(envFilePath(ROOT))) {
-    return out(withLan({ ok: false, message: 'فایل تنظیمات محلی پیدا نشد. ابتدا نصب‌کننده را اجرا کنید.' }));
+    return out(withLan({ ok: false, message: bi('فایل تنظیمات محلی پیدا نشد. ابتدا نصب‌کننده را اجرا کنید.', "Local environment file not found. Run the installer first.") }));
   }
 
   // The live firewall lease only exists in strict mode; simple mode never
@@ -333,7 +334,7 @@ async function start({ lanAllowed = true, lanWarning: inheritedWarning = '', rec
       });
     } catch (error) {
       log(`Initial firewall lease could not be written; falling back to loopback: ${sanitizeManagerLogMessage(error?.message ?? error, 300)}`);
-      return start({ lanAllowed: false, lanWarning: 'تأیید زندهٔ فایروال ذخیره نشد؛ سرویس فقط روی همین رایانه اجرا می‌شود.', recycled });
+      return start({ lanAllowed: false, lanWarning: bi('تأیید زندهٔ فایروال ذخیره نشد؛ سرویس فقط روی همین رایانه اجرا می‌شود.', "The live firewall verification was not saved; the service runs on this PC only."), recycled });
     }
   }
 
@@ -389,7 +390,7 @@ async function start({ lanAllowed = true, lanWarning: inheritedWarning = '', rec
       for (let attempt = 0; attempt < 12 && pidAlive(child.pid); attempt += 1) await sleep(250);
       if (pidAlive(child.pid)) forceKill(child.pid);
       fs.rmSync(stateFile(ROOT), { force: true });
-      return start({ lanAllowed: false, lanWarning: 'ناظر فایروال اجرا نشد؛ سرویس فقط روی همین رایانه اجرا می‌شود.', recycled });
+      return start({ lanAllowed: false, lanWarning: bi('ناظر فایروال اجرا نشد؛ سرویس فقط روی همین رایانه اجرا می‌شود.', "The firewall watchdog did not start; the service runs on this PC only."), recycled });
     }
   }
 
@@ -403,7 +404,7 @@ async function start({ lanAllowed = true, lanWarning: inheritedWarning = '', rec
       return out(withLan({
         ok: true, port: PORT, url: URL_BASE, pid: child.pid, startedAt,
         web: reachable, mobileUrls: lanUrlsNow(),
-        message: `Pishkan راه‌اندازی شد: ${URL_BASE}${reachable ? '' : ' (رابط کاربری پاسخ نداد)'}${effectiveLan ? lanDetailsNow() : ''}${lanWarning ? ` — ${lanWarning}` : ''}`,
+        message: bi(`Pishkan راه‌اندازی شد: ${URL_BASE}${reachable ? '' : ' (رابط کاربری پاسخ نداد)'}${effectiveLan ? lanDetailsNow() : ''}${lanWarning ? ` — ${lanWarning}` : ''}`, `Pishkan started: ${URL_BASE}${reachable ? '' : ' (the UI did not respond)'}${effectiveLan ? lanDetailsNow() : ''}${lanWarning ? ` — ${lanWarning}` : ''}`),
       }));
     }
     if (!pidAlive(child.pid)) break;
@@ -427,13 +428,13 @@ async function start({ lanAllowed = true, lanWarning: inheritedWarning = '', rec
   const reasons = [];
   if (partial.up) {
     const details = partial.body?.checks ?? partial.body?.services ?? null;
-    reasons.push('سرور بالا آمد ولی بررسی آمادگی موفق نبود' + (details ? `: ${JSON.stringify(details).slice(0, 400)}` : ''));
+    reasons.push(bi('سرور بالا آمد ولی بررسی آمادگی موفق نبود', "The server came up but the readiness check failed") + (details ? `: ${JSON.stringify(details).slice(0, 400)}` : ''));
   } else {
-    reasons.push('سرور در زمان انتظار پاسخ نداد.');
+    reasons.push(bi('سرور در زمان انتظار پاسخ نداد.', "The server did not respond within the timeout."));
   }
   return out(withLan({
     ok: false, port: PORT, pid: child.pid, health: partial.body ?? null, cleanedUp,
-    message: `${reasons.join(' ')}${cleanedUp ? ' (فرایند نیمه‌کاره متوقف شد)' : ''}\nگزارش:\n${tailText}`,
+    message: bi(`${reasons.join(' ')}${cleanedUp ? ' (فرایند نیمه‌کاره متوقف شد)' : ''}\nگزارش:\n${tailText}`, `${reasons.join(' ')}${cleanedUp ? ' (the partial process was stopped)' : ''}\nReport:\n${tailText}`),
   }));
 }
 
@@ -456,16 +457,16 @@ async function stop({ quiet = false } = {}) {
     const matches = listPishkanServers().filter((server) =>
       isWindows() ? server.root.toLowerCase() === ROOT.toLowerCase() : server.root === ROOT);
     if (!matches.length && current?.root === ROOT && current?.pid && pidAlive(current.pid)) {
-      return respond({ ok: false, message: 'فرایند ثبت‌شده هنوز فعال است اما مالکیت آن تأیید نشد؛ هیچ فرایندی متوقف نشد.' });
+      return respond({ ok: false, message: bi('فرایند ثبت‌شده هنوز فعال است اما مالکیت آن تأیید نشد؛ هیچ فرایندی متوقف نشد.', "The recorded process is still active but ownership could not be verified; no process was stopped.") });
     }
     if (!matches.length && (await health(800)).up) {
-      return respond({ ok: false, foreignOccupied: true, message: 'سرویس روی این پورت به این نصب تعلق ندارد و متوقف نشد.' });
+      return respond({ ok: false, foreignOccupied: true, message: bi('سرویس روی این پورت به این نصب تعلق ندارد و متوقف نشد.', "The service on this port does not belong to this install and was not stopped.") });
     }
     const count = await stopPishkanServers({ root: ROOT });
     if (current?.root === ROOT) fs.rmSync(stateFile(ROOT), { force: true });
     fs.rmSync(FIREWALL_LEASE_FILE, { force: true });
     return respond({ ok: true, alreadyStopped: count === 0, graceful: count > 0, method: count ? 'control-pipe' : 'none',
-      message: count ? `${count} سرویس Pishkan این نصب با خاموشی نرم متوقف شد.` : 'Pishkan در حال اجرا نبود.' });
+      message: count ? bi(`${count} سرویس Pishkan این نصب با خاموشی نرم متوقف شد.`, `${count} Pishkan service(s) of this install were stopped gracefully.`) : bi('Pishkan در حال اجرا نبود.', "Pishkan was not running.") });
   } catch (error) {
     return respond({ ok: false, message: error?.message ?? String(error) });
   }
@@ -503,10 +504,10 @@ function readTailLines(file, lines) {
 function readLogTail(lines = 40) {
   const outLines = readTailLines(logFile(ROOT), lines);
   // Boot fatals and crashes go to stderr (pishkan-server-error.log). Without
-  // them the manager could only say «پاسخ نداد» — the actual reason was hidden.
+  // they the manager could only say “no answer” — the actual reason was hidden.
   const errLines = readTailLines(errorLogFile(ROOT), Math.min(15, lines));
   const parts = [...outLines];
-  if (errLines.length) parts.push('— گزارش خطا —', ...errLines);
+  if (errLines.length) parts.push(bi('— گزارش خطا —', "— Error report —"), ...errLines);
   return parts.join('\n');
 }
 
@@ -552,45 +553,45 @@ async function status() {
   const lanGateHealthy = LAN_STRICT ? (Boolean(firewall?.ok) && (!probe.up || guardHealthy)) : true;
   const lanService = LAN_ACCESS ? {
     id: 'lan',
-    title: 'دسترسی موبایل در شبکه محلی',
+    title: bi('دسترسی موبایل در شبکه محلی', "Mobile access on the LAN"),
     ok: !configError && candidateMobileUrls.length > 0 && lanGateHealthy,
-    detail: configError || (LAN_STRICT && probe.up && !guardHealthy ? 'ناظر فایروال فعال نیست یا تأیید آن منقضی شده؛ سرویس باید متوقف شود.' : firewall?.message) || 'فایروال LAN بررسی نشد',
+    detail: configError || (LAN_STRICT && probe.up && !guardHealthy ? bi('ناظر فایروال فعال نیست یا تأیید آن منقضی شده؛ سرویس باید متوقف شود.', "The firewall watchdog is inactive or its verification expired; the service must stop.") : firewall?.message) || bi('فایروال LAN بررسی نشد', "LAN firewall not checked"),
   } : null;
 
   const services = [
     {
       id: 'backend',
-      title: 'سرویس Backend (Node.js)',
+      title: bi('سرویس Backend (Node.js)', "Backend service (Node.js)"),
       ok: probe.up,
-      detail: probe.up ? `پاسخ‌گو روی پورت ${PORT}` : 'پاسخ نمی‌دهد',
+      detail: probe.up ? bi(`پاسخ‌گو روی پورت ${PORT}`, `Responding on port ${PORT}`) : bi('پاسخ نمی‌دهد', "Not responding"),
       pid: current?.pid ?? null,
     },
     {
       id: 'api',
       title: 'API',
       ok: probe.up && ready.ok,
-      detail: ready.ok ? `وضعیت: ${ready.body?.status ?? 'ready'}` : 'بررسی آمادگی ناموفق',
+      detail: ready.ok ? bi(`وضعیت: ${ready.body?.status ?? 'ready'}`, `Status: ${ready.body?.status ?? 'ready'}`) : bi('بررسی آمادگی ناموفق', "Readiness check failed"),
     },
     {
       id: 'frontend',
-      title: 'رابط کاربری (Frontend)',
+      title: bi('رابط کاربری (Frontend)', "Frontend (UI)"),
       ok: web.ok && web.html.includes('id="root"'),
-      detail: web.ok ? (web.html.includes('id="root"') ? 'صفحه اصلی و فایل‌های استاتیک سرو می‌شود' : 'HTML سرو شد ولی ساختار برنامه پیدا نشد') : 'در دسترس نیست',
+      detail: web.ok ? (web.html.includes('id="root"') ? bi('صفحه اصلی و فایل‌های استاتیک سرو می‌شود', "Home page and static assets are served") : bi('HTML سرو شد ولی ساختار برنامه پیدا نشد', "HTML is served but the app structure was not found")) : bi('در دسترس نیست', "Not reachable"),
     },
     {
       id: 'database',
-      title: 'پایگاه داده (SQLite)',
+      title: bi('پایگاه داده (SQLite)', "Database (SQLite)"),
       // A stopped server does not make an intact database file a failure.
       ok: disk && (probe.up ? ready.ok : true),
       detail: disk
-        ? `${DB} · ${(fs.statSync(DB).size / 1024 / 1024).toFixed(2)} MB${probe.up ? '' : ' · سرور خاموش است'}`
-        : 'فایل پایگاه داده پیدا نشد',
+        ? bi(`${DB} · ${(fs.statSync(DB).size / 1024 / 1024).toFixed(2)} MB${probe.up ? '' : ' · سرور خاموش است'}`, `${DB} · ${(fs.statSync(DB).size / 1024 / 1024).toFixed(2)} MB${probe.up ? '' : ' · server is down'}`)
+        : bi('فایل پایگاه داده پیدا نشد', "Database file not found"),
     },
     {
       id: 'storage',
-      title: 'ذخیره‌سازی فایل‌ها',
+      title: bi('ذخیره‌سازی فایل‌ها', "File storage"),
       ok: fs.existsSync(uploadDir(ROOT)),
-      detail: `${uploadDir(ROOT)} · ${countFiles(uploadDir(ROOT))} فایل`,
+      detail: bi(`${uploadDir(ROOT)} · ${countFiles(uploadDir(ROOT))} فایل`, `${uploadDir(ROOT)} · ${countFiles(uploadDir(ROOT))} file(s)`),
     },
     ...(lanService ? [lanService] : []),
   ];
@@ -617,7 +618,7 @@ async function status() {
         : [],
       firewall: firewall ?? null,
       watchdog: { running: guardHealthy, pid: current?.lanGuardPid ?? null, leaseFresh: firewallLeaseFresh(current?.firewallLeaseToken) },
-      message: LAN_ACCESS ? (configError || firewall?.message || 'فقط loopback فعال است.') : 'دسترسی LAN خاموش است؛ برنامه فقط روی همین رایانه در دسترس است.',
+      message: LAN_ACCESS ? (configError || firewall?.message || bi('فقط loopback فعال است.', "loopback only.")) : bi('دسترسی LAN خاموش است؛ برنامه فقط روی همین رایانه در دسترس است.', "LAN access is off; the app is only reachable on this PC."),
     },
     // The public tunnel is reported in the same payload as LAN so the manager
     // window can render "who can reach this" from one response. Deliberately
@@ -640,7 +641,7 @@ async function status() {
   if (JSON_MODE) {
     process.stdout.write(`RESULT_JSON:${JSON.stringify(payload)}\n`);
   } else {
-    const lines = ['وضعیت Pishkan:'];
+    const lines = [bi('وضعیت Pishkan:', "Pishkan status:")];
     for (const service of services) lines.push(`  ${service.ok ? '✓' : '✗'} ${service.title} — ${service.detail}`);
     process.stdout.write(`${lines.join('\n')}\n`);
   }
@@ -651,7 +652,7 @@ async function status() {
 
 async function backup() {
   const target = path.join(backupDir(ROOT), `pishkan-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.sqlite`);
-  if (!fs.existsSync(DB)) return out({ ok: false, message: 'فایل پایگاه داده پیدا نشد؛ پشتیبان‌گیری ممکن نیست.' });
+  if (!fs.existsSync(DB)) return out({ ok: false, message: bi('فایل پایگاه داده پیدا نشد؛ پشتیبان‌گیری ممکن نیست.', "Database file not found; backup is not possible.") });
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(DB);
@@ -672,17 +673,17 @@ async function backup() {
   }
   if (migrations <= 0) {
     fs.rmSync(target, { force: true });
-    return out({ ok: false, message: 'پشتیبان معتبر نبود و حذف شد.' });
+    return out({ ok: false, message: bi('پشتیبان معتبر نبود و حذف شد.', "The backup was invalid and was deleted.") });
   }
   return out({
     ok: true, file: target, sizeMb: Number((fs.statSync(target).size / 1024 / 1024).toFixed(2)), migrations, users,
-    message: `پشتیبان ساخته شد: ${target} (${migrations} مهاجرت، ${users} کاربر)`,
+    message: bi(`پشتیبان ساخته شد: ${target} (${migrations} مهاجرت، ${users} کاربر)`, `Backup created: ${target} (${migrations} migration(s), ${users} user(s))`),
   });
 }
 
 async function restore() {
   const file = args.get('file', '');
-  if (!file || !fs.existsSync(file)) return out({ ok: false, message: 'فایل پشتیبان پیدا نشد.' });
+  if (!file || !fs.existsSync(file)) return out({ ok: false, message: bi('فایل پشتیبان پیدا نشد.', "Backup file not found.") });
   const { DatabaseSync } = await import('node:sqlite');
   let migrations = 0;
   try {
@@ -690,9 +691,9 @@ async function restore() {
     migrations = Number(check.prepare('SELECT COUNT(*) AS c FROM schema_migrations').get().c);
     check.close();
   } catch (error) {
-    return out({ ok: false, message: `فایل انتخابی پشتیبان معتبر Pishkan نیست: ${error?.message ?? error}` });
+    return out({ ok: false, message: bi(`فایل انتخابی پشتیبان معتبر Pishkan نیست: ${error?.message ?? error}`, `The selected file is not a valid Pishkan backup: ${error?.message ?? error}`) });
   }
-  if (migrations <= 0) return out({ ok: false, message: 'پشتیبان هیچ مهاجرتی ندارد؛ بازیابی انجام نشد.' });
+  if (migrations <= 0) return out({ ok: false, message: bi('پشتیبان هیچ مهاجرتی ندارد؛ بازیابی انجام نشد.', "The backup has no migrations; restore was not performed.") });
 
   // A nonresponsive health endpoint does not mean the database is closed.
   // Always verify shutdown, even for a hung/unhealthy existing server.
@@ -702,7 +703,7 @@ async function restore() {
   if (!stopped?.ok) {
     return out({
       ok: false,
-      message: 'سرویس با اطمینان متوقف نشد؛ برای حفاظت از پایگاه داده بازیابی انجام نشد. ' + (stopped?.message || ''),
+      message: bi('سرویس با اطمینان متوقف نشد؛ برای حفاظت از پایگاه داده بازیابی انجام نشد. ', "The service could not be stopped reliably; restore was not performed to protect the database. ") + (stopped?.message || ''),
     });
   }
   const safety = `${DB}.before-restore-${Date.now()}`;
@@ -729,7 +730,7 @@ async function restore() {
     if (wasRunning) { try { await start(); } catch { /* best effort */ } }
     return out({
       ok: false, code: error?.code ?? 'copy_failed',
-      message: `کپی فایل پایگاه داده ممکن نشد (${error?.code ?? 'خطای فایل'}): فایل احتمالاً توسط برنامه دیگری (آنتی‌ویروس یا یک سرویس پیشخوان بازمانده) قفل است. نسخه فعلی دست‌نخورده ماند. راه مطمئن‌تر: بازیابی از داخل پنل وب (پنل مدیر ← زیرساخت و پشتیبان‌گیری ← «بازیابی از فایل پشتیبان»).`,
+      message: bi(`کپی فایل پایگاه داده ممکن نشد (${error?.code ?? 'خطای فایل'}): فایل احتمالاً توسط برنامه دیگری (آنتی‌ویروس یا یک سرویس پیشخوان بازمانده) قفل است. نسخه فعلی دست‌نخورده ماند. راه مطمئن‌تر: بازیابی از داخل پنل وب (پنل مدیر ← زیرساخت و پشتیبان‌گیری ← «بازیابی از فایل پشتیبان»).`, `Copying the database file failed (${error?.code ?? 'file error'}): the file is probably locked by another application (antivirus or a leftover desk service). The current copy is untouched. Safer route: restore from the web panel (Admin panel ← Infrastructure & backups ← “Restore from backup file”).`),
     });
   }
   if (wasRunning) {
@@ -737,13 +738,13 @@ async function restore() {
     if (!started?.ok) {
       return out({
         ok: false, file, migrations, previousCopy: safety,
-        message: 'پایگاه داده جایگزین شد اما سرویس دوباره بالا نیامد؛ گزارش را بررسی کنید. نسخه قبلی برای برگشت نگه داشته شده است: ' + safety,
+        message: bi('پایگاه داده جایگزین شد اما سرویس دوباره بالا نیامد؛ گزارش را بررسی کنید. نسخه قبلی برای برگشت نگه داشته شده است: ', "The database was replaced but the service did not start again; check the report. The previous version was kept for rollback: ") + safety,
       });
     }
   }
   return out({
     ok: true, file, migrations, previousCopy: safety, restarted: wasRunning,
-    message: `پایگاه داده بازیابی شد (${migrations} مهاجرت). نسخه قبلی: ${safety}`,
+    message: bi(`پایگاه داده بازیابی شد (${migrations} مهاجرت). نسخه قبلی: ${safety}`, `Database restored (${migrations} migration(s)). Previous version: ${safety}`),
   });
 }
 
@@ -751,7 +752,7 @@ function openApp() {
   const url = URL_BASE;
   if (isWindows()) spawn('cmd', ['/c', 'start', '', url], { windowsHide: true, stdio: 'ignore' }).unref();
   else spawn('xdg-open', [url], { stdio: 'ignore' }).unref();
-  return out({ ok: true, url, message: `مرورگر باز شد: ${url}` });
+  return out({ ok: true, url, message: bi(`مرورگر باز شد: ${url}`, `Browser opened: ${url}`) });
 }
 
 function openData() {
@@ -759,7 +760,7 @@ function openData() {
   if (isWindows()) spawn('explorer.exe', [dir], { stdio: 'ignore' }).unref();
   else if (process.platform === 'darwin') spawn('open', [dir], { stdio: 'ignore' }).unref();
   else spawn('xdg-open', [dir], { stdio: 'ignore' }).unref();
-  return out({ ok: true, path: dir, message: `پوشه داده باز شد: ${dir}` });
+  return out({ ok: true, path: dir, message: bi(`پوشه داده باز شد: ${dir}`, `Data folder opened: ${dir}`) });
 }
 
 function removeLanFirewall() {
@@ -769,7 +770,7 @@ function removeLanFirewall() {
 }
 
 /**
- * One-click «باز کردن فایروال برای موبایل»: creates this install's narrow LAN
+ * One-click "Open firewall for mobile": creates this install's narrow LAN
  * firewall rule, elevating through a single Windows UAC prompt when needed,
  * then confirms the phone-reachable addresses (with scannable QR payloads) so
  * the GUI can show them right after the operator clicks Yes.
@@ -785,8 +786,8 @@ function fixLanFirewall() {
     urls,
     qr,
     message: urls.length
-      ? `فایروال برای اتصال گوشی باز شد. حالا در اپ پیشخوان یکی از این آدرس‌ها را وارد کنید یا QR را اسکن کنید: ${urls.join('، ')}`
-      : 'قانون فایروال ساخته شد، اما آدرس IPv4 خصوصی روی این رایانه پیدا نشد؛ این رایانه را به Wi‑Fi/شبکهٔ دفتر وصل کنید و دوباره تلاش کنید.',
+      ? bi(`فایروال برای اتصال گوشی باز شد. حالا در اپ پیشخوان یکی از این آدرس‌ها را وارد کنید یا QR را اسکن کنید: ${urls.join('، ')}`, `The firewall was opened for phones. Enter one of these addresses in the Pishkan app, or scan the QR code: ${urls.join(', ')}`)
+      : bi('قانون فایروال ساخته شد، اما آدرس IPv4 خصوصی روی این رایانه پیدا نشد؛ این رایانه را به Wi‑Fi/شبکهٔ دفتر وصل کنید و دوباره تلاش کنید.', "The firewall rule was created, but no private IPv4 address was found on this PC; connect it to the office Wi‑Fi/LAN and try again."),
   });
 }
 
@@ -797,10 +798,10 @@ function lanInfo() {
   const enabled = LAN_ACCESS && urls.length > 0;
   const qr = urls.map((url) => ({ url, pngBase64: qrPngBase64(url), ascii: qrAscii(url) }));
   const message = enabled
-    ? `آدرس دسترسی موبایل (فقط روی همان Wi‑Fi): ${urls.join('، ')}`
+    ? bi(`آدرس دسترسی موبایل (فقط روی همان Wi‑Fi): ${urls.join('، ')}`, `Mobile access address (same Wi‑Fi only): ${urls.join(', ')}`)
     : LAN_ACCESS
-      ? 'LAN فعال است ولی آدرس IPv4 خصوصی پیدا نشد؛ این رایانه به شبکهٔ محلی خصوصی وصل نیست؛ آن را به Wi‑Fi دفتر وصل کنید.'
-      : 'دسترسی LAN خاموش است؛ برنامه فقط روی همین رایانه در دسترس است.';
+      ? bi('LAN فعال است ولی آدرس IPv4 خصوصی پیدا نشد؛ این رایانه به شبکهٔ محلی خصوصی وصل نیست؛ آن را به Wi‑Fi دفتر وصل کنید.', "LAN is enabled but no private IPv4 address was found; this PC is not on a private LAN — connect it to the office Wi-Fi.")
+      : bi('دسترسی LAN خاموش است؛ برنامه فقط روی همین رایانه در دسترس است.', "LAN access is off; the app is only reachable on this PC.");
   if (!JSON_MODE && enabled) {
     for (const item of qr) {
       process.stdout.write(`${item.url}\n${item.ascii.join('\n')}\n\n`);
@@ -831,10 +832,10 @@ function tunnelStatusSummary() {
     pid: running ? state.pid : null,
     installed: fs.existsSync(path.join(ROOT, 'windows', 'bin', 'devtunnel.exe')),
     message: !enabled && !running
-      ? 'لینک عمومی خاموش است.'
+      ? bi('لینک عمومی خاموش است.', "Public link is off.")
       : running
-        ? 'لینک عمومی فعال است.'
-        : 'لینک عمومی تنظیم شده ولی اجرا نمی‌شود؛ «لینک عمومی» را باز کنید و دوباره فعال کنید.',
+        ? bi('لینک عمومی فعال است.', "Public link is on.")
+        : bi('لینک عمومی تنظیم شده ولی اجرا نمی‌شود؛ «لینک عمومی» را باز کنید و دوباره فعال کنید.', "The public link is configured but not running; open “Public link” and enable it again."),
   };
 }
 
@@ -876,7 +877,7 @@ function tunnelInfo() {
  */
 async function tunnelOn() {
   if (!isWindows()) {
-    return out({ ok: false, message: 'انتشار اینترنتی فقط در نسخهٔ ویندوز پشتیبانی می‌شود.' });
+    return out({ ok: false, message: bi('انتشار اینترنتی فقط در نسخهٔ ویندوز پشتیبانی می‌شود.', "Internet publishing is only supported on the Windows edition.") });
   }
   const tlog = (message) => log(`[tunnel] ${message}`);
 
@@ -926,7 +927,7 @@ async function tunnelOn() {
     tlog(`Could not write tunnel settings: ${error?.message ?? error}`);
     return out({
       ok: false, stage: 'config', publicUrl: hosted.publicUrl,
-      message: `لینک ساخته شد (${hosted.publicUrl}) ولی نوشتن تنظیمات ناموفق بود؛ ورود از این لینک کار نمی‌کند.`,
+      message: bi(`لینک ساخته شد (${hosted.publicUrl}) ولی نوشتن تنظیمات ناموفق بود؛ ورود از این لینک کار نمی‌کند.`, `The link was created (${hosted.publicUrl}) but writing the settings failed; signing in via this link will not work.`),
     });
   }
   tlog(`Tunnel is up: ${hosted.publicUrl}; restarting server to apply cookie/CORS settings.`);
@@ -941,8 +942,8 @@ async function tunnelOn() {
     restarted: Boolean(restarted?.ok),
     qr: [{ url: hosted.publicUrl, pngBase64: qrPngBase64(hosted.publicUrl), ascii: qrAscii(hosted.publicUrl) }],
     message: restarted?.ok
-      ? `لینک عمومی فعال شد: ${hosted.publicUrl}`
-      : `تونل فعال شد (${hosted.publicUrl}) ولی سرور دوباره راه‌اندازی نشد؛ دکمهٔ «راه‌اندازی دوباره» را بزنید.`,
+      ? bi(`لینک عمومی فعال شد: ${hosted.publicUrl}`, `Public link enabled: ${hosted.publicUrl}`)
+      : bi(`تونل فعال شد (${hosted.publicUrl}) ولی سرور دوباره راه‌اندازی نشد؛ دکمهٔ «راه‌اندازی دوباره» را بزنید.`, `The tunnel is up (${hosted.publicUrl}) but the server did not restart; press “Restart”.`),
   });
 }
 
@@ -976,10 +977,10 @@ async function tunnelOff() {
     publicUrl: '',
     restarted: Boolean(restarted?.ok),
     message: !configOk
-      ? 'تونل خاموش شد ولی فایل تنظیمات به حالت محلی برنگشت؛ COOKIE_SECURE و CORS_ORIGINS را دستی بررسی کنید.'
+      ? bi('تونل خاموش شد ولی فایل تنظیمات به حالت محلی برنگشت؛ COOKIE_SECURE و CORS_ORIGINS را دستی بررسی کنید.', "The tunnel was stopped but the environment file did not revert to local mode; check COOKIE_SECURE and CORS_ORIGINS manually.")
       : restarted?.ok
-        ? 'تونل خاموش شد و سامانه به حالت محلی برگشت.'
-        : 'تونل خاموش شد؛ برای اعمال کامل، سرویس را دوباره راه‌اندازی کنید.',
+        ? bi('تونل خاموش شد و سامانه به حالت محلی برگشت.', "The tunnel was stopped and the system returned to local mode.")
+        : bi('تونل خاموش شد؛ برای اعمال کامل، سرویس را دوباره راه‌اندازی کنید.', "The tunnel was stopped; restart the service to apply fully."),
   });
 }
 
@@ -1001,16 +1002,16 @@ async function updateNow() {
       backup,
       stop: () => stop({ quiet: true }),
       start: () => start(),
-      verify: async () => ((await health(20_000)) ? { ok: true } : { ok: false, message: 'سرویس پس از به‌روزرسانی به /api/health پاسخ نداد.' }),
+      verify: async () => ((await health(20_000)) ? { ok: true } : { ok: false, message: bi('سرویس پس از به‌روزرسانی به /api/health پاسخ نداد.', "The service did not answer /api/health after the update.") }),
       install: async () => {
         const child = spawn(npm, ['ci', '--no-audit', '--no-fund'], { cwd: ROOT, stdio: 'ignore', shell: isWindows() });
         const code = await new Promise((resolve) => child.on('exit', resolve));
-        return code === 0 ? { ok: true } : { ok: false, message: 'npm ci ناموفق بود؛ به نسخهٔ قبل بازگشته می‌شود.' };
+        return code === 0 ? { ok: true } : { ok: false, message: bi('npm ci ناموفق بود؛ به نسخهٔ قبل بازگشته می‌شود.', "npm ci failed; rolling back to the previous version.") };
       },
       migrate: async () => {
         const child = spawn(npm, ['run', 'migrate', '--workspace', 'apps/api'], { cwd: ROOT, stdio: 'ignore', shell: isWindows() });
         const code = await new Promise((resolve) => child.on('exit', resolve));
-        return code === 0 ? { ok: true } : { ok: false, message: 'مهاجرت پایگاه داده ناموفق بود؛ به نسخهٔ قبل بازگشته می‌شود.' };
+        return code === 0 ? { ok: true } : { ok: false, message: bi('مهاجرت پایگاه داده ناموفق بود؛ به نسخهٔ قبل بازگشته می‌شود.', "Database migration failed; rolling back to the previous version.") };
       },
     },
   });
@@ -1023,11 +1024,11 @@ async function main() {
   if (command === 'logs') {
     const lines = Number(args.get('lines', '40'));
     const text = readLogTail(lines);
-    return out({ ok: true, lines: text.split('\n'), file: logFile(ROOT), message: text || '(گزارش خالی است)' });
+    return out({ ok: true, lines: text.split('\n'), file: logFile(ROOT), message: text || bi('(گزارش خالی است)', "(report is empty)") });
   }
   const handler = commands[command];
   if (!handler) {
-    return out({ ok: false, message: `دستور ناشناخته: ${command}` });
+    return out({ ok: false, message: bi(`دستور ناشناخته: ${command}`, `Unknown command: ${command}`) });
   }
   const payload = await handler();
   process.exit(payload?.ok === false ? 1 : 0);
@@ -1036,6 +1037,6 @@ async function main() {
 main().catch((error) => {
   const diagnostic = error instanceof Error ? `${error.name}: ${error.message}\n${error.stack ?? ''}` : String(error);
   log(`Unhandled manager failure; command=${command}; ${diagnostic}`);
-  out({ ok: false, message: 'اجرای عملیات مدیر محلی ناموفق بود. جزئیات فنیِ پاک‌سازی‌شده در گزارش مدیر ثبت شد.' });
+  out({ ok: false, message: bi('اجرای عملیات مدیر محلی ناموفق بود. جزئیات فنیِ پاک‌سازی‌شده در گزارش مدیر ثبت شد.', "The local manager operation failed. Sanitised technical details were recorded in the manager report.") });
   process.exit(2);
 });

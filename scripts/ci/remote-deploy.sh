@@ -401,10 +401,10 @@ run_long_action() {
     say "Started tmux session '$SESSION_NAME' — it survives SSH disconnects."
   fi
   say "┌────────────────────────────────────────────────────────────────┐"
-  say "│ تماشای زندهٔ نصب از PuTTY (هم‌زمان):                            │"
-  say "│   tmux attach -r -t pishkan-deploy   ← فقط تماشا (امن)          │"
-  say "│   tmux attach -t pishkan-deploy      ← تماشا + تعامل            │"
-  say "│ خروج از تماشا بدون توقف نصب:  Ctrl-b سپس d                     │"
+  say "│ Watching the install live from PuTTY (concurrently):            │"
+  say "│   tmux attach -r -t pishkan-deploy   ← read-only (safe)         │"
+  say "│   tmux attach -t pishkan-deploy      ← watch + interact         │"
+  say "│ Detach without stopping the install:  Ctrl-b then d             │"
   say "└────────────────────────────────────────────────────────────────┘"
   follow_session
 }
