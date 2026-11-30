@@ -792,8 +792,11 @@ class _TourCard extends StatefulWidget {
 }
 
 class _TourCardState extends State<_TourCard> {
-  final GlobalKey _cardKey = GlobalKey();
-  Size _cardSize = const Size(330, 150);
+  // Measures the *content* (the column inside the scroll view), never the
+  // positioned box itself — a viewport cannot be sized by asking the positioned
+  // box how tall its content is.
+  final GlobalKey _contentKey = GlobalKey();
+  Size _contentSize = const Size(330, 150);
 
   @override
   void initState() {
@@ -803,29 +806,36 @@ class _TourCardState extends State<_TourCard> {
 
   void _measure() {
     if (!mounted) return;
-    final box = _cardKey.currentContext?.findRenderObject();
-    if (box is! RenderBox || !box.hasSize) return;
-    if ((box.size.width - _cardSize.width).abs() < 0.5 && (box.size.height - _cardSize.height).abs() < 0.5) return;
-    setState(() => _cardSize = box.size);
+    final content = _contentKey.currentContext?.findRenderObject();
+    if (content is! RenderBox || !content.hasSize) return;
+    if ((content.size.width - _contentSize.width).abs() < 0.5 && (content.size.height - _contentSize.height).abs() < 0.5) return;
+    setState(() => _contentSize = content.size);
   }
 
   @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context);
     final tour = widget.controller.current;
-    final rect = cardRectFor(target: widget.target, card: _cardSize, screen: screen, bottomInset: widget.bottomInset);
+    final rect = cardRectFor(target: widget.target, card: _contentSize, screen: screen, bottomInset: widget.bottomInset);
     final stepIndex = widget.controller.stepIndex;
     final last = tour == null || stepIndex >= tour.steps.length - 1;
     final sizes = context.sizes;
     // Width and corner from the geometry pass, height from the content: a card
     // measured at an assumed 150 must not clip a longer Persian sentence, and a
     // clipped instruction is worse than a slightly misplaced one.
+    //
+    // The height is APPLIED here as well: SingleChildScrollView hands its child
+    // an unbounded height, which is exactly what a viewport needs to scroll,
+    // but the viewport itself must not sit under an unbounded constraint. A
+    // positioned card with no height does exactly that — and the vertical
+    // viewport answers with «Vertical viewport was given unbounded height»,
+    // which is the crash these steps led to.
     return Positioned(
       left: rect.left,
       top: rect.top,
       width: rect.width,
+      height: rect.height,
       child: Material(
-        key: _cardKey,
         color: Colors.transparent,
         child: Container(
           padding: EdgeInsets.fromLTRB(sizes.cardPad, sizes.s(12), sizes.cardPad, sizes.s(10)),
@@ -839,7 +849,7 @@ class _TourCardState extends State<_TourCard> {
           // than the copy needs — a tour step nobody can finish reading is a
           // step nobody can follow.
           child: SingleChildScrollView(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child: Column(key: _contentKey, crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (tour != null)
               Row(children: [
                 Expanded(
