@@ -426,7 +426,7 @@ nginx_fragment_listen_http() {
 }
 
 nginx_fragment_listen_tls() {
-  printf '    listen 443 ssl;\n    listen [::]:443 ssl;\n    http2 on;\n'
+  printf '    listen 443 ssl http2;\n    listen [::]:443 ssl http2;\n'
 }
 
 nginx_fragment_ssl() {
