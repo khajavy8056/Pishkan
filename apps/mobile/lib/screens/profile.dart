@@ -451,8 +451,10 @@ class _ProfileTabState extends State<ProfileTab> {
             SoftCard(
               padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
               child: Column(children: [
-                _link(Icons.dns_rounded, 'آدرس سرور سامانه', session.serverUrl.isEmpty ? 'تنظیم نشده' : session.serverUrl, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ServerSetupScreen(fromProfile: true))), ltr: true),
-                const Divider(height: 1),
+                if (!(Env.isProduction && Env.defaultApiBaseUrl.isNotEmpty)) ...[
+                  _link(Icons.dns_rounded, 'آدرس سرور سامانه', session.serverUrl.isEmpty ? 'تنظیم نشده' : session.serverUrl, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ServerSetupScreen(fromProfile: true))), ltr: true),
+                  const Divider(height: 1),
+                ],
                 _link(Icons.language_rounded, 'باز کردن نسخهٔ وب', 'همان حساب و همان پرونده‌ها در مرورگر', () async {
                   final uri = Uri.tryParse(session.serverUrl);
                   if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
