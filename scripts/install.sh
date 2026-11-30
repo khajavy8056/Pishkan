@@ -373,6 +373,7 @@ fi
 heading "تنظیمات محیطی"
 if [ -f "$ENV_FILE" ]; then
   ok "فایل تنظیمات موجود است؛ فقط شناسه commit نسخهٔ فعال در صورت نیاز تکمیل می‌شود: ${ENV_FILE}"
+  sed -i 's|^BOOTSTRAP_ADMIN_NAME=مدیر سامانه$|BOOTSTRAP_ADMIN_NAME="مدیر سامانه"|' "$ENV_FILE" 2>/dev/null || true
 else
   APP_ENCRYPTION_KEY="$(random_hex 32)"
   # Derived from deploy.conf — the single source of truth for the domain.
