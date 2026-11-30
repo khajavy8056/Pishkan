@@ -699,21 +699,21 @@ cmd_reset_admin() {
 }
 
 cmd_doctor() {
-  heading "بررسی سلامت نصب"
+  heading "Pishkan Installation Diagnostics"
   local problems=0
-  is_installed && ok "نصب شناسایی شد: $(current_release)" || { err "نصب شناسایی نشد."; problems=$((problems + 1)); }
+  is_installed && ok "Installation detected: $(current_release)" || { err "Installation not detected."; problems=$((problems + 1)); }
 
-  [ -f "$ENV_FILE" ] && ok "فایل تنظیمات: $ENV_FILE" || { err "فایل تنظیمات وجود ندارد."; problems=$((problems + 1)); }
+  [ -f "$ENV_FILE" ] && ok "Env file: $ENV_FILE" || { err "Env file missing."; problems=$((problems + 1)); }
   if [ -f "$ENV_FILE" ]; then
     local perms
     perms="$(stat -c '%a' "$ENV_FILE")"
-    if [ "$perms" = "640" ] || [ "$perms" = "600" ]; then ok "دسترسی فایل تنظیمات: $perms"; else warn "دسترسی فایل تنظیمات $perms است (بهتر است 640)."; fi
-    if grep -qE '^APP_ENCRYPTION_KEY=.{32,}' "$ENV_FILE"; then ok "کلید رمزنگاری تنظیم شده است."; else err "APP_ENCRYPTION_KEY تنظیم نشده است؛ اعتبارنامه‌ها رمزنگاری نمی‌شوند."; problems=$((problems + 1)); fi
-    if [ "$(read_env_value COOKIE_SECURE)" = "true" ]; then ok "کوکی نشست روی HTTPS محدود است."; else warn "COOKIE_SECURE=false است؛ در محیط عملیاتی با HTTPS باید true باشد."; fi
+    if [ "$perms" = "640" ] || [ "$perms" = "600" ]; then ok "Env file permissions: $perms"; else warn "Env file permissions are $perms (640 recommended)."; fi
+    if grep -qE '^APP_ENCRYPTION_KEY=.{32,}' "$ENV_FILE"; then ok "APP_ENCRYPTION_KEY is set."; else err "APP_ENCRYPTION_KEY is missing; credentials cannot be encrypted."; problems=$((problems + 1)); fi
+    if [ "$(read_env_value COOKIE_SECURE)" = "true" ]; then ok "Session cookie is restricted to HTTPS."; else warn "COOKIE_SECURE=false; should be true in production with HTTPS."; fi
   fi
 
-  service_active && ok "سرویس ${SERVICE_NAME} فعال است." || { err "سرویس ${SERVICE_NAME} فعال نیست."; problems=$((problems + 1)); }
-  cmd_health >/dev/null 2>&1 && ok "API سالم است." || { err "API پاسخ سالم نمی‌دهد."; problems=$((problems + 1)); }
+  service_active && ok "Service ${SERVICE_NAME} is active." || { err "Service ${SERVICE_NAME} is inactive."; problems=$((problems + 1)); }
+  cmd_health >/dev/null 2>&1 && ok "API is healthy." || { err "API health check failed."; problems=$((problems + 1)); }
 
   if command -v psql >/dev/null 2>&1; then
     if PGPASSWORD="$(read_env_value DB_PASSWORD)" psql -h "$DB_HOST" -U "$DB_USER" -d "$DB_NAME" -tAc 'SELECT 1' >/dev/null 2>&1; then
