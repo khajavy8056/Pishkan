@@ -239,6 +239,32 @@ void main() {
     });
   });
 
+    test('completing a tour with an empty progress map does not throw', () async {
+      // A fresh launch with no network leaves the progress map empty (previously
+      // it was left as a `const {}` — unmodifiable), and the «فهمیدم» tap runs
+      // `complete()` inside the gesture handler. This pins that the exact path
+      // cannot throw «Cannot modify unmodifiable map» mid-tap again.
+      const tour = TourData(
+        code: 'empty-progress-complete',
+        label: 'راهنمای آزمایشی',
+        anchor: 'home',
+        steps: [
+          TourStepData(id: 'one', targets: [], title: 'گام', body: 'ب', interactive: false),
+        ],
+      );
+      final controller = TourController.instance;
+      controller.debugResetForTest();
+      controller.debugSetCatalogueForTest(const [tour]);
+      try {
+        await controller.begin('empty-progress-complete', step: 0);
+        // Only one step: next() is the same call the «فهمیدم» button wires up.
+        expect(() => controller.next(), returnsNormally);
+        expect(() => controller.dismiss(), returnsNormally);
+      } finally {
+        controller.debugResetForTest();
+      }
+    });
+
     test('a narrow tip is never wider than the screen', () {
       // The phone picks min(screen - 32, 330) for a tip; on this screen that is
       // the cap, and the point of the assertion is that the card is never wider
