@@ -20,7 +20,7 @@ if [ -d "$APPROVAL_DIR" ]; then
   done
 fi
 if [ "$active" != "1" ]; then
-  echo "دسترسی فعالی وجود ندارد. اپراتور باید در پنل (منوی ۱۳) درخواست را تأیید کند."
+  echo "No active agent approval. Operator must approve the request in pishkan-panel (menu 13)."
   exit 1
 fi
 
