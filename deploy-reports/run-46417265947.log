@@ -2,7 +2,7 @@ Host key: pinned from the VPS_HOST_KEY secret (strict verification).
 ── Preflight ──
 79137125492670162907
 PRETTY_NAME="Ubuntu 24.04.5 LTS"
-/dev/mapper/ubuntu--vg-ubuntu--lv   48G  8.1G   38G  18% /
+/dev/mapper/ubuntu--vg-ubuntu--lv   48G  9.0G   37G  20% /
 pishkan: NOT_INSTALLED
 ── Uploading deployment script ──
 ── Running action: install ──
@@ -23,10 +23,10 @@ Running installer (pinned commit e447d27947bcd298c9a644dafe2d9774164dadc1)…
 [0;32m✔[0m سیستم‌عامل: Ubuntu 24.04.5 LTS
 [0;32m✔[0m معماری: x86_64
 [0;32m✔[0m حافظه: 5878MB
-[0;32m✔[0m فضای دیسک: 37838MB آزاد
+[0;32m✔[0m فضای دیسک: 36993MB آزاد
 
 [1mخواندن تنظیمات استقرار[0m
-[0;32m✔[0m تنظیمات خوانده شد: /tmp/pishkan-src.zckHYF/deploy/deploy.conf
+[0;32m✔[0m تنظیمات خوانده شد: /tmp/pishkan-src.OgJdVh/deploy/deploy.conf
 [0;33m![0m deploy.conf: DOMAIN_WWW هنوز مقدار نمونه است (www.pishkan.example.ir) و نادیده گرفته شد. آن را با دامنهٔ واقعی هماهنگ کنید.
 [0;32m✔[0m دامنه: omorino.ir
 [0;32m✔[0m نام‌هایی که گواهی پوشش می‌دهد: omorino.ir
@@ -39,44 +39,129 @@ Running installer (pinned commit e447d27947bcd298c9a644dafe2d9774164dadc1)…
 
 [1mنصب پیش‌نیازهای سیستم[0m
 [0;32m✔[0m بسته‌های پایه نصب شدند.
-
-[1mنصب Node.js 22 (حداقل 22.22.2)[0m
-
-WARNING: apt does not have a stable CLI interface. Use with caution in scripts.
-
-
-WARNING: apt does not have a stable CLI interface. Use with caution in scripts.
-
-
-Running kernel seems to be up-to-date.
-
-No services need to be restarted.
-
-No containers need to be restarted.
-
-No user sessions are running outdated binaries.
-
-No VM guests are running outdated hypervisor (qemu) binaries on this host.
-
-WARNING: apt does not have a stable CLI interface. Use with caution in scripts.
-
 [0;32m✔[0m Node.js v22.23.5
 
 [1mساخت کاربر و مسیرهای سامانه[0m
-[0;32m✔[0m کاربر سیستمی pishkan ساخته شد.
+[0;32m✔[0m کاربر سیستمی pishkan از قبل وجود دارد.
 [0;32m✔[0m مسیرها آماده هستند.
 
 [1mپایگاه داده PostgreSQL[0m
-[0;31m✖[0m نصب در خط 147 با کد 2 متوقف شد.
+[0;32m✔[0m نقش پایگاه داده pishkan ساخته شد.
+[0;32m✔[0m پایگاه داده pishkan ساخته شد.
+
+[1mدریافت کد سامانه[0m
+[0;32m✔[0m کد تأییدشده با commit e447d27947bcd298c9a644dafe2d9774164dadc1 دریافت شد.
+
+[1mتنظیمات محیطی[0m
+[0;32m✔[0m فایل تنظیمات ساخته شد: /etc/pishkan/pishkan.env
+
+[1mساخت سامانه (این مرحله ممکن است چند دقیقه طول بکشد)[0m
+
+added 718 packages in 3m
+npm notice
+npm notice New major version of npm available! 10.9.9 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+
+> @pishkan/api@1.0.1218 build
+> tsc -p tsconfig.json
+
+
+> @pishkan/web@1.0.1218 build
+> vite build
+
+vite v7.3.7 building client environment for production...
+transforming...
+✓ 2086 modules transformed.
+rendering chunks...
+[plugin vite:reporter] 
+(!) /opt/pishkan/releases/20261130122824/apps/web/src/pages/customer/Referrals.tsx is dynamically imported by /opt/pishkan/releases/20261130122824/apps/web/src/main.tsx, /opt/pishkan/releases/20261130122824/apps/web/src/main.tsx but also statically imported by /opt/pishkan/releases/20261130122824/apps/web/src/components/landing/LandingAuthModal.tsx, /opt/pishkan/releases/20261130122824/apps/web/src/pages/public/Auth.tsx, dynamic import will not move module into another chunk.
+
+computing gzip size...
+dist/registerSW.js                                            0.13 kB
+dist/manifest.webmanifest                                     0.51 kB
+dist/index.html                                               1.60 kB │ gzip:   0.81 kB
+dist/assets/vazirmatn-latin-ext-wght-normal-tDTa1Fj6.woff2   21.86 kB
+dist/assets/vazirmatn-latin-wght-normal-BFexNX-K.woff2       34.52 kB
+dist/assets/vazirmatn-arabic-wght-normal-Cafbb7Zc.woff2      46.31 kB
+dist/assets/index-Ch2TSDpF.css                              210.41 kB │ gzip:  34.25 kB
+dist/assets/arrow-down-BdJJSuTy.js                            0.20 kB │ gzip:   0.18 kB
+dist/assets/trending-down-_1IxvnxK.js                         0.21 kB │ gzip:   0.19 kB
+dist/assets/ban-pKlz0yPD.js                                   0.22 kB │ gzip:   0.19 kB
+dist/assets/rotate-ccw-B7WgOs-h.js                            0.24 kB │ gzip:   0.21 kB
+dist/assets/lock-open-8ntL18RL.js                             0.26 kB │ gzip:   0.23 kB
+dist/assets/upload-BH_l-J-r.js                                0.27 kB │ gzip:   0.22 kB
+dist/assets/headphones-bg5HzvG9.js                            0.27 kB │ gzip:   0.21 kB
+dist/assets/database-BvVJwjHt.js                              0.28 kB │ gzip:   0.22 kB
+dist/assets/banknote-FI5Pg0ow.js                              0.28 kB │ gzip:   0.23 kB
+dist/assets/rotate-ccw-clock-CI3GpKHm.js                      0.30 kB │ gzip:   0.24 kB
+dist/assets/pencil-BGlLWQ8X.js                                0.31 kB │ gzip:   0.25 kB
+dist/assets/wifi-B__GOL90.js                                  0.32 kB │ gzip:   0.23 kB
+dist/assets/coins-CoiGVP0o.js                                 0.32 kB │ gzip:   0.25 kB
+dist/assets/arrow-up-right-DnQ_f2_g.js                        0.36 kB │ gzip:   0.24 kB
+dist/assets/save-BU8yvDPq.js                                  0.36 kB │ gzip:   0.25 kB
+dist/assets/file-exclamation-point-BT9yzBn8.js                0.37 kB │ gzip:   0.27 kB
+dist/assets/megaphone-CofW1U1q.js                             0.38 kB │ gzip:   0.27 kB
+dist/assets/trash-nTZAFPyX.js                                 0.38 kB │ gzip:   0.25 kB
+dist/assets/hard-drive-CZAbf5pd.js                            0.42 kB │ gzip:   0.28 kB
+dist/assets/badge-percent-DhwQy1Pa.js                         0.43 kB │ gzip:   0.27 kB
+dist/assets/star-Cv4yeHaL.js                                  0.51 kB │ gzip:   0.31 kB
+dist/assets/receipt-text-QuwYqhV7.js                          0.70 kB │ gzip:   0.31 kB
+dist/assets/request-documents-C9jl7_eu.js                     0.84 kB │ gzip:   0.46 kB
+dist/assets/Account-Cb8E3x_5.js                               2.42 kB │ gzip:   1.16 kB
+dist/assets/ServicesPane-aGN9ppql.js                          2.96 kB │ gzip:   1.45 kB
+dist/assets/email-card-CESpVUTR.js                            4.18 kB │ gzip:   1.73 kB
+dist/assets/Referrals-C4zjywoc.js                             5.72 kB │ gzip:   2.16 kB
+dist/assets/documents--l6DtXdQ.js                             6.10 kB │ gzip:   2.43 kB
+dist/assets/panel-DNAIlf6q.js                                 8.90 kB │ gzip:   3.27 kB
+dist/assets/MessageCenter-HFc1hJ-P.js                         9.84 kB │ gzip:   3.60 kB
+dist/assets/SystemUpdate-BHdAj0vK.js                         10.75 kB │ gzip:   3.77 kB
+dist/assets/Wallet-D5M02ynd.js                               10.84 kB │ gzip:   3.74 kB
+dist/assets/Automation-CAlOLHeP.js                           11.47 kB │ gzip:   4.32 kB
+dist/assets/Discounts-Dp4_bnyD.js                            14.61 kB │ gzip:   4.28 kB
+dist/assets/Documents-BO8tRH_u.js                            14.88 kB │ gzip:   4.63 kB
+dist/assets/Queue-NiARtDjs.js                                15.26 kB │ gzip:   5.24 kB
+dist/assets/Earnings-w9IsrQxI.js                             17.00 kB │ gzip:   5.17 kB
+dist/assets/Support-CXGVSr9H.js                              17.10 kB │ gzip:   5.75 kB
+dist/assets/AdminDashboard-D8Jc0Evk.js                       18.11 kB │ gzip:   5.31 kB
+dist/assets/WalletAdmin-Ceas5zO7.js                          18.22 kB │ gzip:   5.18 kB
+dist/assets/FinanceAdmin-CfpXAIW2.js                         19.86 kB │ gzip:   5.18 kB
+dist/assets/Guard-Dfk-QFze.js                                19.91 kB │ gzip:   6.23 kB
+dist/assets/Workbench-DzGdE_Sc.js                            28.17 kB │ gzip:   8.34 kB
+dist/assets/Monitoring-CTbRjaCE.js                           29.19 kB │ gzip:   8.76 kB
+dist/assets/PayrollAdmin-D_vpdYne.js                         33.76 kB │ gzip:   8.19 kB
+dist/assets/PeopleAdmin-QM0VXM-W.js                          35.73 kB │ gzip:   8.99 kB
+dist/assets/SettingsCenter-p4dBFJvn.js                       39.05 kB │ gzip:  10.67 kB
+dist/assets/BlogAdmin-BwE369DJ.js                            39.43 kB │ gzip:  10.92 kB
+dist/assets/CatalogAdmin-R_RgyPvm.js                         43.04 kB │ gzip:  11.86 kB
+dist/assets/Operations-DGPZ1QtZ.js                           43.48 kB │ gzip:  11.43 kB
+dist/assets/AndroidApp-CZsCr9C0.js                           51.28 kB │ gzip:  18.00 kB
+dist/assets/StaffPages-DJuNPUxc.js                           62.25 kB │ gzip:  15.87 kB
+dist/assets/CustomerPages-DF6dsjPR.js                        67.53 kB │ gzip:  17.47 kB
+dist/assets/index-C0UZy6EU.js                               641.22 kB │ gzip: 185.57 kB
+✓ built in 32.96s
+
+PWA v1.3.0
+mode      generateSW
+precache  121 entries (3060.13 KiB)
+files generated
+  dist/sw.js
+  dist/workbox-abeb32eb.js
+[0;32m✔[0m بسته تولیدی ساخته شد.
+
+[1mاجرای مهاجرت‌های پایگاه داده[0m
+/etc/pishkan/pishkan.env: line 30: سامانه: command not found
+[0;31m✖[0m نصب در خط 30 با کد 127 متوقف شد.
 [0;31m✖[0m هیچ داده‌ای حذف نشده است. برای بررسی، فایل /var/log/pishkan/install.log را ببینید.
 [0;31m✖[0m گزارش مراحل: /var/log/pishkan/install-report.md
-[0;31m✖[0m نصب در خط 315 با کد 2 متوقف شد.
+[0;31m✖[0m نصب در خط 206 با کد 127 متوقف شد.
 [0;31m✖[0m هیچ داده‌ای حذف نشده است. برای بررسی، فایل /var/log/pishkan/install.log را ببینید.
 [0;31m✖[0m گزارش مراحل: /var/log/pishkan/install-report.md
 ----- install report (/var/log/pishkan/install-report.md) -----
 # گزارش نصب تک پیشخوان
 
-- تاریخ (UTC): 2026-11-30T12:21:01Z
+- تاریخ (UTC): 2026-11-30T12:33:24Z
 - نتیجهٔ نهایی: ناموفق
 - نسخه: 24.04.5 LTS (Noble Numbat)
 - نشانی سامانه: نامشخص
@@ -88,12 +173,14 @@ WARNING: apt does not have a stable CLI interface. Use with caution in scripts.
 
 | مرحله | وضعیت | زمان (UTC) | توضیح |
 | --- | --- | --- | --- |
-| install | started | 2026-11-30T12:18:17Z | نصب‌کننده v2 |
-| preflight | ok | 2026-11-30T12:18:17Z | RAM=5878MB disk=37838MB arch=x86_64 |
-| prerequisites | ok | 2026-11-30T12:19:54Z | apt packages installed |
-| paths | ok | 2026-11-30T12:20:56Z | user=pishkan dirs ready |
-| install | failed | 2026-11-30T12:21:00Z | خط 147 با کد 2 |
-| install | failed | 2026-11-30T12:21:01Z | خط 315 با کد 2 |
+| install | started | 2026-11-30T12:28:04Z | نصب‌کننده v2 |
+| preflight | ok | 2026-11-30T12:28:04Z | RAM=5878MB disk=36993MB arch=x86_64 |
+| prerequisites | ok | 2026-11-30T12:28:18Z | apt packages installed |
+| paths | ok | 2026-11-30T12:28:18Z | user=pishkan dirs ready |
+| database | ok | 2026-11-30T12:28:24Z | PostgreSQL db=pishkan user=pishkan (data preserved) |
+| build | ok | 2026-11-30T12:33:23Z | api+web production build |
+| install | failed | 2026-11-30T12:33:23Z | خط 30 با کد 127 |
+| install | failed | 2026-11-30T12:33:24Z | خط 206 با کد 127 |
 
 ## راهنمای پس از نصب
 
@@ -103,5 +190,5 @@ WARNING: apt does not have a stable CLI interface. Use with caution in scripts.
 - گواهی HTTPS پس از اصلاح DNS: `sudo pishkan provision --tls`
 ----- end of install report -----
 
-=== deploy session finished (exit 2) ===
+=== deploy session finished (exit 127) ===
 ── Cleanup ──
