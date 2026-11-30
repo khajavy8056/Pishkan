@@ -2,25 +2,25 @@
 -- Upgrade 32-bit INTEGER monetary columns to 64-bit BIGINT in PostgreSQL
 -- to prevent overflow above ~2.14B Rials (~214M Tomans).
 
-ALTER TABLE IF EXISTS services ALTER COLUMN fee_rial TYPE BIGINT;
-ALTER TABLE IF EXISTS services ALTER COLUMN discount_rial TYPE BIGINT;
-ALTER TABLE IF EXISTS service_fee_items ALTER COLUMN amount TYPE BIGINT;
-ALTER TABLE IF EXISTS invoices ALTER COLUMN total_amount TYPE BIGINT;
-ALTER TABLE IF EXISTS invoices ALTER COLUMN paid_amount TYPE BIGINT;
-ALTER TABLE IF EXISTS invoice_items ALTER COLUMN amount TYPE BIGINT;
-ALTER TABLE IF EXISTS payments ALTER COLUMN amount TYPE BIGINT;
-ALTER TABLE IF EXISTS refunds ALTER COLUMN amount TYPE BIGINT;
-ALTER TABLE IF EXISTS expenses ALTER COLUMN amount TYPE BIGINT;
-ALTER TABLE IF EXISTS cashbox_entries ALTER COLUMN amount TYPE BIGINT;
-ALTER TABLE IF EXISTS staff_compensation_profiles ALTER COLUMN monthly_amount TYPE BIGINT;
-ALTER TABLE IF EXISTS compensation_entries ALTER COLUMN amount TYPE BIGINT;
-ALTER TABLE IF EXISTS compensation_entries ALTER COLUMN basis_amount TYPE BIGINT;
-ALTER TABLE IF EXISTS wallets ALTER COLUMN balance TYPE BIGINT;
-ALTER TABLE IF EXISTS wallet_transactions ALTER COLUMN amount TYPE BIGINT;
-ALTER TABLE IF EXISTS wallet_transactions ALTER COLUMN balance_before TYPE BIGINT;
-ALTER TABLE IF EXISTS wallet_transactions ALTER COLUMN balance_after TYPE BIGINT;
-ALTER TABLE IF EXISTS staff_withdrawals ALTER COLUMN amount TYPE BIGINT;
-ALTER TABLE IF EXISTS discount_codes ALTER COLUMN min_amount TYPE BIGINT;
-ALTER TABLE IF EXISTS discount_usages ALTER COLUMN amount TYPE BIGINT;
-ALTER TABLE IF EXISTS referral_campaigns ALTER COLUMN reward_amount TYPE BIGINT;
-ALTER TABLE IF EXISTS referral_rewards ALTER COLUMN amount TYPE BIGINT;
+DO $$
+DECLARE
+  r RECORD;
+BEGIN
+  FOR r IN
+    SELECT table_name, column_name
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND data_type = 'integer'
+      AND (
+        column_name IN (
+          'amount', 'paid_amount', 'total_amount', 'basis_amount',
+          'monthly_amount', 'min_amount', 'reward_amount',
+          'balance', 'balance_before', 'balance_after'
+        )
+        OR column_name LIKE '%\_rial' ESCAPE '\'
+        OR column_name LIKE '%\_amount' ESCAPE '\'
+      )
+  LOOP
+    EXECUTE format('ALTER TABLE %I ALTER COLUMN %I TYPE BIGINT', r.table_name, r.column_name);
+  END LOOP;
+END $$;
