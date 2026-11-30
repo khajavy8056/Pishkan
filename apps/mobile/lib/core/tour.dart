@@ -538,7 +538,9 @@ class _RenderAnchorBox extends RenderProxyBox {
     if (size.isEmpty) return;
     // Reported from inside paint, which is the one moment the ancestor
     // transforms of this frame are all in place.
-    TourController.instance._reportPainted(this, localToGlobal(Offset.zero) & size);
+    try {
+      TourController.instance._reportPainted(this, localToGlobal(Offset.zero) & size);
+    } catch (_) {}
   }
 }
 
