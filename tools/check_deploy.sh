@@ -710,7 +710,11 @@ pishkan_knows_check_update() { grep -q 'check-update) cmd_check_update' "$REPO_R
 check "pishkan dispatches check-update" pishkan_knows_check_update
 
 pishkan_update_accepts_json_flag() {
-  awk '/^cmd_update\(\)/,/^}/' "$REPO_ROOT/scripts/pishkan" | grep -q -- '--json) json_out=1'
+  # Read into a variable instead of piping awk into `grep -q`: grep exits on the
+  # first match and awk dies with SIGPIPE, which pipefail calls a failure —
+  # intermittently, which is the worst way for a check to fail.
+  local body; body="$(awk '/^cmd_update\(\)/,/^}/' "$REPO_ROOT/scripts/pishkan")"
+  grep -q -- '--json) json_out=1' <<<"$body"
 }
 check "pishkan update accepts the panel's --json flag" pishkan_update_accepts_json_flag
 
@@ -729,7 +733,8 @@ check_update_json_is_parseable() {
 check "check-update answers with parseable JSON on any box" check_update_json_is_parseable
 
 check_update_needs_no_root() {
-  ! awk '/^cmd_check_update\(\)/,/^}$/' "$REPO_ROOT/scripts/pishkan" | grep -q 'require_root'
+  local body; body="$(awk '/^cmd_check_update\(\)/,/^}$/' "$REPO_ROOT/scripts/pishkan")"
+  ! grep -q 'require_root' <<<"$body"
 }
 check "check-update runs unprivileged" check_update_needs_no_root
 
@@ -742,7 +747,8 @@ check "pishkan provision refreshes the grant for older installs" provision_refre
 # After a swap, APP_VERSION must follow the live release, or `pishkan version` and
 # the panel keep reporting whichever number the box was installed with.
 update_refreshes_reported_version() {
-  awk '/^cmd_update\(\)/,/^}/' "$REPO_ROOT/scripts/pishkan" | grep -q 'set_env_value APP_VERSION'
+  local update_body; update_body="$(awk '/^cmd_update\(\)/,/^}/' "$REPO_ROOT/scripts/pishkan")"
+  grep -q 'set_env_value APP_VERSION' <<<"$update_body"
 }
 check "update refreshes APP_VERSION of the live release" update_refreshes_reported_version
 

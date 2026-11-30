@@ -42,7 +42,7 @@ class PishkanPushService : FirebaseMessagingService() {
             message.notification?.body?.let { if (!containsKey("body")) put("body", it) }
         }
         val icon = PushRenderer.fetchLargeIcon(merged["image"])
-        val shown = PushRenderer.show(this, merged, soundsEnabled = PushPreferences.soundsEnabled(this), largeIcon = icon)
+        val shown = PushRenderer.show(this, merged, largeIcon = icon)
         // Keep the in-app feed's local cache in step with what the tray just
         // showed, so opening the app does not re-announce the same event. The
         // argument is the notice that was actually posted ('' when the tray was
@@ -103,18 +103,11 @@ class PishkanPushService : FirebaseMessagingService() {
  * The few preferences the receiver needs while Dart is not running.
  *
  * Flutter's `shared_preferences` writes to this same file with a `flutter.`
- * prefix, so the tray notification honours the in-app mute switch without a
- * round trip through Dart.
+ * prefix.
  */
 object PushPreferences {
     private const val FILE = "FlutterSharedPreferences"
-    private const val SOUNDS = "flutter.pishkan.pref.sounds"
     private const val TOKEN = "flutter.pishkan.push.token"
-
-    fun soundsEnabled(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-        return prefs.getBoolean(SOUNDS, true)
-    }
 
     fun storeToken(context: Context, token: String) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()

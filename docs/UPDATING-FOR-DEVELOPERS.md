@@ -242,11 +242,10 @@ psql -U pishkan -d pishkan -c "SELECT count(*) FROM requests"
 هیچ علامتی در محلی ندارد و اولین بار همان‌جا می‌ترکد. دو درس از همین گرفته شده:
 
 - **نام‌های هم‌نام با فلاتر نسازید.** `KeepAlive` یک ویجتِ خودِ
-  `package:flutter/widgets` است (که `material.dart` هم صادرش می‌کند)؛ کلاسِ پلِ
-  اتصال زندهٔ اپ برای همین `KeepAliveLink` نام دارد. هر فایلِ `screens/` که هم
-  `material.dart` را import کند و هم یک کلاسِ هم‌نام با فلاتر را، روی هر استفاده
-  خطای `ambiguous_import` می‌گیرد. نگهبانش بند آخر
-  `tools/checks/dart_delivery_ack.py` است.
+  `package:flutter/widgets` است (که `material.dart` هم صادرش می‌کند). هر فایلِ
+  `screens/` که هم `material.dart` را import کند و هم یک کلاسِ هم‌نام با فلاتر را،
+  روی هر استفاده خطای `ambiguous_import` می‌گیرد. (سرویس پیش‌زمینهٔ «اتصال زندهٔ
+  اعلان‌ها» حذف شد؛ این یادداشت برای هر کلاسِ مشابه آینده صادق است.)
 - **لاگ را از API هم می‌شود خواند** (برای ابزارک‌ها/ربات‌هایی که صفحهٔ Actions را
   باز نمی‌کنند): شمارهٔ گام‌ها و idِ لاگ از `actions/runs/<run>/jobs`، و آدرسِ
   خامِ لاگ در سَرِ redirectِ `gh api -i repos/<owner>/<repo>/actions/jobs/<job>/logs`

@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
@@ -13,36 +12,19 @@ import '../core/theme.dart';
 import '../models/models.dart';
 import 'services.dart';
 
-/// On-device preferences (notification master switch, biometric unlock).
+/// On-device preferences.
+///
+/// Notification delivery is not a preference in the customer app: the
+/// notifications are the service the office runs. The only knobs kept here are
+/// the cosmetic ones (tap ticks, biometric unlock) — everything about *getting*
+/// told is managed by the app itself and is always on.
 class AppPrefs {
-  static const _notificationsKey = 'pishkan.pref.notifications';
   static const _biometricKey = 'pishkan.pref.biometric';
-  /// Notification sound. On by default: a customer waiting on a case wants to
-  /// hear that it moved.
-  static const _soundsKey = 'pishkan.pref.sounds';
   /// In-app feedback ticks (a tap, a saved form). Off by default.
-  ///
-  /// These used to ride the same switch as the notification sound, so anyone
-  /// who found the ticks irritating had to silence their case notifications
-  /// too -- or live with both. They are separate now, and the ticks stay quiet
-  /// until asked for.
   static const _uiSoundsKey = 'pishkan.pref.uiSounds';
-
-  static Future<bool> soundsEnabled() async => (await SharedPreferences.getInstance()).getBool(_soundsKey) ?? true;
-  static Future<void> setSoundsEnabled(bool value) async { await (await SharedPreferences.getInstance()).setBool(_soundsKey, value); }
 
   static Future<bool> uiSoundsEnabled() async => (await SharedPreferences.getInstance()).getBool(_uiSoundsKey) ?? false;
   static Future<void> setUiSoundsEnabled(bool value) async { await (await SharedPreferences.getInstance()).setBool(_uiSoundsKey, value); }
-
-  static Future<bool> notificationsEnabled() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_notificationsKey) ?? true;
-  }
-
-  static Future<void> setNotificationsEnabled(bool value) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_notificationsKey, value);
-  }
 
   /// Whether the «از پروفایل پر کن» tip has already been shown.
   ///
@@ -56,18 +38,6 @@ class AppPrefs {
   static Future<bool> autofillHintSeen() async => (await SharedPreferences.getInstance()).getBool(_autofillHintKey) ?? false;
 
   static Future<void> setAutofillHintSeen() async => (await SharedPreferences.getInstance()).setBool(_autofillHintKey, true);
-
-  /// The app's own always-on connection (`KeepAliveLink`), off until asked for.
-  ///
-  /// Default false is a decision, not an omission: switching it on puts a
-  /// permanent line in the shade for as long as the app runs, and nobody should
-  /// get that for not reading a settings screen. The profile sheet offers it
-  /// when the server has no working instant push.
-  static const _keepAliveKey = 'pishkan.pref.keepAlive';
-
-  static Future<bool> keepAliveEnabled() async => (await SharedPreferences.getInstance()).getBool(_keepAliveKey) ?? false;
-
-  static Future<void> setKeepAliveEnabled(bool value) async { await (await SharedPreferences.getInstance()).setBool(_keepAliveKey, value); }
 
   static Future<bool> biometricEnabled() async {
     final prefs = await SharedPreferences.getInstance();
@@ -163,25 +133,25 @@ const _baselineKey = 'pishkan.notif.baselineDone';
 
 /// Rich notifications without Firebase: the server already records a
 /// notification row for every meaningful event (stage changes, replies,
-/// payments, new banners). The app polls that feed — a 15-minute WorkManager
-/// job in the background and a gentle timer while foregrounded — and raises
-/// proper Android notifications, with a stage progress bar for cases, in the
-/// style of ride-hailing apps. When a real FCM project exists later, the
-/// same server rows can drive instant push with no UI change.
+/// payments, new banners). The app polls that feed — a one-off WorkManager
+/// job re-queued every few minutes in the background and a gentle timer while
+/// foregrounded — and raises proper Android notifications, with a stage
+/// progress bar for cases, in the style of ride-hailing apps. When the office
+/// enables FCM on its server, the same rows drive instant closed-app push
+/// with no app-side change.
 class NotifierService {
   static final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   static bool _ready = false;
   static void Function(String link)? onTapLink;
 
-  // New IDs are needed because Android retains each channel's original sound.
-  static const _requestsChannel = 'pishkan_requests_v2';
-  static const _messagesChannel = 'pishkan_messages_v2';
-  // The id keeps its historical spelling: Android keys a channel by id, and a
-  // new id would leave the old, muted-or-not setting stranded on phones that
-  // already installed the app. The label above is what the customer sees.
-  static const _announcementChannel = 'pishkan_stories_v2';
-  static const _invoiceChannel = 'pishkan_invoices_v2';
-  static const _generalChannel = 'pishkan_general_v2';
+  // v3: v2 channels went out with the barely-audible sounds, and Android
+  // keeps a channel's sound forever — so rather than argue with the phone's
+  // memory, the loud chimes get fresh ids.
+  static const _requestsChannel = 'pishkan_requests_v3';
+  static const _messagesChannel = 'pishkan_messages_v3';
+  static const _announcementChannel = 'pishkan_stories_v3';
+  static const _invoiceChannel = 'pishkan_invoices_v3';
+  static const _generalChannel = 'pishkan_general_v3';
 
   static String? _pendingLaunchPayload;
 
@@ -216,7 +186,13 @@ class NotifierService {
     }
   }
 
-  /// Every channel, silent twin included, declared before it is first used.
+  /// Every channel, declared before it is first used.
+  ///
+  /// The v2 channels are retired on the Kotlin side (`PushRenderer.retireLegacyChannels`),
+  /// which runs on every process start: the plugin's channel-deletion API is
+  /// not verified against every supported release of
+  /// `flutter_local_notifications`, and a call that does not exist there would
+  /// be a compile error, not a runtime shrug.
   static Future<void> _createChannels() async {
     final android = _plugin
         .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
@@ -229,7 +205,6 @@ class NotifierService {
       (_generalChannel, 'اطلاع‌رسانی سامانه', 'اعلان‌های عمومی تک پیشخوان', 'notice_soft'),
     ];
     for (final (id, name, description, sound) in channels) {
-      // With sound (the user has not muted the app) …
       await android.createNotificationChannel(AndroidNotificationChannel(
         id,
         name,
@@ -237,15 +212,7 @@ class NotifierService {
         importance: Importance.high,
         playSound: true,
         sound: RawResourceAndroidNotificationSound(sound),
-      ));
-      // … and its silent twin, used when the customer turns sounds off. Having
-      // it pre-created means the mute toggle never needs a restart.
-      await android.createNotificationChannel(AndroidNotificationChannel(
-        '${id}_silent',
-        '$name (بی‌صدا)',
-        description: description,
-        importance: Importance.high,
-        playSound: false,
+        enableVibration: true,
       ));
     }
   }
@@ -355,7 +322,7 @@ class NotifierService {
     }
 
     if (!session.isSignedIn || session.serverUrl != server || session.userId != userId) return const [];
-    if (systemNotifications && await AppPrefs.notificationsEnabled()) {
+    if (systemNotifications) {
       await init();
       for (final event in events) {
         await _showSystem(event);
@@ -378,8 +345,8 @@ class NotifierService {
   /// handler answer with, and it is idempotent per (notice, channel, device), so
   /// the poll, the tap and a push render can all report the same notice without
   /// coordinating. Unknown or foreign ids are skipped by the server's ownership
-  /// guard, which is why the local test notification can be passed through here
-  /// harmlessly.
+  /// guard, so an id this build invented on its own can be passed through
+  /// harmlessly — it simply never confirms anything.
   ///
   /// Deliberately best-effort: a failed ack costs one more retry, while an ack
   /// that could throw here would cost the customer the notification itself.
@@ -422,46 +389,9 @@ class NotifierService {
     }
   }
 
-  /// True when the OS has granted POST_NOTIFICATIONS (Android 13+).
-  /// Older versions always report true. Null when the platform could not tell.
-  static Future<bool?> permissionGranted() async {
-    try {
-      await init();
-      final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-      return await android?.areNotificationsEnabled();
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// Raise one sample notification so the customer can verify the whole chain
-  /// (channel, sound, tray, deep link) instead of waiting for a real event.
-  static Future<bool> showTestNotification() async {
-    try {
-      await init();
-      final granted = await permissionGranted();
-      if (granted == false) {
-        await requestPermission();
-        if (await permissionGranted() == false) return false;
-      }
-      await _showSystem(AppNotificationEvent(
-        id: 'test-${DateTime.now().millisecondsSinceEpoch}',
-        title: 'اعلان آزمایشی تک پیشخوان',
-        body: 'اگر این پیام را می‌بینید، اعلان‌ها درست کار می‌کنند.',
-        link: '/app/notifications',
-        kind: 'info',
-        eventType: 'test',
-      ));
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
   static Future<void> _showSystem(AppNotificationEvent event) async {
     final tag = event.notificationTag(session.serverUrl, session.userId);
     final notificationId = await _notificationId(tag);
-    final soundsEnabled = await AppPrefs.soundsEnabled();
     final (channelId, channelName, channelDescription, sound) = switch ((event.isBanner, event.isMessage, event.isInvoice, event.requestId != null)) {
       (true, _, _, _) => (_announcementChannel, 'اطلاعیه‌ها و بنرها', 'بنر و اطلاعیهٔ تازهٔ دفتر', 'notice_soft'),
       (_, true, _, _) => (_messagesChannel, 'پیام‌ها', 'پاسخ‌های گفتگو و تیکت پشتیبانی', 'message_soft'),
@@ -474,7 +404,7 @@ class NotifierService {
         ? event.body
         : '${event.body.isEmpty ? '' : '${event.body}\n'}مرحلهٔ فعلی: ${event.stageLabel} (٪${faDigits(progressValue)})';
     final details = AndroidNotificationDetails(
-      soundsEnabled ? channelId : '${channelId}_silent',
+      channelId,
       channelName,
       channelDescription: channelDescription,
       importance: Importance.high,
@@ -482,8 +412,8 @@ class NotifierService {
       icon: 'ic_stat_pishkan',
       largeIcon: const DrawableResourceAndroidBitmap('ic_notif_large'),
       tag: tag,
-      playSound: soundsEnabled,
-      sound: soundsEnabled ? RawResourceAndroidNotificationSound(sound) : null,
+      playSound: true,
+      sound: RawResourceAndroidNotificationSound(sound),
       onlyAlertOnce: event.isDocumentApproval,
       color: PishkanColors.primary,
       showProgress: event.progress != null,
@@ -586,18 +516,3 @@ Future<void> ensureBackgroundPolling() async {
   }
 }
 
-/// Open the system page that lets Android treat this app as unrestricted.
-///
-/// Returns true when the app was already exempt (the system page was still
-/// opened, so the choice stays with the customer). Used by the profile screen;
-/// deliberately not called automatically, because quietly asking for a battery
-/// exemption is the kind of thing users rightly resent.
-Future<bool> openBatteryOptimisationSettings() async {
-  try {
-    final exempt = await const MethodChannel('ir.pishkan.app/battery')
-        .invokeMethod<bool>('requestIgnore');
-    return exempt ?? false;
-  } catch (_) {
-    return false;
-  }
-}
