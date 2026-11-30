@@ -162,14 +162,17 @@ void main() {
           ),
         );
         await controller.begin('test-tour', step: 0);
-        await tester.pump();
+        await tester.pumpAndSettle();
 
         // The first step is on screen and the page underneath it is too.
         expect(find.text('گام نخست'), findsOneWidget);
         expect(find.text('صفحهٔ اصلی'), findsOneWidget);
 
         await tester.tap(find.text('بعدی'));
-        await tester.pump();
+        // The filled button's ripple is a real animation: ending the test with
+        // it still running fails teardown («A Timer is still pending»), so let
+        // the frame settle before asserting or finishing.
+        await tester.pumpAndSettle();
 
         // The advance button walked the guide forward and the app is intact —
         // this is the exact gesture that used to end on the white fatal page.
@@ -178,6 +181,7 @@ void main() {
         expect(tester.takeException(), isNull);
       } finally {
         controller.debugResetForTest();
+        await tester.pumpAndSettle();
       }
     });
 
@@ -204,18 +208,19 @@ void main() {
           ),
         );
         await controller.begin('test-tour', step: 1);
-        await tester.pump();
+        await tester.pumpAndSettle();
 
         // Already at the end: the button says «فهمیدم», and pressing it closes
         // the tour instead of walking off the end of the list.
         expect(find.text('فهمیدم'), findsOneWidget);
         await tester.tap(find.text('فهمیدم'));
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(find.text('گام دوم'), findsNothing);
         expect(find.text('صفحهٔ اصلی'), findsOneWidget);
         expect(tester.takeException(), isNull);
       } finally {
         controller.debugResetForTest();
+        await tester.pumpAndSettle();
       }
     });
   });
