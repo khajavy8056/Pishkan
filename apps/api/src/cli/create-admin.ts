@@ -1,5 +1,5 @@
 import { closeDb, one } from '../db/index.js';
-import { ensureAdmin, upsertInstallerAdmin } from '../modules/catalog/seed.js';
+import { ensureAdmin, seedCatalog, upsertInstallerAdmin } from '../modules/catalog/seed.js';
 import { env } from '../env.js';
 import { validatePasswordAgainstPolicy } from '../modules/auth/service.js';
 import { writeAudit } from '../modules/audit/service.js';
@@ -101,6 +101,7 @@ if (existing) {
   process.exit(0);
 }
 
+await seedCatalog();
 const id_ = await ensureAdmin(
   { username, password, fullName, mobile },
   (m) => console.log(`[admin] ${m}`),
