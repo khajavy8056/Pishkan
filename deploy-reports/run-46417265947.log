@@ -2,7 +2,7 @@ Host key: pinned from the VPS_HOST_KEY secret (strict verification).
 ── Preflight ──
 79137125492670162907
 PRETTY_NAME="Ubuntu 24.04.5 LTS"
-/dev/mapper/ubuntu--vg-ubuntu--lv   48G  9.0G   37G  20% /
+/dev/mapper/ubuntu--vg-ubuntu--lv   48G   11G   36G  23% /
 pishkan: NOT_INSTALLED
 ── Uploading deployment script ──
 ── Running action: install ──
@@ -23,10 +23,10 @@ Running installer (pinned commit e447d27947bcd298c9a644dafe2d9774164dadc1)…
 [0;32m✔[0m سیستم‌عامل: Ubuntu 24.04.5 LTS
 [0;32m✔[0m معماری: x86_64
 [0;32m✔[0m حافظه: 5878MB
-[0;32m✔[0m فضای دیسک: 36993MB آزاد
+[0;32m✔[0m فضای دیسک: 35665MB آزاد
 
 [1mخواندن تنظیمات استقرار[0m
-[0;32m✔[0m تنظیمات خوانده شد: /tmp/pishkan-src.OgJdVh/deploy/deploy.conf
+[0;32m✔[0m تنظیمات خوانده شد: /tmp/pishkan-src.cpPTLa/deploy/deploy.conf
 [0;33m![0m deploy.conf: DOMAIN_WWW هنوز مقدار نمونه است (www.pishkan.example.ir) و نادیده گرفته شد. آن را با دامنهٔ واقعی هماهنگ کنید.
 [0;32m✔[0m دامنه: omorino.ir
 [0;32m✔[0m نام‌هایی که گواهی پوشش می‌دهد: omorino.ir
@@ -46,23 +46,18 @@ Running installer (pinned commit e447d27947bcd298c9a644dafe2d9774164dadc1)…
 [0;32m✔[0m مسیرها آماده هستند.
 
 [1mپایگاه داده PostgreSQL[0m
-[0;32m✔[0m نقش پایگاه داده pishkan ساخته شد.
-[0;32m✔[0m پایگاه داده pishkan ساخته شد.
+[0;32m✔[0m رمز نقش pishkan همگام شد.
+[0;32m✔[0m پایگاه داده pishkan از قبل وجود دارد (داده‌ها حفظ شدند).
 
 [1mدریافت کد سامانه[0m
 [0;32m✔[0m کد تأییدشده با commit e447d27947bcd298c9a644dafe2d9774164dadc1 دریافت شد.
 
 [1mتنظیمات محیطی[0m
-[0;32m✔[0m فایل تنظیمات ساخته شد: /etc/pishkan/pishkan.env
+[0;32m✔[0m فایل تنظیمات موجود است؛ فقط شناسه commit نسخهٔ فعال در صورت نیاز تکمیل می‌شود: /etc/pishkan/pishkan.env
 
 [1mساخت سامانه (این مرحله ممکن است چند دقیقه طول بکشد)[0m
 
-added 718 packages in 3m
-npm notice
-npm notice New major version of npm available! 10.9.9 -> 12.2.3
-npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
-npm notice To update run: npm install -g npm@12.2.3
-npm notice
+added 718 packages in 1m
 
 > @pishkan/api@1.0.1218 build
 > tsc -p tsconfig.json
@@ -76,7 +71,7 @@ transforming...
 ✓ 2086 modules transformed.
 rendering chunks...
 [plugin vite:reporter] 
-(!) /opt/pishkan/releases/20261130122824/apps/web/src/pages/customer/Referrals.tsx is dynamically imported by /opt/pishkan/releases/20261130122824/apps/web/src/main.tsx, /opt/pishkan/releases/20261130122824/apps/web/src/main.tsx but also statically imported by /opt/pishkan/releases/20261130122824/apps/web/src/components/landing/LandingAuthModal.tsx, /opt/pishkan/releases/20261130122824/apps/web/src/pages/public/Auth.tsx, dynamic import will not move module into another chunk.
+(!) /opt/pishkan/releases/20261130123926/apps/web/src/pages/customer/Referrals.tsx is dynamically imported by /opt/pishkan/releases/20261130123926/apps/web/src/main.tsx, /opt/pishkan/releases/20261130123926/apps/web/src/main.tsx but also statically imported by /opt/pishkan/releases/20261130123926/apps/web/src/components/landing/LandingAuthModal.tsx, /opt/pishkan/releases/20261130123926/apps/web/src/pages/public/Auth.tsx, dynamic import will not move module into another chunk.
 
 computing gzip size...
 dist/registerSW.js                                            0.13 kB
@@ -140,7 +135,7 @@ dist/assets/AndroidApp-CZsCr9C0.js                           51.28 kB │ gzip: 
 dist/assets/StaffPages-DJuNPUxc.js                           62.25 kB │ gzip:  15.87 kB
 dist/assets/CustomerPages-DF6dsjPR.js                        67.53 kB │ gzip:  17.47 kB
 dist/assets/index-C0UZy6EU.js                               641.22 kB │ gzip: 185.57 kB
-✓ built in 32.96s
+✓ built in 31.89s
 
 PWA v1.3.0
 mode      generateSW
@@ -161,7 +156,7 @@ files generated
 ----- install report (/var/log/pishkan/install-report.md) -----
 # گزارش نصب تک پیشخوان
 
-- تاریخ (UTC): 2026-11-30T12:33:24Z
+- تاریخ (UTC): 2026-11-30T12:43:05Z
 - نتیجهٔ نهایی: ناموفق
 - نسخه: 24.04.5 LTS (Noble Numbat)
 - نشانی سامانه: نامشخص
@@ -173,14 +168,14 @@ files generated
 
 | مرحله | وضعیت | زمان (UTC) | توضیح |
 | --- | --- | --- | --- |
-| install | started | 2026-11-30T12:28:04Z | نصب‌کننده v2 |
-| preflight | ok | 2026-11-30T12:28:04Z | RAM=5878MB disk=36993MB arch=x86_64 |
-| prerequisites | ok | 2026-11-30T12:28:18Z | apt packages installed |
-| paths | ok | 2026-11-30T12:28:18Z | user=pishkan dirs ready |
-| database | ok | 2026-11-30T12:28:24Z | PostgreSQL db=pishkan user=pishkan (data preserved) |
-| build | ok | 2026-11-30T12:33:23Z | api+web production build |
-| install | failed | 2026-11-30T12:33:23Z | خط 30 با کد 127 |
-| install | failed | 2026-11-30T12:33:24Z | خط 206 با کد 127 |
+| install | started | 2026-11-30T12:39:07Z | نصب‌کننده v2 |
+| preflight | ok | 2026-11-30T12:39:07Z | RAM=5878MB disk=35665MB arch=x86_64 |
+| prerequisites | ok | 2026-11-30T12:39:20Z | apt packages installed |
+| paths | ok | 2026-11-30T12:39:21Z | user=pishkan dirs ready |
+| database | ok | 2026-11-30T12:39:26Z | PostgreSQL db=pishkan user=pishkan (data preserved) |
+| build | ok | 2026-11-30T12:43:04Z | api+web production build |
+| install | failed | 2026-11-30T12:43:05Z | خط 30 با کد 127 |
+| install | failed | 2026-11-30T12:43:05Z | خط 206 با کد 127 |
 
 ## راهنمای پس از نصب
 
