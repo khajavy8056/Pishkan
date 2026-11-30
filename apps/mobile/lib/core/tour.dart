@@ -133,7 +133,11 @@ class TourController extends ChangeNotifier {
   int _stepIndex = 0;
   /// Where this person left off, per tour — the server's answer, not a local
   /// guess, so the same account on the web and on the phone sees one progress.
-  Map<String, Map<String, dynamic>> _progress = const {};
+  // A real map, never a `const {}`: the completion/dismissal paths write into it
+  // from inside the gesture handlers. A `const {}` there is an unmodifiable map
+  // and the first «فهمیدم»/«رد کردن» throws «Cannot modify unmodifiable map»
+  // mid-tap — which is what reached the phone as the white fatal page.
+  Map<String, Map<String, dynamic>> _progress = {};
   TourTipData? _tip;
   Timer? _tipTimer;
   /// A tour the person asked for by name, waiting for a screen that can show it.
@@ -328,8 +332,11 @@ class TourController extends ChangeNotifier {
     if (code != null) {
       unawaited(recordTourProgress(code, 'complete'));
       // Local mirror of what the server now knows, so a rebuild in this session
-      // cannot reopen it while the write is still in flight.
-      _progress[code] = {...?_progress[code], 'completed': true};
+      // cannot reopen it while the write is still in flight. Rebind rather than
+      // write into whatever map instance is in place: if anything ever hands us
+      // an unmodifiable one (this exact bug shipped once), the gesture must not
+      // throw, the guide must still close, and the server call already went out.
+      _progress = {..._progress, code: {...?_progress[code], 'completed': true}};
     }
   }
 
@@ -345,7 +352,7 @@ class TourController extends ChangeNotifier {
       // A dismissal is a pause, not an ending: the server offers the tour again
       // once the office's retry gap has passed. Locally we only stop asking for
       // the rest of this session, which is what «رد کردن» promises.
-      _progress[code] = {...?_progress[code], 'dismissed': true};
+      _progress = {..._progress, code: {...?_progress[code], 'dismissed': true}};
     }
   }
 
@@ -464,7 +471,7 @@ class TourController extends ChangeNotifier {
     _pendingTimer?.cancel();
     _started.clear();
     _frames.clear();
-    _progress = const {};
+    _progress = {};
     notifyListeners();
   }
 }
