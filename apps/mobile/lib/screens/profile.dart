@@ -11,9 +11,7 @@ import '../core/env.dart';
 import '../core/theme.dart';
 import '../core/theme_mode.dart';
 import '../models/models.dart';
-import '../services/keepalive.dart';
 import '../services/notifier.dart';
-import '../services/push.dart';
 import '../services/services.dart';
 import '../widgets/avatar.dart';
 import '../widgets/screen_header.dart';
@@ -44,15 +42,7 @@ class ProfileTab extends StatefulWidget {
 
 class _ProfileTabState extends State<ProfileTab> {
   String _version = '';
-  bool _notificationsOn = true;
-  bool _keepAliveOn = false;
-  /// The office has no working instant push, so the live connection is not a
-  /// luxury there. Drives one sentence of advice, never an automatic change.
-  bool _keepAliveSuggested = false;
-  bool _soundsOn = true;
   bool _uiSoundsOn = false;
-  /// Whether Android itself allows this app to post (null = not asked yet).
-  bool? _notificationPermission;
   bool _biometricOn = false;
   bool _biometricAvailable = false;
 
@@ -67,22 +57,14 @@ class _ProfileTabState extends State<ProfileTab> {
   }
 
   Future<void> _loadPrefs() async {
-    final notifications = await AppPrefs.notificationsEnabled();
-    final sounds = await AppPrefs.soundsEnabled();
     final uiSounds = await AppPrefs.uiSoundsEnabled();
     final biometric = await AppPrefs.biometricEnabled();
     final available = await BiometricAuth.isAvailable();
-    final keepAlive = await AppPrefs.keepAliveEnabled();
-    final suggested = keepAlive || await KeepAliveLink.serverHasNoInstantPush();
     if (!mounted) return;
     setState(() {
-      _notificationsOn = notifications;
-      _soundsOn = sounds;
       _uiSoundsOn = uiSounds;
       _biometricOn = biometric;
       _biometricAvailable = available;
-      _keepAliveOn = keepAlive;
-      _keepAliveSuggested = suggested;
     });
   }
 
@@ -96,187 +78,6 @@ class _ProfileTabState extends State<ProfileTab> {
     }
     await AppPrefs.setBiometricEnabled(value);
     if (mounted) setState(() => _biometricOn = value);
-  }
-
-  /// One place to understand *why* a notification did not arrive, plus a test
-  /// that exercises channel, sound, tray and deep link end to end. Battery
-  /// optimisation is the usual Android culprit for "it worked, then stopped".
-  Future<void> _openNotificationSettings() async {
-    var granted = await NotifierService.permissionGranted();
-    if (mounted) setState(() => _notificationPermission = granted);
-    if (!mounted) return;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (sheetContext, setSheet) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 4, 18, 20),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('اعلان‌ها', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: context.ink)),
-              const SizedBox(height: 4),
-              Text('اعلان‌ها برای مرحلهٔ پرونده، پاسخ کارشناس و اطلاعیه‌های دفتر می‌آیند.', style: TextStyle(fontSize: 12, color: context.inkMuted, height: 1.7)),
-              const SizedBox(height: 14),
-              if (granted == false)
-                Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(color: PishkanColors.danger.withOpacity(0.08), borderRadius: BorderRadius.circular(14), border: Border.all(color: PishkanColors.danger.withOpacity(0.25))),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('اجازهٔ اعلان داده نشده است', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: PishkanColors.danger)),
-                    const SizedBox(height: 4),
-                    Text('بدون این اجازه هیچ اعلانی نمایش داده نمی‌شود. با دکمهٔ زیر درخواست اجازه می‌دهیم؛ اگر پنجره نیامد، از تنظیمات گوشی مسیر «برنامه‌ها ← تک پیشخوان ← اعلان‌ها» را روشن کنید.',
-                        style: TextStyle(fontSize: 11.5, height: 1.75, color: context.ink)),
-                    const SizedBox(height: 8),
-                    PlushButton(
-                      label: 'درخواست اجازهٔ اعلان',
-                      icon: Icons.notifications_active_rounded,
-                      expand: false,
-                      onPressed: () async {
-                        await NotifierService.requestPermission();
-                        final now = await NotifierService.permissionGranted();
-                        setSheet(() => granted = now);
-                        if (mounted) setState(() => _notificationPermission = now);
-                      },
-                    ),
-                  ]),
-                ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                secondary: const Icon(Icons.notifications_active_outlined, color: PishkanColors.primary),
-                title: const Text('دریافت اعلان‌ها', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                subtitle: const Text('خاموش کردن، فقط نمایش اعلان در گوشی را قطع می‌کند؛ پرونده‌ها در برنامه به‌روز می‌مانند.', style: TextStyle(fontSize: 11, height: 1.6)),
-                value: _notificationsOn,
-                onChanged: (value) async {
-                  await AppPrefs.setNotificationsEnabled(value);
-                  setSheet(() => _notificationsOn = value);
-                  if (mounted) setState(() => _notificationsOn = value);
-                },
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                secondary: const Icon(Icons.wifi_tethering_rounded, color: PishkanColors.primary),
-                title: const Text('اتصال زندهٔ بدون فایربیس', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                subtitle: Text(
-                  'برنامه یک ارتباط مستقیم با سرور دفتر باز نگه می‌دارد، تا اعلان همان لحظهٔ ثبت به نوار اعلان برسد '
-                  'بدون وابستگی به سرویس‌های گوگل — مثلاً روی شبکهٔ داخلی دفتر یا گوشی‌های بدون Play. '
-                  'تا این روشن است یک اعلان بی‌صدا و همیشگی در نوار می‌ماند که می‌گوید اتصال برقرار است. '
-                  'اگر گوشی برنامه را محدود کند، دکمهٔ «بدون محدودیت» پایین همین صفحه لازم است.'
-                  '${_keepAliveSuggested && !_keepAliveOn ? ' سرور دفتر اعلان لحظه‌ای (فایربیس) ندارد؛ این راه جای همان را می‌گیرد.' : ''}',
-                  style: const TextStyle(fontSize: 11, height: 1.6),
-                ),
-                value: _keepAliveOn,
-                onChanged: (value) async {
-                  await AppPrefs.setKeepAliveEnabled(value);
-                  setSheet(() => _keepAliveOn = value);
-                  if (mounted) setState(() => _keepAliveOn = value);
-                  // Apply it now, not at the next start: the customer just asked
-                  // for (or against) a live connection and is looking at the
-                  // screen that says so.
-                  await KeepAliveLink.sync();
-                },
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                secondary: const Icon(Icons.volume_up_outlined, color: PishkanColors.primary),
-                title: const Text('صدای اعلان', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                subtitle: const Text('صدایی که برای تغییر وضعیت پرونده پخش می‌شود', style: TextStyle(fontSize: 11, height: 1.6)),
-                value: _soundsOn,
-                onChanged: (value) async {
-                  await AppPrefs.setSoundsEnabled(value);
-                  setSheet(() => _soundsOn = value);
-                  if (mounted) setState(() => _soundsOn = value);
-                },
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                secondary: const Icon(Icons.touch_app_outlined, color: PishkanColors.primary),
-                title: const Text('صدای لمس و بازخورد', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                subtitle: const Text('نوای کوتاه هنگام فشردن دکمه‌ها؛ پیش‌فرض خاموش است', style: TextStyle(fontSize: 11, height: 1.6)),
-                value: _uiSoundsOn,
-                onChanged: (value) async {
-                  await AppPrefs.setUiSoundsEnabled(value);
-                  setSheet(() => _uiSoundsOn = value);
-                  if (mounted) setState(() => _uiSoundsOn = value);
-                },
-              ),
-              const SizedBox(height: 6),
-              const Divider(height: 1),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final sent = await NotifierService.showTestNotification();
-                  if (!sheetContext.mounted) return;
-                  showSnack(sheetContext, sent
-                      ? 'اعلان آزمایشی ارسال شد؛ چند ثانیه بعد در نوار اعلان‌ها ببینید.'
-                      : 'ارسال اعلان آزمایشی ممکن نشد؛ اجازهٔ اعلان و باتری را بررسی کنید.',
-                      error: !sent);
-                },
-                icon: const Icon(Icons.science_outlined, size: 18),
-                label: const Text('ارسال اعلان آزمایشی'),
-              ),
-              const SizedBox(height: 8),
-              // The local test above proves the phone can *display* a
-              // notification. This one proves the server can *reach* this
-              // phone — a different failure, and the one behind "it works when
-              // the app is open but not when it is closed". It goes through
-              // Firebase, so the arrival is independent of the app running.
-              OutlinedButton.icon(
-                onPressed: () async {
-                  try {
-                    // A token can be missing on the server if the last upload
-                    // failed offline; force one now so the test is meaningful.
-                    await PushService.refreshToken();
-                    final result = await sendTestPush();
-                    if (!sheetContext.mounted) return;
-                    final sent = (result['sent'] as num?)?.toInt() ?? 0;
-                    showSnack(
-                      sheetContext,
-                      sent > 0
-                          ? 'اعلان از سرور ارسال شد؛ اگر برنامه بسته هم باشد باید برسد.'
-                          : (asStr(result['message']).isNotEmpty
-                              ? asStr(result['message'])
-                              : 'سرور نتوانست اعلان بفرستد؛ جزئیات در پنل مدیر کل ← پیامک و اعلان‌ها است.'),
-                      error: sent == 0,
-                    );
-                  } catch (_) {
-                    if (sheetContext.mounted) {
-                      showSnack(sheetContext, 'ارسال آزمایشی از سرور ممکن نشد (اتصال یا تنظیمات سرور).', error: true);
-                    }
-                  }
-                },
-                icon: const Icon(Icons.cloud_upload_outlined, size: 18),
-                label: const Text('ارسال آزمایشی از سرور (حالت بسته)'),
-              ),
-              const SizedBox(height: 8),
-              // Telling people to go hunting through Settings is not a fix.
-              // This opens the exact page, and says which of the two cases
-              // applies so the outcome is never ambiguous.
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final exempt = await openBatteryOptimisationSettings();
-                  if (!sheetContext.mounted) return;
-                  showSnack(
-                    sheetContext,
-                    exempt
-                        ? 'تک پیشخوان از قبل بدون محدودیت است؛ صفحهٔ تنظیمات باز شد.'
-                        : 'صفحهٔ تنظیمات باز شد؛ «بدون محدودیت» را انتخاب کنید تا اعلان‌ها بی‌تأخیر برسند.',
-                  );
-                },
-                icon: const Icon(Icons.battery_saver_outlined, size: 18),
-                label: const Text('اجازهٔ اجرا در پس‌زمینه'),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'اندروید برای صرفه‌جویی در باتری، بررسی‌های پس‌زمینه را گاهی ساعت‌ها متوقف می‌کند. با این تنظیم، اعلان‌ها سر وقت می‌رسند.',
-                style: TextStyle(fontSize: 10.5, height: 1.8, color: context.inkMuted),
-              ),
-            ]),
-          ),
-        ),
-      ),
-    );
   }
 
   @override
@@ -390,36 +191,6 @@ class _ProfileTabState extends State<ProfileTab> {
                     trailing: Icon(Icons.chevron_left_rounded),
                     onTap: () => showThemePicker(context),
                   ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: Container(
-                    padding: const EdgeInsets.all(9),
-                    decoration: BoxDecoration(color: PishkanColors.primary.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
-                    child: const Icon(Icons.notifications_active_outlined, color: PishkanColors.primary, size: 20),
-                  ),
-                  title: const Text('اعلان‌ها', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                  subtitle: Text(
-                    !_notificationsOn
-                        ? 'خاموش — هیچ اعلانی نشان داده نمی‌شود'
-                        : _notificationPermission == false
-                            ? 'اجازهٔ اعلان در تنظیمات گوشی داده نشده است'
-                            : 'مرحلهٔ پرونده، پاسخ کارشناس و اطلاعیه‌ها',
-                    style: TextStyle(fontSize: 11.5, color: _notificationPermission == false && _notificationsOn ? PishkanColors.danger : context.inkMuted),
-                  ),
-                  trailing: const Icon(Icons.chevron_left_rounded),
-                  onTap: _openNotificationSettings,
-                ),
-                const Divider(height: 1),
-                SwitchListTile(
-                  secondary: const Icon(Icons.volume_up_outlined, color: PishkanColors.primary),
-                  title: const Text('صدای اعلان', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                  subtitle: const Text('صدایی که برای تغییر وضعیت پرونده پخش می‌شود', style: TextStyle(fontSize: 11.5)),
-                  value: _soundsOn,
-                  onChanged: (value) async {
-                    await AppPrefs.setSoundsEnabled(value);
-                    if (mounted) setState(() => _soundsOn = value);
-                  },
                 ),
                 const Divider(height: 1),
                 SwitchListTile(

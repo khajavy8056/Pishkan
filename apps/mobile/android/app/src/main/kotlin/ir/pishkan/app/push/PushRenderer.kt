@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import ir.pishkan.app.R
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
@@ -43,11 +44,11 @@ import kotlin.math.roundToInt
  *   home screen.
  */
 object PushRenderer {
-    const val CHANNEL_STAGE = "pishkan_requests_v2"
-    const val CHANNEL_MESSAGE = "pishkan_messages_v2"
-    const val CHANNEL_INVOICE = "pishkan_invoices_v2"
-    const val CHANNEL_ANNOUNCE = "pishkan_stories_v2"
-    const val CHANNEL_GENERAL = "pishkan_general_v2"
+    const val CHANNEL_STAGE = "pishkan_requests_v3"
+    const val CHANNEL_MESSAGE = "pishkan_messages_v3"
+    const val CHANNEL_INVOICE = "pishkan_invoices_v3"
+    const val CHANNEL_ANNOUNCE = "pishkan_stories_v3"
+    const val CHANNEL_GENERAL = "pishkan_general_v3"
 
     private const val ACCENT = 0xFF1D4ED8.toInt()
 
@@ -81,9 +82,35 @@ object PushRenderer {
      * time is the difference between "buzzed once and then silent" and working
      * notifications.
      */
+    /**
+     * Channels Android can never un-create on our behalf: anything an older
+     * build registered stays visible in the phone's per-app notification
+     * settings forever unless we delete it. The v2 generation and its silent
+     * twins are the only ones this lineage ever shipped, so retire exactly
+     * those — deleting by name keeps us honest if a future id is added here by
+     * mistake while this code is stale.
+     */
+    private val LEGACY_CHANNEL_IDS = listOf(
+        "pishkan_requests_v2", "pishkan_messages_v2", "pishkan_invoices_v2",
+        "pishkan_stories_v2", "pishkan_general_v2",
+        "pishkan_requests_v2_silent", "pishkan_messages_v2_silent", "pishkan_invoices_v2_silent",
+        "pishkan_stories_v2_silent", "pishkan_general_v2_silent",
+    )
+
+    private fun retireLegacyChannels(manager: NotificationManager) {
+        for (id in LEGACY_CHANNEL_IDS) {
+            try {
+                manager.deleteNotificationChannel(id)
+            } catch (_: Exception) {
+                // Best effort; a missing channel deletes nothing.
+            }
+        }
+    }
+
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        retireLegacyChannels(manager)
         val definitions = listOf(
             Triple(CHANNEL_STAGE, "تغییرات پرونده‌ها", "notice_soft"),
             Triple(CHANNEL_MESSAGE, "پیام‌ها", "message_soft"),
@@ -105,26 +132,9 @@ object PushRenderer {
                 setSound(soundUri, attrs)
             }
             manager.createNotificationChannel(channel)
-
-            // The silent twin, so turning sounds off in the app does not need
-            // a channel round trip (Android cannot change a live channel).
-            val silent = NotificationChannel("${id}_silent", "$name (بی‌صدا)", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = name
-                setSound(null, null)
-                enableVibration(true)
-            }
-            manager.createNotificationChannel(silent)
         }
     }
 
-    /**
-     * Post one message.
-     *
-     * @param soundsEnabled comes from the app's own preference, passed in by
-     *        the receiver (which reads it from the shared preferences file
-     *        Flutter writes) so the mute switch keeps working when Dart is not
-     *        running.
-     */
     /**
      * Posts the notification and returns the notice it stands for, or `""` when
      * nothing reached the tray.
@@ -137,7 +147,6 @@ object PushRenderer {
     fun show(
         context: Context,
         data: Map<String, String>,
-        soundsEnabled: Boolean,
         largeIcon: Bitmap? = null,
     ): String {
         ensureChannels(context)
@@ -155,7 +164,7 @@ object PushRenderer {
         }
         val stageLabel = data["stageLabel"].orEmpty()
         val baseChannel = channelFor(data)
-        val channelId = if (soundsEnabled) baseChannel else "${baseChannel}_silent"
+        val channelId = baseChannel
 
         val intent = Intent(context, MainActivityClass.get()).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -188,15 +197,11 @@ object PushRenderer {
             }
         } else body
 
-        // A small icon that resolves to 0 makes NotificationManager silently
-        // drop the whole notification — no exception, no log the user sees, and
-        // the customer simply never gets told. Falling back to a platform icon
-        // is ugly but visible, which is far better than a notification that
-        // vanishes because a drawable was renamed.
-        val smallIcon = context.resources
-            .getIdentifier("ic_stat_pishkan", "drawable", context.packageName)
-            .takeIf { it != 0 }
-            ?: android.R.drawable.ic_dialog_info
+        // The monochrome silhouette of the launcher mark; Android tints it.
+        // Referenced through R (compile-time checked) because a small icon that
+        // resolves to 0 makes NotificationManager silently drop the whole
+        // notification — no exception, and the customer simply never gets told.
+        val smallIcon = R.drawable.ic_stat_pishkan
 
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(smallIcon)
@@ -218,7 +223,14 @@ object PushRenderer {
             builder.setProgress(100, progress, false)
             builder.setSubText("مرحله: $stageLabel")
         }
-        largeIcon?.let { builder.setLargeIcon(it) }
+        // The customer recognises the app by its icon, not by whatever a
+        // generic glyph happens to sit in the small-icon slot — so the large
+        // icon always resolves to the app mark unless a message-specific image
+        // was fetched. Compile-time R so a renamed drawable breaks the build,
+        // not the customer's shade.
+        val effectiveLarge = largeIcon
+            ?: BitmapFactory.decodeResource(context.resources, R.drawable.ic_notif_large)
+        effectiveLarge?.let { builder.setLargeIcon(it) }
 
         val tag = data["tag"]
         val manager = NotificationManagerCompat.from(context)

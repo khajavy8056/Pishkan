@@ -10,6 +10,13 @@ all. So the app has two ack paths, and both are invisible when they break: no
 error, no crash, just a notice that stays "undelivered" forever and gets pushed
 again and again.
 
+The third path used to exist here: a foreground service (`KeepAliveService.kt`)
+holding a live SSE socket, whose ongoing notification the customer could see and
+could not dismiss. It was removed on 2026-12-01 (the office's own requirement:
+no permanent line in the customer's shade), which is why the checks below now
+assert the absence of that machinery instead of its presence. Closed-app delivery
+goes through FCM (Kotlin renders, Dart acks) and the WorkManager poll.
+
 There is no Dart toolchain here, and no Android runtime, so the only way to keep
 this from regressing is to assert the wiring exists in the sources it lives in —
 Dart, Kotlin, and the endpoints they call. Each failure message names the user
@@ -35,13 +42,7 @@ RENDER_KT = MOBILE / 'android' / 'app' / 'src' / 'main' / 'kotlin' / 'ir' / 'pis
 ROUTES = API / 'src' / 'routes' / 'notifications.ts'
 DELIVERY = API / 'src' / 'modules' / 'notifications' / 'delivery.ts'
 MANIFEST = MOBILE / 'android' / 'app' / 'src' / 'main' / 'AndroidManifest.xml'
-SERVICE_KT = MOBILE / 'android' / 'app' / 'src' / 'main' / 'kotlin' / 'ir' / 'pishkan' / 'app' / 'push' / 'KeepAliveService.kt'
-KEEPALIVE_DART = MOBILE / 'lib' / 'services' / 'keepalive.dart'
 MAIN_ACTIVITY = MOBILE / 'android' / 'app' / 'src' / 'main' / 'kotlin' / 'ir' / 'pishkan' / 'app' / 'MainActivity.kt'
-SHELL = MOBILE / 'lib' / 'screens' / 'home_shell.dart'
-LOGOUT = MOBILE / 'lib' / 'services' / 'services.dart'
-SETTINGS = MOBILE / 'lib' / 'screens' / 'profile.dart'
-LIVE_EVENT = DELIVERY
 
 # (file, required substrings, what the customer loses if any is gone)
 CHAIN: list[tuple[Path, tuple[str, ...], str]] = [
@@ -55,6 +56,11 @@ CHAIN: list[tuple[Path, tuple[str, ...], str]] = [
         PUSH_DART,
         ("case 'synchronise':", "channel: 'fcm'"),
         'a Firebase notification received while the app was closed is not acknowledged; the same retry loop stays open',
+    ),
+    (
+        MANIFEST,
+        ('.push.PishkanPushService', 'com.google.firebase.MESSAGING_EVENT', 'android:exported="false"'),
+        'the FCM receiver is gone from the manifest; a closed app receives nothing at all, and no ack is ever missed because nothing ever arrives',
     ),
     (
         PUSH_KT,
@@ -80,83 +86,49 @@ CHAIN: list[tuple[Path, tuple[str, ...], str]] = [
 
 
 # -------------------------------------------------------------------------- */
-#  The fourth path: the app's own live connection (foreground service).
+#  The live-connection foreground service was removed on 2026-12-01.
 #
-#  It is the only instant channel that needs neither Google nor a purchased push
-#  provider, and it is made of five pieces in three languages: the manifest
-#  declaration, the service, the bridge that arms it, the setting that turns it on,
-#  and the sign-out that tears it down. Any one of them disappearing does not break
-#  the build — it silently reduces the app to "poll every three minutes", which is
-#  exactly the kind of regression nobody notices until a customer complains.  */
+#  It existed because it is the only instant channel that needs neither Google
+#  nor a purchased push provider. The price — one permanent, undeletable line
+#  in every customer's notification shade — became unacceptable, so the whole
+#  chain (manifest declaration, the service, the Dart bridge, the settings
+#  sheet, the sign-out stop) is gone. These checks fail if any piece sneaks
+#  back in, because each one is harmless alone and invisible until combined:
+#  together they are a background service the customer never agreed to.  */
 # --------------------------------------------------------------------------
-KEEP_ALIVE: list[tuple[Path, tuple[str, ...], str]] = [
-    (
-        MANIFEST,
-        (
-            'android:name=".push.KeepAliveService"',
-            'android:foregroundServiceType="specialUse"',
-            'android.permission.FOREGROUND_SERVICE_SPECIAL_USE',
-        ),
-        'the live-connection service is not in the manifest; Android never runs it and '
-        '“live connection without Firebase” in settings is just an empty switch',
-    ),
-    (
-        SERVICE_KT,
-        (
-            '/api/notifications/stream',
-            '"channel", "live"',
-            'PushRenderer.show(',
-            'quietWhileForeground',
-        ),
-        'the service opens the socket or reports delivery; both are needed, '
-        'otherwise either there is no notification or a ledger full of “never arrived”',
-    ),
-    (
-        KEEPALIVE_DART,
-        (
-            "'ir.pishkan.app/keepalive'",
-            "invokeMethod<void>('start'",
-            "invokeMethod<void>('stop'",
-            'AppPrefs.keepAliveEnabled()',
-            'class KeepAliveLink {',
-        ),
-        'the Dart bridge is broken: the setting stays on but nothing wakes the service',
-    ),
-    (
-        MAIN_ACTIVITY,
-        (
-            '"ir.pishkan.app/keepalive"',
-            'KeepAliveService.start(this, base, token)',
-            'KeepAliveState.quietWhileForeground = quiet',
-        ),
-        'the Android side never registers the bridge: Dart issues start and nothing listens, '
-        'so the “live connection” switch stays on and does nothing',
-    ),
-    (
-        SHELL,
-        ('unawaited(KeepAliveLink.sync())', 'KeepAliveLink.setQuiet(true)', 'KeepAliveLink.setQuiet(false)'),
-        'the app places duplicate notifications in the tray while foregrounded, or replays nothing '
-        'when backgrounded — the same “notification arrived late” bug',
-    ),
-    (
-        LOGOUT,
-        ('await KeepAliveLink.stop();',),
-        'the connection with the previous customer’s token stays live on a shared phone; '
-        'a data leak, not just a stray notification',
-    ),
-    (
-        SETTINGS,
-        ('اعلان آزمایشی', "'اتصال زندهٔ بدون فایربیس'"),
-        'the fourth path has nowhere to be turned on/off; the customer gets the always-on notification '
-        'they did not agree to',
-    ),
-    (
-        LIVE_EVENT,
-        ('tag: string;', 'row.dedupe_key'),
-        'the live frame has no collapse tag; one file produces two rows in the phone’s tray at once '
-        '(one from Firebase, one from our own connection)',
-    ),
-]
+MOBILE_TREE = MOBILE
+
+
+ABSENT_NEEDLES = (
+    'KeepAliveService',
+    'KeepAliveLink',
+    'ir.pishkan.app/keepalive',
+    'pishkan_keepalive_v1',
+    'FOREGROUND_SERVICE',
+    'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
+    'ic_dialog_info',
+    'اتصال زندهٔ بدون فایربیس',
+    'ارسال اعلان آزمایشی',
+    'اعلان آزمایشی',
+)
+
+
+def absent_failures() -> list[str]:
+    needles = ABSENT_NEEDLES
+    failures: list[str] = []
+    for path in MOBILE_TREE.rglob('*'):
+        if not path.is_file() or path.suffix not in {'.dart', '.kt', '.xml', '.gradle'}:
+            continue
+        if 'build' in path.parts or '.dart_tool' in path.parts:
+            continue
+        try:
+            text = path.read_text(encoding='utf-8')
+        except OSError:
+            continue
+        for needle in needles:
+            if needle in text:
+                failures.append(f'{path.relative_to(ROOT)}: {needle!r} is back — the customer app must not grow a permanent tray line or dev-only controls')
+    return failures
 
 
 def _without_comments_or_strings(text: str) -> str:
@@ -202,7 +174,7 @@ def _without_comments_or_strings(text: str) -> str:
 
 def main() -> int:
     failures: list[str] = []
-    for path, needles, why in CHAIN + KEEP_ALIVE:
+    for path, needles, why in CHAIN:
         try:
             text = path.read_text(encoding='utf-8')
         except OSError as exc:  # a moved file is also a broken chain
@@ -212,36 +184,13 @@ def main() -> int:
             if needle not in text:
                 failures.append(f'{path.relative_to(ROOT)}: needle {needle!r} not found — {why}')
 
-    # The local test notification must NOT be acked: it has no row in
-    # `notifications`, and a client reporting an id it invented is exactly the
-    # noise the ownership guard exists for.
-    notifier = NOTIFIER.read_text(encoding='utf-8')
-    test_body = notifier.split('static Future<bool> showTestNotification()')[-1].split('static Future<void> _showSystem')[0]
-    if 'ackShown' in test_body:
-        failures.append(
-            f'{NOTIFIER.relative_to(ROOT)}: the trial notification also sends a delivery acknowledgement — '
-            'it has no row in the table, so the delivery report fills with bogus errors',
-        )
-
-    # `KeepAlive` is a widget class of Flutter's own (package:flutter/widgets,
-    # re-exported by material.dart). A screen importing both it and keepalive.dart
-    # resolves `KeepAlive.foo` to neither, and the analyzer calls that an error — in
-    # a repo where nothing but CI can see it. Comments are exempt: a sentence about
-    # the old name is not a compile error, and making the prose dodge it would only
-    # make the docs worse.
-    for path in (KEEPALIVE_DART, SHELL, SETTINGS, LOGOUT, MAIN_ACTIVITY):
-        code = '\n'.join(line.split('//')[0] for line in path.read_text(encoding='utf-8').splitlines())
-        if 'KeepAlive.' in code:
-            failures.append(
-                f'{path.relative_to(ROOT)}: “KeepAlive.” is still written — that is Flutter’s own name '
-                '(a widget in package:flutter/widgets) which collides with material.dart in one file '
-                'and only blows up in CI; the Dart name is KeepAliveLink'
-            )
+    failures.extend(absent_failures())
 
     # Nothing in this environment compiles Kotlin, so the *shape* of the bridge is
-    # checked rather than trusting that it parses. One `}` too early pushed the
-    # keep-alive handler out of `configureFlutterEngine` and CI answered with five
-    # "Expecting member declaration" errors — after a release tag had been pushed.
+    # checked rather than trusting that it parses. One `}` too early pushed a
+    # MethodChannel handler out of `configureFlutterEngine` once and CI answered
+    # with five "Expecting member declaration" errors — after a release tag had
+    # been pushed.
     depth = 0
     for line in _without_comments_or_strings(MAIN_ACTIVITY.read_text(encoding='utf-8')).splitlines():
         opened_at = depth
@@ -269,7 +218,7 @@ def main() -> int:
         for failure in failures:
             print(f'  ✗ {failure}')
         return 1
-    checked = sum(len(needles) for _, needles, _ in CHAIN + KEEP_ALIVE) + 5
+    checked = sum(len(needles) for _, needles, _ in CHAIN) + len(ABSENT_NEEDLES)
     print(f'delivery ack chain: ok ({checked} invariant(s) checked)')
     return 0
 
