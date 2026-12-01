@@ -210,14 +210,17 @@ class ExpertsOnlineService : Service() {
             ExpertsOnline.postAck(context, id)
             return
         }
-        val data = mapOf(
+        // Omit an empty tag: PushRenderer falls back to the notification id in
+        // that case, and a bare empty tag would collapse every notice onto one
+        // tray row.
+        val data = mutableMapOf(
             "title" to notice.optString("title"),
             "body" to notice.optString("body"),
             "link" to notice.optString("link"),
             "kind" to notice.optString("kind").ifBlank { "info" },
-            "tag" to notice.optString("tag"),
             "notificationId" to id,
         )
+        notice.optString("tag").takeIf { it.isNotBlank() }?.let { data["tag"] = it }
         val shown = PushRenderer.show(context, data)
         if (shown.isBlank()) return // tray disabled (POST_NOTIFICATIONS revoked): say nothing
         ExpertsOnline.rememberShown(context, seenKey)
@@ -342,11 +345,20 @@ object ExpertsOnline {
     }
 
     fun setSession(context: Context, serverUrl: String, token: String) {
+        // A sign-in that changes the account may arrive while the native
+        // socket is still open on the previous one; bounce the connection so
+        // notices stop flowing to (and from) the old session. A restart is
+        // only forced when the pair actually changed.
+        val previous = session(context)
         context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_SERVER, serverUrl.trim())
             .putString(KEY_TOKEN, token)
             .apply()
+        val next = session(context)
+        if (previous != null && next != null && previous != next) {
+            stop(context)
+        }
         // A fresh sign-in may have been sitting on a stopped notice.
         startIfAllowed(context)
     }
@@ -438,7 +450,8 @@ object ExpertsOnline {
                 .put("deviceRef", "experts-fgs")
                 .toString()
             OutputStreamWriter(connection.outputStream, StandardCharsets.UTF_8).use { it.write(body) }
-            connection.responseCode // drain: completes the request
+            // Drain: completing the request; the value itself is meaningless here.
+            val drained = connection.responseCode
             connection.disconnect()
         } catch (_: Exception) {
             // The sweeper covers this later; never fail the notice itself.
