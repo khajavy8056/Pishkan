@@ -53,8 +53,8 @@ class ExpertsOnlineService {
   /// Hand the native side the session it needs to open (and re-open) the
   /// stream. Called on every app start and right after sign-in.
   static Future<void> syncSession() async {
-    final server = session.serverUrl;
-    final token = session.token;
+    final server = SessionStore.instance.serverUrl;
+    final token = SessionStore.instance.token;
     if (server.isEmpty || token == null || token.isEmpty) {
       await clearSession();
       return;
