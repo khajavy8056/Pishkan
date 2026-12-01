@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#050D1C" />
 <meta name="robots" content="noindex,nofollow" />
-<title>سامانه در حال به‌روزرسانی است — پیشخوان پیشکان</title>
+<title>سامانه در حال به‌روزرسانی است — تک پیشخوان</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23081527' stroke='%23F4C465' stroke-width='2'/%3E%3Cpath d='M10 17l4 4 8-9' fill='none' stroke='%235FD3FF' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" media="print" onload="this.media='all'" />
@@ -95,7 +95,7 @@ h1 .thin{display:block;font-size:14px;font-weight:600;color:var(--ice);margin-to
 .lead strong{color:var(--ice);font-weight:700}
 
 /* ───────── countdown ───────── */
-.countdown{display:flex;gap:12px;justify-content:center;margin:20px 0 4px}
+.countdown{display:flex;gap:12px;justify-content:center;margin:20px 0 4px;direction:ltr}
 .cell{
   min-width:84px;padding:12px 8px 10px;border-radius:18px;
   background:linear-gradient(180deg,rgba(23,51,87,.75),rgba(11,27,48,.65));
@@ -109,50 +109,123 @@ h1 .thin{display:block;font-size:14px;font-weight:600;color:var(--ice);margin-to
 .until{font-size:11px;color:var(--ink-faint);margin-top:10px;line-height:1.9}
 .until b{color:var(--gold-soft);font-weight:700}
 .progress{height:5px;border-radius:99px;background:#132B49;overflow:hidden;margin:12px 6px 0}
-.progress i{display:block;height:100%;width:100%;background:linear-gradient(90deg,var(--cyan),var(--ice));border-radius:99px;transform-origin:right center;transition:transform 1s linear;box-shadow:0 0 14px rgba(99,210,255,.55)}
+.progress i{display:block;height:100%;width:100%;background:linear-gradient(90deg,var(--cyan),var(--ice));border-radius:99px;transform-origin:left center;transition:transform 1s linear;box-shadow:0 0 14px rgba(99,210,255,.55)}
 .done{display:none;font-size:12.5px;color:var(--gold-soft);margin:16px 0 2px;line-height:2}
 
-.divider{display:flex;align-items:center;gap:12px;margin:18px 6px 12px;color:#33507C;font-size:10px;letter-spacing:.25em}
-.divider::before,.divider::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,transparent,#234069,transparent)}
-
-/* ───────── bypass form ───────── */
-.bypass-label{display:block;font-size:11px;color:var(--ink-dim);text-align:right;padding-inline:4px;margin-bottom:6px}
-.row{display:flex;gap:10px}
-input[type="text"]{
-  flex:1;height:50px;border-radius:15px;border:1px solid #24405F;
-  background:rgba(3,9,22,.6);color:var(--ink);
-  font-size:19px;letter-spacing:.4em;text-align:center;
-  font-family:ui-monospace,Menlo,Consolas,monospace;
-  padding-inline:14px 6px;outline:none;transition:border-color .2s,box-shadow .2s;
-}
-input[type="text"]:focus-visible{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(56,189,248,.22)}
-input[type="text"]::placeholder{letter-spacing:.28em;color:#33507C;font-size:15px}
-button{
-  height:50px;border:0;border-radius:15px;cursor:pointer;font-family:inherit;
-  font-weight:800;font-size:13.5px;color:#04263B;padding-inline:26px;
-  background:linear-gradient(180deg,#A5E9FF 0%,#4CC3F4 60%,#2FA8DE 100%);
-  box-shadow:0 12px 30px rgba(70,192,242,.35),0 1px 0 rgba(255,255,255,.7) inset;
-  transition:transform .15s,filter .2s;
-}
-button:hover{filter:brightness(1.07)}
-button:active{transform:scale(.96)}
-button:focus-visible{outline:3px solid rgba(165,233,255,.6);outline-offset:2px}
-.hint{font-size:10px;line-height:1.95;color:var(--ink-faint);margin-top:8px;padding-inline:2px}
-.foot{margin-top:16px;font-size:10px;color:#3A507A;letter-spacing:.05em}
+.foot{margin-top:18px;font-size:10px;color:#3A507A;letter-spacing:.05em}
 
 :focus-visible{outline:2px solid var(--ice);outline-offset:2px}
+
+/* ───────── floating action buttons ───────── */
+.fab{
+  position:fixed;z-index:20;bottom:20px;width:58px;height:58px;border-radius:50%;
+  display:grid;place-items:center;cursor:pointer;border:1px solid rgba(127,212,255,.35);
+  background:linear-gradient(180deg,rgba(23,51,87,.94),rgba(14,37,64,.94));
+  color:var(--gold-soft);
+  box-shadow:0 14px 34px rgba(0,0,0,.5),0 1px 0 rgba(255,255,255,.08) inset;
+  transition:transform .18s,filter .18s;
+}
+.fab:hover{filter:brightness(1.18);transform:translateY(-2px)}
+.fab:active{transform:scale(.94)}
+.fab:focus-visible{outline:3px solid rgba(165,233,255,.6);outline-offset:2px}
+.fab svg{width:26px;height:26px}
+.fab-chat{right:18px;color:#9BE8FF;border-color:rgba(99,210,255,.5)}
+.fab-key{left:18px}
+.fab .dot{position:absolute;top:-2px;right:-2px;min-width:20px;height:20px;padding:0 6px;border-radius:99px;background:#E5484D;color:#fff;font-size:10px;font-weight:800;display:none;place-items:center;line-height:20px;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+
+/* ───────── owner bypass: a small panel beside the key ───────── */
+.key-panel{
+  position:fixed;z-index:21;left:86px;bottom:24px;
+  width:min(300px,calc(100vw - 110px));
+  display:flex;gap:8px;padding:10px;border-radius:18px;
+  background:linear-gradient(168deg,rgba(17,38,66,.96),rgba(8,21,39,.96));
+  border:1px solid rgba(127,212,255,.3);
+  box-shadow:0 20px 50px rgba(0,0,0,.55);
+  opacity:0;transform:translateX(-18px) scale(.96);pointer-events:none;
+  transition:opacity .22s,transform .22s;
+}
+.key-panel.open{opacity:1;transform:none;pointer-events:auto}
+.key-panel input{
+  flex:1;min-width:0;height:48px;border-radius:13px;border:1px solid #24405F;
+  background:rgba(3,9,22,.65);color:var(--ink);font-size:18px;
+  text-align:center;letter-spacing:.35em;font-family:ui-monospace,Menlo,Consolas,monospace;
+  padding-inline:10px;outline:none;transition:border-color .2s,box-shadow .2s;
+}
+.key-panel input:focus-visible{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(56,189,248,.22)}
+.key-panel button{
+  height:48px;border:0;border-radius:13px;cursor:pointer;font-family:inherit;
+  font-weight:800;font-size:13px;color:#04263B;padding-inline:16px;
+  background:linear-gradient(180deg,#A5E9FF 0%,#4CC3F4 60%,#2FA8DE 100%);
+  transition:filter .2s,transform .15s;
+}
+.key-panel button:hover{filter:brightness(1.07)}
+.key-panel button:active{transform:scale(.96)}
+
+/* ───────── customer chat panel ───────── */
+.chat-panel{
+  position:fixed;z-index:21;right:18px;bottom:88px;
+  width:min(360px,calc(100vw - 32px));height:min(470px,72vh);
+  display:flex;flex-direction:column;overflow:hidden;border-radius:22px;
+  background:linear-gradient(170deg,rgba(15,33,58,.97),rgba(7,18,35,.97));
+  border:1px solid rgba(99,210,255,.35);
+  box-shadow:0 26px 70px rgba(0,0,0,.6);
+  opacity:0;transform:translateY(16px) scale(.97);pointer-events:none;
+  transition:opacity .25s,transform .25s;
+}
+.chat-panel.open{opacity:1;transform:none;pointer-events:auto}
+.chat-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid rgba(127,212,255,.18);background:rgba(13,28,50,.6)}
+.chat-head .avatar{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(160deg,#123B5C,#0E2D49);border:1px solid rgba(127,212,255,.4);color:#9BE8FF;flex:0 0 auto}
+.chat-head .avatar svg{width:20px;height:20px}
+.chat-head b{font-size:12.5px;color:#EAF7FF;display:block}
+.chat-head small{font-size:9.5px;color:var(--ink-dim);display:block;margin-top:2px}
+.chat-head .close{margin-inline-start:auto;background:transparent;border:0;color:var(--ink-dim);cursor:pointer;padding:6px;border-radius:10px}
+.chat-head .close:hover{color:var(--ink);background:rgba(127,212,255,.08)}
+.chat-optional{display:flex;gap:6px;padding:8px 12px 0}
+.chat-optional input{
+  flex:1;min-width:0;height:36px;border-radius:10px;border:1px solid #213C5C;
+  background:rgba(3,9,22,.55);color:var(--ink);font-size:11px;padding-inline:10px;outline:none;
+}
+.chat-optional input:focus-visible{border-color:var(--cyan)}
+.chat-optional input::placeholder{color:var(--ink-faint)}
+.chat-messages{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;scrollbar-width:thin}
+.bubble{max-width:80%;padding:8px 12px;border-radius:14px;font-size:12px;line-height:2.05;white-space:pre-wrap;word-break:break-word;overflow-wrap:break-word}
+.bubble.customer{align-self:flex-start;background:#1B3A5F;border:1px solid rgba(127,212,255,.18);border-end-start-radius:4px}
+.bubble.staff{align-self:flex-end;background:linear-gradient(170deg,#0F2C47,#0C2438);border:1px solid rgba(244,196,101,.3);border-end-end-radius:4px}
+.bubble time{display:block;font-size:8.5px;color:var(--ink-faint);margin-top:4px;letter-spacing:.04em}
+.chat-empty{color:var(--ink-faint);font-size:11.5px;text-align:center;margin:auto;max-width:26ch;line-height:2}
+.chat-error{display:none;color:#FFB4B4;font-size:10.5px;padding:6px 14px 0}
+.chat-error.show{display:block}
+.chat-form{display:flex;gap:8px;padding:10px 12px;border-top:1px solid rgba(127,212,255,.16);background:rgba(9,21,40,.65)}
+.chat-form textarea{
+  flex:1;min-width:0;resize:none;border:1px solid #24405F;border-radius:14px;
+  background:rgba(3,9,22,.65);color:var(--ink);font-family:inherit;font-size:12px;
+  line-height:1.9;padding:9px 12px;outline:none;min-height:44px;max-height:96px;
+}
+.chat-form textarea:focus-visible{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(56,189,248,.18)}
+.chat-form button{
+  align-self:flex-end;width:44px;height:44px;border-radius:14px;border:0;cursor:pointer;
+  background:linear-gradient(180deg,#A5E9FF 0%,#4CC3F4 60%,#2FA8DE 100%);color:#04263B;
+  display:grid;place-items:center;transition:filter .2s,transform .15s;
+}
+.chat-form button:hover{filter:brightness(1.07)}
+.chat-form button:active{transform:scale(.93)}
+.chat-form button:disabled{opacity:.45;cursor:default}
 
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
-@media (max-width:460px){
-  .card{padding:28px 20px 22px}
+@media (max-width:560px){
+  .card{padding:26px 18px 20px}
   h1{font-size:19px}
   .countdown{gap:8px}
-  .cell{min-width:64px;padding:10px 6px 8px}
-  .cell .num{font-size:24px}
-  .row{flex-direction:column}
+  .cell{min-width:62px;padding:10px 6px 8px}
+  .cell .num{font-size:22px}
   .cube-stage,.cube-shadow{display:none}
+  .fab{bottom:14px}
+  .fab-chat{right:12px}
+  .fab-key{left:12px}
+  .key-panel{left:12px;right:12px;bottom:82px;width:auto;transform:translateY(10px) scale(.98)}
+  .chat-panel{right:12px;left:12px;bottom:82px;width:auto;height:min(430px,64vh)}
 }
 </style>
 </head>
@@ -169,7 +242,7 @@ button:focus-visible{outline:3px solid rgba(165,233,255,.6);outline-offset:2px}
 <div class="cube-shadow" aria-hidden="true"></div>
 
 <main class="card" role="main" aria-labelledby="maintenance-title">
-  <span class="wordmark"><span class="pulse" aria-hidden="true"></span> سامانهٔ پیشخوان <b>پیشکان</b></span>
+  <span class="wordmark"><span class="pulse" aria-hidden="true"></span> <b>تک پیشخوان</b></span>
 
   <div class="emblem" aria-hidden="true">
     <svg width="66" height="66" viewBox="0 0 68 68" fill="none">
@@ -183,8 +256,8 @@ button:focus-visible{outline:3px solid rgba(165,233,255,.6);outline-offset:2px}
     </svg>
   </div>
 
-  <h1 id="maintenance-title">سامانه در حال به‌روزرسانی است<span class="thin">داریم موتورش را باز و دوباره تنگ می‌بندیم — چند دقیقه دیگر برمی‌گردیم.</span></h1>
-  <p class="lead">نسخهٔ تازه‌ای در راه است تا تجربهٔ سریع‌تر و پایدارتری برای شما بسازیم.<br/><strong>پرونده‌های شما محفوظ است</strong> و چیزی از بین نمی‌رود.</p>
+  <h1 id="maintenance-title">سامانه در حال به‌روزرسانی است<span class="thin">در حال اعمال نسخهٔ تازه هستیم؛ چند دقیقهٔ دیگر برمی‌گردیم.</span></h1>
+  <p class="lead">پرونده‌های شما محفوظ است و چیزی از بین نمی‌رود.<br/><strong>کمی صبر کنید؛ بلافاصله با نسخهٔ بهتر برمی‌گردیم.</strong></p>
 
   <div class="countdown" id="countdown" aria-label="زمان تقریبی بازگشت سامانه">
     <div class="cell" data-unit="days"><span class="num" id="cd-days">۰۰</span><span class="lbl">روز</span></div>
@@ -196,19 +269,53 @@ button:focus-visible{outline:3px solid rgba(165,233,255,.6);outline-offset:2px}
   <p class="until" id="until-line">زمان تقریبی بازگشت: <b id="until-time">—</b></p>
   <p class="done" id="done-line">لحظاتی دیگر سامانه برمی‌گردد؛ لطفاً صفحه را تازه کنید.</p>
 
-  <div class="divider"><span>دسترسی مدیر</span></div>
-
-  <form id="bypass-form" autocomplete="off" novalidate>
-    <label class="bypass-label" for="bypass-code">کد بررسی (فقط برای مدیر سامانه)</label>
-    <div class="row">
-      <input id="bypass-code" name="code" type="text" inputmode="text" pattern="[0-9A-Za-z-]*" maxlength="32" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="کد عبور مدیر" aria-label="کد عددی مدیر" />
-      <button type="submit">ورود به سایت</button>
-    </div>
-    <p class="hint">اگر کد درست باشد، سایت برای شما باز می‌شود و مشتریان همچنان همین صفحه را می‌بینند. اگر باز هم این صفحه باز شد، یعنی کد اشتباه است.</p>
-  </form>
-
-  <p class="foot">سامانهٔ پیشخوان پیشکان — پل ارتباطی خدمات دولت الکترونیک</p>
+  <p class="foot">تک پیشخوان — پل ارتباطی خدمات دولت الکترونیک</p>
 </main>
+
+<!-- گفتگوی آنلاین با دفتر -->
+<button id="chat-fab" class="fab fab-chat" type="button" aria-label="گفتگوی آنلاین" aria-expanded="false" aria-controls="chat-panel">
+  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H12l-4.6 3.8a.8.8 0 0 1-1.3-.6V16H6.5A2.5 2.5 0 0 1 4 13.5v-7Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8.5 9.5h7M8.5 12.5h4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+  <span class="dot" id="chat-badge" aria-hidden="true"></span>
+</button>
+
+<section id="chat-panel" class="chat-panel" role="dialog" aria-modal="false" aria-label="گفتگوی آنلاین با دفتر" hidden>
+  <div class="chat-head">
+    <span class="avatar" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M4 6.8A2.8 2.8 0 0 1 6.8 4h10.4A2.8 2.8 0 0 1 20 6.8v6.4a2.8 2.8 0 0 1-2.8 2.8H12l-4.4 3.5a.7.7 0 0 1-1.2-.55V16h-.6A2.8 2.8 0 0 1 4 13.2V6.8Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+    </span>
+    <span>
+      <b>گفتگوی آنلاین</b>
+      <small>دفتر تک پیشخوان پاسخ می‌دهد</small>
+    </span>
+    <button class="close" id="chat-close" type="button" aria-label="بستن گفتگو">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <div class="chat-optional" id="chat-optional">
+    <input id="chat-name" type="text" maxlength="80" placeholder="نام (اختیاری)" autocomplete="off" />
+    <input id="chat-phone" type="tel" maxlength="28" placeholder="شمارهٔ تماس (اختیاری)" autocomplete="off" dir="ltr" />
+  </div>
+  <div class="chat-messages" id="chat-messages" aria-live="polite"></div>
+  <p class="chat-error" id="chat-error"></p>
+  <form class="chat-form" id="chat-form" autocomplete="off">
+    <textarea id="chat-input" rows="1" maxlength="1000" placeholder="پیام خود را بنویسید…" aria-label="پیام شما" required></textarea>
+    <button type="submit" id="chat-send" aria-label="ارسال پیام">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.4 11.3 20 3.6a.8.8 0 0 1 1 1l-6.7 16.2a.8.8 0 0 1-1.5.05l-2.4-6.9a.8.8 0 0 0-.5-.5l-6.9-2.4a.8.8 0 0 1 .04-1.55Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg>
+    </button>
+  </form>
+</section>
+
+<!-- ورود (آیکون کلید) -->
+<button id="key-fab" class="fab fab-key" type="button" aria-label="ورود" aria-expanded="false" aria-controls="key-panel">
+  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="8" cy="15.5" r="4.2" stroke="currentColor" stroke-width="1.7"/><path d="M11.4 12.1 20 3.5M16.5 7l3 3M13.5 10l2.4 2.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+</button>
+
+<div id="key-panel" class="key-panel" role="dialog" aria-modal="false" aria-label="ورود" hidden>
+  <form id="bypass-form" autocomplete="off" novalidate>
+    <input id="bypass-code" name="code" type="password" maxlength="64" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="••••••" aria-label="رمز" />
+    <button type="submit">ورود</button>
+  </form>
+</div>
 
 <script>
   // Set at activation time by `pishkan maintenance on` (UTC ISO 8601).
@@ -294,10 +401,37 @@ button:focus-visible{outline:3px solid rgba(165,233,255,.6);outline-offset:2px}
       setInterval(tick, 1000);
     }
 
-    /* ───────── bypass (server enforces it) ───────── */
-    document.getElementById('bypass-form').addEventListener('submit', function (event) {
+    /* ───────── shared helpers ───────── */
+    var $ = function (id) { return document.getElementById(id); };
+    var openPanel = function (panel, fab) {
+      $(panel).classList.add('open');
+      $(panel).hidden = false;
+      $(fab).setAttribute('aria-expanded', 'true');
+    };
+    var closePanel = function (panel, fab) {
+      $(panel).classList.remove('open');
+      $(fab).setAttribute('aria-expanded', 'false');
+      window.setTimeout(function () {
+        if (!$(panel).classList.contains('open')) $(panel).hidden = true;
+      }, 260);
+    };
+
+    /* ───────── key panel (owner bypass) ───────── */
+    var keyFab = $('key-fab');
+    var keyPanel = $('key-panel');
+    keyFab.addEventListener('click', function (event) {
+      event.stopPropagation();
+      if (keyPanel.classList.contains('open')) closePanel('key-panel', 'key-fab');
+      else {
+        closePanel('chat-panel', 'chat-fab');
+        openPanel('key-panel', 'key-fab');
+        window.setTimeout(function () { $('bypass-code').focus(); }, 120);
+      }
+    });
+    keyPanel.addEventListener('click', function (event) { event.stopPropagation(); });
+    $('bypass-form').addEventListener('submit', function (event) {
       event.preventDefault();
-      var input = document.getElementById('bypass-code');
+      var input = $('bypass-code');
       var code = input.value.trim();
       if (!code) { input.focus(); return; }
       document.cookie = 'pishkan_maintenance_bypass=' + encodeURIComponent(code) +
@@ -306,10 +440,234 @@ button:focus-visible{outline:3px solid rgba(165,233,255,.6);outline-offset:2px}
       window.location.reload();
     });
 
+    /* ───────── customer chat ───────── */
+    var chatFab = $('chat-fab');
+    var chatPanel = $('chat-panel');
+    var chatMessages = $('chat-messages');
+    var chatInput = $('chat-input');
+    var chatSend = $('chat-send');
+    var chatError = $('chat-error');
+    var chatOptional = $('chat-optional');
+    var chatBadge = $('chat-badge');
+    var chatName = $('chat-name');
+    var chatPhone = $('chat-phone');
+    var STORAGE_TOKEN = 'pishkan-maintenance-chat-token';
+    var STORAGE_SEEN = 'pishkan-maintenance-chat-seen';
+    var pollTimer = null;
+    var chatOpen = false;
+    var knownCount = 0;
+
+    var showError = function (msg) {
+      chatError.textContent = msg || 'ارسال ناموفق بود؛ دوباره تلاش کنید.';
+      chatError.classList.add('show');
+    };
+    var hideError = function () { chatError.classList.remove('show'); };
+    var fmtTime = function (iso) {
+      try { return new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit' }).format(new Date(iso)); }
+      catch (e) { return ''; }
+    };
+    var tokenOf = function () {
+      try { return localStorage.getItem(STORAGE_TOKEN) || ''; } catch (e) { return ''; }
+    };
+    var saveToken = function (token) {
+      try { localStorage.setItem(STORAGE_TOKEN, token); } catch (e) { /* private mode: chat still works for this session via variable */ }
+      window.__chatToken = token;
+    };
+    var activeToken = function () { return tokenOf() || window.__chatToken || ''; };
+    var seenCount = function () {
+      try { return Number(localStorage.getItem(STORAGE_SEEN) || '0') || 0; } catch (e) { return 0; }
+    };
+    var markSeen = function (n) {
+      try { localStorage.setItem(STORAGE_SEEN, String(n)); } catch (e) { /* ignore */ }
+    };
+    var escBadge = function (n) {
+      if (n > 0 && !chatOpen) { chatBadge.textContent = toFa(n > 9 ? '9+' : String(n)); chatBadge.style.display = 'grid'; }
+      else { chatBadge.style.display = 'none'; }
+    };
+
+    var renderMessages = function (messages) {
+      knownCount = messages.length;
+      chatMessages.textContent = '';
+      if (!messages.length) {
+        var empty = document.createElement('p');
+        empty.className = 'chat-empty';
+        empty.textContent = 'هنوز پیامی رد و بدل نشده؛ اولین پیام خود را بنویسید.';
+        chatMessages.appendChild(empty);
+        return;
+      }
+      for (var i = 0; i < messages.length; i++) {
+        var m = messages[i];
+        var bubble = document.createElement('div');
+        bubble.className = 'bubble ' + (m.sender === 'staff' ? 'staff' : 'customer');
+        var body = document.createElement('span');
+        body.textContent = m.body;
+        var time = document.createElement('time');
+        time.textContent = fmtTime(m.createdAt);
+        bubble.appendChild(body);
+        bubble.appendChild(time);
+        chatMessages.appendChild(bubble);
+      }
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    };
+
+    var fetchConversation = function () {
+      var token = activeToken();
+      if (!token) return Promise.resolve(null);
+      try {
+      return fetch('/api/maintenance-chat/chats/' + encodeURIComponent(token), {
+        headers: { accept: 'application/json' },
+        cache: 'no-store',
+        credentials: 'same-origin'
+      }).then(function (res) {
+        if (res.status === 404) {
+          try { localStorage.removeItem(STORAGE_TOKEN); } catch (e) { /* ignore */ }
+          window.__chatToken = '';
+          return null;
+        }
+        if (!res.ok) throw new Error('http_' + res.status);
+        return res.json().then(function (payload) { return payload && payload.data ? payload.data : null; });
+      });
+      } catch (e) { return Promise.reject(e); }
+    };
+
+    var refresh = function (showErrors) {
+      return fetchConversation().then(function (data) {
+        if (!data) return;
+        hideError();
+        var incoming = (data.messages || []).length;
+        renderMessages(data.messages || []);
+        if (chatOpen) { markSeen(incoming); escBadge(0); }
+        else escBadge(Math.max(0, incoming - seenCount()));
+      }).catch(function () {
+        if (showErrors) showError('ارتباط با سرور برقرار نشد؛ دوباره تلاش کنید.');
+      });
+    };
+
+    var pollTick = function () { void refresh(false); };
+
+    var startPolling = function () {
+      window.clearInterval(pollTimer);
+      pollTimer = window.setInterval(pollTick, 4000);
+    };
+
+    var sendMessage = function (event) {
+      if (event) event.preventDefault();
+      hideError();
+      var body = chatInput.value.trim();
+      if (body.length < 2) { chatInput.focus(); return; }
+      chatSend.disabled = true;
+      var token = activeToken();
+      var done = function (payload) {
+        chatInput.value = '';
+        chatInput.style.height = 'auto';
+        if (payload && payload.messages) renderMessages(payload.messages);
+        markSeen(knownCount);
+        escBadge(0);
+      };
+      var fail = function (status) {
+        if (status === 429) showError('تعداد پیام‌ها زیاد است؛ کمی بعد دوباره تلاش کنید.');
+        else if (status === 400) showError('این گفت‌وگو بسته شده است؛ لطفاً منتظر بازگشایی بمانید.');
+        else showError('ارسال ناموفق بود؛ دوباره تلاش کنید.');
+      };
+      var request;
+      try {
+      if (!token) {
+        request = fetch('/api/maintenance-chat/chats', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            name: chatName.value.trim() || undefined,
+            phone: chatPhone.value.trim() || undefined,
+            message: body
+          })
+        }).then(function (res) {
+          return res.json().then(function (payload) {
+            if (!res.ok) throw { status: res.status };
+            if (payload && payload.data && payload.data.token) saveToken(payload.data.token);
+            chatOptional.style.display = 'none';
+            return fetchConversation();
+          });
+        });
+      } else {
+        request = fetch('/api/maintenance-chat/chats/' + encodeURIComponent(token) + '/messages', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ body: body })
+        }).then(function (res) {
+          return res.json().then(function (payload) {
+            if (!res.ok) throw { status: res.status };
+            return payload && payload.data ? payload.data : null;
+          });
+        });
+      }
+      } catch (e) {
+        fail(0);
+        chatSend.disabled = false;
+        return;
+      }
+      request.then(function (payload) { done(payload); })
+        .catch(function (err) { fail(err && err.status); })
+        .finally(function () { chatSend.disabled = false; });
+    };
+
+    chatFab.addEventListener('click', function (event) {
+      event.stopPropagation();
+      if (chatPanel.classList.contains('open')) {
+        chatOpen = false;
+        closePanel('chat-panel', 'chat-fab');
+        return;
+      }
+      closePanel('key-panel', 'key-fab');
+      openPanel('chat-panel', 'chat-fab');
+      chatOpen = true;
+      if (tokenOf()) {
+        chatOptional.style.display = 'none';
+        void refresh(true);
+      } else {
+        renderMessages([]);
+      }
+      markSeen(knownCount);
+      escBadge(0);
+      window.setTimeout(function () { chatInput.focus(); }, 160);
+    });
+    $('chat-close').addEventListener('click', function () {
+      chatOpen = false;
+      closePanel('chat-panel', 'chat-fab');
+    });
+    chatPanel.addEventListener('click', function (event) { event.stopPropagation(); });
+    $('chat-form').addEventListener('submit', sendMessage);
+    chatInput.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendMessage(); }
+    });
+    chatInput.addEventListener('input', function () {
+      chatInput.style.height = 'auto';
+      chatInput.style.height = Math.min(96, chatInput.scrollHeight) + 'px';
+    });
+
+    /* close both panels on outside click / Escape */
+    document.addEventListener('click', function () {
+      closePanel('key-panel', 'key-fab');
+      chatOpen = false;
+      closePanel('chat-panel', 'chat-fab');
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') {
+        closePanel('key-panel', 'key-fab');
+        chatOpen = false;
+        closePanel('chat-panel', 'chat-fab');
+      }
+    });
+
+    /* background sync: badge the fab when the office writes back while closed */
+    startPolling();
+    void refresh(false);
+
     /* ───────── ambient starfield ───────── */
     var canvas = document.getElementById('sky');
-    if (!REDUCED && canvas && canvas.getContext) {
-      var ctx = canvas.getContext('2d');
+    var ctx = canvas && canvas.getContext ? canvas.getContext('2d') : null;
+    if (!REDUCED && canvas && ctx) {
       var stars = [], W = 0, H = 0;
       var rand = function (min, max) { return min + Math.random() * (max - min); };
       var resize = function () {

@@ -34,6 +34,7 @@ import { monitoringRouter } from '../routes/monitoring.js';
 import { discountsRouter } from '../routes/discounts.js';
 import { referralsRouter } from '../routes/referrals.js';
 import { supportRouter } from '../routes/support.js';
+import { maintenanceChatRouter } from '../routes/maintenance-chat.js';
 import { pushRouter } from '../routes/push.js';
 import { notificationsRouter } from '../routes/notifications.js';
 import { mailboxesRouter } from '../routes/mailboxes.js';
@@ -291,6 +292,7 @@ export async function createApp(): Promise<Express> {
   app.use(['/api/discount-codes','/api/v1/discount-codes'],discountsRouter);
   app.use(['/api/referrals','/api/v1/referrals'],referralsRouter);
   app.use(['/api/support','/api/v1/support'],supportRouter);
+  app.use(['/api/maintenance-chat','/api/v1/maintenance-chat'],maintenanceChatRouter);
   app.use(['/api/push','/api/v1/push'],pushRouter);
   app.use(['/api/notifications','/api/v1/notifications'],notificationsRouter);
   app.use(['/api/mailboxes','/api/v1/mailboxes'],mailboxesRouter);
