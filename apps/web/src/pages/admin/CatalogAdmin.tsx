@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Plus, Search, Trash2, ArrowUp, ArrowDown, Eye, EyeOff, AlertTriangle, Save, FolderPlus,
-  ListChecks, FileText, ListOrdered, CircleDollarSign, Settings2, GripVertical, Copy,
+  ListChecks, FileText, ListOrdered, CircleDollarSign, Settings2, GripVertical, Copy, FileDown, FileUp,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { AppShell, PageHeader } from '../../components/shell';
@@ -43,6 +43,48 @@ export function AdminServices() {
   const [tab, setTab] = useState<'services' | 'categories'>('services');
   const [catModal, setCatModal] = useState<any>(null);
   const [uploadingCatArtwork, setUploadingCatArtwork] = useState(false);
+  const [excelBusy, setExcelBusy] = useState<'export' | 'dry-run' | 'apply' | null>(null);
+  const [importPreview, setImportPreview] = useState<null | { file: File; data: any }>(null);
+  const excelInputRef = useRef<HTMLInputElement>(null);
+
+  const downloadExcel = async () => {
+    setExcelBusy('export');
+    try {
+      const blob = await api.get<Blob>('/api/catalog/admin/services/export');
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `pishkan-services-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'ساخت فایل اکسل ناموفق بود.', 'error');
+    } finally { setExcelBusy(null); }
+  };
+
+  const pickExcel = async (file: File | undefined) => {
+    if (!file) return;
+    setExcelBusy('dry-run');
+    try {
+      const res = await api.upload<{ data: any }>('/api/catalog/admin/services/import', file);
+      setImportPreview({ file, data: res.data });
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'فایل اکسل خوانده نشد.', 'error');
+    } finally { setExcelBusy(null); }
+  };
+
+  const applyExcelImport = async () => {
+    if (!importPreview) return;
+    setExcelBusy('apply');
+    try {
+      const res = await api.upload<{ data: { applied: number } }>('/api/catalog/admin/services/import?mode=apply', importPreview.file);
+      setImportPreview(null);
+      notify(`${faNum(res.data.applied)} خدمت به‌روز شد؛ نسخه پشتیبان پیش از ورود ساخته شد.`, 'success');
+      load();
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'اعمال تغییرات ناموفق بود؛ هیچ تغییری ذخیره نشد.', 'error');
+    } finally { setExcelBusy(null); }
+  };
 
   const uploadCategoryArtwork = async (file: File, field: 'image' | 'icon') => {
     setUploadingCatArtwork(true);
@@ -118,7 +160,21 @@ export function AdminServices() {
       <PageHeader
         title="خدمات و دسته‌ها"
         description="مدیریت کاتالوگ خدمات، فرم‌های پویا، مدارک، گردش کار و وضعیت پذیرش."
-        actions={can('services.create') ? <Link to="/admin/services/new" className="btn-primary btn-sm"><Plus className="size-4" /> خدمت جدید</Link> : undefined}
+        actions={(
+          <div className="flex flex-wrap items-center gap-2">
+            {can('services.edit') && (<>
+              <Button size="sm" variant="ghost" onClick={downloadExcel} loading={excelBusy === 'export'} title="دانلود اکسل همه خدمات (فقط قیمت، مدت و فوری)">
+                <FileDown className="size-4" /> خروجی اکسل
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => excelInputRef.current?.click()} loading={excelBusy === 'dry-run'} title="بارگذاری اکسل ویرایش‌شده و اعمال فقط همان پارامترها">
+                <FileUp className="size-4" /> ورودی اکسل
+              </Button>
+              <input ref={excelInputRef} type="file" accept=".xlsx" className="hidden" aria-hidden="true" tabIndex={-1}
+                onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pickExcel(f); }} />
+            </>)}
+            {can('services.create') && <Link to="/admin/services/new" className="btn-primary btn-sm"><Plus className="size-4" /> خدمت جدید</Link>}
+          </div>
+        )}
       />
 
       <div className="mb-4 flex gap-1 rounded-xl bg-surface p-1 ring-1 ring-line sm:w-fit">
@@ -206,6 +262,19 @@ export function AdminServices() {
           </div>
         </>
       )}
+
+      <Modal open={Boolean(importPreview)} onClose={() => setImportPreview(null)} size="lg"
+        title="گزارش پیش‌نمایش ورود اکسل"
+        footer={importPreview ? (<>
+          <Button variant="ghost" onClick={() => setImportPreview(null)}>بستن</Button>
+          {(importPreview.data.errors?.length ?? 0) === 0 && (importPreview.data.changed ?? 0) > 0 && (
+            <Button onClick={applyExcelImport} loading={excelBusy === 'apply'}>
+              اعمال {faNum(importPreview.data.changed)} تغییر
+            </Button>
+          )}
+        </>) : undefined}>
+        {importPreview && <ImportExcelPreview preview={importPreview.data} />}
+      </Modal>
 
       <Modal open={Boolean(catModal)} onClose={() => setCatModal(null)} title={catModal?.id ? 'ویرایش دسته' : 'دسته جدید'}
         footer={<><Button variant="ghost" onClick={() => setCatModal(null)}>انصراف</Button><Button onClick={saveCategory}>ذخیره</Button></>}>
@@ -754,5 +823,92 @@ export function AdminServiceEditor() {
         </div>
       </div>
     </AppShell>
+  );
+}
+
+
+/* --------------------- اکسل قیمت و زمان خدمات: گزارش پیش‌نمایش --------------------- */
+
+function ImportExcelPreview({ preview }: { preview: any }) {
+  const changes: any[] = preview.changes ?? [];
+  const errors: any[] = preview.errors ?? [];
+  const warnings: any[] = preview.warnings ?? [];
+  return (
+    <div className="space-y-3 text-sm">
+      <div className="flex flex-wrap gap-2">
+        <Badge tone="info">کل ردیف‌های فایل: {faNum(preview.totalRows ?? 0)}</Badge>
+        <Badge tone={changes.length || preview.changed ? 'warning' : 'default'}>تغییر: {faNum(preview.changed ?? 0)}</Badge>
+        <Badge tone="default">بدون تغییر: {faNum(preview.unchanged ?? 0)}</Badge>
+        {errors.length > 0 && <Badge tone="danger">خطا: {faNum(errors.length)}</Badge>}
+        {warnings.length > 0 && <Badge tone="warning">هشدار: {faNum(warnings.length)}</Badge>}
+      </div>
+
+      <p className="text-[11px] leading-5 text-navy-500">
+        فقط ستون‌های «قیمت پایه، تخفیف، مدت انجام و تنظیمات حالت فوری» از فایل خوانده می‌شوند؛ بقیه بخش‌های خدمت دست‌نخورده می‌مانند.
+        {errors.length > 0
+          ? ' چون فایل خطا دارد، دکمهٔ اعمال غیرفعال است؛ فایل را اصلاح و دوباره بارگذاری کنید.'
+          : ' پیش از اعمال، یک نسخهٔ پشتیبان فقط‌دیتابیس به‌صورت خودکار ساخته می‌شود.'}
+      </p>
+
+      {errors.length > 0 && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 p-3">
+          <p className="mb-1 flex items-center gap-1 font-medium text-rose-800"><AlertTriangle className="size-4" /> خطاها (هیچ تغییری اعمال نمی‌شود)</p>
+          <ul className="max-h-44 list-disc space-y-1 overflow-y-auto pr-5 text-[12px] text-rose-900">
+            {errors.slice(0, 20).map((error: any, index: number) => (
+              <li key={index}>ردیف {faNum(error.row)}{error.slug ? ` — «${error.slug}»` : ''}: {error.message}</li>
+            ))}
+            {errors.length > 20 && <li>…و {faNum(errors.length - 20)} خطای دیگر</li>}
+          </ul>
+        </div>
+      )}
+
+      {warnings.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+          <p className="mb-1 flex items-center gap-1 font-medium text-amber-800"><AlertTriangle className="size-4" /> هشدارها (اعمال را متوقف نمی‌کنند)</p>
+          <ul className="max-h-28 list-disc space-y-1 overflow-y-auto pr-5 text-[12px] text-amber-900">
+            {warnings.slice(0, 10).map((warning: any, index: number) => (
+              <li key={index}>ردیف {faNum(warning.row)} — «{warning.slug}»: {warning.message}</li>
+            ))}
+            {warnings.length > 10 && <li>…و {faNum(warnings.length - 10)} هشدار دیگر</li>}
+          </ul>
+        </div>
+      )}
+
+      {changes.length > 0 && (
+        <div className="overflow-hidden rounded-xl border border-line">
+          <table className="w-full text-[12px]">
+            <thead className="bg-surface-3 text-navy-600">
+              <tr><th className="px-3 py-2 text-right font-medium">خدمت</th><th className="px-3 py-2 text-right font-medium">تغییرات</th></tr>
+            </thead>
+            <tbody>
+              {changes.slice(0, 50).map((change: any) => (
+                <tr key={change.row} className="border-t border-line align-top">
+                  <td className="px-3 py-2">
+                    <div className="font-medium text-navy-800">{change.title}</div>
+                    <div className="text-[10px] text-navy-400" dir="ltr">{change.slug}</div>
+                  </td>
+                  <td className="px-3 py-2">
+                    {change.fields?.map((field: any, index: number) => (
+                      <div key={index} className="flex flex-wrap items-baseline gap-1">
+                        <span className="text-navy-500">{field.label}:</span>
+                        <span className="text-navy-400 line-through decoration-navy-300">{String(field.from)}</span>
+                        <span className="font-medium text-navy-900">← {String(field.to)}</span>
+                      </div>
+                    ))}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {(preview.truncatedChanges || changes.length > 50) && (
+            <p className="border-t border-line bg-surface-3 px-3 py-1.5 text-center text-[10px] text-navy-500">بخشی از تغییرات فهرست شده‌اند؛ همهٔ آن‌ها اعمال خواهند شد.</p>
+          )}
+        </div>
+      )}
+
+      {changes.length === 0 && errors.length === 0 && (
+        <p className="rounded-xl border border-line bg-surface-3 p-4 text-center text-navy-600">هیچ تغییری نسبت به وضعیت فعلی پیدا نشد.</p>
+      )}
+    </div>
   );
 }
