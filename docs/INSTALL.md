@@ -130,8 +130,12 @@ sudo editor /etc/pishkan/pishkan.env                 # DATABASE_URL، APP_ENCRYP
 
 sudo cp deploy/systemd/pishkan-api.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now pishkan-api
+# فایل مشترک (upstream، محدودیت نرخ، رنج‌های real-ip کلودفلر) دقیقاً یک‌بار رندر می‌شود:
+sudo cp deploy/nginx/pishkan-shared.conf /etc/nginx/sites-available/pishkan-shared.conf
+# در این فایل فقط __API_PORT__ را جایگزین کنید (مثلاً 3000)
+sudo ln -s /etc/nginx/sites-available/pishkan-shared.conf /etc/nginx/sites-enabled/
 sudo cp deploy/nginx/pishkan.conf /etc/nginx/sites-available/pishkan.conf
-# __SERVER_NAME__، __API_PORT__ و __WEB_ROOT__ را جایگزین کنید
+# __SERVER_NAME__، __API_PORT__ و __WEB_ROOT__ را جایگزین کنید (بلوک مشترک اینجا نیست!)
 sudo ln -s /etc/nginx/sites-available/pishkan.conf /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 

@@ -26,7 +26,8 @@ UPLOAD_DIR="${UPLOAD_DIR:-${STATE_DIR}/uploads}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/pishkan}"
 LOG_DIR="${LOG_DIR:-/var/log/pishkan}"
 
-# APP_NAME names the nginx vhost files (pishkan.conf / pishkan-tls.conf). It was
+# APP_NAME names the nginx vhost files (pishkan.conf / pishkan-tls.conf) and the
+# shared-directives file (pishkan-shared.conf). It was
 # referenced by install.sh and `pishkan provision` but never defined, so under
 # `set -u` the installer crashed at the nginx step on a real server. Define it
 # here, next to the other identity constants, with the conventional value.

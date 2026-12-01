@@ -548,6 +548,14 @@ render_site() {
     "${CURRENT_LINK}/apps/web/dist" "$ACME_ROOT"
 }
 
+# The shared upstream, rate-limit zones and Cloudflare real-ip ranges are
+# rendered exactly once, in their own always-enabled file; neither vhost may
+# define them (duplicate http-context directives are a hard nginx failure).
+render_nginx_template \
+  "${CURRENT_LINK}/deploy/nginx/pishkan-shared.conf" "/etc/nginx/sites-available/${APP_NAME}-shared.conf" \
+  "" "" "" "" "shared" "$(api_port)" "${CURRENT_LINK}/apps/web/dist" "$ACME_ROOT"
+ln -sfn "/etc/nginx/sites-available/${APP_NAME}-shared.conf" "/etc/nginx/sites-enabled/${APP_NAME}-shared.conf"
+
 render_site "$(nginx_fragment_listen_http)" "" "" "/etc/nginx/sites-available/${APP_NAME}.conf"
 ln -sfn "/etc/nginx/sites-available/${APP_NAME}.conf" "/etc/nginx/sites-enabled/${APP_NAME}.conf"
 rm -f /etc/nginx/sites-enabled/default

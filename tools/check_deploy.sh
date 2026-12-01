@@ -298,11 +298,24 @@ render_into "$HTTP_OUT" "pishkan.test-domain.ir www.pishkan.test-domain.ir" "" "
     listen [::]:80;
 "
 
+SHARED_TEMPLATE="${REPO_ROOT}/deploy/nginx/pishkan-shared.conf"
+SHARED_OUT="$WORK/pishkan-shared.conf"
+render_nginx_template "$SHARED_TEMPLATE" "$SHARED_OUT" \
+  "" "" "" "" "shared" 3000 "/srv/app" "/acme"
+check "the shared snippet renders with no placeholders left" \
+  bash -c "! grep -q '__' '$SHARED_OUT'"
+check "the shared snippet defines the upstream exactly once" \
+  bash -c "test \"\$(grep -c '^upstream pishkan_api' '$SHARED_OUT')\" -eq 1"
+check "the shared snippet defines each rate-limit zone exactly once" \
+  bash -c "test \"\$(grep -c '^limit_req_zone' '$SHARED_OUT')\" -eq 2"
+check "the shared snippet defines real_ip_header exactly once" \
+  bash -c "test \"\$(grep -c '^real_ip_header' '$SHARED_OUT')\" -eq 1"
+
 check "no placeholder survives the render" \
   bash -c "! grep -q '__[A-Z_]*__' '$HTTP_OUT'"
 check "server_name carries every host" \
   grep -q 'server_name pishkan.test-domain.ir www.pishkan.test-domain.ir;' "$HTTP_OUT"
-check "API port is substituted" grep -q 'server 127.0.0.1:3000;' "$HTTP_OUT"
+check "API port is substituted in the shared snippet" grep -q 'server 127.0.0.1:3000;' "$SHARED_OUT"
 check "web root is substituted" \
   grep -q 'root /opt/pishkan/current/apps/web/dist;' "$HTTP_OUT"
 check "ACME root is substituted" grep -q 'root /var/www/letsencrypt;' "$HTTP_OUT"
@@ -319,8 +332,8 @@ fi
 
 # Cloudflare real-IP handling: without it every visitor shares one rate limit.
 check "Cloudflare real-IP ranges are trusted" \
-  grep -q 'real_ip_header CF-Connecting-IP;' "$HTTP_OUT"
-check "a Cloudflare range is present" grep -q '104.16.0.0/13;' "$HTTP_OUT"
+  grep -q 'real_ip_header CF-Connecting-IP;' "$SHARED_OUT"
+check "a Cloudflare range is present" grep -q '104.16.0.0/13;' "$SHARED_OUT"
 
 BLOG_BLOCK="    location ~ ^/blog(/.*)?\$ {
         return 301 https://blog.pishkan.test-domain.ir\$1;
@@ -393,19 +406,35 @@ fi
 check "no blog fragment when no host is given" \
   test -z "$(nginx_fragment_blog_redirect '')"
 
-# Command substitution strips trailing newlines, which used to glue
-# `http2 on;` and the first ssl_certificate line together into one broken
-# directive. Every fragment line must start on its own line.
+# The TLS fragment speaks `http2` as a *listen parameter* (`listen 443 ssl
+# http2;`), not as a standalone `http2 on;` directive: the latter exists only
+# on nginx >= 1.25.1, and a box whose nginx cannot parse it fails `nginx -t`
+# for the whole configuration — which is how an entire deployment once lost
+# HTTPS and every reload thereafter, silently. Every fragment line must start
+# on its own line.
 TLS_OUT="$WORK/tls.conf"
 render_nginx_template "$TEMPLATE" "$TLS_OUT" \
   "$(nginx_fragment_listen_tls)" "$(nginx_fragment_ssl 'pishkan.test-domain.ir')" "" \
   "" "pishkan.test-domain.ir" 3000 "/srv/app" "/acme"
 
-check "http2 is its own directive" grep -qxE '[[:space:]]*http2 on;' "$TLS_OUT"
+check "listen 443 carries http2 as a listen parameter" \
+  grep -qxE '[[:space:]]*listen 443 ssl http2;' "$TLS_OUT"
+check "no standalone 'http2 on;' directive (nginx < 1.25.1 cannot parse it)" \
+  bash -c "! grep -qE '^[[:space:]]*http2 on;' '$TLS_OUT'"
 check "ssl_certificate starts a line" \
   grep -qxE '[[:space:]]*ssl_certificate[[:space:]]+/etc/letsencrypt/live/pishkan\.test-domain\.ir/fullchain\.pem;' "$TLS_OUT"
-check "listen 443 and http2 are not merged" \
-  bash -c "! grep -qE 'http2 on;.*ssl_certificate' '$TLS_OUT'"
+# The shared http-context directives (upstream, rate-limit zones, Cloudflare
+# real-ip ranges) may exist exactly once per nginx configuration. They live in
+# pishkan-shared.conf; the vhost template must never define them.
+check "vhost template defines no upstream (the shared file owns it)" \
+  bash -c "! grep -q '^upstream pishkan_api' '$TEMPLATE'"
+# A provision that rewrites the vhosts without reloading nginx leaves the
+# running process on the previous (or no) configuration, and one that fails to
+# issue a certificate must keep the TLS vhost that already works.
+check "provision validates nginx and reloads it" \
+  bash -c "grep -q '^  # --- 3. validate, then reload' '$REPO_ROOT/scripts/pishkan'"
+check "provision keeps an on-disk certificate when issuance fails" \
+  bash -c "grep -q 'An existing certificate is still on disk' '$REPO_ROOT/scripts/pishkan'"
 # The template's own description lines mention "ssl_certificate" and the
 # redirect, but must stay COMMENTED. A renderer that substitutes inside
 # comments turns them into live directives and nginx refuses to start.

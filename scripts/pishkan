@@ -1108,9 +1108,10 @@ cmd_provision() {
     local host
     for host in $cert_hosts; do cert_args+=(-d "$host"); done
     log "Expanding/renewing certificate for: ${cert_hosts}"
+    local certbot_out; certbot_out="$(mktemp)"
     if certbot certonly --nginx --cert-name "$cert_primary" "${cert_args[@]}" \
          --non-interactive --agree-tos --email "$(config_get ACME_EMAIL)" \
-         --keep-until-expiring --expand >/dev/null 2>&1; then
+         --keep-until-expiring --expand >"$certbot_out" 2>&1; then
       ok "Certificate is ready."
       ssl_fragment="$(nginx_fragment_ssl "$cert_primary")"
       redirect_fragment="$(nginx_fragment_http_redirect)"
@@ -1136,17 +1137,47 @@ cmd_provision() {
           warn "  To remove them: sudo certbot --nginx --cert-name ${cert_primary} -d $(echo $cert_hosts | tr ' ' ',' | sed 's/,/ -d /g') --force-renewal"
         fi
       fi
+      rm -f "$certbot_out"
     else
-      warn "Certificate was not issued; the site stays on HTTP. Check DNS and port 80."
+      warn "Certificate was not issued. The reason, straight from certbot:"
+      tail -n 15 "$certbot_out" | sed 's/^/    /'
+      rm -f "$certbot_out"
+      # A failed *renewal* must not take a working HTTPS site down: if a
+      # certificate is already on disk, render TLS from it and keep serving.
+      # Only a box with no usable certificate falls back to HTTP-only.
+      if [ -f "/etc/letsencrypt/live/${cert_primary}/fullchain.pem" ]; then
+        warn "An existing certificate is still on disk; TLS stays enabled with it."
+        ssl_fragment="$(nginx_fragment_ssl "$cert_primary")"
+        redirect_fragment="$(nginx_fragment_http_redirect)"
+      else
+        warn "No certificate on disk; the site stays on HTTP until this is fixed."
+      fi
     fi
   fi
 
-  local nginx_backup template
+  local nginx_backup template shared_template
   template="${CURRENT_LINK}/deploy/nginx/pishkan.conf"
+  shared_template="${CURRENT_LINK}/deploy/nginx/pishkan-shared.conf"
   nginx_backup="$(mktemp -d)"
-  cp -a /etc/nginx/sites-available/. "$nginx_backup/" 2>/dev/null || true
+  mkdir -p "$nginx_backup/available" "$nginx_backup/enabled"
+  cp -a /etc/nginx/sites-available/. "$nginx_backup/available/" 2>/dev/null || true
+  cp -a /etc/nginx/sites-enabled/. "$nginx_backup/enabled/" 2>/dev/null || true
 
   local web_root="${CURRENT_LINK}/apps/web/dist"
+
+  # The upstream, the rate-limit zones and the Cloudflare real-ip ranges exist
+  # exactly once per http context — they live in their own always-enabled file,
+  # rendered here before either vhost needs them.
+  log "Rendering the shared nginx configuration…"
+  if ! render_nginx_template "$shared_template" \
+       "/etc/nginx/sites-available/${APP_NAME}-shared.conf" \
+       "" "" "" "" "shared" "$(api_port)" "$web_root" "/acme"; then
+    rm -rf "$nginx_backup"
+    err "The shared nginx template is missing; nothing was changed (looking for ${shared_template})."
+    exit 1
+  fi
+  ln -sfn "/etc/nginx/sites-available/${APP_NAME}-shared.conf" \
+          "/etc/nginx/sites-enabled/${APP_NAME}-shared.conf"
 
   if [ -n "$ssl_fragment" ]; then
     render_nginx_template "$template" \
@@ -1167,7 +1198,42 @@ cmd_provision() {
           "/etc/nginx/sites-enabled/${APP_NAME}.conf"
   rm -f /etc/nginx/sites-enabled/default
 
-  # --- 3. restart only if the environment actually changed ------------------
+  # --- 3. validate, then reload — and if nginx refuses the result, put the
+  # previous files back. A provision that leaves a config nginx cannot parse
+  # is the failure mode where the site dies while every other box stays green,
+  # so this gate is not optional: no reload, no silence, no half state.
+  log "Validating the nginx configuration…"
+  if nginx -t >/tmp/pishkan-nginx-t.log 2>&1; then
+    if systemctl reload nginx; then
+      ok "Nginx reloaded with the new configuration."
+    else
+      warn "The nginx reload failed; the configuration on disk is valid — retrying once."
+      if systemctl reload nginx; then
+        ok "Nginx reloaded with the new configuration."
+      else
+        err "Nginx would not reload; see: systemctl status nginx"
+        exit 1
+      fi
+    fi
+  else
+    err "nginx rejected the generated configuration; restoring the previous one."
+    tail -n 10 /tmp/pishkan-nginx-t.log | sed 's/^/    /'
+    # Move the rejected render aside — never delete outright — then restore.
+    # If the restore itself cannot complete, the untouched predecessors are
+    # still on disk under $nginx_backup and nginx is still running what it had.
+    mv /etc/nginx/sites-available "$nginx_backup/rejected-available" 2>/dev/null || true
+    mv /etc/nginx/sites-enabled "$nginx_backup/rejected-enabled" 2>/dev/null || true
+    mkdir -p /etc/nginx/sites-available /etc/nginx/sites-enabled
+    if ! cp -a "$nginx_backup/available/." /etc/nginx/sites-available/ \
+      || ! cp -a "$nginx_backup/enabled/." /etc/nginx/sites-enabled/; then
+      die "Could not restore the previous nginx configuration automatically. The backups are kept at $nginx_backup — copy them back to /etc/nginx/ manually. nginx was NOT reloaded and keeps running with what it had."
+    fi
+    rm -f /tmp/pishkan-nginx-t.log
+    die "The previous nginx configuration was restored; nginx keeps running with what it had. Nothing else was applied. (The rejected render was kept aside in $nginx_backup.)"
+  fi
+  rm -rf "$nginx_backup"
+
+  # --- 4. restart only if the environment actually changed ------------------
   if [ "$changed" = "1" ]; then
     log "Restarting the API to apply settings…"
     systemctl restart "$SERVICE_NAME"
@@ -1180,14 +1246,14 @@ cmd_provision() {
     fi
   fi
 
-  # --- 4. record what was applied -------------------------------------------
+  # --- 5. record what was applied -------------------------------------------
   if [ -f "$deploy_file" ] && [ "$deploy_file" = "${CONFIG_DIR}/deploy.conf" ]; then
     : # already the live file
   elif [ -f "$deploy_file" ]; then
     install -m 0640 "$deploy_file" "${CONFIG_DIR}/deploy.conf"
   fi
 
-  # --- 4b. the update privilege, refreshed from the release now active --------
+  # --- 5b. the update privilege, refreshed from the release now active --------
   # An install from before this feature gets it here rather than needing a
   # reinstall; and because the file is generated from the release, a change to the
   # grant ships with an update instead of drifting behind it.
@@ -1195,7 +1261,7 @@ cmd_provision() {
     install_update_sudoers "${APP_USER:-pishkan}" /usr/local/bin/pishkan || warn "Panel update permission was not applied."
   fi
 
-  # --- 5. verify the path a browser actually takes ---------------------------
+  # --- 6. verify the path a browser actually takes ---------------------------
   if [ -n "$domain" ]; then
     echo
     log "Final verification via the domain…"

@@ -272,7 +272,9 @@ action_reset() {
   rm -f /usr/local/bin/pishkan
 
   rm -f /etc/nginx/sites-enabled/pishkan.conf /etc/nginx/sites-enabled/pishkan-tls.conf \
-        /etc/nginx/sites-available/pishkan.conf /etc/nginx/sites-available/pishkan-tls.conf
+        /etc/nginx/sites-enabled/pishkan-shared.conf \
+        /etc/nginx/sites-available/pishkan.conf /etc/nginx/sites-available/pishkan-tls.conf \
+        /etc/nginx/sites-available/pishkan-shared.conf
   if command -v nginx >/dev/null 2>&1 && nginx -t >/dev/null 2>&1; then systemctl reload nginx 2>/dev/null || true; fi
 
   rm -f "$INSTALL_LOCK"
