@@ -549,13 +549,28 @@ cmd_update() {
     # cache rule, a fixed ACME block). Re-provisioning after the switch is what
     # makes those changes reach the running config; without it, template edits
     # only take effect on a fresh install and drift silently forever.
+    #
+    # The provision step MUST run as a separate process, not as a shell
+    # function: every failure path inside it (config invalid, template
+    # missing, nginx -t, systemctl reload) ends in `exit`, and calling the
+    # function in-process would kill the updater right there — past the
+    # "the site keeps working" message — leaving a bare «Exited with code 1.»
+    # and zero hint of the cause. As a subprocess its output is captured to a
+    # log; on failure the tail is printed and the site carries on with the
+    # previous settings, as this comment always promised.
     if [ -f "${CONFIG_DIR}/deploy.conf" ]; then
       log "Re-applying deployment configuration on the new version…"
-      if cmd_provision >/dev/null 2>&1; then
+      provision_log="$(mktemp /tmp/pishkan-provision.XXXXXX.log)"
+      if "${CURRENT_LINK}/scripts/pishkan" provision >"$provision_log" 2>&1; then
         ok "Nginx and TLS configuration aligned with the new version."
+        rm -f "$provision_log"
       else
-        warn "Re-applying deployment configuration failed; the site keeps working with the previous settings."
-        warn "  To re-apply: sudo pishkan provision"
+        provision_rc=$?
+        warn "Re-applying deployment configuration failed (exit ${provision_rc}); the site keeps working with the previous settings."
+        warn "  Last lines of the log:"
+        tail -n 40 "$provision_log" | sed 's/^/    /'
+        warn "  Full log kept at: ${provision_log}"
+        warn "  To diagnose and re-apply: sudo pishkan provision"
       fi
     fi
 
@@ -678,7 +693,7 @@ maintenance_ensure_page() {
 verify_shell_or_holding() {
   local url="$1" label="$2"
   if maintenance_snippet_on; then
-    local code body
+    local code
     code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$url" 2>/dev/null || true)"
     if [ "$code" = "503" ]; then
       ok "${label} (maintenance mode — holding page, HTTP 503 as expected)"
@@ -1015,6 +1030,10 @@ cmd_doctor() {
 
 cmd_provision() {
   require_root
+  # Say WHICH command died and WHERE — the failure would otherwise surface only
+  # as an exit code, with the reason swallowed by whoever redirects our output.
+  local rc=0
+  trap 'rc=$?; err "provision: «${BASH_COMMAND}» failed at line ${LINENO} (exit ${rc})"' ERR
   local force_tls=0 arg
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -1228,8 +1247,10 @@ cmd_provision() {
       || ! cp -a "$nginx_backup/enabled/." /etc/nginx/sites-enabled/; then
       die "Could not restore the previous nginx configuration automatically. The backups are kept at $nginx_backup — copy them back to /etc/nginx/ manually. nginx was NOT reloaded and keeps running with what it had."
     fi
-    rm -f /tmp/pishkan-nginx-t.log
-    die "The previous nginx configuration was restored; nginx keeps running with what it had. Nothing else was applied. (The rejected render was kept aside in $nginx_backup.)"
+    kept_log="${APP_ROOT}/logs/nginx-t-$(date +%Y%m%d%H%M%S).log"
+    mkdir -p "${APP_ROOT}/logs" 2>/dev/null || kept_log="/tmp/pishkan-nginx-t-failed.log"
+    cp -f /tmp/pishkan-nginx-t.log "$kept_log" 2>/dev/null || true
+    die "The previous nginx configuration was restored; nginx keeps running with what it had. Nothing else was applied. (The rejected render was kept aside in $nginx_backup; nginx -t output saved at ${kept_log}.)"
   fi
   rm -rf "$nginx_backup"
 
