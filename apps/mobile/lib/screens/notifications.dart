@@ -6,9 +6,7 @@ import '../core/stages.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../services/services.dart';
-import '../services/experts.dart';
 import '../services/notifier.dart';
-import '../services/push.dart';
 import '../widgets/notification_card.dart';
 import '../widgets/widgets.dart';
 import 'notification_route.dart';
@@ -162,10 +160,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     ),
             ),
           ],
-          // The «کارشناسان آنلاین» notice lives below everything, in every
-          // state: it is the one notification the app deliberately keeps,
-          // and this is where the customer turns it off for good.
-          const _ExpertsOnlineCard(),
         ],
       ),
     );
@@ -232,166 +226,4 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         Positioned(top: 10, left: 10, child: UnreadPip()),
     ]);
   }
-}
-
-
-/// The «کارشناسان آنلاین» switch — the companion notice whose presence keeps
-/// the live channel open while the app is closed.
-///
-/// Stated as an offer, not a warning: the toggle is symmetric, the effect of
-/// each position is written under it in plain words, and «ثبت دوبارهٔ این
-/// گوشی» lives right here because the admin panel's «هیچ گوشی ثبت‌شده‌ای
-/// ندارد» was exactly the failure this screen could not explain before.
-class _ExpertsOnlineCard extends StatefulWidget {
-  const _ExpertsOnlineCard();
-
-  @override
-  State<_ExpertsOnlineCard> createState() => _ExpertsOnlineCardState();
-}
-
-class _ExpertsOnlineCardState extends State<_ExpertsOnlineCard> {
-  _ExpertsCardState? _state;
-  bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _refresh();
-  }
-
-  Future<void> _refresh() async {
-    final experts = await ExpertsOnlineService.state();
-    int? devices;
-    try {
-      final data = await api.getData('/api/push/devices/status');
-      final raw = data is Map ? data['devices'] : null;
-      if (raw is num) devices = raw.toInt();
-    } catch (_) {
-      // Registration count is informative, never blocking.
-    }
-    // The one thing the admin panel cannot see from its side: *why* this
-    // phone is not in the registry. Kept on disk by PushService, shown here.
-    final lastError = await PushService.lastError();
-    if (!mounted) return;
-    setState(() => _state = _ExpertsCardState(enabled: experts.enabled, devices: devices, lastError: lastError));
-  }
-
-  Future<void> _setEnabled(bool value) async {
-    setState(() => _busy = true);
-    final result = await ExpertsOnlineService.setEnabled(value);
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _state = _ExpertsCardState(enabled: result.enabled, devices: _state?.devices, lastError: _state?.lastError);
-    });
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(value
-          ? 'اعلان «کارشناسان آنلاین» فعال شد؛ حتی وقتی برنامه بسته است این اعلان در نوار می‌ماند.'
-          : 'اعلان «کارشناسان آنلاین» خاموش شد. بررسی دوره‌ای (هر چند دقیقه) همچنان اعلان‌ها را می‌آورد.'),
-    ));
-  }
-
-  Future<void> _reRegister() async {
-    setState(() => _busy = true);
-    await PushService.refreshToken();
-    await _refresh();
-    if (!mounted) return;
-    setState(() => _busy = false);
-    final devices = _state?.devices;
-    final lastError = _state?.lastError;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      behavior: SnackBarBehavior.floating,
-      content: Text(devices != null && devices > 0
-          ? 'این گوشی ثبت شد؛ از این پس اعلان لحظه‌ای هنگام بسته‌بودن برنامه هم می‌رسد.'
-          : lastError != null && lastError.isNotEmpty
-              ? 'ثبت این گوشی انجام نشد: $lastError'
-              : 'ثبت این گوشی انجام نشد. برنامه را با VPN روشن دوباره باز کنید و مطمئن شوید گوگل روی گوشی فعال است.'),
-    ));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = context.isDark;
-    final state = _state;
-    final enabled = state?.enabled ?? true;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 2, 16, 14),
-      child: Container(
-        decoration: BoxDecoration(
-          color: dark ? const Color(0xFF17233A) : const Color(0xFFF4F7FC),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: dark ? const Color(0xFF27395A) : const Color(0xFFE3EAF6)),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: PishkanColors.primary.withOpacity(0.12),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.support_agent_rounded, color: PishkanColors.primary, size: 22),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('اعلان همیشگیِ کارشناسان', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-                  const SizedBox(height: 2),
-                  Text('تک پیشخوان: کارشناسان آنلاین پاسخگوی سوالات شما هستند',
-                      style: TextStyle(fontSize: 11, height: 1.5, color: context.ink.withOpacity(0.82))),
-                  const SizedBox(height: 4),
-                  Text(
-                    'با بسته‌شدن برنامه هم در نوار می‌ماند؛ با کشیدنش به سمت چپ دیگر نشان داده نمی‌شود.',
-                    style: TextStyle(fontSize: 10.5, height: 1.6, color: context.inkMuted),
-                  ),
-                  if (state?.lastError != null && state!.lastError!.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      'آخرین خطای ثبت این گوشی: ${state.lastError}',
-                      style: TextStyle(fontSize: 9.5, height: 1.5, color: context.isDark ? const Color(0xFFFFB4A2) : const Color(0xFFB3401E)),
-                    ),
-                  ],
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Text(
-                        state == null ? 'در حال بررسی…'
-                            : state.devices == null ? 'ثبت این گوشی برای اعلان: نامشخص'
-                            : state.devices! > 0 ? 'این حساب: ${state.devices} دستگاه ثبت‌شده'
-                            : 'این حساب هنوز هیچ گوشی ثبت‌شده‌ای ندارد',
-                        style: TextStyle(fontSize: 10.5, color: context.inkMuted),
-                      ),
-                      const Spacer(),
-                      TextButton(
-                        onPressed: _busy ? null : _reRegister,
-                        style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 0), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-                        child: const Text('ثبت دوبارهٔ این گوشی', style: TextStyle(fontSize: 10.5)),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            Switch.adaptive(
-              value: enabled,
-              onChanged: _busy ? null : _setEnabled,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ExpertsCardState {
-  const _ExpertsCardState({required this.enabled, required this.devices, this.lastError});
-
-  final bool enabled;
-  final int? devices;
-  final String? lastError;
 }
