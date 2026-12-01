@@ -7,6 +7,7 @@ import { ToastProvider } from './components/ui';
 import { ThemeProvider } from './lib/theme';
 import { RequireRole } from './components/shell';
 import { ScrollTopButton } from './components/ScrollTopButton';
+import { MaintenanceWatchdog } from './components/MaintenanceWatchdog';
 import type { ReactNode } from 'react';
 
 import { HomePage } from './pages/public/Home';
@@ -130,6 +131,7 @@ function App() {
     <ThemeProvider>
       <AuthProvider>
         <SiteProvider>
+        <MaintenanceWatchdog />
         <ToastProvider>
           <BrowserRouter>
             <ScrollToTop />

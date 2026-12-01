@@ -838,6 +838,20 @@ preflight_before_activation() {
 }
 check "the pre-flight runs BEFORE the release switch" preflight_before_activation
 
+pre_provision_before_migration() {
+  local pp mig
+  pp="$(grep -n 'Closing the API behind the holding page' <<<"$UPDATE_BODY" | head -1 | cut -d: -f1)"
+  mig="$(grep -n 'Running migrations' <<<"$UPDATE_BODY" | head -1 | cut -d: -f1)"
+  [ -n "$pp" ] && [ -n "$mig" ] && [ "$pp" -lt "$mig" ]
+}
+check "the API is closed in nginx before the migration runs" pre_provision_before_migration
+
+pre_provision_stops_before_data() {
+  grep -q '"nginx_preapply_failed"' <<<"$UPDATE_BODY"
+}
+check "a rejected pre-activation render stops the update with a distinct error" \
+  pre_provision_stops_before_data
+
 check "the pre-flight is a subprocess of the new release" \
   grep -q 'bash "${new_dir}/scripts/pishkan" nginx-preflight' <<<"$UPDATE_BODY"
 
