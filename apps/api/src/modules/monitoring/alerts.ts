@@ -58,16 +58,28 @@ export async function detectConditions(): Promise<{ detections: Detection[]; che
     });
   }
 
-  // 2. API traffic
+  // 2. API traffic. «خطا» here is split on purpose: a 5xx is the office's
+  // server failing (critical, with threshold from settings); a 4xx is almost
+  // always a client-side story (stale app, denied permission, internet
+  // scanner) and gets its own warning-level condition instead of paging.
   const stats = requestStats();
   checks.api = stats.window;
   const errorThreshold = await getNumber('monitoring.alert_error_rate_percent');
-  if (stats.window.requests >= 10 && stats.window.errorRatePercent >= errorThreshold) {
+  const win = stats.window;
+  if (win.requests >= 10 && win.serverErrors >= 2 && win.serverErrorRatePercent >= errorThreshold) {
     detections.push({
       key: 'api.error_rate', severity: 'critical', category: 'api',
-      title: 'افزایش نرخ خطای API',
-      message: `نرخ خطا ${stats.window.errorRatePercent}٪ در ${stats.window.requests} درخواست پنج دقیقه اخیر (آستانه ${errorThreshold}٪).`,
-      metadata: stats.window,
+      title: 'افزایش نرخ خطای سرور API',
+      message: `${win.serverErrors} پاسخ 5xx از ${win.requests} درخواست پنج دقیقه اخیر (${win.serverErrorRatePercent}٪) (آستانه ${errorThreshold}٪). متن خطا در «مانیتورینگ ← گزارش رخدادها» (action=api.error / سطح ERROR) ثبت شده است.`,
+      metadata: win,
+    });
+  }
+  if (win.requests >= 10 && win.clientErrors >= 5 && win.clientErrorRatePercent >= 20) {
+    detections.push({
+      key: 'api.client_errors', severity: 'warning', category: 'api',
+      title: 'افزایش خطاهای سمت کلاینت (۴xx)',
+      message: `${win.clientErrors} پاسخ 4xx از ${win.requests} درخواست پنج دقیقه اخیر (${win.clientErrorRatePercent}٪). این معمولاً «خرابی سرور» نیست: اپ قدیمی روی یک اندپوینت حذف‌شده، توکن منقضی، دسترسی نامعتبر یا اسکنر اینترنت. آدرس‌ها را در لاگ‌های «مانیتورینگ ← گزارش رخدادها» (result=failure) فیلتر کنید؛ این هشدار فقط برای دیده‌شدن است و پیامک/اعلان بحرانی نمی‌فرستد.`,
+      metadata: win,
     });
   }
   const latencyThreshold = await getNumber('monitoring.alert_latency_ms');

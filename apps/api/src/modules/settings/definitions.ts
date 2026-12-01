@@ -372,7 +372,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'monitoring.retain_metrics_days', group: 'monitoring', type: 'number', label: 'نگهداری شاخص‌ها (روز)', default: 30, min: 1, max: 365 },
   { key: 'monitoring.log_level', group: 'monitoring', type: 'select', label: 'کمترین سطح لاگ ذخیره‌شده', options: [{ value: 'DEBUG', label: 'DEBUG' }, { value: 'INFO', label: 'INFO' }, { value: 'WARNING', label: 'WARNING' }, { value: 'ERROR', label: 'ERROR' }, { value: 'CRITICAL', label: 'CRITICAL' }, { value: 'SECURITY', label: 'SECURITY' }], default: 'INFO' },
   { key: 'monitoring.log_retention_days', group: 'monitoring', type: 'number', label: 'نگهداری لاگ ساختاریافته (روز)', default: 90, min: 7, max: 3650 },
-  { key: 'monitoring.alert_error_rate_percent', group: 'monitoring', type: 'number', label: 'آستانه نرخ خطای API (درصد)', default: 5, min: 1, max: 100 },
+  { key: 'monitoring.alert_error_rate_percent', group: 'monitoring', type: 'number', label: 'آستانه نرخ خطای سرور API (5xx) (درصد)', hint: 'فقط پاسخ‌های 5xx هشدار بحرانی می‌سازند؛ خطاهای 4xx (اپ قدیمی/دسترسی نامعتبر/اسکنر) به‌صورت هشدار جداگانه (api.client_errors) ثبت می‌شوند و اعلان/پیامک بحرانی نمی‌فرستند.', default: 5, min: 1, max: 100 },
   { key: 'monitoring.alert_latency_ms', group: 'monitoring', type: 'number', label: 'آستانه زمان پاسخ API (میلی‌ثانیه)', default: 2000, min: 200, max: 60000 },
   { key: 'monitoring.alert_disk_percent', group: 'monitoring', type: 'number', label: 'آستانه مصرف دیسک (درصد)', default: 85, min: 50, max: 99 },
   { key: 'monitoring.alert_memory_percent', group: 'monitoring', type: 'number', label: 'آستانه مصرف حافظه Node (درصد)', default: 85, min: 50, max: 99 },
