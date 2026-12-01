@@ -12,6 +12,9 @@
 #   pishkan migrate | seed [--catalog-only] | reset-admin
 #   pishkan provision [--tls]
 #   pishkan maintenance [on [CODE] [--hours N]|off|status]
+#   During `pishkan update` the site is closed behind the maintenance gate
+#   automatically, and reopens ten minutes after the update completes — unless
+#   maintenance was already armed (then the update leaves it alone).
 #   pishkan doctor
 #
 # Customer, invoice, transaction, settings and administrator data are never
@@ -65,6 +68,8 @@ Pishkan — install lifecycle management
   pishkan provision [--tls]      re-apply deploy.conf to nginx, TLS and settings
   pishkan maintenance on [CODE] [--hours N]  hold the site behind the update page (owner bypass code)
   pishkan maintenance off        reopen the site to everyone
+  (during `pishkan update` the gate arms itself and reopens 10 minutes after a successful update,
+   unless maintenance was already on — then it is left alone)
   pishkan maintenance status     whether the holding page is armed
   pishkan doctor                 full check of prerequisites and configuration
 EOF
@@ -475,6 +480,41 @@ cmd_update() {
     return 0
   fi
 
+  # --- Maintenance for the whole update --------------------------------------
+  # Nobody works against a half-migrated database. The gate is armed BEFORE
+  # anything on disk is touched, and it is only ever disarmed automatically
+  # when we were the ones who armed it: if the site was already in maintenance
+  # (armed by hand) the update leaves it exactly as it is. After a successful
+  # update the gate stays up for a ten-minute confidence window and then a
+  # detached timer (written marker file) reopens it; if the update fails at
+  # any point, the site stays held (fail-safe) until a human reopens it.
+  # NOTE: deliberately NOT `local` — the EXIT trap that reports a failed
+  # update runs after this function has unwound, so locals are gone by then.
+  maintenance_was_on=0 update_armed_maintenance=0
+  if maintenance_snippet_on; then
+    maintenance_was_on=1
+    warn "Maintenance mode is ALREADY ON — the update will not touch it, and it will NOT reopen automatically afterwards."
+  else
+    heading "Maintenance mode during the update"
+    log "The site is being closed behind the holding page so no request can land on a half-updated system."
+    log "Open pages reload into the holding page; only the bypass code passes."
+    local auto_code
+    auto_code="$(shuf -i 100000-999999 -n 1 2>/dev/null || echo "$((RANDOM % 900000 + 100000))")"
+    if cmd_maintenance on "$auto_code" --hours 1; then
+      update_armed_maintenance=1
+      printf '# Armed by pishkan update at %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >"$MAINTENANCE_AUTO_OFF_MARKER"
+      chmod 0640 "$MAINTENANCE_AUTO_OFF_MARKER" 2>/dev/null || true
+      trap 'rc=$?; if [ "$update_armed_maintenance" = "1" ] && [ "$rc" -ne 0 ]; then
+              rm -f "$MAINTENANCE_AUTO_OFF_MARKER"
+              err "The update did NOT complete — the site stays in maintenance mode (fail-safe)."
+              err "  Fix the problem and re-run the update, or reopen the site now with:"
+              err "    sudo pishkan maintenance off"
+            fi' EXIT
+    else
+      die "Could not arm maintenance mode; the update was stopped before making any changes. Run: sudo pishkan provision, then retry the update."
+    fi
+  fi
+
   new_dir="${RELEASES_DIR}/$(date -u +%Y%m%d%H%M%S)"
 
   heading "Updating Pishkan (${ref})"
@@ -501,6 +541,33 @@ cmd_update() {
     err "Building the new version failed. The current version was left untouched."
     rm -rf "$new_dir"
     exit 1
+  fi
+
+  # Close the API in nginx NOW — before migrations touch any data. The arm
+  # step only reaches the locations this server's *current* nginx knows
+  # (pages/assets); the /api gate and /maintenance-mode probe ship in THIS
+  # release's template. Re-rendering here means that from the moment data
+  # changes start, nothing on the machine answers except the holding page —
+  # not even /api — and the SPA's reload probe already works. The render is
+  # applied only if it validates (the previous files are restored otherwise),
+  # and the site serves the previous release either way: the web root is a
+  # stable symlink and it has not moved yet.
+  if [ -f "${CONFIG_DIR}/deploy.conf" ]; then
+    log "Closing the API behind the holding page for the update…"
+    pre_provision_log="$(mktemp /tmp/pishkan-provision-pre.XXXXXX.log)"
+    if "${new_dir}/scripts/pishkan" provision >"$pre_provision_log" 2>&1; then
+      ok "Nginx closed around the app; the holding page and the reload probe are live."
+      rm -f "$pre_provision_log"
+    else
+      provision_rc=$?
+      [ "$json_out" = "1" ] && printf '{"ok":false,"updated":false,"error":"nginx_preapply_failed","commit":"%s"}\n' "$commit"
+      err "Re-rendering nginx from this release failed (exit ${provision_rc}); the update was stopped BEFORE any data was touched."
+      err "  The running site is unchanged; the holding page is up. Details:"
+      tail -n 40 "$pre_provision_log" | sed 's/^/    /'
+      err "  Full log kept at: ${pre_provision_log}"
+      err "  Diagnose and re-apply: sudo pishkan provision   (from the new release)"
+      exit 1
+    fi
   fi
 
   log "Running migrations…"
@@ -537,6 +604,10 @@ cmd_update() {
   log "Activating the new version…"
   ln -sfn "$old_release" "${APP_ROOT}/previous"
   ln -sfn "$new_dir" "$CURRENT_LINK"
+  # The switch replaced the webroot with a fresh build that does not carry the
+  # maintenance artifacts. Re-sync them now so the holding page (with the
+  # countdown stamp) and maintenance.flag exist in the *new* current release.
+  maintenance_resync_webroot "${MAINTENANCE_LAST_UNTIL:-}"
   install -m 0644 "${CURRENT_LINK}/deploy/systemd/pishkan-api.service" "/etc/systemd/system/${SERVICE_NAME}.service"
   systemctl daemon-reload
   systemctl restart "$SERVICE_NAME"
@@ -602,10 +673,30 @@ cmd_update() {
 
     # Old releases are what fill the disk and, eventually, break an update.
     prune_releases "$(config_get KEEP_RELEASES 5)"
+
+    # The ten-minute post-update confidence window. Only when THIS update armed
+    # the gate itself (never when maintenance was already on). A detached timer
+    # reopens the site; if the operator re-arms maintenance by hand before it
+    # fires, the manual `on` deletes the marker and the timer does nothing.
+    if [ "$update_armed_maintenance" = "1" ]; then
+      log "Maintenance mode stays ON for 10 minutes so you can verify the new version; then it reopens automatically."
+      mkdir -p "$LOG_DIR" 2>/dev/null || true
+      local autooff_log="${LOG_DIR}/maintenance-auto-off.log"
+      if command -v setsid >/dev/null 2>&1; then
+        setsid bash -c 'sleep 600; exec "$0" maintenance auto-off' "${CURRENT_LINK}/scripts/pishkan" >>"$autooff_log" 2>&1 </dev/null &
+      else
+        nohup bash -c 'sleep 600; exec "$0" maintenance auto-off' "${CURRENT_LINK}/scripts/pishkan" >>"$autooff_log" 2>&1 </dev/null &
+        disown
+      fi
+      log "To reopen the site immediately:  sudo pishkan maintenance off"
+    elif [ "$maintenance_was_on" = "1" ]; then
+      warn "Maintenance mode was already ON before the update — it stays ON. Reopen with: sudo pishkan maintenance off"
+    fi
   else
     [ "$json_out" = "1" ] && printf '{"ok":false,"updated":false,"error":"unhealthy_rolled_back","commit":"%s"}\n' "$commit"
     err "The new service was not healthy; rolling back…"
     ln -sfn "$old_release" "$CURRENT_LINK"
+    maintenance_resync_webroot ""
     systemctl restart "$SERVICE_NAME"
     if wait_for_health 60; then
       err "Rollback completed. The new version remains at ${new_dir} for inspection."
@@ -656,13 +747,59 @@ cmd_rollback() {
 # the release copy in git keeps the placeholder token.
 #
 # The gate lives in /etc/nginx/snippets/pishkan-maintenance.conf, which the
-# nginx template includes in the static-shell locations only — /api/*, the
-# health checks and the ACME challenge stay reachable on purpose. The on-
-# snippet carries its own location-scoped error_page, so an API 503 keeps its
-# JSON body and is never rewritten to the holding page.
+# nginx template includes in every content location — pages, assets, /sw.js,
+# the manifest, /api/* and /uploads/ — so during maintenance the whole site is
+# locked behind the holding page. Only /api/health (monitoring), the ACME
+# challenge and /maintenance-mode (the SPA's reload probe) stay reachable on
+# purpose. When the gate is ON the request is rejected before it reaches the
+# upstream, and the on-snippet's location-scoped error_page maps that 503 to
+# the holding page; when the gate is OFF the snippet is inert (no directives),
+# so API responses — including 5xx — pass through untouched.
+# `pishkan update` arms the gate before it touches anything and reopens it ten
+# minutes after a successful update, via a marker file; a manually armed gate
+# is never auto-reopened (`on`/`off` delete the marker).
 MAINTENANCE_SNIPPET="/etc/nginx/snippets/pishkan-maintenance.conf"
 MAINTENANCE_COOKIE="pishkan_maintenance_bypass"
+MAINTENANCE_AUTO_OFF_MARKER="${STATE_DIR}/maintenance.auto-off"
+MAINTENANCE_FLAG="${CURRENT_LINK}/apps/web/dist/maintenance.flag"
 
+maintenance_write_flag() {
+  # The SPA polls this tiny JSON every few seconds; while it exists, open pages
+  # unregister the service worker and hard-reload into the holding page.
+  local stamp="$1"
+  printf '{"maintenance":true,"since":"%s"}\n' "$stamp" >"$MAINTENANCE_FLAG" 2>/dev/null \
+    && chmod 0644 "$MAINTENANCE_FLAG" 2>/dev/null \
+    || warn "Could not write ${MAINTENANCE_FLAG} — open pages will not auto-reload into the holding page."
+}
+
+maintenance_resync_webroot() {
+  # Called AFTER a release switch (`pishkan update`/`rollback`). The gate lives
+  # outside releases, but the holding page and the maintenance.flag are served
+  # from the *current* webroot — which an update just replaced with a fresh
+  # build that does not contain them. Without this re-sync, pages opened after
+  # the switch would never reload into the holding page. The optional argument
+  # is the countdown deadline to stamp into the served copy.
+  maintenance_snippet_on || return 0
+  local release webroot="${CURRENT_LINK}/apps/web/dist" until_iso="${1:-}"
+  release="$(current_release)"
+  if [ ! -d "$webroot" ]; then
+    warn "Web root not found for the maintenance re-sync: $webroot"
+    return 0
+  fi
+  if [ -f "${release}/apps/web/public/maintenance.html" ]; then
+    install -m 0644 "${release}/apps/web/public/maintenance.html" "${webroot}/maintenance.html" 2>/dev/null \
+      || warn "Could not refresh ${webroot}/maintenance.html after the release switch."
+  fi
+  if [ -n "$until_iso" ]; then
+    sed -i "s|window.__PISHKAN_MAINTENANCE_UNTIL = .*;|window.__PISHKAN_MAINTENANCE_UNTIL = '${until_iso}';|" \
+      "${webroot}/maintenance.html" 2>/dev/null || true
+  fi
+  maintenance_write_flag "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+}
+
+maintenance_remove_flag() {
+  rm -f "$MAINTENANCE_FLAG" 2>/dev/null || true
+}
 maintenance_snippet_on() {
   [ -f "$MAINTENANCE_SNIPPET" ] && grep -q '^# PISHAKN-MAINTENANCE: ON' "$MAINTENANCE_SNIPPET"
 }
@@ -781,6 +918,7 @@ cmd_maintenance() {
       until_iso="$(date -u -d "+${hours} hours" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" \
         || until_iso="$(date -u -v+"${hours}"H '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" \
         || die "Could not compute the countdown deadline."
+      MAINTENANCE_LAST_UNTIL="$until_iso"   # read by `pishkan update` after the release switch
       maintenance_ensure_page "$until_iso" || exit 1
       maintenance_require_wiring || exit 1
 
@@ -808,6 +946,9 @@ EOF
       chmod 0640 "$MAINTENANCE_SNIPPET"
       maintenance_reload_or_die "$backup"
       rm -f "$backup"
+      # A manually armed gate takes ownership: cancel any pending update auto-off.
+      rm -f "$MAINTENANCE_AUTO_OFF_MARKER"
+      maintenance_write_flag "$stamp"
 
       heading "Maintenance mode is ON"
       printf '  Public site:  holding page (HTTP 503) — customers cannot pass.
@@ -844,6 +985,12 @@ EOF
       chmod 0640 "$MAINTENANCE_SNIPPET"
       maintenance_reload_or_die "$backup"
       rm -f "$backup"
+      maintenance_remove_flag
+      # A fresh release built while the gate was armed carries no flag, but an
+      # OLD release may hold one written while it was current — sweep them all
+      # so a stale flag can never force-reload visitors after the gate is off.
+      find "${RELEASES_DIR}" -maxdepth 5 -path '*/apps/web/dist/maintenance.flag' -delete 2>/dev/null || true
+      rm -f "$MAINTENANCE_AUTO_OFF_MARKER"
       if [ "$was_on" = "1" ]; then
         ok "Maintenance mode is OFF — the site is back to normal."
       else
@@ -859,6 +1006,10 @@ EOF
         served="${CURRENT_LINK}/apps/web/dist/maintenance.html"
         stamped="$(grep -oE "window.__PISHKAN_MAINTENANCE_UNTIL = '[^']+'" "$served" 2>/dev/null | head -1 | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' || true)"
         [ -n "$stamped" ] && printf '  Countdown ends:  %s (UTC) — as shown on the holding page.\n' "$stamped"
+        [ ! -f "$MAINTENANCE_FLAG" ] && warn "maintenance.flag is missing — open pages will NOT auto-reload into the holding page. Re-run: sudo pishkan maintenance off && sudo pishkan maintenance on"
+        if [ -f "$MAINTENANCE_AUTO_OFF_MARKER" ]; then
+          printf '  Post-update hold: an automatic 10-minute window is pending; the site reopens by itself.\n'
+        fi
         printf '  Public: holding page.  Owner: open the site and enter the bypass code.
 '
         printf '  Turn off:  sudo pishkan maintenance off
@@ -866,6 +1017,25 @@ EOF
       else
         ok "Maintenance mode: OFF — the site serves normally."
       fi
+      ;;
+
+    # Internal action, used by the 10-minute post-update timer that `pishkan
+    # update` schedules. Only reopens the gate when the marker file proves the
+    # update itself armed it — a manually armed gate is never touched, because
+    # `maintenance on|off` deletes the marker.
+    auto-off)
+      if [ ! -f "$MAINTENANCE_AUTO_OFF_MARKER" ]; then
+        ok "No update-armed maintenance window is pending; nothing to do."
+        return 0
+      fi
+      if ! maintenance_snippet_on; then
+        rm -f "$MAINTENANCE_AUTO_OFF_MARKER"
+        ok "Maintenance mode is already OFF."
+        return 0
+      fi
+      log "Ten minutes passed since the update completed — reopening the site…"
+      cmd_maintenance off
+      rm -f "$MAINTENANCE_AUTO_OFF_MARKER"
       ;;
 
     *)
