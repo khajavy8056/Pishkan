@@ -606,10 +606,16 @@ else
     # The :80 vhost keeps serving ACME while redirecting everything else. Using
     # our own redirect instead of `certbot --redirect` matters: certbot rewrites
     # the vhost, and our template would overwrite that rewrite on the next
-    # update, silently breaking renewals.
-    render_site "$(nginx_fragment_listen_http)" "" \
-      "$(nginx_fragment_http_redirect)" \
-      "/etc/nginx/sites-available/${APP_NAME}.conf"
+    # update, silently breaking renewals. The redirect vhost is minimal on
+    # purpose (no application locations): a location / in it plus the SPA
+    # fallback would be two `location /` blocks and nginx -t would refuse the
+    # whole configuration — the update path had exactly this bug.
+    render_nginx_template \
+      "${CURRENT_LINK}/deploy/nginx/pishkan-http-redirect.conf" \
+      "/etc/nginx/sites-available/${APP_NAME}.conf" \
+      "$(nginx_fragment_listen_http)" "" "" \
+      "$BLOG_REDIRECT_BLOCK" "$NGINX_SERVER_NAME" "$(api_port)" \
+      "${CURRENT_LINK}/apps/web/dist" "$ACME_ROOT"
 
     ln -sfn "/etc/nginx/sites-available/${APP_NAME}-tls.conf" "/etc/nginx/sites-enabled/${APP_NAME}-tls.conf"
 

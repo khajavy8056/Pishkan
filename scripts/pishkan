@@ -1209,10 +1209,21 @@ cmd_provision() {
     rm -f "/etc/nginx/sites-enabled/${APP_NAME}-tls.conf"
   fi
 
-  render_nginx_template "$template" \
-    "/etc/nginx/sites-available/${APP_NAME}.conf" \
-    "$(nginx_fragment_listen_http)" "" "$redirect_fragment" \
-    "$blog_block" "$server_name" "$(api_port)" "$web_root" "$acme_root"
+  # The :80 vhost is a small redirect-only vhost when TLS is served. Rendering
+  # the full application template with the redirect fragment produced TWO
+  # `location /` blocks (redirect + SPA fallback) — a hard `nginx -t` failure
+  # that made every TLS provision restore its own backup and never apply.
+  if [ -n "$redirect_fragment" ]; then
+    render_nginx_template "${CURRENT_LINK}/deploy/nginx/pishkan-http-redirect.conf" \
+      "/etc/nginx/sites-available/${APP_NAME}.conf" \
+      "$(nginx_fragment_listen_http)" "" "" \
+      "$blog_block" "$server_name" "$(api_port)" "$web_root" "$acme_root"
+  else
+    render_nginx_template "$template" \
+      "/etc/nginx/sites-available/${APP_NAME}.conf" \
+      "$(nginx_fragment_listen_http)" "" "" \
+      "$blog_block" "$server_name" "$(api_port)" "$web_root" "$acme_root"
+  fi
   ln -sfn "/etc/nginx/sites-available/${APP_NAME}.conf" \
           "/etc/nginx/sites-enabled/${APP_NAME}.conf"
   rm -f /etc/nginx/sites-enabled/default

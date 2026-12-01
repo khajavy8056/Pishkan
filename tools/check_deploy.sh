@@ -455,6 +455,35 @@ check "the CLI has no private placeholder substitution" \
   bash -c "! grep -q '__SERVER_NAME__' '$REPO_ROOT/scripts/pishkan'"
 
 # ---------------------------------------------------------------------------
+section "nginx: the HTTP redirect vhost (TLS deployments)"
+# The full application template always ends in its own `location / { try_files
+# … /index.html; }`. Splicing a second `location /` (the old redirect fragment)
+# into the HTTP render made every TLS provision fail `nginx -t` with «duplicate
+# location "/"» and restore its own backup — the site never got its new config.
+# ---------------------------------------------------------------------------
+REDIRECT_TEMPLATE="$REPO_ROOT/deploy/nginx/pishkan-http-redirect.conf"
+RT="$WORK/redirect.conf"
+render_nginx_template "$REDIRECT_TEMPLATE" "$RT" \
+  "$(nginx_fragment_listen_http)" "" "" \
+  "" "omorino.ir" 3000 "/srv/app" "/acme"
+
+check "redirect vhost template exists" test -f "$REDIRECT_TEMPLATE"
+check "redirect vhost has exactly one location /" \
+  bash -c "[ \$(grep -cE '^[[:space:]]*location / \{' '$RT') -eq 1 ]"
+check "redirect vhost answers :80 with a permanent 301 to https" \
+  grep -q 'return 301 https://$host$request_uri;' "$RT"
+check "redirect vhost keeps the ACME challenge reachable" \
+  grep -q 'acme-challenge' "$RT"
+check "redirect vhost proxies nothing itself" \
+  bash -c "! grep -qE 'proxy_pass|limit_req|upstream' '$RT'"
+check "redirect vhost carries no SPA fallback" \
+  bash -c "! grep -q 'try_files \$uri \$uri/ /index.html' '$RT'"
+check "provision renders the redirect-only vhost when TLS is on" \
+  grep -q 'pishkan-http-redirect.conf' "$REPO_ROOT/scripts/pishkan"
+check "the installer renders the redirect-only vhost when TLS is on" \
+  grep -q 'pishkan-http-redirect.conf' "$REPO_ROOT/scripts/install.sh"
+
+# ---------------------------------------------------------------------------
 section "dns: classification without network"
 # ---------------------------------------------------------------------------
 
