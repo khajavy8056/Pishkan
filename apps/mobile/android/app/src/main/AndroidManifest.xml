@@ -13,6 +13,12 @@
     <!-- Background checks are polling, so the device must be allowed to wake
          for them; without WAKE_LOCK the scheduled pass can be cut short. -->
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- «کارشناسان آنلاین» — a non-ongoing, low-importance foreground-service
+         notice that keeps the live support channel alive while the app is
+         closed (office decision, 2026-12-01). It declares its type instead of
+         relying on the pre-14 silent default. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <!-- No SCHEDULE_EXACT_ALARM on purpose. The few-minute notification check
          is a one-off WorkManager task that re-queues itself from its own
          callback: one-off work has no periodic floor, so it reaches the same
@@ -76,9 +82,32 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
-        <!-- The data message itself needs no notification metadata: the
-             system renders nothing for a data-only message; PishkanPushService
-             builds it with PushRenderer. -->
+        <!-- «کارشناسان آنلاین»: a LOW-importance, non-ongoing foreground
+             service whose only jobs are (a) keeping the process alive so the
+             live connection (an SSE stream held by the service itself, in
+             Kotlin — no Flutter engine involved) keeps flowing, and (b) the
+             visible notice. specialUse with a declared subtype, because the
+             connection is neither location nor media nor dataSync — it is this
+             app's own support channel, which is exactly what the subtype says.
+             Swiping the notice away dismisses it forever (setDeleteIntent).
+             stopWithTask="false": this service must outlive the recents-list
+             swipe, which is the whole point of showing the notice. -->
+        <service
+            android:name=".push.ExpertsOnlineService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="live connection to the Pishkan support service; the persistent notice discloses it and opens the support tab" />
+        </service>
+        <receiver
+            android:name=".push.ExpertsOnlineDismissReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="ir.pishkan.app.ACTION_DISMISS_EXPERTS" />
+            </intent-filter>
+        </receiver>
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

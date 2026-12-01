@@ -10,6 +10,7 @@ import '../core/cache.dart';
 import '../core/referral.dart';
 import '../core/session.dart';
 import '../models/models.dart';
+import 'experts.dart';
 import 'push.dart';
 
 final api = ApiClient.instance;
@@ -325,6 +326,11 @@ Future<void> logoutServer() async {
       await JsonCache.removeByPrefix('services:');
     } catch (_) {}
   }
+  // The experts-online notice goes quiet with the session; the private copy
+  // of the token is wiped too, so the next person on this phone starts clean.
+  try {
+    await ExpertsOnlineService.clearSession();
+  } catch (_) {}
   await session.signOut();
 }
 

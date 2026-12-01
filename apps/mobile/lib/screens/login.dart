@@ -10,6 +10,7 @@ import '../core/referral.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../services/notifier.dart' show AppPrefs;
+import '../services/experts.dart';
 import '../services/push.dart';
 import '../services/services.dart';
 import '../widgets/widgets.dart';
@@ -89,6 +90,9 @@ class _LoginScreenState extends State<LoginScreen> {
     // previous account the token is reassigned here, which is what stops the
     // old owner's notifications.
     unawaited(PushService.refreshToken());
+    // The native socket gets the new session right away — a service that
+    // stopped itself on sign-out starts again here.
+    unawaited(ExpertsOnlineService.syncSession());
     Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const HomeShell()));
   }
 

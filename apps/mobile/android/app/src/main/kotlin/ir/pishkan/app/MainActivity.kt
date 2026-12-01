@@ -6,6 +6,7 @@ import android.media.SoundPool
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import ir.pishkan.app.push.ExpertsOnline
 import ir.pishkan.app.push.FirebaseBootstrap
 import ir.pishkan.app.push.MainActivityClass
 import ir.pishkan.app.push.PushBridge
@@ -23,6 +24,10 @@ class MainActivity : FlutterFragmentActivity() {
         // config simply leaves push disabled and polling takes over.
         FirebaseBootstrap.ensure(this)
         PushRenderer.ensureChannels(this)
+        // The «کارشناسان آنلاین» notice. onCreate is the one moment we know
+        // the customer is in the app, which is what Android 12+ asks of a
+        // foreground-service start; if they swiped it away, nothing starts.
+        ExpertsOnline.startIfAllowed(this)
         // A notification tap that cold-started the app arrives as an Intent.
         handlePushIntent(intent)
     }
@@ -52,6 +57,34 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         PushBridge.attach(flutterEngine, this)
+        // «کارشناسان آنلاین»: the one switch the customer sees for the
+        // persistent notice — enable clears the swiped-away flag and starts
+        // the service; disable stops it and remembers the choice forever.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ir.pishkan.app/experts")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "status" -> result.success(ExpertsOnline.status(this))
+                    "setEnabled" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: true
+                        result.success(ExpertsOnline.setEnabled(this, enabled))
+                    }
+                    // The session hand-off for the native socket. Called on
+                    // every app start and after sign-in; sign-out clears it.
+                    "setSession" -> {
+                        val serverUrl = call.argument<String>("serverUrl").orEmpty()
+                        val token = call.argument<String>("token").orEmpty()
+                        if (serverUrl.isNotEmpty() && token.isNotEmpty()) {
+                            ExpertsOnline.setSession(this, serverUrl, token)
+                        }
+                        result.success(null)
+                    }
+                    "clearSession" -> {
+                        ExpertsOnline.clearSession(this)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         sounds = SoundPool.Builder().setMaxStreams(3).setAudioAttributes(
             AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()

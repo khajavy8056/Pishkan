@@ -39,6 +39,7 @@ class PushService {
   static const _channel = MethodChannel('ir.pishkan.app/push');
   static const _tokenPref = 'pishkan.push.token';
   static const _registeredFor = 'pishkan.push.registeredFor';
+  static const _lastErrorPref = 'pishkan.push.lastError';
 
   static bool _available = false;
   static String? _token;
@@ -132,6 +133,37 @@ class PushService {
     return prefs.getString(_tokenPref);
   }
 
+  /// The reason the last registration attempt failed, in Persian and fit for
+  /// showing to the customer, or null when the last attempt worked (or none
+  /// has run). Kept across app restarts so the «اعلان‌ها» screen can show it:
+  /// «هیچ گوشی ثبت‌شده‌ای ندارد» was unexplainable when the reason stayed in
+  /// a swallowed exception.
+  static Future<String?> lastError() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_lastErrorPref);
+      return (raw == null || raw.isEmpty) ? null : raw;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> _rememberError(Object error) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      var message = error.toString().trim().replaceAll('\n', ' ');
+      if (message.length > 180) message = '${message.substring(0, 179)}…';
+      await prefs.setString(_lastErrorPref, message);
+    } catch (_) {}
+  }
+
+  static Future<void> _clearError() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_lastErrorPref);
+    } catch (_) {}
+  }
+
   /// Upload the token for the signed-in account.
   ///
   /// Idempotent and safe to call repeatedly: the server keys the row by token
@@ -146,7 +178,10 @@ class PushService {
     // always retry when the server rejected it or the account changed.
     final prefs = await SharedPreferences.getInstance();
     final marker = '${session.serverUrl}|${session.userId}|$token';
-    if (!force && prefs.getString(_registeredFor) == marker) return true;
+    if (!force && prefs.getString(_registeredFor) == marker) {
+      await _clearError();
+      return true;
+    }
 
     String appVersion = '';
     String deviceName = '';
@@ -169,10 +204,14 @@ class PushService {
         deviceMaker: maker,
       );
       await prefs.setString(_registeredFor, marker);
+      await _clearError();
       return true;
-    } catch (_) {
-      // Offline or the token is not yet valid server-side; the next app start
-      // retries. Deliberately not surfaced: the customer cannot act on it.
+    } catch (error) {
+      // Kept, not swallowed: the «اعلان‌ها» screen shows this line, which is
+      // the difference between «no device registered» being a mystery and
+      // being a fixable sentence. The marker is NOT written, so nothing here
+      // can mask a failed attempt as a registered device.
+      await _rememberError(error);
       return false;
     }
   }
@@ -184,14 +223,30 @@ class PushService {
   /// wait for the next restart.
   static Future<void> refreshToken() async {
     if (!Platform.isAndroid) return;
+    String? fetched;
+    var fetchFailed = false;
     try {
-      final token = await _channel.invokeMethod<String>('getToken');
-      if (token != null && token.isNotEmpty) {
-        _token = token;
-        await _remember(token);
-        await registerWithServer(force: true);
+      fetched = await _channel.invokeMethod<String>('getToken');
+    } catch (error) {
+      // A broken platform channel is itself a finding; keep going with the
+      // remembered token, but remember why the fresh fetch failed.
+      fetchFailed = true;
+      await _rememberError(error);
+    }
+    if (fetched != null && fetched.isNotEmpty) {
+      _token = fetched;
+      await _remember(fetched);
+    }
+    final ok = await registerWithServer(force: true);
+    if (!ok && !fetchFailed && session.isSignedIn) {
+      final tokenNow = _token ?? await _rememberedToken();
+      if (tokenNow == null) {
+        // The honest head of the «no registered device» trail: Firebase has
+        // not given this phone a token at all. Say so, where the customer can
+        // see it — not in a log only the developer reads.
+        await _rememberError('این گوشی هنوز توکن فایربیس را از گوگل نگرفته است؛ Google Play services به‌روز باشد و شبکه به گوگل برسد.');
       }
-    } catch (_) {}
+    }
   }
 
   /// Retire this device before signing out, so a shared phone does not keep
