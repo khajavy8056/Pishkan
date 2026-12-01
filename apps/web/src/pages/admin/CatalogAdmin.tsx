@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Plus, Search, Trash2, ArrowUp, ArrowDown, Eye, EyeOff, AlertTriangle, Save, FolderPlus,
   ListChecks, FileText, ListOrdered, CircleDollarSign, Settings2, GripVertical, Copy, FileDown, FileUp,
+  FileSpreadsheet, HelpCircle, Lock,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { AppShell, PageHeader } from '../../components/shell';
@@ -46,6 +47,7 @@ export function AdminServices() {
   const [excelBusy, setExcelBusy] = useState<'export' | 'dry-run' | 'apply' | null>(null);
   const [importPreview, setImportPreview] = useState<null | { file: File; data: any }>(null);
   const excelInputRef = useRef<HTMLInputElement>(null);
+  const [excelGuideOpen, setExcelGuideOpen] = useState(false);
 
   const downloadExcel = async () => {
     setExcelBusy('export');
@@ -162,16 +164,6 @@ export function AdminServices() {
         description="مدیریت کاتالوگ خدمات، فرم‌های پویا، مدارک، گردش کار و وضعیت پذیرش."
         actions={(
           <div className="flex flex-wrap items-center gap-2">
-            {can('services.edit') && (<>
-              <Button size="sm" variant="ghost" onClick={downloadExcel} loading={excelBusy === 'export'} title="دانلود اکسل همه خدمات (فقط قیمت، مدت و فوری)">
-                <FileDown className="size-4" /> خروجی اکسل
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => excelInputRef.current?.click()} loading={excelBusy === 'dry-run'} title="بارگذاری اکسل ویرایش‌شده و اعمال فقط همان پارامترها">
-                <FileUp className="size-4" /> ورودی اکسل
-              </Button>
-              <input ref={excelInputRef} type="file" accept=".xlsx" className="hidden" aria-hidden="true" tabIndex={-1}
-                onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pickExcel(f); }} />
-            </>)}
             {can('services.create') && <Link to="/admin/services/new" className="btn-primary btn-sm"><Plus className="size-4" /> خدمت جدید</Link>}
           </div>
         )}
@@ -188,6 +180,41 @@ export function AdminServices() {
 
       {tab === 'services' && (
         <>
+          <section aria-label="ورود و خروج اکسل" className="card mb-4 flex flex-col gap-3 border-brand-200 bg-brand-50/40 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:p-4">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <FileSpreadsheet className="size-5 shrink-0 text-brand-700" />
+                <h2 className="text-sm font-semibold text-navy-900">ورود و خروج اکسل قیمت و زمان خدمات</h2>
+              </div>
+              <p className="mt-1 text-xs leading-6 text-navy-700">
+                همهٔ خدمت‌ها را با قیمت پایه، تخفیف، مدت انجام و تنظیمات فوری در یک فایل دریافت کنید؛ فقط ستون‌های
+                <span className="font-semibold"> زرد </span>را ویرایش کنید، بعد فایل را بارگذاری کنید — تغییرها اول «پیش‌نمایش» می‌شود و با تأیید شما، همه‌ویک‌جا اعمال می‌شود.
+              </p>
+              <p className="mt-1 text-[11px] text-navy-500">
+                سلول خالی یعنی «بدون تغییر» • اگر حتی یک ردیف خطا داشته باشد هیچ چیزی تغییر نمی‌کند • پیش از اعمال، یک نسخه پشتیبان خودکار ساخته می‌شود.
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {can('services.edit') ? (<>
+                <Button size="sm" onClick={downloadExcel} loading={excelBusy === 'export'} title="دانلود اکسل همه خدمات (فقط قیمت، مدت و فوری)">
+                  <FileDown className="size-4" /> خروجی اکسل
+                </Button>
+                <Button size="sm" variant="soft" onClick={() => excelInputRef.current?.click()} loading={excelBusy === 'dry-run'} title="بارگذاری اکسل ویرایش‌شده و پیش‌نمایش تغییرات">
+                  <FileUp className="size-4" /> ورودی اکسل
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setExcelGuideOpen(true)} title="راهنمای گام‌به‌گام">
+                  <HelpCircle className="size-4" /> راهنما
+                </Button>
+                <input ref={excelInputRef} type="file" accept=".xlsx" className="hidden" aria-hidden="true" tabIndex={-1}
+                  onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pickExcel(f); }} />
+              </>) : (
+                <span className="flex max-w-56 items-start gap-2 text-[11px] leading-5 text-navy-500">
+                  <Lock className="mt-0.5 size-4 shrink-0" /> برای ورود و خروج اکسل به مجوز «خدمات — ویرایش» نیاز دارید؛ مدیر کل یا مدیر داخلی آن را دارد.
+                </span>
+              )}
+            </div>
+          </section>
+
           <div className="card mb-4 flex flex-col gap-2 p-3 sm:flex-row">
             <div className="flex flex-1 items-center gap-2 rounded-xl bg-surface-3 px-3">
               <Search className="size-4 text-navy-400" />
@@ -274,6 +301,25 @@ export function AdminServices() {
           )}
         </>) : undefined}>
         {importPreview && <ImportExcelPreview preview={importPreview.data} />}
+      </Modal>
+
+      <Modal open={excelGuideOpen} onClose={() => setExcelGuideOpen(false)} size="lg" title="راهنمای گام‌به‌گام اکسل خدمات"
+        footer={<Button onClick={() => setExcelGuideOpen(false)}>متوجه شدم</Button>}>
+        <ol className="list-decimal space-y-2 pe-5 text-sm leading-7 text-navy-800">
+          <li>با دکمهٔ <span className="font-semibold">«خروجی اکسل»</span> فایل را دریافت کنید. فایل دو ورق دارد: «خدمات» و «راهنما» که ستون‌هایش با رنگ مشخص است.</li>
+          <li>فقط ستون‌های <span className="font-semibold">زرد</span> قابل ویرایش‌اند: قیمت پایه، تخفیف، مدت انجام و تنظیمات فوری (فعال‌سازی، درصد، مدت، ظرفیت).</li>
+          <li>ستون «اسلاگ» کلید شناسایی هر خدمت است؛ آن را تغییر ندهید. اگر اسلاگی در فایل باشد که در کاتالوگ نیست، آن ردیف خطا می‌گیرد و کل ورود لغو می‌شود.</li>
+          <li>سلول خالی یعنی «بدون تغییر» همان مقدار. برای صفر کردن یک عدد، خودِ ۰ را بنویسید.</li>
+          <li>قیمت پایه به ریال است. تخفیف و افزایش فوری درصد (۰ تا ۱۰۰) هستند. مدت انجام و مدت فوری به دقیقه (۱۴۴۰ دقیقه = یک روز).</li>
+          <li>حالت فوری را با «بله» یا «خیر» بنویسید؛ می‌توانید ۱ و ۰ هم بنویسید. عددها با ارقام فارسی هم پذیرفته می‌شوند.</li>
+          <li>ستون «مبلغ نهایی» فرمولی است؛ خوانده نمی‌شود و فقط برای نمایش شماست.</li>
+          <li>فایل را ذخیره و با دکمهٔ <span className="font-semibold">«ورودی اکسل»</span> بارگذاری کنید؛ ابتدا گزارش «پیش‌نمایش» را می‌بینید.</li>
+          <li>اگر حتی یک ردیف خطا داشته باشد، دکمهٔ «اعمال» فعال نمی‌شود و هیچ چیزی تغییر نمی‌کند.</li>
+          <li>با تأیید، همهٔ تغییرها همه‌ویک‌جا اعمال می‌شود و یک نسخه پشتیبان خودکار پیش از اعمال ساخته می‌شود. فرم‌ها، مدارک، گردش کار، دسته‌بندی و انتشار خدمت‌ها از این فایل تغییر نمی‌کنند.</li>
+        </ol>
+        <p className="mt-3 rounded-xl bg-surface-3 px-3 py-2 text-xs leading-6 text-navy-600">
+          اگر دکمه‌های اکسل را در این صفحه نمی‌بینید، حسابتان مجوز «خدمات — ویرایش» ندارد. مدیر کل یا مدیر داخلی این مجوز را دارند و می‌توانند از منوی «نقش‌ها و مجوزها» آن را بدهند.
+        </p>
       </Modal>
 
       <Modal open={Boolean(catModal)} onClose={() => setCatModal(null)} title={catModal?.id ? 'ویرایش دسته' : 'دسته جدید'}
