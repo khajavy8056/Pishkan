@@ -41,8 +41,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  *     آنلاین پاسخگوی سوالات شما هستند», tap opens the support tab.
  *  3. **Swiping it away is forever.** LOW importance, non-ongoing, delete
  *     intent: one swipe and the service stops, the flag is remembered, and it
- *     never comes back on its own. Only the «اعلان همیشگیِ کارشناسان» switch in
- *     the app's notifications screen brings it back.
+ *     never comes back on its own. There is deliberately no switch in the
+ *     app to bring it back (the in-app card was removed on 2026-12-01 by
+ *     office order); only a fresh install resets the flag.
  *
  * The service intentionally holds the token it needs in the app's private
  * preferences (MODE_PRIVATE, same file family every Flutter pref uses, but
