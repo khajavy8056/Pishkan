@@ -20,6 +20,8 @@ import { param } from '../http/params.js';
 import type { Request, Response } from 'express';
 import { renderArtworkPng } from '../modules/catalog/artwork-render.js';
 import { deletePreset, formFieldSchema, listPresets, savePreset } from '../modules/catalog/presets.js';
+import { buildServicesWorkbook, applyServicesImport, previewServicesImport } from '../modules/catalog/pricing-excel.js';
+import multer from 'multer';
 
 export const catalogRouter = Router();
 
@@ -101,6 +103,51 @@ catalogRouter.get('/admin/services', requirePermission('services.view'), asyncRo
   });
   ok(res, result.items, { total: result.total, page, pageSize });
 }));
+
+/* --------------------- admin: اکسل قیمت و زمان خدمات --------------------- */
+// «اسلاگ» ستون ثابت است؛ فقط قیمت و مدت و تنظیمات فوری از فایل خوانده می‌شود.
+const pricingImportUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 2 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    if (!/\.xlsx$/i.test(file.originalname)) {
+      return cb(badRequest('فقط فایل .xlsx ساخته‌شده توسط خروجی «پیکان» پذیرفته می‌شود.'));
+    }
+    cb(null, true);
+  },
+}).single('file');
+
+/** `GET /api/catalog/admin/services/export` — خروجی اکسل قیمت/زمان/فوری همه خدمات */
+catalogRouter.get('/admin/services/export', requirePermission('services.edit'), asyncRoute(async (_req, res) => {
+  const file = await buildServicesWorkbook();
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="pishkan-services-${new Date().toISOString().slice(0, 10)}.xlsx"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(file);
+}));
+
+/**
+ * `POST /api/catalog/admin/services/import?mode=dry-run|apply`
+ * پیش‌فرض dry-run است: فقط گزارش تغییرات. با mode=apply اگر حتی یک ردیف خطا
+ * داشته باشد کل عملیات لغو می‌شود و هیچ چیزی تغییر نمی‌کند (و پیش از اعمال،
+ * یک نسخه پشتیبان فقط‌دیتابیس ساخته می‌شود).
+ */
+catalogRouter.post('/admin/services/import', requirePermission('services.edit'), (req, res, next) => {
+  pricingImportUpload(req, res, (err: any) => {
+    if (err) return next(err);
+    (async () => {
+      const file = (req as any).file as Express.Multer.File | undefined;
+      if (!file) throw badRequest('فایلی انتخاب نشده است.');
+      const apply = String(req.query.mode ?? 'dry-run') === 'apply';
+      if (apply) {
+        const result = await applyServicesImport(file.buffer, { id: req.auth!.user.id, name: req.auth!.user.fullName, ip: req.ip });
+        ok(res, result);
+      } else {
+        ok(res, await previewServicesImport(file.buffer));
+      }
+    })().catch(next);
+  });
+});
 
 catalogRouter.get('/admin/services/:id', requirePermission('services.view'), asyncRoute(async (req, res) => {
   const service = await getServiceById(param(req, 'id'));

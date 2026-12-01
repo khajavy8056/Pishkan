@@ -133,7 +133,11 @@ export async function createBackup(
   }
 
   if (await getBool('backup.verify_after_backup')) {
-    const verified = await verifyBackup(backupId);
+    // A deliberately database-only backup (the scheduled «پشتیبان سریع دیتابیس»
+    // and the pre-import safety snapshot) has no uploads archive by design, so
+    // the full verification — which demands one on 'ok' rows — can never pass
+    // for it. Verify exactly what the backup claims to contain instead.
+    const verified = dbOnly ? await verifyDatabaseOnly(backupId) : await verifyBackup(backupId);
     if (!verified.ok) {
       await run('UPDATE backups SET status = ? WHERE id = ?', ['invalid', backupId]);
       throw badRequest(`نسخه پشتیبان ساخته شد اما بررسی صحت شکست خورد: ${verified.message}`);
@@ -142,6 +146,21 @@ export async function createBackup(
 
   await pruneOldBackups();
   return (await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]))!;
+}
+
+async function verifyDatabaseOnly(backupId: string): Promise<{ ok: boolean; message: string; checksum?: string }> {
+  const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
+  if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
+  const file = backupPath(backup.filename, backup.location ?? backupDir());
+  if (!fs.existsSync(file)) return { ok: false, message: 'فایل پایگاه داده پشتیبان روی سرور موجود نیست.' };
+
+  const checksum = await hashFile(file);
+  if (backup.checksum && checksum !== backup.checksum) {
+    return { ok: false, message: 'مجموع کنترلی پایگاه داده با مقدار ثبت‌شده مطابقت ندارد.', checksum };
+  }
+  const database = await verifyDatabaseDump(backup.filename, file);
+  if (!database.ok) return { ok: false, message: database.message, checksum };
+  return { ok: true, message: 'پایگاه داده پشتیبان سالم است (این نسخه فقط پایگاه داده را شامل می‌شود).', checksum };
 }
 
 async function hashFile(file: string): Promise<string> {
