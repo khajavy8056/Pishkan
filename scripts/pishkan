@@ -510,6 +510,30 @@ cmd_update() {
     exit 1
   fi
 
+  # --- nginx pre-flight -----------------------------------------------------
+  # The cheapest failure to fix is the one that never happens. The release is
+  # built; before the switch we must know nginx takes the configuration it
+  # ships. This runs the same render and the same `nginx -t` that provision
+  # uses, against THIS release's templates, in validate-only mode: the previous
+  # files are put back afterwards, so the on-disk configuration never runs
+  # ahead of the release that is actually serving. A rejection stops the
+  # update here, before anything about the running system is changed.
+  if [ -f "${CONFIG_DIR}/deploy.conf" ]; then
+    log "Checking nginx against this release's configuration…"
+    preflight_log="$(mktemp /tmp/pishkan-nginx-preflight.XXXXXX.log)"
+    if bash "${new_dir}/scripts/pishkan" nginx-preflight --from "$new_dir" >"$preflight_log" 2>&1; then
+      rm -f "$preflight_log"
+      ok "nginx accepts this release's configuration."
+    else
+      [ "$json_out" = "1" ] && printf '{"ok":false,"updated":false,"error":"nginx_preflight_failed","commit":"%s"}\n' "$commit"
+      err "nginx does not accept the configuration this release ships; the update was stopped before switching."
+      err "  The current version keeps running, unchanged."
+      tail -n 30 "$preflight_log" | sed 's/^/    /'
+      err "  Full log kept at: ${preflight_log}"
+      exit 1
+    fi
+  fi
+
   log "Activating the new version…"
   ln -sfn "$old_release" "${APP_ROOT}/previous"
   ln -sfn "$new_dir" "$CURRENT_LINK"
@@ -566,11 +590,13 @@ cmd_update() {
         rm -f "$provision_log"
       else
         provision_rc=$?
-        warn "Re-applying deployment configuration failed (exit ${provision_rc}); the site keeps working with the previous settings."
-        warn "  Last lines of the log:"
+        [ "$json_out" = "1" ] && printf '{"ok":false,"updated":true,"error":"nginx_reapply_failed","commit":"%s"}\n' "$commit"
+        err "Re-applying deployment configuration failed (exit ${provision_rc}); the site keeps working with the previous settings, but this update did NOT align nginx."
+        err "  Last lines of the log:"
         tail -n 40 "$provision_log" | sed 's/^/    /'
-        warn "  Full log kept at: ${provision_log}"
-        warn "  To diagnose and re-apply: sudo pishkan provision"
+        err "  Full log kept at: ${provision_log}"
+        err "  To diagnose and re-apply: sudo pishkan provision"
+        exit 1
       fi
     fi
 
@@ -934,7 +960,14 @@ cmd_doctor() {
     fi
   fi
 
-  if nginx -t >/dev/null 2>&1; then ok "Nginx configuration is valid."; else warn "Nginx configuration has a problem."; fi
+  local nginx_t_out
+  if nginx_t_out="$(nginx -t 2>&1)"; then
+    ok "Nginx configuration is valid."
+  else
+    err "Nginx configuration is invalid:"
+    printf '%s\n' "$nginx_t_out" | tail -n 5 | sed 's/^/    /'
+    problems=$((problems + 1))
+  fi
   if systemctl is-active --quiet pishkan-backup.timer; then ok "Automatic backups are enabled."; else warn "Automatic backups are disabled."; fi
 
   # The panel's update button is a convenience, so a missing grant is a warning,
@@ -1028,6 +1061,217 @@ cmd_doctor() {
 # API so CORS and cookie settings follow. No reinstall, no data touched.
 # ---------------------------------------------------------------------------
 
+# Put back the sites-available/sites-enabled copies stored in a backup dir, leaving
+# nginx exactly as it was found before a render. The rejected render is moved
+# aside, never deleted.
+nginx_restore_backup() {
+  local backup="$1"
+  mv /etc/nginx/sites-available "$backup/rejected-available" 2>/dev/null || true
+  mv /etc/nginx/sites-enabled "$backup/rejected-enabled" 2>/dev/null || true
+  mkdir -p /etc/nginx/sites-available /etc/nginx/sites-enabled
+  cp -a "$backup/available/." /etc/nginx/sites-available/ \
+    && cp -a "$backup/enabled/." /etc/nginx/sites-enabled/ || return 1
+  # The proxy snippet is refreshed from the release too, so it has to be part
+  # of the round trip — a gate that leaves the NEW snippet behind while the
+  # OLD release keeps serving would let a random later reload apply a new
+  # include to an old app.
+  if [ -f "$backup/.snippets-existed" ]; then
+    mv /etc/nginx/snippets "$backup/rejected-snippets" 2>/dev/null || true
+    mkdir -p /etc/nginx/snippets
+    cp -a "$backup/snippets/." /etc/nginx/snippets/ || return 1
+  elif [ -d /etc/nginx/snippets ]; then
+    # The install created the directory; the box never had one. Take it back out.
+    rm -rf /etc/nginx/snippets
+  fi
+  return 0
+}
+
+# One nginx gate, two call sites.
+#
+#   provision — mode "apply": render the live configuration, validate it with
+#               `nginx -t`, and reload. If nginx refuses the result, the
+#               previous files are put back and nginx keeps running what it had.
+#   update    — mode "gate": the same render and the same `nginx -t`, run
+#               BEFORE a release switch. The previous files are put back
+#               either way, so the on-disk configuration never runs ahead of
+#               the release that is actually serving; the provision at the end
+#               of a successful update applies the new files for real.
+#
+# Templates are read from the release passed as $1 (apply: CURRENT_LINK, gate:
+# the new release under test); $2 is the mode. Every rendered path goes through CURRENT_LINK,
+# a stable symlink, so a render produced on either side of the release switch
+# serves the same files after the flip.
+apply_nginx_config() {
+  local source_dir="${1:-$CURRENT_LINK}" mode="${2:-apply}"
+  case "$mode" in apply|gate) ;; *) die "Unknown apply_nginx_config mode: ${mode}" ;; esac
+
+  local deploy_file
+  deploy_file="$(config_resolve_file || true)"
+  [ -n "$deploy_file" ] || die "deploy.conf not found; nginx configuration is not managed on this box."
+  config_load "$deploy_file" || die "Reading ${deploy_file} failed."
+  if ! config_validate; then
+    config_report
+    die "Configuration is invalid; nothing was changed."
+  fi
+
+  local domain tls_mode blog_sub
+  domain="$(config_get DOMAIN)"
+  tls_mode="$(config_get TLS_MODE auto)"
+  blog_sub="$(config_blog_subdomain || true)"
+
+  # The certificate is whatever is on disk at the moment of the render.
+  # certbot lives in provision, never here, so the update pre-flight can
+  # validate the configuration without touching ACME.
+  local ssl_fragment="" redirect_fragment=""
+  if [ "$tls_mode" != "off" ] && [ -n "$domain" ] \
+     && [ -f "/etc/letsencrypt/live/${domain}/fullchain.pem" ]; then
+    ssl_fragment="$(nginx_fragment_ssl "$domain")"
+    redirect_fragment="$(nginx_fragment_http_redirect)"
+  fi
+
+  log "Rewriting Nginx configuration…"
+  # Back up EVERYTHING we are about to touch, before touching any of it, so a
+  # render that nginx refuses leaves no trace behind.
+  local nginx_backup template shared_template
+  template="${source_dir}/deploy/nginx/pishkan.conf"
+  shared_template="${source_dir}/deploy/nginx/pishkan-shared.conf"
+  nginx_backup="$(mktemp -d)"
+  mkdir -p "$nginx_backup/available" "$nginx_backup/enabled"
+  cp -a /etc/nginx/sites-available/. "$nginx_backup/available/" 2>/dev/null || true
+  cp -a /etc/nginx/sites-enabled/. "$nginx_backup/enabled/" 2>/dev/null || true
+  if [ -d /etc/nginx/snippets ]; then
+    touch "$nginx_backup/.snippets-existed"
+    mkdir -p "$nginx_backup/snippets"
+    cp -a /etc/nginx/snippets/. "$nginx_backup/snippets/" 2>/dev/null || true
+  fi
+  # --- render --------------------------------------------------------------
+  local acme_root="/var/www/letsencrypt"
+  install -d -m 0755 "${acme_root}/.well-known/acme-challenge"
+  install -d -m 0755 /etc/nginx/snippets
+  install -m 0644 "${source_dir}/deploy/nginx/snippets/pishkan-proxy.conf" \
+    /etc/nginx/snippets/pishkan-proxy.conf
+  # Seed the maintenance gate once (inert by default) and never overwrite it:
+  # when the owner armed it, an update or re-provision must not silently disarm it.
+  if [ ! -f /etc/nginx/snippets/pishkan-maintenance.conf ]; then
+    install -m 0640 "${source_dir}/deploy/nginx/snippets/pishkan-maintenance.conf" \
+      /etc/nginx/snippets/pishkan-maintenance.conf
+  fi
+
+  local main_hosts server_name blog_block
+  main_hosts="$(config_main_hosts)"
+  blog_block="$(nginx_fragment_blog_redirect "$blog_sub")"
+  server_name="${main_hosts:-_}"
+  [ -n "$blog_sub" ] && server_name="${main_hosts} ${blog_sub}"
+
+  local web_root="${CURRENT_LINK}/apps/web/dist"
+
+  # The upstream, the rate-limit zones and the Cloudflare real-ip ranges exist
+  # exactly once per http context — they live in their own always-enabled file,
+  # rendered here before either vhost needs them.
+  log "Rendering the shared nginx configuration…"
+  if ! render_nginx_template "$shared_template" \
+       "/etc/nginx/sites-available/${APP_NAME}-shared.conf" \
+       "" "" "" "" "shared" "$(api_port)" "$web_root" "/acme"; then
+    if ! nginx_restore_backup "$nginx_backup"; then
+      die "The shared nginx template is missing AND the previous files could not be put back (looking for ${shared_template}). The backups are kept at $nginx_backup — copy them back to /etc/nginx/ manually."
+    fi
+    rm -rf "$nginx_backup"
+    err "The shared nginx template is missing; nothing was changed (looking for ${shared_template})."
+    exit 1
+  fi
+  ln -sfn "/etc/nginx/sites-available/${APP_NAME}-shared.conf" \
+          "/etc/nginx/sites-enabled/${APP_NAME}-shared.conf"
+
+  if [ -n "$ssl_fragment" ]; then
+    render_nginx_template "$template" \
+      "/etc/nginx/sites-available/${APP_NAME}-tls.conf" \
+      "$(nginx_fragment_listen_tls)" "$ssl_fragment" "" \
+      "$blog_block" "$server_name" "$(api_port)" "$web_root" "$acme_root"
+    ln -sfn "/etc/nginx/sites-available/${APP_NAME}-tls.conf" \
+            "/etc/nginx/sites-enabled/${APP_NAME}-tls.conf"
+  else
+    rm -f "/etc/nginx/sites-enabled/${APP_NAME}-tls.conf"
+  fi
+
+  # The :80 vhost is a small redirect-only vhost when TLS is served. Rendering
+  # the full application template with the redirect fragment produced TWO
+  # `location /` blocks (redirect + SPA fallback) — a hard `nginx -t` failure
+  # that made every TLS provision restore its own backup and never apply.
+  if [ -n "$redirect_fragment" ]; then
+    render_nginx_template "${source_dir}/deploy/nginx/pishkan-http-redirect.conf" \
+      "/etc/nginx/sites-available/${APP_NAME}.conf" \
+      "$(nginx_fragment_listen_http)" "" "" \
+      "$blog_block" "$server_name" "$(api_port)" "$web_root" "$acme_root"
+  else
+    render_nginx_template "$template" \
+      "/etc/nginx/sites-available/${APP_NAME}.conf" \
+      "$(nginx_fragment_listen_http)" "" "" \
+      "$blog_block" "$server_name" "$(api_port)" "$web_root" "$acme_root"
+  fi
+  ln -sfn "/etc/nginx/sites-available/${APP_NAME}.conf" \
+          "/etc/nginx/sites-enabled/${APP_NAME}.conf"
+  if [ "$mode" != "gate" ]; then
+    rm -f /etc/nginx/sites-enabled/default
+  fi
+
+  # --- validate, then reload (apply) or hand back untouched (gate) ---------
+  # This gate is not optional: no reload, no silence, no half state.
+  log "Validating the nginx configuration…"
+  if nginx -t >/tmp/pishkan-nginx-t.log 2>&1; then
+    if [ "$mode" = "gate" ]; then
+      if ! nginx_restore_backup "$nginx_backup"; then
+        die "nginx accepted the configuration, but the previous files could not be put back. The rendered files are kept at $nginx_backup."
+      fi
+      ok "nginx accepts the configuration this release ships."
+      rm -rf "$nginx_backup"
+      return 0
+    fi
+    if systemctl reload nginx; then
+      ok "Nginx reloaded with the new configuration."
+    else
+      warn "The nginx reload failed; the configuration on disk is valid — retrying once."
+      if systemctl reload nginx; then
+        ok "Nginx reloaded with the new configuration."
+      else
+        err "Nginx would not reload; see: systemctl status nginx"
+        exit 1
+      fi
+    fi
+  else
+    err "nginx rejected the generated configuration; restoring the previous one."
+    tail -n 10 /tmp/pishkan-nginx-t.log | sed 's/^/    /'
+    # Move the rejected render aside — never delete outright — then restore.
+    # If the restore itself cannot complete, the untouched predecessors are
+    # still on disk under $nginx_backup and nginx is still running what it had.
+    if ! nginx_restore_backup "$nginx_backup"; then
+      die "Could not restore the previous nginx configuration automatically. The backups are kept at $nginx_backup — copy them back to /etc/nginx/ manually. nginx was NOT reloaded and keeps running with what it had."
+    fi
+    kept_log="${APP_ROOT}/logs/nginx-t-$(date +%Y%m%d%H%M%S).log"
+    mkdir -p "${APP_ROOT}/logs" 2>/dev/null || kept_log="/tmp/pishkan-nginx-t-failed.log"
+    cp -f /tmp/pishkan-nginx-t.log "$kept_log" 2>/dev/null || true
+    die "The previous nginx configuration was restored; nginx keeps running with what it had. Nothing else was applied. (The rejected render was kept aside in $nginx_backup; nginx -t output saved at ${kept_log}.)"
+  fi
+  rm -rf "$nginx_backup"
+}
+
+# Internal subcommand used by `update` as a release pre-flight: build and
+# validate this release's nginx configuration without changing what nginx is
+# serving. Not part of the public CLI surface.
+cmd_nginx_preflight() {
+  require_root
+  local from=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --from) shift; from="${1:-}" ;;
+      *) die "Unknown argument for nginx-preflight: $1" ;;
+    esac
+    shift
+  done
+  [ -n "$from" ] || die "nginx-preflight requires --from <release-dir>"
+  [ -d "$from/deploy/nginx" ] || die "No deploy/nginx directory in ${from}"
+  apply_nginx_config "$from" gate
+}
+
 cmd_provision() {
   require_root
   # Say WHICH command died and WHERE — the failure would otherwise surface only
@@ -1098,27 +1342,11 @@ cmd_provision() {
   fi
   [ "$changed" = "1" ] && ok "API settings updated." || ok "API settings were already aligned."
 
-  # --- 2. nginx -------------------------------------------------------------
-  log "Rewriting Nginx configuration…"
-  local acme_root="/var/www/letsencrypt"
-  install -d -m 0755 "${acme_root}/.well-known/acme-challenge"
-  install -d -m 0755 /etc/nginx/snippets
-  install -m 0644 "${CURRENT_LINK}/deploy/nginx/snippets/pishkan-proxy.conf" \
-    /etc/nginx/snippets/pishkan-proxy.conf
-  # Seed the maintenance gate once (inert by default) and never overwrite it:
-  # when the owner armed it, an update or re-provision must not silently disarm it.
-  if [ ! -f /etc/nginx/snippets/pishkan-maintenance.conf ]; then
-    install -m 0640 "${CURRENT_LINK}/deploy/nginx/snippets/pishkan-maintenance.conf" \
-      /etc/nginx/snippets/pishkan-maintenance.conf
-  fi
-
-  local main_hosts server_name blog_block
-  main_hosts="$(config_main_hosts)"
-  blog_block="$(nginx_fragment_blog_redirect "$blog_sub")"
-  server_name="${main_hosts:-_}"
-  [ -n "$blog_sub" ] && server_name="${main_hosts} ${blog_sub}"
-
-  local cert_hosts cert_primary ssl_fragment="" redirect_fragment=""
+  # --- 2. certificate --------------------------------------------------------
+  # certbot is part of provision and NOT of apply_nginx_config on purpose: the
+  # update pre-flight must never touch ACME. It renews (or expands) the
+  # certificate here, before the render reads what is on disk.
+  local cert_hosts cert_primary
   cert_hosts="$(config_tls_hosts)"
   cert_primary="$(config_get DOMAIN)"
 
@@ -1132,8 +1360,6 @@ cmd_provision() {
          --non-interactive --agree-tos --email "$(config_get ACME_EMAIL)" \
          --keep-until-expiring --expand >"$certbot_out" 2>&1; then
       ok "Certificate is ready."
-      ssl_fragment="$(nginx_fragment_ssl "$cert_primary")"
-      redirect_fragment="$(nginx_fragment_http_redirect)"
 
       # A hostname that is no longer served should leave the certificate. It is
       # not an emergency — a SAN nobody visits is harmless while it is valid —
@@ -1145,7 +1371,7 @@ cmd_provision() {
         local old_domains h stray=""
         old_domains="$(grep '^domains' "$renewal_conf" | cut -d= -f2- | tr ',' '\n' | tr -d ' ')"
         for h in $old_domains; do
-          case " $(echo $cert_hosts) " in
+          case " $cert_hosts " in
             *" $h "*) ;;
             *) stray="${stray}${stray:+, }${h}" ;;
           esac
@@ -1166,104 +1392,16 @@ cmd_provision() {
       # Only a box with no usable certificate falls back to HTTP-only.
       if [ -f "/etc/letsencrypt/live/${cert_primary}/fullchain.pem" ]; then
         warn "An existing certificate is still on disk; TLS stays enabled with it."
-        ssl_fragment="$(nginx_fragment_ssl "$cert_primary")"
-        redirect_fragment="$(nginx_fragment_http_redirect)"
       else
         warn "No certificate on disk; the site stays on HTTP until this is fixed."
       fi
     fi
   fi
 
-  local nginx_backup template shared_template
-  template="${CURRENT_LINK}/deploy/nginx/pishkan.conf"
-  shared_template="${CURRENT_LINK}/deploy/nginx/pishkan-shared.conf"
-  nginx_backup="$(mktemp -d)"
-  mkdir -p "$nginx_backup/available" "$nginx_backup/enabled"
-  cp -a /etc/nginx/sites-available/. "$nginx_backup/available/" 2>/dev/null || true
-  cp -a /etc/nginx/sites-enabled/. "$nginx_backup/enabled/" 2>/dev/null || true
-
-  local web_root="${CURRENT_LINK}/apps/web/dist"
-
-  # The upstream, the rate-limit zones and the Cloudflare real-ip ranges exist
-  # exactly once per http context — they live in their own always-enabled file,
-  # rendered here before either vhost needs them.
-  log "Rendering the shared nginx configuration…"
-  if ! render_nginx_template "$shared_template" \
-       "/etc/nginx/sites-available/${APP_NAME}-shared.conf" \
-       "" "" "" "" "shared" "$(api_port)" "$web_root" "/acme"; then
-    rm -rf "$nginx_backup"
-    err "The shared nginx template is missing; nothing was changed (looking for ${shared_template})."
-    exit 1
-  fi
-  ln -sfn "/etc/nginx/sites-available/${APP_NAME}-shared.conf" \
-          "/etc/nginx/sites-enabled/${APP_NAME}-shared.conf"
-
-  if [ -n "$ssl_fragment" ]; then
-    render_nginx_template "$template" \
-      "/etc/nginx/sites-available/${APP_NAME}-tls.conf" \
-      "$(nginx_fragment_listen_tls)" "$ssl_fragment" "" \
-      "$blog_block" "$server_name" "$(api_port)" "$web_root" "$acme_root"
-    ln -sfn "/etc/nginx/sites-available/${APP_NAME}-tls.conf" \
-            "/etc/nginx/sites-enabled/${APP_NAME}-tls.conf"
-  else
-    rm -f "/etc/nginx/sites-enabled/${APP_NAME}-tls.conf"
-  fi
-
-  # The :80 vhost is a small redirect-only vhost when TLS is served. Rendering
-  # the full application template with the redirect fragment produced TWO
-  # `location /` blocks (redirect + SPA fallback) — a hard `nginx -t` failure
-  # that made every TLS provision restore its own backup and never apply.
-  if [ -n "$redirect_fragment" ]; then
-    render_nginx_template "${CURRENT_LINK}/deploy/nginx/pishkan-http-redirect.conf" \
-      "/etc/nginx/sites-available/${APP_NAME}.conf" \
-      "$(nginx_fragment_listen_http)" "" "" \
-      "$blog_block" "$server_name" "$(api_port)" "$web_root" "$acme_root"
-  else
-    render_nginx_template "$template" \
-      "/etc/nginx/sites-available/${APP_NAME}.conf" \
-      "$(nginx_fragment_listen_http)" "" "" \
-      "$blog_block" "$server_name" "$(api_port)" "$web_root" "$acme_root"
-  fi
-  ln -sfn "/etc/nginx/sites-available/${APP_NAME}.conf" \
-          "/etc/nginx/sites-enabled/${APP_NAME}.conf"
-  rm -f /etc/nginx/sites-enabled/default
-
-  # --- 3. validate, then reload — and if nginx refuses the result, put the
-  # previous files back. A provision that leaves a config nginx cannot parse
-  # is the failure mode where the site dies while every other box stays green,
-  # so this gate is not optional: no reload, no silence, no half state.
-  log "Validating the nginx configuration…"
-  if nginx -t >/tmp/pishkan-nginx-t.log 2>&1; then
-    if systemctl reload nginx; then
-      ok "Nginx reloaded with the new configuration."
-    else
-      warn "The nginx reload failed; the configuration on disk is valid — retrying once."
-      if systemctl reload nginx; then
-        ok "Nginx reloaded with the new configuration."
-      else
-        err "Nginx would not reload; see: systemctl status nginx"
-        exit 1
-      fi
-    fi
-  else
-    err "nginx rejected the generated configuration; restoring the previous one."
-    tail -n 10 /tmp/pishkan-nginx-t.log | sed 's/^/    /'
-    # Move the rejected render aside — never delete outright — then restore.
-    # If the restore itself cannot complete, the untouched predecessors are
-    # still on disk under $nginx_backup and nginx is still running what it had.
-    mv /etc/nginx/sites-available "$nginx_backup/rejected-available" 2>/dev/null || true
-    mv /etc/nginx/sites-enabled "$nginx_backup/rejected-enabled" 2>/dev/null || true
-    mkdir -p /etc/nginx/sites-available /etc/nginx/sites-enabled
-    if ! cp -a "$nginx_backup/available/." /etc/nginx/sites-available/ \
-      || ! cp -a "$nginx_backup/enabled/." /etc/nginx/sites-enabled/; then
-      die "Could not restore the previous nginx configuration automatically. The backups are kept at $nginx_backup — copy them back to /etc/nginx/ manually. nginx was NOT reloaded and keeps running with what it had."
-    fi
-    kept_log="${APP_ROOT}/logs/nginx-t-$(date +%Y%m%d%H%M%S).log"
-    mkdir -p "${APP_ROOT}/logs" 2>/dev/null || kept_log="/tmp/pishkan-nginx-t-failed.log"
-    cp -f /tmp/pishkan-nginx-t.log "$kept_log" 2>/dev/null || true
-    die "The previous nginx configuration was restored; nginx keeps running with what it had. Nothing else was applied. (The rejected render was kept aside in $nginx_backup; nginx -t output saved at ${kept_log}.)"
-  fi
-  rm -rf "$nginx_backup"
+  # --- 2.–3. render, validate, reload — with the previous files restored
+  # on failure. The whole gate lives in apply_nginx_config so `update` can
+  # run the exact same check as a pre-flight, before the release switch.
+  apply_nginx_config "$CURRENT_LINK" apply
 
   # --- 4. restart only if the environment actually changed ------------------
   if [ "$changed" = "1" ]; then
@@ -1328,6 +1466,7 @@ case "$CMD" in
   logs)     require_root; cmd_logs "$@" ;;
   restart)  cmd_restart ;;
   update)   cmd_update "$@" ;;
+  nginx-preflight) cmd_nginx_preflight "$@" ;;
   check-update) cmd_check_update "$@" ;;
   upgrade)  cmd_update "$@" ;;
   rollback) cmd_rollback "$@" ;;

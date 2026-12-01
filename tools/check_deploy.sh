@@ -432,7 +432,8 @@ check "vhost template defines no upstream (the shared file owns it)" \
 # running process on the previous (or no) configuration, and one that fails to
 # issue a certificate must keep the TLS vhost that already works.
 check "provision validates nginx and reloads it" \
-  bash -c "grep -q '^  # --- 3. validate, then reload' '$REPO_ROOT/scripts/pishkan'"
+  bash -c "grep -q 'systemctl reload nginx' '$REPO_ROOT/scripts/pishkan' \
+    && grep -q 'Nginx reloaded with the new configuration' '$REPO_ROOT/scripts/pishkan'"
 check "provision keeps an on-disk certificate when issuance fails" \
   bash -c "grep -q 'An existing certificate is still on disk' '$REPO_ROOT/scripts/pishkan'"
 # The template's own description lines mention "ssl_certificate" and the
@@ -815,6 +816,72 @@ check "update refreshes APP_VERSION of the live release" update_refreshes_report
 version_scheme_agrees() { python3 "$REPO_ROOT/tools/checks/version_consistency.py" >/dev/null; }
 check "one 1.0.x version across system, app and windows" version_scheme_agrees
 
+# ---------------------------------------------------------------------------
+section "nginx: the update pre-flight — the failure mode from production"
+# `pishkan update` used to discover an nginx config it could not load only
+# AFTER the release switch had already happened; the re-apply step then failed
+# loudly but left the new code running with the previous configuration. The
+# gate below is the same render provision uses, run against the NEW release's
+# templates BEFORE anything changes, in validate-only mode.
+PB="$REPO_ROOT/scripts/pishkan"
+UPDATE_BODY="$(awk '/^cmd_update\(\)/,/^}$/' "$PB")"
+GATE_BODY="$(awk '/^apply_nginx_config\(\)/,/^}$/' "$PB")"
+
+check "update runs the nginx pre-flight at all" \
+  grep -q 'nginx-preflight --from' <<<"$UPDATE_BODY"
+
+preflight_before_activation() {
+  local pf act
+  pf="$(grep -n 'nginx-preflight --from' <<<"$UPDATE_BODY" | head -1 | cut -d: -f1)"
+  act="$(grep -n 'Activating the new version' <<<"$UPDATE_BODY" | head -1 | cut -d: -f1)"
+  [ -n "$pf" ] && [ -n "$act" ] && [ "$pf" -lt "$act" ]
+}
+check "the pre-flight runs BEFORE the release switch" preflight_before_activation
+
+check "the pre-flight is a subprocess of the new release" \
+  grep -q 'bash "${new_dir}/scripts/pishkan" nginx-preflight' <<<"$UPDATE_BODY"
+
+check "a rejected pre-flight stops the update with a distinct error" \
+  grep -q '"nginx_preflight_failed"' <<<"$UPDATE_BODY"
+
+check "the post-activation re-apply failing fails the update" \
+  grep -q '"nginx_reapply_failed"' <<<"$UPDATE_BODY"
+
+check "the pre-flight subcommand is dispatched" \
+  grep -q 'nginx-preflight) cmd_nginx_preflight' "$PB"
+
+check "provision applies through the shared gate" \
+  grep -q 'apply_nginx_config "$CURRENT_LINK" apply' "$PB"
+
+gate_has_no_acme() {
+  ! grep -vE '^[[:space:]]*#' <<<"$GATE_BODY" | grep -q certbot
+}
+check "the pre-flight never touches ACME" gate_has_no_acme
+
+gate_restores_on_success() {
+  local gate_ok_path
+  gate_ok_path="$(sed -n '/if \[ "\$mode" = "gate" \]; then/,/^    fi$/p' <<<"$GATE_BODY")"
+  grep -q 'nginx_restore_backup' <<<"$gate_ok_path" && grep -q 'return 0' <<<"$gate_ok_path"
+}
+check "in gate mode the previous files are put back even on success" gate_restores_on_success
+
+gate_restores_on_failure() {
+  grep -q 'nginx_restore_backup' <<<"$(sed -n '/^  else$/,$p' <<<"$GATE_BODY")"
+}
+check "a rejected render is always restored, never left half-applied" gate_restores_on_failure
+
+gate_backs_up_snippets() {
+  grep -q 'snippets' <<<"$(sed -n '/cp -a \/etc\/nginx\/sites-enabled/,+5p' "$PB")"
+}
+check "the proxy snippet is inside the backup/restore round trip" gate_backs_up_snippets
+
+doctor_shows_nginx_error() {
+  local body; body="$(awk '/^cmd_doctor\(\)/,/^}$/' "$PB")"
+  grep -q 'Nginx configuration is invalid' <<<"$body"
+}
+check "doctor prints the nginx -t error instead of a bare warning" doctor_shows_nginx_error
+
+# ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 printf '\n----------------------------------------------------------------\n'
 printf 'check_deploy: %d passed, %d failed\n' "$PASS" "$FAIL"
