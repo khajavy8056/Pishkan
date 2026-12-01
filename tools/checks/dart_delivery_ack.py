@@ -10,12 +10,27 @@ all. So the app has two ack paths, and both are invisible when they break: no
 error, no crash, just a notice that stays "undelivered" forever and gets pushed
 again and again.
 
-The third path used to exist here: a foreground service (`KeepAliveService.kt`)
-holding a live SSE socket, whose ongoing notification the customer could see and
-could not dismiss. It was removed on 2026-12-01 (the office's own requirement:
-no permanent line in the customer's shade), which is why the checks below now
-assert the absence of that machinery instead of its presence. Closed-app delivery
-goes through FCM (Kotlin renders, Dart acks) and the WorkManager poll.
+Two channels beyond FCM and the poll are gated here, both from explicit office
+decisions on 2026-12-01:
+
+* The undeletable companion notice from earlier the same day was removed, and
+  its machinery stays banned — a permanent line nobody agreed to, with the wrong
+  icon and no way out, is not allowed to sneak back in.
+* Later the same day the office, after the customer app registered no device
+  («هیچ گوشی ثبت‌شده‌ای ندارد») and closed-app notices arrived for nobody,
+  decided the opposite for a *dismissible* companion: «تک پیشخوان — کارشناسان
+  آنلاین پاسخگوی سوالات شما هستند», with the app icon, a LOW-importance silent
+  channel, a tap that opens the support tab, and a swipe-away that dismisses it
+  forever unless the customer re-enables it in the notifications screen. That is
+  `ExpertsOnlineService.kt`. It is allowed exactly as written and gated below —
+  anything beyond that (another permanent notice, a battery-optimization request,
+  a different icon, dev-only controls) is not.
+
+Closed-app delivery goes through FCM (Kotlin renders, Dart acks) and the
+WorkManager poll; the experts-online notice adds the office's live connection:
+an SSE stream to `/api/notifications/stream` held by the foreground service
+itself (no Flutter engine, so a swiped-away app still receives), rendering
+through the same PushRenderer and acking with the `live` channel.
 
 There is no Dart toolchain here, and no Android runtime, so the only way to keep
 this from regressing is to assert the wiring exists in the sources it lives in —
@@ -43,6 +58,8 @@ ROUTES = API / 'src' / 'routes' / 'notifications.ts'
 DELIVERY = API / 'src' / 'modules' / 'notifications' / 'delivery.ts'
 MANIFEST = MOBILE / 'android' / 'app' / 'src' / 'main' / 'AndroidManifest.xml'
 MAIN_ACTIVITY = MOBILE / 'android' / 'app' / 'src' / 'main' / 'kotlin' / 'ir' / 'pishkan' / 'app' / 'MainActivity.kt'
+EXPERTS_KT = MOBILE / 'android' / 'app' / 'src' / 'main' / 'kotlin' / 'ir' / 'pishkan' / 'app' / 'push' / 'ExpertsOnlineService.kt'
+EXPERTS_BRIDGE = MOBILE / 'lib' / 'services' / 'experts.dart'
 
 # (file, required substrings, what the customer loses if any is gone)
 CHAIN: list[tuple[Path, tuple[str, ...], str]] = [
@@ -82,19 +99,36 @@ CHAIN: list[tuple[Path, tuple[str, ...], str]] = [
         ("'poll'", "'fcm'", 'UPDATE notifications SET delivered_at'),
         'the app channels mean nothing in the delivery ledger and `delivered_at` is never filled',
     ),
+    (
+        EXPERTS_BRIDGE,
+        ('ir.pishkan.app/experts', 'setSession', 'clearSession'),
+        'the Dart side has no way to hand the session to the native socket, or to wipe it on sign-out — the notice then either never connects or keeps a dead session forever',
+    ),
+    (
+        EXPERTS_KT,
+        ('pishkan_online_v1',
+         'ic_stat_pishkan',
+         'کارشناسان آنلاین پاسخگوی سوالات شما',
+         'setDeleteIntent',
+         'setOngoing(false)',
+         'ACTION_DISMISS',
+         '/api/notifications/stream',
+         'text/event-stream',
+         '"channel", "live"'),
+        'the one companion notice the office approved lost its contract: app icon, the promised text, a swipe-to-dismiss that sticks, a delivery ack on the live channel (it lives in the foreground service now — the Dart renderer was the path a swiped-away app cannot run), or no dismiss handling at all',
+    ),
+    (
+        MANIFEST,
+        ('.push.ExpertsOnlineService', 'android:foregroundServiceType="specialUse"', 'FOREGROUND_SERVICE_SPECIAL_USE'),
+        'the experts-online notice is not declared as the foreground service it is; Android 14+ refuses to run it and the process dies with the app',
+    ),
 ]
 
 
 # -------------------------------------------------------------------------- */
-#  The live-connection foreground service was removed on 2026-12-01.
-#
-#  It existed because it is the only instant channel that needs neither Google
-#  nor a purchased push provider. The price — one permanent, undeletable line
-#  in every customer's notification shade — became unacceptable, so the whole
-#  chain (manifest declaration, the service, the Dart bridge, the settings
-#  sheet, the sign-out stop) is gone. These checks fail if any piece sneaks
-#  back in, because each one is harmless alone and invisible until combined:
-#  together they are a background service the customer never agreed to.  */
+#  The undeletable companion notice that was removed on 2026-12-01 stays
+#  banned. The experts-online notice above is the one explicitly approved
+#  exception, and it is gated by presence checks, not by these bans.  */
 # --------------------------------------------------------------------------
 MOBILE_TREE = MOBILE
 
@@ -104,7 +138,6 @@ ABSENT_NEEDLES = (
     'KeepAliveLink',
     'ir.pishkan.app/keepalive',
     'pishkan_keepalive_v1',
-    'FOREGROUND_SERVICE',
     'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
     'ic_dialog_info',
     'اتصال زندهٔ بدون فایربیس',

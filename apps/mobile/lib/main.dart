@@ -8,6 +8,7 @@ import 'core/theme_mode.dart';
 import 'services/notifier.dart';
 import 'services/push.dart';
 import 'services/services.dart';
+import 'services/experts.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -61,9 +62,17 @@ Future<void> main() async {
     await ensureBackgroundPolling();
     // Bind this installation to the account if a session already exists; the
     // sign-in path calls this again, which is what handles switching accounts
-    // on a shared phone.
+    // on a shared phone. Every start re-asks the platform for the token: a
+    // build whose token never arrived (no Google reachable on first run) gets
+    // its chance again, and a stale server-side binding heals itself.
     try {
-      await PushService.registerWithServer();
+      await PushService.refreshToken();
+    } catch (_) {}
+    // The experts-online channel: hand the native side this session once per
+    // start. The foreground service (or nothing, if the customer swiped the
+    // notice away) takes it from there; no Google involved on this path.
+    try {
+      await ExpertsOnlineService.syncSession();
     } catch (_) {}
   }());
 }

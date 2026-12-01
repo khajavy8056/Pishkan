@@ -283,42 +283,10 @@ class NotifierService {
       return const [];
     }
 
-    // Attach stage progress to case notifications (one list call, best effort).
-    Map<String, ServiceRequestSummary> requestsById = {};
-    if (fresh.any((n) => asStr(n['link']).contains('requests/'))) {
-      try {
-        final mine = await fetchMyRequests();
-        requestsById = {for (final r in mine.items) r.id: r};
-      } catch (_) {}
-    }
-
+    final requestsById = await _requestsById(fresh);
     final events = <AppNotificationEvent>[];
     for (final item in fresh.reversed) {
-      final link = asStr(item['link']);
-      final event = AppNotificationEvent(
-        id: asStr(item['id']),
-        title: asStr(item['title']),
-        body: asStr(item['body']),
-        link: link,
-        kind: asStr(item['kind']),
-        eventType: asStr(item['eventType']),
-      );
-      final request = event.requestId == null ? null : requestsById[event.requestId];
-      if (request != null) {
-        final progress = caseProgress(status: request.status, workBucket: request.workBucket);
-        events.add(AppNotificationEvent(
-          id: event.id,
-          title: event.title.isEmpty ? request.serviceTitle : event.title,
-          body: event.body,
-          link: link,
-          kind: event.kind,
-          progress: progress.fraction,
-          stageLabel: progress.currentLabel,
-          eventType: event.eventType,
-        ));
-      } else {
-        events.add(event);
-      }
+      events.add(_eventFromItem(item, requestsById));
     }
 
     if (!session.isSignedIn || session.serverUrl != server || session.userId != userId) return const [];
@@ -337,6 +305,46 @@ class NotifierService {
     }
     await _remember(prefs, items, seenKey);
     return events;
+  }
+
+  /// Fetch the customer's case list once so request notifications can show a
+  /// progress bar. Best effort: on any failure the events simply render
+  /// without one.
+  static Future<Map<String, ServiceRequestSummary>> _requestsById(
+      List<Map<String, dynamic>> fresh) async {
+    if (!fresh.any((n) => asStr(n['link']).contains('requests/'))) return const {};
+    try {
+      final mine = await fetchMyRequests();
+      return {for (final r in mine.items) r.id: r};
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  static AppNotificationEvent _eventFromItem(
+      Map<String, dynamic> item, Map<String, ServiceRequestSummary> requestsById) {
+    final link = asStr(item['link']);
+    final event = AppNotificationEvent(
+      id: asStr(item['id']),
+      title: asStr(item['title']),
+      body: asStr(item['body']),
+      link: link,
+      kind: asStr(item['kind']),
+      eventType: asStr(item['eventType']),
+    );
+    final request = event.requestId == null ? null : requestsById[event.requestId];
+    if (request == null) return event;
+    final progress = caseProgress(status: request.status, workBucket: request.workBucket);
+    return AppNotificationEvent(
+      id: event.id,
+      title: event.title.isEmpty ? request.serviceTitle : event.title,
+      body: event.body,
+      link: link,
+      kind: event.kind,
+      progress: progress.fraction,
+      stageLabel: progress.currentLabel,
+      eventType: event.eventType,
+    );
   }
 
   /// Tell the server that this device showed these notices, on [channel].
