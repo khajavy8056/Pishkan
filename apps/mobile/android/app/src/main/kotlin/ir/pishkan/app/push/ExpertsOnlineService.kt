@@ -314,7 +314,8 @@ object ExpertsOnline {
     private const val KEY_SERVER = "serverUrl"
     private const val KEY_TOKEN = "token"
 
-    @Volatile
+    // AtomicBoolean already guarantees visibility; @Volatile is only legal on
+    // mutable (`var`) properties and is a compile error on a `val`.
     internal val running = AtomicBoolean(false)
 
     fun isDismissed(context: Context): Boolean =
