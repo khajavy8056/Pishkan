@@ -1,0 +1,29 @@
+Host key: pinned from the VPS_HOST_KEY secret (strict verification).
+── Preflight ──
+79137125492670162907
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+/dev/mapper/ubuntu--vg-ubuntu--lv   48G   17G   29G  37% /
+pishkan: INSTALLED
+── Uploading deployment script ──
+── Running action: status ──
+SSH user is not root — escalating with sudo -n…
+=== Pishkan remote deploy: action=status ref=c8454cd4f41f branch=main ===
+
+[1mPishkan System Status[0m
+Pishkan 1.0.1219
+Active version: 20261201013720
+Release id:     1d6af17a3411f4d58eb1bb9300b97e6aaf46fca7
+Path:           /opt/pishkan/releases/20261201013720
+
+[0;32m✔[0m Service pishkan-api: active
+[0;32m✔[0m Autostart: enabled
+
+[0;32m✔[0m Nginx: active
+[0;32m✔[0m PostgreSQL: active
+
+[0;32m✔[0m API is healthy: http://127.0.0.1:3000/api/health
+{"ok":true,"status":"ok","version":"1.0.1219","environment":"production","driver":"postgres","database":{"ok":true,"migrations":49},"uptimeSeconds":34530,"time":"2026-12-01T11:16:30.407Z"}
+
+[0;32m✔[0m Backups: 4 file(s) • latest: pishkan-backup-20261201T013720Z.tar.gz (2026-12-01 05:07)
+[0;32m✔[0m Scheduled backup: active (daily 02:30)
+── Cleanup ──
