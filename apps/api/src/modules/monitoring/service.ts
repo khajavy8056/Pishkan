@@ -122,7 +122,7 @@ export async function healthSnapshot() {
 
   const components: Component[] = [
     { key: 'database', label: 'پایگاه داده', status: db.ok ? 'ok' : 'critical', value: db.ok ? `${db.ms} ms` : 'قطع', detail: `${migrations?.c ?? 0} مهاجرت اعمال‌شده`, updatedAt: now },
-    { key: 'api', label: 'API سامانه', status: requests.window.errorRatePercent >= 5 ? 'warning' : 'ok', value: `${requests.window.requests} درخواست/۵دقیقه`, detail: `p95 ${requests.window.p95Ms} ms`, updatedAt: now },
+    { key: 'api', label: 'API سامانه', status: (requests.window.serverErrorRatePercent ?? 0) >= 5 ? 'warning' : 'ok', value: `${requests.window.requests} درخواست/۵دقیقه`, detail: `p95 ${requests.window.p95Ms} ms • 5xx ${requests.window.serverErrorRatePercent ?? 0}٪ • 4xx ${requests.window.clientErrorRatePercent ?? 0}٪`, updatedAt: now },
     { key: 'gateway', label: 'درگاه پرداخت', status: gateway.configured ? 'ok' : gateway.enabled ? 'warning' : 'unknown', value: gateway.configured ? (gateway.sandbox ? `${gateway.code} (Sandbox)` : gateway.code) : 'غیرفعال', detail: gateway.reason, updatedAt: now },
     { key: 'wallet', label: 'کیف پول', status: integrity.ok ? 'ok' : 'critical', value: `${finance.wallets} کیف پول`, detail: integrity.ok ? 'دفتر و موجودی هم‌خوان است' : `${integrity.mismatchedCount} اختلاف`, updatedAt: now },
     { key: 'storage', label: 'ذخیره‌سازی فایل', status: (() => { try { fs.accessSync(env.uploadDir, fs.constants.W_OK); return 'ok'; } catch { return 'critical'; } })(), value: `${storage.mb} MB`, detail: `${storage.files} فایل`, updatedAt: now },

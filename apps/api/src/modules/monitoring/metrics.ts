@@ -51,6 +51,9 @@ export function requestStats(windowMs = RECENT_WINDOW_MS) {
   const rows = state.recent.filter((row) => row.at >= cutoff);
   const durations = rows.map((row) => row.durationMs);
   const failed = rows.filter((row) => row.status >= 400).length;
+  const serverErrors = rows.filter((row) => row.status >= 500).length;
+  const clientErrors = rows.filter((row) => row.status >= 400 && row.status < 500).length;
+  const rate = (count: number) => (rows.length ? Math.round((count / rows.length) * 10000) / 100 : 0);
   return {
     total: state.requests,
     serverErrors: state.serverErrors,
@@ -59,7 +62,15 @@ export function requestStats(windowMs = RECENT_WINDOW_MS) {
       windowMs,
       requests: rows.length,
       failed,
-      errorRatePercent: rows.length ? Math.round((failed / rows.length) * 10000) / 100 : 0,
+      errorRatePercent: rate(failed),
+      // The two halves of `failed` are different operational problems and must
+      // never page identically: 5xx means the office's server is failing;
+      // 4xx means some client (stale app, denied permission, internet
+      // scanner) made a request the server rightly refused.
+      serverErrors,
+      clientErrors,
+      serverErrorRatePercent: rate(serverErrors),
+      clientErrorRatePercent: rate(clientErrors),
       avgMs: durations.length ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length) : 0,
       p95Ms: percentile(durations, 95),
       p99Ms: percentile(durations, 99),
@@ -166,6 +177,8 @@ export async function sampleMetrics() {
     ['api_requests_5m', requests.window.requests],
     ['api_errors_5m', requests.window.failed],
     ['api_error_rate_x100', requests.window.errorRatePercent * 100],
+    ['api_server_error_rate_x100', requests.window.serverErrorRatePercent * 100],
+    ['api_client_error_rate_x100', requests.window.clientErrorRatePercent * 100],
     ['api_avg_ms', requests.window.avgMs],
     ['api_p95_ms', requests.window.p95Ms],
     ['active_sessions', Number(sessions?.active ?? 0)],
