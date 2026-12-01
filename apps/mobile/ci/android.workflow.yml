@@ -1,22 +1,25 @@
 name: Android (Customer App)
 
 # Builds the native Flutter customer app in apps/mobile.
-# - Push to the working branch / main → analyze + tests + installable APKs as CI artifacts.
+# - Push to main / pull requests touching apps/mobile → analyze + tests + installable APKs as CI artifacts.
 # - Tag `android-vX.Y.Z`              → additionally publishes a GitHub Release with split APKs + Universal APK + AAB.
 # Signing: when the ANDROID_* repository secrets exist, release builds are
-# signed with the official key; otherwise they fall back to the debug key
-# (fine for testing, never for a public release — see apps/mobile/README.md).
+# signed with the official key. Production builds (tags, or APP_ENV=production)
+# FAIL CLOSED without them — a debug-signed APK/AAB must never ship publicly.
 
 on:
   push:
     branches:
-      - 'arena/9c152df0-pishkan'
       - main
     paths:
       - 'apps/mobile/**'
       - '.github/workflows/android.yml'
     tags:
       - 'android-v*'
+  pull_request:
+    paths:
+      - 'apps/mobile/**'
+      - '.github/workflows/android.yml'
   workflow_dispatch:
     inputs:
       api_base_url:
@@ -69,7 +72,7 @@ jobs:
       - name: Unit tests
         run: flutter test
 
-      - name: Prepare release signing (when secrets exist)
+      - name: Prepare release signing (fail closed for production)
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -78,12 +81,12 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 --decode > android/pishkan-release.p12
-            cat > android/key.properties <<EOF
+            cat > android/key.properties <<PROPS
           storePassword=$KEYSTORE_PASSWORD
           keyPassword=$KEY_PASSWORD
           keyAlias=$KEY_ALIAS
           storeFile=pishkan-release.p12
-          EOF
+          PROPS
             echo "::notice::Release signing: official keystore from secrets."
           else
             # Fail closed for public releases: a debug-signed APK/AAB can never

@@ -51,7 +51,7 @@ python3 tools/sync_service_media.py --check  # فقط گزارش، بدون کپ
 | `ANDROID_KEY_ALIAS` | `pishkan` |
 
 بدون این سکرت‌ها: بیلدهای شعبه‌ها با کلید دیباگ امضا می‌شوند (برای تست کافی است).
-**گارد fail-closed برای production** (بیلد روی تگ `android-v*` یا `app_env=production` بدون سکرت‌ها عمداً با خطا متوقف می‌شود، به‌جای دادن APK دیباگ‌امضاشده) آماده است و در **`apps/mobile/ci/android.workflow.yml`** نگه داشته شده — چون توکن خودکار این ریپو اجازهٔ push فایل‌های `.github/workflows/` را ندارد. برای فعال کردنش: محتوای همان فایل را از طریق **رابط وب GitHub** روی مسیر `.github/workflows/android.yml` جایگزین کنید (کپی ۱:۱ با دو تغییر: گارد fail-closed + نام شاخهٔ بیلد فعلی). تا آن زمان، انتشار فقط با تگ انجام می‌شود و قبل از تگ مطمئن شوید چهار سکرت ثبت شده‌اند.
+**گارد fail-closed برای production** روی `.github/workflows/android.yml` فعال است (بیلد روی تگ `android-v*` یا `app_env=production` بدون سکرت‌ها عمداً با خطا متوقف می‌شود، به‌جای دادن APK دیباگ‌امضاشده). گردش‌کار روی `main`، روی PRهایی که `apps/mobile/**` را لمس می‌کنند، و روی تگ `android-v*` اجرا می‌شود. **`apps/mobile/ci/android.workflow.yml` فقط یک کپی ارجاعیِ همان گردش‌کار است** (همگام نگه داشته می‌شود). انتشار فقط با تگ انجام می‌شود؛ قبل از تگ مطمئن شوید چهار سکرت `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_PASSWORD` / `ANDROID_KEY_ALIAS` ثبت شده‌اند — در غیر این صورت بیلد تگ عمداً رد می‌شود.
 
 ### انتشار در کافه‌بازار و مایکت
 
