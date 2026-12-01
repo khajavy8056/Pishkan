@@ -3,180 +3,345 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#0B1F3A" />
+<meta name="theme-color" content="#050D1C" />
 <meta name="robots" content="noindex,nofollow" />
-<title>سیستم در حال به‌روزرسانی است — پیشخوان پیشکان</title>
+<title>سامانه در حال به‌روزرسانی است — پیشخوان پیشکان</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23081527' stroke='%23F4C465' stroke-width='2'/%3E%3Cpath d='M10 17l4 4 8-9' fill='none' stroke='%235FD3FF' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" media="print" onload="this.media='all'" />
+<noscript><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" /></noscript>
 <style>
-  :root {
-    --navy-950: #050D1C;
-    --navy-900: #0B1F3A;
-    --navy-800: #10294A;
-    --navy-700: #1B3A63;
-    --sky: #7FD4FF;
-    --cyan: #38BDF8;
-    --gold: #F4C465;
-    --ink: #EAF2FF;
-    --ink-dim: #8FA9CB;
-    --radius: 22px;
-  }
+:root {
+  --navy-950:#030916; --navy-900:#081527; --navy-800:#0E2540; --navy-700:#173357; --navy-600:#1F4066;
+  --ice:#7FD4FF; --cyan:#38BDF8; --cyan-bright:#63D2FF; --gold:#F4C465; --gold-soft:#FFE2A1;
+  --ink:#EAF2FF; --ink-dim:#8FA9CB; --ink-faint:#546C92;
+  --radius:26px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:'Vazirmatn','Segoe UI',Tahoma,Arial,sans-serif;
+  background:radial-gradient(1100px 700px at 78% -15%,#16345E 0%,transparent 52%),
+             radial-gradient(900px 640px at 8% 112%,#102A4C 0%,transparent 55%),
+             linear-gradient(155deg,var(--navy-950) 0%,var(--navy-900) 48%,#050F21 100%);
+  color:var(--ink);
+  min-height:100dvh;
+  overflow:hidden;
+  -webkit-font-smoothing:antialiased;
+  display:grid;
+  place-items:center;
+}
 
-  * { box-sizing: border-box; margin: 0; padding: 0; }
+/* ───────── ambient layers ───────── */
+#sky{position:fixed;inset:0;z-index:0;display:block}
+.orb{position:fixed;border-radius:50%;filter:blur(110px);z-index:0;pointer-events:none;opacity:.55}
+.orb.o1{width:340px;height:340px;top:-120px;right:-110px;background:#0D3A63;animation:orbDrift 20s ease-in-out infinite alternate}
+.orb.o2{width:300px;height:300px;bottom:-110px;left:-100px;background:#10375C;animation:orbDrift 24s ease-in-out infinite alternate-reverse}
+.orb.o3{width:150px;height:150px;top:34%;left:24%;background:#0B2C4D;animation:orbDrift 16s ease-in-out infinite alternate}
+@keyframes orbDrift{0%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(24px,-30px,0) scale(1.08)}100%{transform:translate3d(-18px,16px,0) scale(.95)}}
+.grid-plane{position:fixed;left:50%;bottom:-32vh;width:160vmax;height:70vh;transform:translateX(-50%) perspective(900px) rotateX(64deg);z-index:0;pointer-events:none;
+  background-image:linear-gradient(rgba(127,212,255,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(127,212,255,.07) 1px,transparent 1px);
+  background-size:64px 64px;
+  mask-image:radial-gradient(ellipse 60% 80% at 50% 0%,black 30%,transparent 75%);
+  -webkit-mask-image:radial-gradient(ellipse 60% 80% at 50% 0%,black 30%,transparent 75%);
+  animation:gridMove 9s linear infinite;
+}
+@keyframes gridMove{from{background-position:0 0,0 0}to{background-position:0 64px,0 0}}
 
-  html, body { height: 100%; }
+/* ───────── floating 3D cube ───────── */
+.cube-stage{position:fixed;z-index:0;top:9vh;right:8vw;width:110px;height:110px;perspective:520px;pointer-events:none;opacity:.9}
+.cube{position:absolute;inset:18px;transform-style:preserve-3d;animation:cubeSpin 14s linear infinite}
+.cube i{position:absolute;inset:0;border:1px solid rgba(127,212,255,.5);background:linear-gradient(160deg,rgba(56,189,248,.28),rgba(56,189,248,.05));box-shadow:inset 0 0 22px rgba(56,189,248,.18);backdrop-filter:blur(2px)}
+.cube .f{transform:rotateY(0) translateZ(37px)} .cube .b{transform:rotateY(180deg) translateZ(37px)}
+.cube .r{transform:rotateY(90deg) translateZ(37px)} .cube .l{transform:rotateY(-90deg) translateZ(37px)}
+.cube .t{transform:rotateX(90deg) translateZ(37px)} .cube .bm{transform:rotateX(-90deg) translateZ(37px)}
+@keyframes cubeSpin{from{transform:rotateX(-16deg) rotateY(0)}to{transform:rotateX(-16deg) rotateY(360deg)}}
+.cube-shadow{position:fixed;z-index:0;top:calc(9vh + 128px);right:calc(8vw + 18px);width:86px;height:14px;border-radius:50%;background:radial-gradient(ellipse,rgba(0,0,0,.5),transparent 70%);filter:blur(6px);animation:cubeShadow 14s linear infinite}
+@keyframes cubeShadow{0%,100%{transform:scale(1);opacity:.6}50%{transform:scale(.72);opacity:.35}}
 
-  body {
-    font-family: 'Vazirmatn', 'Segoe UI', Tahoma, Arial, sans-serif;
-    background: radial-gradient(1200px 800px at 75% -10%, #12315A 0%, transparent 55%),
-                radial-gradient(900px 700px at 12% 110%, #0F2E52 0%, transparent 55%),
-                linear-gradient(160deg, var(--navy-950), var(--navy-900) 45%, #081527);
-    color: var(--ink);
-    min-height: 100dvh;
-    display: grid;
-    place-items: center;
-    overflow: hidden;
-    -webkit-font-smoothing: antialiased;
-  }
+/* ───────── the card ───────── */
+.card{
+  position:relative;z-index:2;
+  width:min(560px,calc(100vw - 36px));
+  max-height:calc(100dvh - 32px);overflow-y:auto;scrollbar-width:none;
+  background:linear-gradient(168deg,rgba(17,38,66,.9),rgba(8,21,39,.88));
+  border:1px solid rgba(127,212,255,.17);
+  border-radius:var(--radius);
+  box-shadow:0 34px 90px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.02) inset,0 1px 0 rgba(255,255,255,.07) inset;
+  padding:34px 38px 26px;
+  text-align:center;
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  animation:cardIn .8s cubic-bezier(.19,1.15,.3,1) both;
+}
+.card::-webkit-scrollbar{display:none}
+.card::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;background:linear-gradient(150deg,rgba(127,212,255,.4),transparent 30%,transparent 65%,rgba(244,196,101,.35));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+@keyframes cardIn{from{opacity:0;transform:translateY(26px) scale(.96)}to{opacity:1;transform:none}}
 
-  /* --- ambient rings -------------------------------------------------- */
-  .rings { position: fixed; inset: 0; pointer-events: none; }
-  .rings span {
-    position: absolute; border-radius: 50%; border: 1px solid rgba(127, 212, 255, .07);
-    animation: drift 18s linear infinite;
-  }
-  .rings span:nth-child(1) { width: 560px; height: 560px; top: -140px; right: -130px; border-width: 2px; border-color: rgba(127, 212, 255, .1); }
-  .rings span:nth-child(2) { width: 420px; height: 420px; top: -60px; right: -50px; animation-duration: 24s; animation-direction: reverse; }
-  .rings span:nth-child(3) { width: 640px; height: 640px; bottom: -220px; left: -200px; }
-  .rings span:nth-child(4) { width: 340px; height: 340px; bottom: -80px; left: -60px; animation-duration: 26s; animation-direction: reverse; }
-  @keyframes drift { to { transform: rotate(360deg) } }
+.wordmark{display:inline-flex;align-items:center;gap:10px;color:var(--ink-dim);font-size:11px;letter-spacing:.18em}
+.wordmark .pulse{width:9px;height:9px;border-radius:50%;background:var(--cyan);box-shadow:0 0 0 0 rgba(56,189,248,.6);animation:pulse 1.8s ease-out infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(56,189,248,.55)}100%{box-shadow:0 0 0 12px rgba(56,189,248,0)}}
+.wordmark b{color:var(--gold);font-weight:800}
 
-  /* --- floating glow dots --------------------------------------------- */
-  .dot { position: fixed; border-radius: 50%; filter: blur(90px); pointer-events: none; opacity: .5; animation: float 14s ease-in-out infinite alternate; }
-  .dot.a { width: 220px; height: 220px; background: #0E3B63; top: 18%; left: 12%; }
-  .dot.b { width: 180px; height: 180px; background: #123F5F; bottom: 20%; right: 14%; animation-delay: -6s; }
-  @keyframes float { from { transform: translateY(-14px) } to { transform: translateY(18px) } }
+/* emblem — rotating gears */
+.emblem{height:76px;display:grid;place-items:center;margin:14px 0 6px}
+.gear-a{transform-origin:34px 32px;animation:spinCw 9s linear infinite}
+.gear-b{transform-origin:50px 47px;animation:spinCcw 6.5s linear infinite}
+@keyframes spinCw{to{transform:rotate(360deg)}}
+@keyframes spinCcw{to{transform:rotate(-360deg)}}
 
-  /* --- the card -------------------------------------------------------- */
-  .card {
-    position: relative;
-    width: min(480px, calc(100vw - 40px));
-    background: linear-gradient(165deg, rgba(20, 41, 74, .92), rgba(11, 31, 58, .88));
-    border: 1px solid rgba(127, 212, 255, .14);
-    border-radius: var(--radius);
-    box-shadow: 0 30px 80px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .06);
-    padding: 34px 30px 26px;
-    text-align: center;
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    animation: settle .7s cubic-bezier(.2, 1.1, .3, 1) both;
-  }
-  @keyframes settle { from { opacity: 0; transform: translateY(16px) scale(.97) } to { opacity: 1; transform: none } }
+h1{font-size:23px;font-weight:800;line-height:1.75;color:#F4F9FF;margin:4px 0 6px;letter-spacing:-.01em}
+h1 .thin{display:block;font-size:14px;font-weight:600;color:var(--ice);margin-top:6px;letter-spacing:0}
+.lead{font-size:12.5px;line-height:2.15;color:var(--ink-dim);max-width:40ch;margin-inline:auto}
+.lead strong{color:var(--ice);font-weight:700}
 
-  .wordmark { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-dim); font-size: 11px; letter-spacing: .14em; }
-  .wordmark b { color: var(--gold); font-weight: 800; }
+/* ───────── countdown ───────── */
+.countdown{display:flex;gap:12px;justify-content:center;margin:20px 0 4px}
+.cell{
+  min-width:84px;padding:12px 8px 10px;border-radius:18px;
+  background:linear-gradient(180deg,rgba(23,51,87,.75),rgba(11,27,48,.65));
+  border:1px solid rgba(127,212,255,.22);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 10px 26px rgba(0,0,0,.35);
+}
+.cell .num{display:block;font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-size:30px;font-weight:700;color:#EAF7FF;line-height:1.1;font-variant-numeric:tabular-nums;text-shadow:0 0 18px rgba(99,210,255,.45)}
+.cell .lbl{display:block;margin-top:6px;font-size:10px;letter-spacing:.12em;color:var(--ink-dim)}
+.cell.tick .num{animation:digitTick .38s cubic-bezier(.3,1.4,.4,1)}
+@keyframes digitTick{0%{transform:translateY(-6px) scale(1.18);opacity:.4}100%{transform:none;opacity:1}}
+.until{font-size:11px;color:var(--ink-faint);margin-top:10px;line-height:1.9}
+.until b{color:var(--gold-soft);font-weight:700}
+.progress{height:5px;border-radius:99px;background:#132B49;overflow:hidden;margin:12px 6px 0}
+.progress i{display:block;height:100%;width:100%;background:linear-gradient(90deg,var(--cyan),var(--ice));border-radius:99px;transform-origin:right center;transition:transform 1s linear;box-shadow:0 0 14px rgba(99,210,255,.55)}
+.done{display:none;font-size:12.5px;color:var(--gold-soft);margin:16px 0 2px;line-height:2}
 
-  /* --- animated emblem ------------------------------------------------- */
-  .emblem { height: 74px; display: grid; place-items: center; margin: 10px 0 6px; }
-  .emblem svg { filter: drop-shadow(0 6px 18px rgba(56, 189, 248, .35)); }
-  .spin { transform-origin: 32px 32px; animation: spin 5.2s linear infinite; }
-  .spin-rev { transform-origin: 22px 30px; animation: spin 8s linear infinite reverse; }
-  @keyframes spin { to { transform: rotate(360deg) } }
+.divider{display:flex;align-items:center;gap:12px;margin:18px 6px 12px;color:#33507C;font-size:10px;letter-spacing:.25em}
+.divider::before,.divider::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,transparent,#234069,transparent)}
 
-  h1 { font-size: 21px; font-weight: 800; line-height: 1.7; letter-spacing: -.01em; color: #F3F8FF; margin: 4px 0 8px; }
-  .lead { font-size: 13px; line-height: 2.15; color: var(--ink-dim); }
-  .lead strong { color: var(--sky); font-weight: 700; }
+/* ───────── bypass form ───────── */
+.bypass-label{display:block;font-size:11px;color:var(--ink-dim);text-align:right;padding-inline:4px;margin-bottom:6px}
+.row{display:flex;gap:10px}
+input[type="text"]{
+  flex:1;height:50px;border-radius:15px;border:1px solid #24405F;
+  background:rgba(3,9,22,.6);color:var(--ink);
+  font-size:19px;letter-spacing:.4em;text-align:center;
+  font-family:ui-monospace,Menlo,Consolas,monospace;
+  padding-inline:14px 6px;outline:none;transition:border-color .2s,box-shadow .2s;
+}
+input[type="text"]:focus-visible{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(56,189,248,.22)}
+input[type="text"]::placeholder{letter-spacing:.28em;color:#33507C;font-size:15px}
+button{
+  height:50px;border:0;border-radius:15px;cursor:pointer;font-family:inherit;
+  font-weight:800;font-size:13.5px;color:#04263B;padding-inline:26px;
+  background:linear-gradient(180deg,#A5E9FF 0%,#4CC3F4 60%,#2FA8DE 100%);
+  box-shadow:0 12px 30px rgba(70,192,242,.35),0 1px 0 rgba(255,255,255,.7) inset;
+  transition:transform .15s,filter .2s;
+}
+button:hover{filter:brightness(1.07)}
+button:active{transform:scale(.96)}
+button:focus-visible{outline:3px solid rgba(165,233,255,.6);outline-offset:2px}
+.hint{font-size:10px;line-height:1.95;color:var(--ink-faint);margin-top:8px;padding-inline:2px}
+.foot{margin-top:16px;font-size:10px;color:#3A507A;letter-spacing:.05em}
 
-  .divider { display: flex; align-items: center; gap: 12px; margin: 18px 8px 14px; color: #3E5A82; font-size: 10px; letter-spacing: .2em; }
-  .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, #28466F, transparent); }
+:focus-visible{outline:2px solid var(--ice);outline-offset:2px}
 
-  form { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
-  label { font-size: 11px; color: var(--ink-dim); text-align: right; padding-inline: 2px; }
-  .row { display: flex; gap: 10px; }
-  input[type="text"] {
-    flex: 1; height: 48px; border-radius: 14px; border: 1px solid #27436B;
-    background: rgba(5, 13, 28, .55); color: var(--ink);
-    font-size: 18px; letter-spacing: .35em; text-align: center; font-family: ui-monospace, 'Vazirmatn', monospace;
-    padding-inline: 14px; outline: none; transition: border-color .2s, box-shadow .2s;
-  }
-  input[type="text"]:focus-visible { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(56, 189, 248, .22); }
-  input[type="text"]::placeholder { letter-spacing: .1em; color: #3B567E; }
-
-  button {
-    height: 48px; border: 0; border-radius: 14px; cursor: pointer;
-    font-family: inherit; font-weight: 800; font-size: 14px;
-    color: #05243A; background: linear-gradient(180deg, #8FE3FF, #46C0F2);
-    padding-inline: 22px; transition: transform .15s, filter .2s;
-    box-shadow: 0 10px 24px rgba(70, 192, 242, .32);
-  }
-  button:hover { filter: brightness(1.08); }
-  button:active { transform: scale(.97); }
-  button:focus-visible { outline: 3px solid rgba(143, 227, 255, .5); outline-offset: 2px; }
-
-  .hint { font-size: 10.5px; line-height: 1.9; color: #55708F; margin-top: 2px; }
-  .foot { margin-top: 18px; font-size: 10.5px; color: #44587D; line-height: 1.9; }
-  .foot b { color: #5E789F; font-weight: 700; }
-
-  @media (prefers-reduced-motion: reduce) {
-    .spin, .spin-rev, .rings span, .dot, .card { animation: none !important; }
-  }
-  @media (max-width: 420px) {
-    .card { padding: 28px 20px 22px; }
-    h1 { font-size: 18px; }
-    .row { flex-direction: column; }
-  }
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+@media (max-width:460px){
+  .card{padding:28px 20px 22px}
+  h1{font-size:19px}
+  .countdown{gap:8px}
+  .cell{min-width:64px;padding:10px 6px 8px}
+  .cell .num{font-size:24px}
+  .row{flex-direction:column}
+  .cube-stage,.cube-shadow{display:none}
+}
 </style>
 </head>
 <body>
 
-<div class="rings" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-<div class="dot a" aria-hidden="true"></div>
-<div class="dot b" aria-hidden="true"></div>
+<canvas id="sky" aria-hidden="true"></canvas>
+<div class="grid-plane" aria-hidden="true"></div>
+<div class="orb o1" aria-hidden="true"></div>
+<div class="orb o2" aria-hidden="true"></div>
+<div class="orb o3" aria-hidden="true"></div>
+<div class="cube-stage" aria-hidden="true">
+  <div class="cube"><i class="f"></i><i class="b"></i><i class="r"></i><i class="l"></i><i class="t"></i><i class="bm"></i></div>
+</div>
+<div class="cube-shadow" aria-hidden="true"></div>
 
 <main class="card" role="main" aria-labelledby="maintenance-title">
-  <span class="wordmark"><b>◆</b> سامانهٔ پیشخوان پیشکان</span>
+  <span class="wordmark"><span class="pulse" aria-hidden="true"></span> سامانهٔ پیشخوان <b>پیشکان</b></span>
 
   <div class="emblem" aria-hidden="true">
-    <svg width="64" height="64" viewBox="0 0 64 64" fill="none">
-      <g class="spin">
-        <circle cx="32" cy="32" r="17" stroke="#38BDF8" stroke-width="4.5" stroke-dasharray="12 7.5" stroke-linecap="round"/>
+    <svg width="66" height="66" viewBox="0 0 68 68" fill="none">
+      <g class="gear-a">
+        <path d="M34 8l3.1 6.1a13 13 0 0 1 5.4 2.2l6.5-1.7 4.6 5-4.1 5.3a13 13 0 0 1 0 6l4.1 5.3-4.6 5-6.5-1.7a13 13 0 0 1-5.4 2.2L34 56.5l-3.1-6.2a13 13 0 0 1-5.4-2.2l-6.5 1.7-4.6-5 4.1-5.3a13 13 0 0 1 0-6l-4.1-5.3 4.6-5 6.5 1.7a13 13 0 0 1 5.4-2.2L34 8Z" fill="rgba(56,189,248,.16)" stroke="#5FD3FF" stroke-width="2" stroke-linejoin="round"/>
+        <circle cx="34" cy="32.2" r="6.4" stroke="#9CE6FF" stroke-width="2.4"/>
       </g>
-      <g class="spin-rev">
-        <circle cx="22" cy="30" r="6.6" stroke="#7FD4FF" stroke-width="4" stroke-dasharray="7 5.4" stroke-linecap="round"/>
+      <g class="gear-b">
+        <path d="M50 34.8l2.4 4.7 2.1.4 1.9 4-1.6 1.7.3 2.2-3-.2-.9 2-2 3.6-3.8-1-1.9 1.6-3.4-2.8.9-2.1-1.5-1.5 1-2-2-1.6 1.3-1.9 2.9.2 1.6-1.4 3 1.6Z" fill="rgba(244,196,101,.2)" stroke="#F4C465" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" opacity=".95"/>
       </g>
-      <circle cx="40" cy="36" r="3.1" fill="#F4C465"/>
     </svg>
   </div>
 
-  <h1 id="maintenance-title">سیستم در حال به‌روزرسانی است</h1>
-  <p class="lead">یک <strong>به‌روزرسانی کوتاه</strong> در جریان است تا تجربهٔ بهتری برای شما بسازیم.<br/>به‌زودی برمی‌گردیم — از صبر شما ممنونیم.</p>
+  <h1 id="maintenance-title">سامانه در حال به‌روزرسانی است<span class="thin">داریم موتورش را باز و دوباره تنگ می‌بندیم — چند دقیقه دیگر برمی‌گردیم.</span></h1>
+  <p class="lead">نسخهٔ تازه‌ای در راه است تا تجربهٔ سریع‌تر و پایدارتری برای شما بسازیم.<br/><strong>پرونده‌های شما محفوظ است</strong> و چیزی از بین نمی‌رود.</p>
+
+  <div class="countdown" id="countdown" aria-label="زمان تقریبی بازگشت سامانه">
+    <div class="cell" data-unit="days"><span class="num" id="cd-days">۰۰</span><span class="lbl">روز</span></div>
+    <div class="cell" data-unit="hours"><span class="num" id="cd-hours">۰۰</span><span class="lbl">ساعت</span></div>
+    <div class="cell" data-unit="minutes"><span class="num" id="cd-minutes">۰۰</span><span class="lbl">دقیقه</span></div>
+    <div class="cell" data-unit="seconds"><span class="num" id="cd-seconds">۰۰</span><span class="lbl">ثانیه</span></div>
+  </div>
+  <div class="progress" id="progress-wrap"><i id="progress-bar"></i></div>
+  <p class="until" id="until-line">زمان تقریبی بازگشت: <b id="until-time">—</b></p>
+  <p class="done" id="done-line">لحظاتی دیگر سامانه برمی‌گردد؛ لطفاً صفحه را تازه کنید.</p>
 
   <div class="divider"><span>دسترسی مدیر</span></div>
 
   <form id="bypass-form" autocomplete="off" novalidate>
-    <label for="bypass-code">کد بررسی (فقط برای مدیر سامانه)</label>
+    <label class="bypass-label" for="bypass-code">کد بررسی (فقط برای مدیر سامانه)</label>
     <div class="row">
-      <input id="bypass-code" name="code" type="text" inputmode="numeric" pattern="[0-9A-Za-z-]*" maxlength="32" autocomplete="one-time-code" placeholder="مثلاً 123456" aria-label="کد بررسی" />
-      <button type="submit">ورود</button>
+      <input id="bypass-code" name="code" type="text" inputmode="text" pattern="[0-9A-Za-z-]*" maxlength="32" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="کد عبور مدیر" aria-label="کد عددی مدیر" />
+      <button type="submit">ورود به سایت</button>
     </div>
-    <p class="hint">اگر کد درست باشد، صفحهٔ اصلی برای شما باز می‌شود و مشتریان همچنان همین صفحه را می‌بینند. اگر باز هم این صفحه باز شد، یعنی کد اشتباه است.</p>
+    <p class="hint">اگر کد درست باشد، سایت برای شما باز می‌شود و مشتریان همچنان همین صفحه را می‌بینند. اگر باز هم این صفحه باز شد، یعنی کد اشتباه است.</p>
   </form>
 
-  <p class="foot">سامانهٔ پیشخوان پیشکان<br/><b>پشتیبانی:</b> از طریق همان کانال‌های همیشگی در دسترس است.</p>
+  <p class="foot">سامانهٔ پیشخوان پیشکان — پل ارتباطی خدمات دولت الکترونیک</p>
 </main>
 
 <script>
-  // The bypass is enforced by the server (nginx): this only stores the code in a
-  // cookie and reloads. A wrong code means the page renders again — the person
-  // who typed it sees this screen once more, customers cannot distinguish it.
-  document.getElementById('bypass-form').addEventListener('submit', function (event) {
-    event.preventDefault();
-    var input = document.getElementById('bypass-code');
-    var code = input.value.trim();
-    if (!code) { input.focus(); return; }
-    document.cookie = 'pishkan_maintenance_bypass=' + encodeURIComponent(code) +
-      '; path=/; max-age=2592000; samesite=lax' +
-      (location.protocol === 'https:' ? '; secure' : '');
-    window.location.reload();
-  });
+  // Set at activation time by `pishkan maintenance on` (UTC ISO 8601).
+  window.__PISHKAN_MAINTENANCE_UNTIL = '/*__UNTIL_ISO__*/';
+
+  (function () {
+    var REDUCED = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    /* ───────── countdown ───────── */
+    var raw = String(window.__PISHKAN_MAINTENANCE_UNTIL || '').trim();
+    var until = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(raw) ? Date.parse(raw) : NaN;
+    if (!isFinite(until)) {
+      // Page served without the activation-time stamp (e.g. a plain build):
+      // fall back to a 24h target anchored to this browser's first visit.
+      try {
+        var KEY = 'pishkan-maintenance-until';
+        var cached = Date.parse(localStorage.getItem(KEY) || '');
+        if (!isFinite(cached)) {
+          cached = Date.now() + 24 * 3600 * 1000;
+          localStorage.setItem(KEY, new Date(cached).toISOString());
+        }
+        until = cached;
+      } catch (e) {
+        until = Date.now() + 24 * 3600 * 1000;
+      }
+    }
+    var cells = {
+      days: document.getElementById('cd-days'),
+      hours: document.getElementById('cd-hours'),
+      minutes: document.getElementById('cd-minutes'),
+      seconds: document.getElementById('cd-seconds')
+    };
+    var countdown = document.getElementById('countdown');
+    var untilLine = document.getElementById('until-line');
+    var untilTime = document.getElementById('until-time');
+    var progressWrap = document.getElementById('progress-wrap');
+    var progressBar = document.getElementById('progress-bar');
+    var doneLine = document.getElementById('done-line');
+    var faDigits = ['۰','۱','۲','۳','۴','۵','۶','۷','۸','۹'];
+    var toFa = function (s) { return String(s).replace(/[0-9]/g, function (d) { return faDigits[+d]; }); };
+    var pad2 = function (n) { return (n < 10 ? '0' : '') + n; };
+
+    {
+      // The progress bar holds a full-day window; longer deadlines just sit at 100%.
+      var DAY = 24 * 3600 * 1000;
+      untilTime.textContent = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'full', timeStyle: 'short' }).format(new Date(until));
+      var shown = {};
+      var tick = function () {
+        var remaining = until - Date.now();
+        if (remaining <= 0) {
+          countdown.style.display = 'none';
+          progressWrap.style.display = 'none';
+          untilLine.style.display = 'none';
+          doneLine.style.display = 'block';
+          return;
+        }
+        var d = Math.floor(remaining / DAY);
+        var h = Math.floor((remaining % DAY) / 3600000);
+        var m = Math.floor((remaining % 3600000) / 60000);
+        var s = Math.floor((remaining % 60000) / 1000);
+        var parts = { days: pad2(d), hours: pad2(h), minutes: pad2(m), seconds: pad2(s) };
+        for (var key in parts) {
+          var value = toFa(parts[key]);
+          if (shown[key] !== value) {
+            var el = cells[key];
+            el.textContent = value;
+            var cell = el.parentElement;
+            if (!REDUCED && cell) {
+              cell.classList.remove('tick');
+              void cell.offsetWidth;
+              cell.classList.add('tick');
+            }
+            shown[key] = value;
+          }
+        }
+        if (remaining <= DAY) {
+          progressBar.style.transform = 'scaleX(' + (remaining / DAY) + ')';
+        } else {
+          progressBar.style.transform = 'scaleX(1)';
+        }
+      };
+      tick();
+      setInterval(tick, 1000);
+    }
+
+    /* ───────── bypass (server enforces it) ───────── */
+    document.getElementById('bypass-form').addEventListener('submit', function (event) {
+      event.preventDefault();
+      var input = document.getElementById('bypass-code');
+      var code = input.value.trim();
+      if (!code) { input.focus(); return; }
+      document.cookie = 'pishkan_maintenance_bypass=' + encodeURIComponent(code) +
+        '; path=/; max-age=2592000; samesite=lax' +
+        (location.protocol === 'https:' ? '; secure' : '');
+      window.location.reload();
+    });
+
+    /* ───────── ambient starfield ───────── */
+    var canvas = document.getElementById('sky');
+    if (!REDUCED && canvas && canvas.getContext) {
+      var ctx = canvas.getContext('2d');
+      var stars = [], W = 0, H = 0;
+      var rand = function (min, max) { return min + Math.random() * (max - min); };
+      var resize = function () {
+        W = canvas.width = window.innerWidth;
+        H = canvas.height = window.innerHeight;
+        stars = [];
+        var count = Math.min(190, Math.floor((W * H) / 9000));
+        for (var i = 0; i < count; i++) {
+          stars.push({ x: rand(0, W), y: rand(0, H), r: rand(.4, 1.6), drift: rand(.04, .22), phase: rand(0, Math.PI * 2), speed: rand(.0016, .004) });
+        }
+      };
+      resize();
+      window.addEventListener('resize', resize, { passive: true });
+      var last = 0;
+      var frame = function (t) {
+        if (t - last > 28) {
+          ctx.clearRect(0, 0, W, H);
+          for (var i = 0; i < stars.length; i++) {
+            var s = stars[i];
+            var tw = .35 + Math.sin(t * s.speed + s.phase) * .35;
+            ctx.beginPath();
+            ctx.arc(s.x, (s.y + t * s.drift / 60) % H, s.r, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(214, 236, 255,' + (.22 + tw) + ')';
+            ctx.fill();
+          }
+          last = t;
+        }
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    }
+  })();
 </script>
 </body>
 </html>

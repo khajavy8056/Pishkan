@@ -11,7 +11,7 @@
 #   pishkan restore <backup-file> [--yes]
 #   pishkan migrate | seed [--catalog-only] | reset-admin
 #   pishkan provision [--tls]
-#   pishkan maintenance [on [CODE]|off|status]
+#   pishkan maintenance [on [CODE] [--hours N]|off|status]
 #   pishkan doctor
 #
 # Customer, invoice, transaction, settings and administrator data are never
@@ -63,7 +63,7 @@ Pishkan — install lifecycle management
   pishkan seed [--catalog-only]  load/refresh the sample catalogue
   pishkan reset-admin            new password for the super-admin (shown once)
   pishkan provision [--tls]      re-apply deploy.conf to nginx, TLS and settings
-  pishkan maintenance on [CODE]  hold the site behind the update page (owner bypass code)
+  pishkan maintenance on [CODE] [--hours N]  hold the site behind the update page (owner bypass code)
   pishkan maintenance off        reopen the site to everyone
   pishkan maintenance status     whether the holding page is armed
   pishkan doctor                 full check of prerequisites and configuration
@@ -646,10 +646,14 @@ cmd_rollback() {
 # ---------------------------------------------------------------------------
 # site maintenance mode (holding page + owner bypass code)
 # ---------------------------------------------------------------------------
-# `pishkan maintenance on [CODE]` turns the public site into a holding page that
-# says the system is being updated, and nothing else answers. `pishkan
-# maintenance off` restores it. An optional CODE argument pins the bypass code;
-# when omitted, a random 6-digit code is generated and shown once.
+# `pishkan maintenance on [CODE] [--hours N]` turns the public site into a
+# holding page that says the system is being updated, and nothing else answers.
+# `pishkan maintenance off` restores it. An optional CODE argument pins the
+# bypass code; when omitted, a random 6-digit code is generated and shown once.
+# `--hours N` (default 24, max 720) sets the countdown target baked into the
+# holding page: visitors see a 24-hour (or N-hour) countdown until the site
+# comes back. The countdown value lives in the deployed maintenance.html only;
+# the release copy in git keeps the placeholder token.
 #
 # The gate lives in /etc/nginx/snippets/pishkan-maintenance.conf, which the
 # nginx template includes in the static-shell locations only — /api/*, the
@@ -698,7 +702,7 @@ maintenance_require_wiring() {
 }
 
 maintenance_ensure_page() {
-  local release webroot
+  local release webroot until_iso="${1:-}"
   release="$(current_release)"
   webroot="${CURRENT_LINK}/apps/web/dist"
   [ -d "$webroot" ] || die "Web root not found: $webroot"
@@ -709,6 +713,13 @@ maintenance_ensure_page() {
   fi
   if [ ! -f "${webroot}/maintenance.html" ]; then
     die "maintenance.html is missing from ${webroot}; build or update the release first."
+  fi
+  if [ -n "$until_iso" ]; then
+    # Stamp the countdown target into the *served* copy. Handles both a fresh
+    # copy from the release (placeholder token) and a page stamped by an
+    # earlier run. The git-tracked file keeps its token.
+    sed -i "s|window.__PISHKAN_MAINTENANCE_UNTIL = .*;|window.__PISHKAN_MAINTENANCE_UNTIL = '${until_iso}';|" \
+      "${webroot}/maintenance.html" || warn "Could not stamp the countdown target into ${webroot}/maintenance.html"
   fi
 }
 
@@ -739,15 +750,38 @@ cmd_maintenance() {
   case "$action" in
     on|enable)
       is_installed || die "Pishkan is not installed on this server."
-      local code="${1:-}"
-      if [ -n "${2:-}" ]; then die "Usage: pishkan maintenance on [CODE]"; fi
+      local code="" hours=24
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --hours)
+            [ $# -ge 2 ] || die "Usage: pishkan maintenance on [CODE] [--hours N]"
+            hours="$2"; shift 2 ;;
+          --hours=*)
+            hours="${1#--hours=}"; shift ;;
+          -h|--help)
+            printf 'Usage: pishkan maintenance on [CODE] [--hours N]\n  CODE       bypass code for you (blank = random 6-digit)\n  --hours N  countdown length shown on the holding page (default 24, 1-720)\n'
+            exit 0 ;;
+          *)
+            if [ -z "$code" ]; then code="$1"; else die "Unexpected argument: $1"; fi
+            shift ;;
+        esac
+      done
+      case "$hours" in
+        ''|*[!0-9]*) die "Invalid --hours \"${hours}\" — use a whole number of hours." ;;
+      esac
+      [ "$hours" -ge 1 ] 2>/dev/null || die "--hours must be at least 1."
+      [ "$hours" -le 720 ] 2>/dev/null || die "--hours must be at most 720 (30 days)."
       if [ -z "$code" ]; then
         code="$(shuf -i 100000-999999 -n 1 2>/dev/null || echo "$((RANDOM % 900000 + 100000))")"
       fi
       if ! printf '%s' "$code" | grep -qE '^[0-9A-Za-z-]{4,32}$'; then
         die "Invalid code. Use 4–32 characters: digits, latin letters, dashes."
       fi
-      maintenance_ensure_page || exit 1
+      local until_iso
+      until_iso="$(date -u -d "+${hours} hours" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" \
+        || until_iso="$(date -u -v+"${hours}"H '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" \
+        || die "Could not compute the countdown deadline."
+      maintenance_ensure_page "$until_iso" || exit 1
       maintenance_require_wiring || exit 1
 
       local backup
@@ -778,12 +812,12 @@ EOF
       heading "Maintenance mode is ON"
       printf '  Public site:  holding page (HTTP 503) — customers cannot pass.
 '
+      printf '  Countdown:    the page counts down for %s hour(s), until %s (UTC).
+' "$hours" "$until_iso"
       printf '  Owner bypass: open the site and enter this code at the bottom:
 
 '
-      printf '      %s%s%s
-
-' "$B" "$code" "$R"
+      printf '      %b%s%b\n\n' "${C_BOLD}" "$code" "${C_RESET}"
       printf '  The code is stored in %s (root-only).
 ' "$MAINTENANCE_SNIPPET"
       printf '  To verify from a terminal:
@@ -821,6 +855,10 @@ EOF
       if maintenance_snippet_on; then
         ok "Maintenance mode: ON"
         grep -E '^# PISHAKN-MAINTENANCE: ON' "$MAINTENANCE_SNIPPET" | sed 's/^# PISHAKN-MAINTENANCE: ON/  Since:/'
+        local served stamped
+        served="${CURRENT_LINK}/apps/web/dist/maintenance.html"
+        stamped="$(grep -oE "window.__PISHKAN_MAINTENANCE_UNTIL = '[^']+'" "$served" 2>/dev/null | head -1 | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' || true)"
+        [ -n "$stamped" ] && printf '  Countdown ends:  %s (UTC) — as shown on the holding page.\n' "$stamped"
         printf '  Public: holding page.  Owner: open the site and enter the bypass code.
 '
         printf '  Turn off:  sudo pishkan maintenance off
@@ -831,7 +869,7 @@ EOF
       ;;
 
     *)
-      die "Usage: pishkan maintenance [on [CODE]|off|status]"
+      die "Usage: pishkan maintenance [on [CODE] [--hours N]|off|status]"
       ;;
   esac
 }
