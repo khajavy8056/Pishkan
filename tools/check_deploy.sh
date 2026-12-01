@@ -940,7 +940,7 @@ holding_chat_panel() {
   grep -q 'id="chat-fab"' "$MAINT_HTML" && grep -q 'id="chat-panel"' "$MAINT_HTML" \
     && grep -q '/api/maintenance-chat/chats' "$MAINT_HTML"
 }
-check "the holding page embeds the anonymous customer chat" holding_chat_panel
+check "the holding page keeps the chat implementation present but disabled" holding_chat_panel
 
 holding_until_token_present() {
   grep -q "window.__PISHKAN_MAINTENANCE_UNTIL = '/\*__UNTIL_ISO__\*/';" "$MAINT_HTML"
@@ -957,17 +957,17 @@ nginx_holding_page_clears_site_cache() {
 }
 check "the holding page asks browsers to drop their caches on every visit" nginx_holding_page_clears_site_cache
 
-nginx_chat_location_is_ungated() {
-  local block
-  block="$(sed -n '/^    location \/api\/maintenance-chat\/ {/,/^    }/p' "$NGINX_TPL")"
-  [ -n "$block" ] && ! grep -q 'pishkan-maintenance.conf' <<<"$block"
+# Messaging is deferred to a later release; maintenance mode is absolutely
+# exclusive — no dedicated ungated location may exist for the chat API.
+nginx_chat_not_dedicated() {
+  ! grep -q '^    location /api/maintenance-chat/ {' "$NGINX_TPL"
 }
-check "the maintenance-chat API is deliberately NOT behind the holding-page gate" nginx_chat_location_is_ungated
+check "the maintenance-chat API is NOT dedicated-open; it falls under the maintenance gate" nginx_chat_not_dedicated
 
-nginx_chat_location_is_limited() {
-  sed -n '/^    location \/api\/maintenance-chat\/ {/,/^    }/p' "$NGINX_TPL" | grep -q 'limit_req zone=pishkan_api'
+holding_chat_is_deferred() {
+  grep -q 'var CHAT_ENABLED = false;' "$MAINT_HTML"
 }
-check "the maintenance-chat API is rate limited at the edge" nginx_chat_location_is_limited
+check "the holding page ships the chat code but keeps it disabled (deferred to a later release)" holding_chat_is_deferred
 
 cli_accepts_minutes() {
   grep -q -- '--minutes' "$PISHKA_CLI" && grep -q '\-\-minutes must be at least 1' "$PISHKA_CLI"
