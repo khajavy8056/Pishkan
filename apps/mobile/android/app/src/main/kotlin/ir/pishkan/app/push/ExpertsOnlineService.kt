@@ -450,7 +450,8 @@ object ExpertsOnline {
                 .put("deviceRef", "experts-fgs")
                 .toString()
             OutputStreamWriter(connection.outputStream, StandardCharsets.UTF_8).use { it.write(body) }
-            connection.responseCode // drain: completes the request
+            // Drain: completing the request; the value itself is meaningless here.
+            val drained = connection.responseCode
             connection.disconnect()
         } catch (_: Exception) {
             // The sweeper covers this later; never fail the notice itself.
