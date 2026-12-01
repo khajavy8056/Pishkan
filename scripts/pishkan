@@ -11,7 +11,7 @@
 #   pishkan restore <backup-file> [--yes]
 #   pishkan migrate | seed [--catalog-only] | reset-admin
 #   pishkan provision [--tls]
-#   pishkan maintenance [on [CODE] [--hours N]|off|status]
+#   pishkan maintenance [on [CODE] [--minutes N]|off|status]
 #   During `pishkan update` the site is closed behind the maintenance gate
 #   automatically, and reopens ten minutes after the update completes — unless
 #   maintenance was already armed (then the update leaves it alone).
@@ -66,7 +66,7 @@ Pishkan — install lifecycle management
   pishkan seed [--catalog-only]  load/refresh the sample catalogue
   pishkan reset-admin            new password for the super-admin (shown once)
   pishkan provision [--tls]      re-apply deploy.conf to nginx, TLS and settings
-  pishkan maintenance on [CODE] [--hours N]  hold the site behind the update page (owner bypass code)
+  pishkan maintenance on [CODE] [--minutes N]  hold the site behind the update page (owner bypass code)
   pishkan maintenance off        reopen the site to everyone
   (during `pishkan update` the gate arms itself and reopens 10 minutes after a successful update,
    unless maintenance was already on — then it is left alone)
@@ -500,7 +500,7 @@ cmd_update() {
     log "Open pages reload into the holding page; only the bypass code passes."
     local auto_code
     auto_code="$(shuf -i 100000-999999 -n 1 2>/dev/null || echo "$((RANDOM % 900000 + 100000))")"
-    if cmd_maintenance on "$auto_code" --hours 1; then
+    if PISHKAN_NONINTERACTIVE=1 cmd_maintenance on "$auto_code" --minutes 60; then
       update_armed_maintenance=1
       printf '# Armed by pishkan update at %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >"$MAINTENANCE_AUTO_OFF_MARKER"
       chmod 0640 "$MAINTENANCE_AUTO_OFF_MARKER" 2>/dev/null || true
@@ -737,14 +737,16 @@ cmd_rollback() {
 # ---------------------------------------------------------------------------
 # site maintenance mode (holding page + owner bypass code)
 # ---------------------------------------------------------------------------
-# `pishkan maintenance on [CODE] [--hours N]` turns the public site into a
+# `pishkan maintenance on [CODE] [--minutes N]` turns the public site into a
 # holding page that says the system is being updated, and nothing else answers.
 # `pishkan maintenance off` restores it. An optional CODE argument pins the
 # bypass code; when omitted, a random 6-digit code is generated and shown once.
-# `--hours N` (default 24, max 720) sets the countdown target baked into the
-# holding page: visitors see a 24-hour (or N-hour) countdown until the site
-# comes back. The countdown value lives in the deployed maintenance.html only;
-# the release copy in git keeps the placeholder token.
+# `--minutes N` (default 60, max 43200 = 30 days) sets the countdown target baked
+# into the holding page: visitors see an N-minute countdown until the site comes
+# back. `--hours N` still works as a deprecated alias. When stdin is a terminal
+# and no CODE/--minutes are given, the command asks for both in one step.
+# The countdown value lives in the deployed maintenance.html only; the release
+# copy in git keeps the placeholder token.
 #
 # The gate lives in /etc/nginx/snippets/pishkan-maintenance.conf, which the
 # nginx template includes in every content location — pages, assets, /sw.js,
@@ -887,27 +889,52 @@ cmd_maintenance() {
   case "$action" in
     on|enable)
       is_installed || die "Pishkan is not installed on this server."
-      local code="" hours=24
+      local code="" minutes="" hours=""
       while [ $# -gt 0 ]; do
         case "$1" in
+          --minutes)
+            [ $# -ge 2 ] || die "Usage: pishkan maintenance on [CODE] [--minutes N]"
+            minutes="$2"; shift 2 ;;
+          --minutes=*)
+            minutes="${1#--minutes=}"; shift ;;
           --hours)
-            [ $# -ge 2 ] || die "Usage: pishkan maintenance on [CODE] [--hours N]"
+            [ $# -ge 2 ] || die "Usage: pishkan maintenance on [CODE] [--minutes N]"
             hours="$2"; shift 2 ;;
           --hours=*)
             hours="${1#--hours=}"; shift ;;
           -h|--help)
-            printf 'Usage: pishkan maintenance on [CODE] [--hours N]\n  CODE       bypass code for you (blank = random 6-digit)\n  --hours N  countdown length shown on the holding page (default 24, 1-720)\n'
+            printf 'Usage: pishkan maintenance on [CODE] [--minutes N]\n  CODE        bypass code for you (blank = random 6-digit)\n  --minutes N countdown length in minutes, shown on the holding page (default 60, 1-43200)\n  --hours N   deprecated alias, converted to minutes\n'
             exit 0 ;;
           *)
             if [ -z "$code" ]; then code="$1"; else die "Unexpected argument: $1"; fi
             shift ;;
         esac
       done
-      case "$hours" in
-        ''|*[!0-9]*) die "Invalid --hours \"${hours}\" — use a whole number of hours." ;;
+      if [ -n "$hours" ]; then
+        case "$hours" in
+          ''|*[!0-9]*) die "Invalid --hours \"${hours}\" — use a whole number of hours." ;;
+        esac
+        minutes=$((hours * 60))
+        warn "--hours is deprecated; using --minutes ${minutes} instead."
+      fi
+      # Interactive activation asks both questions in one step — the same way
+      # the panel asks. Non-interactive callers pass CODE and --minutes.
+      if [ -t 0 ] && [ "${PISHKAN_NONINTERACTIVE:-}" != "1" ] && { [ -z "$code" ] || [ -z "$minutes" ]; }; then
+        if [ -z "$code" ]; then
+          printf 'Bypass code (blank = random 6-digit): '
+          read -r code
+        fi
+        if [ -z "$minutes" ]; then
+          printf 'Duration of the update in minutes (blank = 60): '
+          read -r minutes
+        fi
+      fi
+      minutes="${minutes:-60}"
+      case "$minutes" in
+        ''|*[!0-9]*) die "Invalid --minutes \"${minutes}\" — use a whole number of minutes." ;;
       esac
-      [ "$hours" -ge 1 ] 2>/dev/null || die "--hours must be at least 1."
-      [ "$hours" -le 720 ] 2>/dev/null || die "--hours must be at most 720 (30 days)."
+      [ "$minutes" -ge 1 ] 2>/dev/null || die "--minutes must be at least 1."
+      [ "$minutes" -le 43200 ] 2>/dev/null || die "--minutes must be at most 43200 (30 days)."
       if [ -z "$code" ]; then
         code="$(shuf -i 100000-999999 -n 1 2>/dev/null || echo "$((RANDOM % 900000 + 100000))")"
       fi
@@ -915,8 +942,8 @@ cmd_maintenance() {
         die "Invalid code. Use 4–32 characters: digits, latin letters, dashes."
       fi
       local until_iso
-      until_iso="$(date -u -d "+${hours} hours" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" \
-        || until_iso="$(date -u -v+"${hours}"H '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" \
+      until_iso="$(date -u -d "+${minutes} minutes" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" \
+        || until_iso="$(date -u -v+"${minutes}"M '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" \
         || die "Could not compute the countdown deadline."
       MAINTENANCE_LAST_UNTIL="$until_iso"   # read by `pishkan update` after the release switch
       maintenance_ensure_page "$until_iso" || exit 1
@@ -953,9 +980,9 @@ EOF
       heading "Maintenance mode is ON"
       printf '  Public site:  holding page (HTTP 503) — customers cannot pass.
 '
-      printf '  Countdown:    the page counts down for %s hour(s), until %s (UTC).
-' "$hours" "$until_iso"
-      printf '  Owner bypass: open the site and enter this code at the bottom:
+      printf '  Countdown:    the page counts down for %s minute(s), until %s (UTC).
+' "$minutes" "$until_iso"
+      printf '  Owner bypass: open the site and tap the key icon to enter this code:
 
 '
       printf '      %b%s%b\n\n' "${C_BOLD}" "$code" "${C_RESET}"
@@ -1010,7 +1037,7 @@ EOF
         if [ -f "$MAINTENANCE_AUTO_OFF_MARKER" ]; then
           printf '  Post-update hold: an automatic 10-minute window is pending; the site reopens by itself.\n'
         fi
-        printf '  Public: holding page.  Owner: open the site and enter the bypass code.
+        printf '  Public: holding page.  Owner: open the site and tap the key icon to enter the code.
 '
         printf '  Turn off:  sudo pishkan maintenance off
 '
@@ -1039,7 +1066,7 @@ EOF
       ;;
 
     *)
-      die "Usage: pishkan maintenance [on [CODE] [--hours N]|off|status]"
+      die "Usage: pishkan maintenance [on [CODE] [--minutes N]|off|status]"
       ;;
   esac
 }

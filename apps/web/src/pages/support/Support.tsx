@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { ArrowRight } from 'lucide-react';
 import { AppShell, PageHeader } from '../../components/shell';
+import { MaintenanceChatInbox } from '../../components/MaintenanceChatInbox';
 import {
   Badge, Button, Card, EmptyState, Field, Input, Loading, Modal, SectionTitle, Select,
   StatCard, Tabs, Textarea, useToast,
@@ -49,6 +50,7 @@ function SupportCore({ mode }: { mode: Mode }) {
   const [ratingNote, setRatingNote] = useState('');
 
   const loadTickets = async () => {
+    if (tab === 'mchat') { setLoading(false); return; }
     setLoading(true);
     try {
       const params: Record<string, string | number> = { pageSize: 50 };
@@ -86,7 +88,7 @@ function SupportCore({ mode }: { mode: Mode }) {
     } catch { /* stats are best-effort */ }
   };
 
-  useEffect(() => { void loadTickets(); }, [tab]);
+  useEffect(() => { if (tab !== 'mchat') void loadTickets(); }, [tab]);
   useEffect(() => { if (selectedId) void loadDetail(selectedId); else setDetail(null); }, [selectedId]);
   useEffect(() => {
     void loadStats();
@@ -184,6 +186,7 @@ function SupportCore({ mode }: { mode: Mode }) {
         { key: 'resolved', label: 'حل‌شده' },
         { key: 'closed', label: 'بسته‌شده' },
         { key: 'all', label: 'همه' },
+        { key: 'mchat', label: 'صفحهٔ تعمیرات' },
       ]
     : [
         { key: 'open', label: 'باز' },
@@ -196,6 +199,17 @@ function SupportCore({ mode }: { mode: Mode }) {
   const ticketClosed = detail?.status === 'closed';
   const canRate = !staffSide && detail && detail.status === 'resolved' && !detail.rating;
   const unreadOf = (ticket: any) => (staffSide ? ticket.unreadForStaff : ticket.unreadForCustomer) ?? 0;
+
+  if (staffSide && tab === 'mchat') {
+    return (
+      <div>
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <Tabs tabs={tabs} active={tab} onChange={(key) => { setTab(key); setSelectedId(null); }} />
+        </div>
+        <MaintenanceChatInbox />
+      </div>
+    );
+  }
 
   return (
     <div>

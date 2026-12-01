@@ -896,6 +896,126 @@ doctor_shows_nginx_error() {
 check "doctor prints the nginx -t error instead of a bare warning" doctor_shows_nginx_error
 
 # ---------------------------------------------------------------------------
+section "holding page & maintenance mode (2026-11 rework)"
+MAINT_HTML="$REPO_ROOT/apps/web/public/maintenance.html"
+NGINX_TPL="$REPO_ROOT/deploy/nginx/pishkan.conf"
+PISHKA_CLI="$REPO_ROOT/scripts/pishkan"
+PANEL="$REPO_ROOT/scripts/pishkan-panel"
+
+holding_brand_clean() {
+  ! grep -qE 'پیشگام|پیشکان' "$MAINT_HTML" && grep -q 'تک پیشخوان' "$MAINT_HTML"
+}
+check "the holding page carries «تک پیشخوان» and no trace of «پیشگام»/«پیشکان»" holding_brand_clean
+
+holding_sentence_sane() {
+  ! grep -q 'تنگ می‌بندیم' "$MAINT_HTML"
+}
+check "the meaningless «موتورش ... تنگ می‌بندیم» sentence is gone" holding_sentence_sane
+
+holding_countdown_ltr() {
+  grep -qE '\.countdown\{[^}]*direction:[[:space:]]*ltr' "$MAINT_HTML" || grep -A1 '^\.countdown' "$MAINT_HTML" | grep -q 'direction:ltr'
+}
+check "the countdown is pinned to LTR (days on the left, seconds on the right)" holding_countdown_ltr
+
+holding_cell_order() {
+  local d s
+  d="$(grep -n 'data-unit="days"' "$MAINT_HTML" | head -1 | cut -d: -f1)"
+  s="$(grep -n 'data-unit="seconds"' "$MAINT_HTML" | head -1 | cut -d: -f1)"
+  [ -n "$d" ] && [ -n "$s" ] && [ "$d" -lt "$s" ]
+}
+check "the day cell comes before the second cell in the DOM" holding_cell_order
+
+holding_bypass_key_icon() {
+  grep -q 'id="key-fab"' "$MAINT_HTML" && grep -q 'id="key-panel"' "$MAINT_HTML" \
+    && grep -A6 'id="key-panel"' "$MAINT_HTML" | grep -q 'type="password"'
+}
+check "the bypass is a key icon that opens a panel with a password field" holding_bypass_key_icon
+
+holding_bypass_no_hints() {
+  ! grep -qE 'کد بررسی|کد عبور مدیر|اگر کد درست باشد|دسترسی مدیر|bypass-label|class="hint"' "$MAINT_HTML"
+}
+check "there is zero explanatory text around the bypass entry" holding_bypass_no_hints
+
+holding_chat_panel() {
+  grep -q 'id="chat-fab"' "$MAINT_HTML" && grep -q 'id="chat-panel"' "$MAINT_HTML" \
+    && grep -q '/api/maintenance-chat/chats' "$MAINT_HTML"
+}
+check "the holding page embeds the anonymous customer chat" holding_chat_panel
+
+holding_until_token_present() {
+  grep -q "window.__PISHKAN_MAINTENANCE_UNTIL = '/\*__UNTIL_ISO__\*/';" "$MAINT_HTML"
+}
+check "the release copy keeps the countdown placeholder token for maintenance on to stamp" holding_until_token_present
+
+nginx_spa_shell_no_store() {
+  sed -n '/^    # SPA fallback/,/^    }/p' "$NGINX_TPL" | grep -q 'Cache-Control "no-store"'
+}
+check "the SPA HTML shell is served no-store so cached browsers cannot skip the gate" nginx_spa_shell_no_store
+
+nginx_holding_page_clears_site_cache() {
+  sed -n '/^    location = \/maintenance.html {/,/^    }/p' "$NGINX_TPL" | grep -q 'Clear-Site-Data "cache"'
+}
+check "the holding page asks browsers to drop their caches on every visit" nginx_holding_page_clears_site_cache
+
+nginx_chat_location_is_ungated() {
+  local block
+  block="$(sed -n '/^    location \/api\/maintenance-chat\/ {/,/^    }/p' "$NGINX_TPL")"
+  [ -n "$block" ] && ! grep -q 'pishkan-maintenance.conf' <<<"$block"
+}
+check "the maintenance-chat API is deliberately NOT behind the holding-page gate" nginx_chat_location_is_ungated
+
+nginx_chat_location_is_limited() {
+  sed -n '/^    location \/api\/maintenance-chat\/ {/,/^    }/p' "$NGINX_TPL" | grep -q 'limit_req zone=pishkan_api'
+}
+check "the maintenance-chat API is rate limited at the edge" nginx_chat_location_is_limited
+
+cli_accepts_minutes() {
+  grep -q -- '--minutes' "$PISHKA_CLI" && grep -q '\-\-minutes must be at least 1' "$PISHKA_CLI"
+}
+check "pishkan maintenance on sets the countdown in minutes" cli_accepts_minutes
+
+cli_minutes_interactive() {
+  grep -q 'Duration of the update in minutes' "$PISHKA_CLI"
+}
+check "interactive activation asks for the duration in minutes (like the code)" cli_minutes_interactive
+
+cli_hours_deprecated() {
+  grep -q 'hours \* 60' "$PISHKA_CLI"
+}
+check "--hours still works as a deprecated alias (hours*60)" cli_hours_deprecated
+
+update_auto_arm_uses_minutes() {
+  grep -q -- '--minutes 60' "$PISHKA_CLI" && ! grep -q -- '--hours 1' "$PISHKA_CLI"
+}
+check "pishkan update auto-arms the gate with a minutes countdown" update_auto_arm_uses_minutes
+
+panel_asks_minutes() {
+  grep -q -- '--minutes' "$PANEL" && ! grep -q -- '--hours' "$PANEL"
+}
+check "the SSH panel asks for minutes, not hours" panel_asks_minutes
+
+api_mounts_maintenance_chat() {
+  grep -q "maintenanceChatRouter" "$REPO_ROOT/apps/api/src/http/app.ts"
+}
+check "the API mounts /api/maintenance-chat" api_mounts_maintenance_chat
+
+migration_050_present() {
+  grep -q 'maintenance_chats' "$REPO_ROOT/apps/api/migrations/050_maintenance_chat.sql" \
+    && grep -q 'maintenance_chat_messages' "$REPO_ROOT/apps/api/migrations/050_maintenance_chat.sql"
+}
+check "migration 050 creates the anonymous chat tables" migration_050_present
+
+chat_staff_route_guarded() {
+  grep -q "maintenanceChatRouter.get('/staff/chats', requireAuth" "$REPO_ROOT/apps/api/src/routes/maintenance-chat.ts"
+}
+check "the staff side of the chat requires authentication" chat_staff_route_guarded
+
+chat_staff_side_in_panel() {
+  grep -q "MaintenanceChatInbox" "$REPO_ROOT/apps/web/src/pages/support/Support.tsx"
+}
+check "the support page carries the staff inbox for maintenance chats" chat_staff_side_in_panel
+
+# ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 printf '\n----------------------------------------------------------------\n'
 printf 'check_deploy: %d passed, %d failed\n' "$PASS" "$FAIL"

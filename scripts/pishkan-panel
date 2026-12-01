@@ -146,12 +146,12 @@ maintenance_menu() {
     read -r -p "Select [0-2]: " ch
     case "$ch" in
       1)
-        local code hours
+        local code minutes
         read -r -p "Bypass code (blank = random 6-digit): " code
-        read -r -p "Countdown hours shown on the page (blank = 24): " hours
+        read -r -p "Update duration in minutes, shown as a countdown (blank = 60): " minutes
         local args=(maintenance on)
         [ -n "$code" ] && args+=("$code")
-        [ -n "$hours" ] && args+=(--hours "$hours")
+        [ -n "$minutes" ] && args+=(--minutes "$minutes")
         run_cmd "$PISHKAN_BIN" "${args[@]}"
         ;;
       2) run_cmd "$PISHKAN_BIN" maintenance off ;;
