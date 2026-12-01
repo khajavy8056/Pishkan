@@ -211,7 +211,7 @@ config_load "$CONFIG_FILE_SOURCE"
 if [ -z "${EMAIL:-}" ] && [ "$(config_get TLS_MODE auto)" = "auto" ] \
    && needs_domain "$(config_get ACME_EMAIL)" ; then
   if [ -t 0 ]; then
-    printf 'Email for the HTTPS certificate (Let’s Encrypt expiry warnings): '
+    printf 'Email for the HTTPS certificate (ACME address for Lets Encrypt): '
     read -r REPLY_EMAIL || REPLY_EMAIL=""
     if [ -n "$REPLY_EMAIL" ]; then
       config_set ACME_EMAIL "$REPLY_EMAIL"
