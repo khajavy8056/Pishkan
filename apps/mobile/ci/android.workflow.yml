@@ -2,7 +2,7 @@ name: Android (Customer App)
 
 # Builds the native Flutter customer app in apps/mobile.
 # - Push to the working branch / main → analyze + tests + installable APKs as CI artifacts.
-# - Tag `android-vX.Y.Z`              → additionally publishes a GitHub Release with split APKs + AAB.
+# - Tag `android-vX.Y.Z`              → additionally publishes a GitHub Release with split APKs + Universal APK + AAB.
 # Signing: when the ANDROID_* repository secrets exist, release builds are
 # signed with the official key; otherwise they fall back to the debug key
 # (fine for testing, never for a public release — see apps/mobile/README.md).
@@ -10,7 +10,7 @@ name: Android (Customer App)
 on:
   push:
     branches:
-      - 'arena/ffc5afe7-pishkan'
+      - 'arena/9c152df0-pishkan'
       - main
     paths:
       - 'apps/mobile/**'
@@ -86,12 +86,25 @@ jobs:
           EOF
             echo "::notice::Release signing: official keystore from secrets."
           else
+            # Fail closed for public releases: a debug-signed APK/AAB can never
+            # be installed as an update over the official build, and once Cafe
+            # Bazaar/Myket accepts a signature it is tied to that key forever.
+            if [[ "$GITHUB_REF" == refs/tags/android-v* ]] || [ "$APP_ENV" = "production" ]; then
+              echo "::error::No ANDROID_* signing secrets on a production build — refusing to ship a debug-signed release. Set ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_PASSWORD / ANDROID_KEY_ALIAS in Settings → Secrets and variables → Actions."
+              exit 1
+            fi
             echo "::warning::No ANDROID_* signing secrets — release will use the DEBUG key. Do not publish this build publicly."
           fi
 
       - name: Build split APKs (arm64 + armv7 + x86_64)
         run: |
           flutter build apk --release --split-per-abi \
+            --dart-define=APP_ENV="$APP_ENV" \
+            --dart-define=API_BASE_URL="$API_BASE_URL"
+
+      - name: Build Universal APK (all ABIs)
+        run: |
+          flutter build apk --release \
             --dart-define=APP_ENV="$APP_ENV" \
             --dart-define=API_BASE_URL="$API_BASE_URL"
 
@@ -119,21 +132,12 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/android-v')
         uses: softprops/action-gh-release@v2
         with:
-          name: اپ اندروید مشتریان پیشخوان ${{ github.ref_name }} / Pishkan customer kiosk Android ${{ github.ref_name }}
+          name: اپ اندروید مشتریان پیشخوان ${{ github.ref_name }}
           body: |
             نسخهٔ اندروید مشتریان پیشخوان.
 
-            **نصب روی گوشی:** فایل `app-arm64-v8a-release.apk` برای بیشتر گوشی‌های امروزی؛ برای گوشی‌های قدیمی‌تر `app-armeabi-v7a-release.apk`.
+            **نصب روی گوشی:** فایل `app-release.apk` (نسخهٔ یونیورسال برای همهٔ گوشی‌ها) یا `app-arm64-v8a-release.apk` برای گوشی‌های امروزی و `app-armeabi-v7a-release.apk` برای گوشی‌های قدیمی‌تر.
             فایل `.aab` برای انتشار در فروشگاه‌هاست.
 
             بعد از نصب، اپ را به آدرس سامانهٔ دفترتان وصل کنید (اگر در این بیلد از پیش تنظیم نشده باشد، در اولین اجرا آدرس را می‌پرسد).
-
-            ---
-
-            Pishkan customer kiosk Android release.
-
-            **Install on the phone:** `app-arm64-v8a-release.apk` for most current phones; for older phones `app-armeabi-v7a-release.apk`.
-            The `.aab` file is for store distribution.
-
-            After installing, point the app at your office system address (if this build was not pre-configured, it asks for the address on first launch).
           files: dist-android/*
