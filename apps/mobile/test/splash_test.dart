@@ -8,7 +8,7 @@ import 'package:pishkan_app/screens/splash.dart';
 /// a broken splash ships as a blank first screen.
 ///
 /// These pump [SplashStage] rather than [SplashScreen]: the screen owns a
-/// ten-second timer and a network boot, so mounting it would either stall the
+/// short floor timer and a network boot, so mounting it would either stall the
 /// test or fail it on a pending timer.
 void main() {
   testWidgets('paints and stays painted', (tester) async {

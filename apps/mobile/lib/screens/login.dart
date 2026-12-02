@@ -15,7 +15,6 @@ import '../services/push.dart';
 import '../services/services.dart';
 import '../widgets/widgets.dart';
 import 'home_shell.dart';
-import 'server_setup.dart';
 
 enum _Mode { password, otp, register, reset }
 
@@ -246,14 +245,6 @@ class _LoginScreenState extends State<LoginScreen> {
     return Scaffold(
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.fromLTRB(24, 14, 24, 24), children: [
-          Row(children: [
-            const Spacer(),
-            IconButton(
-              tooltip: 'تغییر آدرس سرور',
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ServerSetupScreen(fromProfile: true))),
-              icon: Icon(Icons.dns_outlined, color: context.inkMuted),
-            ),
-          ]),
           Center(
             child: Container(
               padding: const EdgeInsets.all(10),

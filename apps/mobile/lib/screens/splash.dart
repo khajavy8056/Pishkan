@@ -9,14 +9,16 @@ import '../core/theme.dart';
 import '../models/models.dart';
 import '../services/notifier.dart' show AppPrefs;
 import '../services/services.dart';
+import '../core/maintenance.dart';
 import 'home_shell.dart';
 import 'login.dart';
-import 'server_setup.dart';
+import 'maintenance.dart';
 
 /// First screen (approved design): brand over the office artwork while the
-/// app decides where the customer lands — server setup on first run, login
-/// without a session, otherwise the dashboard (behind the optional
-/// fingerprint lock). Also enforces the admin-controlled minimum version.
+/// app decides where the customer lands — the Android holding page when the
+/// site is in maintenance mode, login without a session, otherwise the
+/// dashboard (behind the optional fingerprint lock). Also enforces the
+/// admin-controlled minimum version.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
@@ -37,12 +39,11 @@ class _SplashScreenState extends State<SplashScreen> {
 
   /// Wall-clock floor for the splash animation.
   ///
-  /// The brief asks for five to seven seconds of intro so the identity is
-  /// actually seen, but the work has to happen inside that window, not after
-  /// it: [_bootSteps] runs immediately and this only pads the remainder, so a
-  /// fast connection still leaves after six seconds and a slow one leaves as
-  /// soon as it is ready. Nobody waits 6 s *plus* the network.
-  static const _minimumSplash = Duration(seconds: 10);
+  /// Deliberately small: the boot work runs inside this window, and the
+  /// customer must never wait on an artificial timer. A fast connection leaves
+  /// as soon as the session and config checks answer; the floor only stops
+  /// the brand beat from flashing by on a LAN.
+  static const _minimumSplash = Duration(milliseconds: 1500);
   final _bootStarted = DateTime.now();
 
   Future<void> _holdSplash() async {
@@ -58,37 +59,45 @@ class _SplashScreenState extends State<SplashScreen> {
       await _bootSteps();
     } catch (_) {
       // Whatever went wrong, the customer must land on a real screen.
-      if (mounted) _go(session.hasServer ? const LoginScreen() : const ServerSetupScreen());
+      if (mounted) _go(const LoginScreen());
     }
   }
 
   /// Say what is happening, in the customer's words.
   ///
-  /// The splash is up for six seconds whether or not the network is fast, and
-  /// a bar that never changes its caption for six seconds is what makes a
-  /// loading screen feel stuck. These are the real stages of [_bootSteps], not
-  /// invented progress: each line is printed immediately before the work it
-  /// describes, so the customer can tell "talking to the office" from
-  /// "checking your session" — and tell a slow connection from a hung app.
+  /// A bar that never changes its caption feels stuck, so these are the real
+  /// stages of [_bootSteps], not invented progress: each line is printed
+  /// immediately before the work it describes, so the customer can tell
+  /// "talking to the office" from "checking your session" — and tell a slow
+  /// connection from a hung app.
   void _status(String message) {
     if (!mounted || _message == message) return;
     setState(() => _message = message);
   }
 
   Future<void> _bootSteps() async {
-    await Future<void>.delayed(const Duration(milliseconds: 350));
     // main() paints promptly even if secure storage is slow. Give the same
     // in-flight load a little longer before deciding the user has no session.
     _status('در حال خواندن نشست شما…');
     try { await session.load().timeout(const Duration(seconds: 5)); } catch (_) {}
     if (!mounted) return;
 
-    if (!session.hasServer) {
-      _go(const ServerSetupScreen());
+    // Is the site itself closed for an update? The probe costs one small
+    // request and answers the only question that matters before anything
+    // else: the customer must land on the Android holding page, not on a
+    // hung splash or a raw connection error.
+    _status('در حال اتصال به سامانه…');
+    MaintenanceCheck maintenance;
+    try {
+      maintenance = await probeMaintenance().timeout(const Duration(seconds: 4));
+    } on TimeoutException {
+      maintenance = MaintenanceCheck.unknown;
+    }
+    if (!mounted) return;
+    if (maintenance.state == MaintenanceState.armed) {
+      _go(MaintenanceScreen(info: maintenance.info!));
       return;
     }
-
-    _status('در حال اتصال به سامانه…');
     AppConfig? config;
     try {
       config = await fetchAppConfig().timeout(const Duration(seconds: 6));
@@ -208,9 +217,9 @@ class _SplashScreenState extends State<SplashScreen> {
 
 /// Everything the splash *looks like*, with no boot logic at all.
 ///
-/// Split out of [SplashScreen] because that screen owns a ten-second timer and
-/// a network boot: any widget test that mounted it would either wait ten
-/// seconds or fail outright on a pending timer. This widget owns animation only,
+/// Split out of [SplashScreen] because that screen owns the splash floor timer and
+/// a network boot: any widget test that mounted it would either wait out that
+/// floor or fail outright on a pending timer. This widget owns animation only,
 /// so a test can pump it across the whole loop — which matters, because it is
 /// almost entirely `CustomPainter` and animation maths, the kind of code that is
 /// worth pumping through its whole loop.
@@ -256,7 +265,7 @@ class SplashStage extends StatefulWidget {
 /// The only repeating element is the halo, and it is subtle enough to be
 /// ignored. That is the point: a splash is a held breath, not a fireworks show.
 class _SplashStageState extends State<SplashStage> with TickerProviderStateMixin {
-  /// 12 s, so a slow breath completes only once during a 10 s splash and never
+  /// 12 s, so a slow breath completes only once during a short splash and never
   /// loops visibly.
   late final AnimationController _breath = AnimationController(
     vsync: this,
