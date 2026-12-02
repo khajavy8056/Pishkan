@@ -326,15 +326,11 @@ class _ProgressHairline extends StatelessWidget {
     if (value == null) return const SizedBox.shrink();
     return ClipRRect(
       borderRadius: BorderRadius.circular(99),
-      child: SizedBox(
-        height: 5,
-        child: Stack(children: [
-          const ColoredBox(color: Color(0xFF132B49)),
-          FractionallySizedBox(
-            widthFactor: value,
-            child: const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF38BDF8), Color(0xFF7FD4FF)]))),
-          ),
-        ]),
+      child: LinearProgressIndicator(
+        value: value.clamp(0.0, 1.0),
+        minHeight: 5,
+        backgroundColor: const Color(0xFF132B49),
+        valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF63D2FF)),
       ),
     );
   }
