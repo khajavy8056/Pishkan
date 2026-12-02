@@ -14,7 +14,7 @@ export function LandingPreloader() {
   const [ready, setReady] = useState(isTestEnv);
   const [hidden, setHidden] = useState(isTestEnv);
 
-  const heroSrc = setting('landing.hero_image_url') || '/images/landing-hero-building.webp';
+  const heroSrc = setting('landing.hero_image_url') || '/images/landing-hero-building-1024.webp';
 
   useEffect(() => {
     if (isTestEnv || ready) return;
@@ -25,8 +25,10 @@ export function LandingPreloader() {
       if (!cancelled) setReady(true);
     };
 
-    // Wait for hero image + web fonts, capped so slow networks never stall entry.
-    const maxTimer = window.setTimeout(done, 1500);
+    // Wait for hero image + web fonts. The cap is generous (4 s) so a slow
+    // phone on 3G still sees the curtain lift once the page is genuinely
+    // usable — but never later than that, however degraded the network gets.
+    const maxTimer = window.setTimeout(done, 4000);
 
     const imgPromise = new Promise<void>((resolve) => {
       const img = new Image();

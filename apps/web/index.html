@@ -13,6 +13,15 @@
     <title>تک پیشخوان</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <!-- LCP on the landing page is this image; start it before the bundle boots. -->
+    <link
+      rel="preload"
+      as="image"
+      href="/images/landing-hero-building-1024.webp"
+      imagesrcset="/images/landing-hero-building-640.webp 640w, /images/landing-hero-building-1024.webp 1024w, /images/landing-hero-building.webp 1536w"
+      imagesizes="(min-width: 1024px) 46rem, 100vw"
+      fetchpriority="high"
+    />
   </head>
   <body>
     <script src="/theme-bootstrap.js"></script>

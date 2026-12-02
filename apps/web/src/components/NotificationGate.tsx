@@ -6,6 +6,25 @@ import { currentPushState, enablePush } from '../lib/push';
 const STAFF_DISMISS_KEY = 'pishkan.notifGate.sessionDismissed';
 const CUSTOMER_DISMISS_KEY = 'pishkan.notifGate.customerDismissedAt';
 const CUSTOMER_RETRY_MS = 7 * 24 * 60 * 60 * 1000;
+const RELOAD_ONCE_KEY = 'pishkan.notifGate.reloaded';
+
+/**
+ * After a successful activation on a page that the service worker did not
+ * control yet, one soft reload makes the worker (and its push handler) fully
+ * authoritative. Bounded to one reload per tab session so a misconfigured
+ * browser can never reload-loop.
+ */
+function reloadOnceIfUncontrolled() {
+  if (typeof navigator === 'undefined') return;
+  if (navigator.serviceWorker?.controller) return;
+  try {
+    if (sessionStorage.getItem(RELOAD_ONCE_KEY) === '1') return;
+    sessionStorage.setItem(RELOAD_ONCE_KEY, '1');
+  } catch {
+    /* storage unavailable — still allow the single reload */
+  }
+  window.setTimeout(() => window.location.reload(), 1200);
+}
 
 type GateState = 'checking' | 'ok' | 'prompt' | 'banner' | 'denied' | 'insecure' | 'server-off';
 
@@ -34,7 +53,12 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
         // Permission already granted in the past — silently resubscribe.
         const result = await enablePush();
         if (!active) return;
-        setState(result === 'subscribed' ? 'ok' : result === 'server-off' ? 'server-off' : 'prompt');
+        if (result === 'subscribed') {
+          setState('ok');
+          reloadOnceIfUncontrolled();
+          return;
+        }
+        setState(result === 'server-off' ? 'server-off' : 'prompt');
         return;
       }
       // 'default' — never asked yet.
@@ -56,6 +80,7 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
         setState('ok');
         setGuideOpen(false);
         notify('اعلان‌های این دستگاه فعال شد؛ از این پس رویدادهای مهم را همان لحظه دریافت می‌کنید.', 'success');
+        reloadOnceIfUncontrolled();
       } else if (result === 'denied') {
         setState('denied');
         setGuideOpen(true);
@@ -64,6 +89,11 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
         notify('اعلان لحظه‌ای فعلاً در تنظیمات سامانه خاموش است؛ اعلان‌ها داخل سامانه (زنگولهٔ بالای صفحه) نمایش داده می‌شوند.', 'error');
       } else if (result === 'insecure') {
         setState('insecure');
+      } else if (result === 'sw-unavailable') {
+        // The browser refused or never finished registering the app worker —
+        // a reload usually repairs it. Never leave the user on a spinner.
+        setState(isStaffSide ? 'banner' : 'ok');
+        notify('سرویس‌ورکر مرورگر فعال نشد. صفحه را تازه‌سازی (F5) کنید و دوباره تلاش کنید.', 'error');
       } else {
         notify('فعال‌سازی اعلان ناموفق بود؛ دوباره تلاش کنید.', 'error');
       }

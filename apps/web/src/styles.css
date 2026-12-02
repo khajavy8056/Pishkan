@@ -658,7 +658,7 @@
   z-index: -1;
   background:
     radial-gradient(700px 380px at 85% 10%, color-mix(in oklab, var(--brand-400) 42%, transparent), transparent 70%),
-    url('/images/hero-building.jpg') center 46% / cover;
+    url('/images/hero-building.webp') center 46% / cover;
   opacity: 0.42;
   mix-blend-mode: screen;
 }
@@ -694,7 +694,7 @@
 .auth-intro {
   background:
     linear-gradient(150deg, rgb(11 43 74 / 0.92), color-mix(in oklab, var(--primary) 60%, #071a2e)),
-    url('/images/hero-building.jpg') center / cover;
+    url('/images/hero-building.webp') center / cover;
   border-radius: 1rem;
   padding: 2rem;
   color: #fff;

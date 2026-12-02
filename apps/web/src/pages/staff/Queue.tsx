@@ -11,7 +11,7 @@ import { CategoryArt } from '../../components/visual';
 import { api, ApiFailure } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { faDate, faNum, relative, rial } from '../../lib/format';
-import { disablePush, enablePush } from '../../lib/push';
+import { currentPushState, disablePush, enablePush } from '../../lib/push';
 
 interface QueueItem {
   id: string;
@@ -66,10 +66,11 @@ function PushToggle() {
 
   useEffect(() => {
     if (!supported) { setState('unsupported'); return; }
-    navigator.serviceWorker.ready
-      .then((registration) => registration.pushManager.getSubscription())
-      .then((subscription) => setState(subscription ? 'on' : 'off'))
-      .catch(() => setState('off'));
+    let active = true;
+    currentPushState()
+      .then((push) => { if (active) setState(push === 'subscribed' ? 'on' : 'off'); })
+      .catch(() => { if (active) setState('off'); });
+    return () => { active = false; };
   }, [supported]);
 
   const enable = async () => {
