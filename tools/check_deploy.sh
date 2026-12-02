@@ -1015,6 +1015,16 @@ chat_staff_side_in_panel() {
 }
 check "the support page carries the staff inbox for maintenance chats" chat_staff_side_in_panel
 
+
+nginx_downloads_gated() {
+  local block
+  block="$(sed -n '/^    location \/downloads\/ {/,/^    }/p' "$NGINX_TPL")"
+  printf '%s\n' "$block" | grep -q 'alias /var/lib/pishkan/downloads/' \
+    && printf '%s\n' "$block" | grep -q 'pishkan-maintenance.conf' \
+    && printf '%s\n' "$block" | grep -q 'application/vnd.android.package-archive'
+}
+check "the APK downloads location serves the stable dir with the package MIME and stays behind the maintenance gate" nginx_downloads_gated
+
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 printf '\n----------------------------------------------------------------\n'

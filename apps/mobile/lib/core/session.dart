@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
+import 'bypass.dart';
 import 'env.dart';
 
 /// Session token and cached user details live in Android's encrypted storage;
@@ -70,6 +71,7 @@ class SessionStore extends ChangeNotifier {
       await prefs.setString(_deviceKey, deviceId);
     }
     if (generation != _generation) return;
+    await loadMaintenanceBypass();
     _serverUrl = server;
     _token = token;
     _user = user;

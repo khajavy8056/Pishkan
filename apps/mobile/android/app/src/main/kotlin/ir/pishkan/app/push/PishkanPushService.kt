@@ -41,7 +41,7 @@ class PishkanPushService : FirebaseMessagingService() {
             message.notification?.title?.let { if (!containsKey("title")) put("title", it) }
             message.notification?.body?.let { if (!containsKey("body")) put("body", it) }
         }
-        val icon = PushRenderer.fetchLargeIcon(merged["image"])
+        val icon = PushRenderer.fetchLargeIcon(merged["image"], this)
         val shown = PushRenderer.show(this, merged, largeIcon = icon)
         // Keep the in-app feed's local cache in step with what the tray just
         // showed, so opening the app does not re-announce the same event. The
