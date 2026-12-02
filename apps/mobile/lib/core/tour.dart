@@ -270,7 +270,7 @@ class TourController extends ChangeNotifier {
     _open = code;
     _stepIndex = visible;
     notifyListeners();
-    unawaited(recordTourProgress(tour.code, 'start', step: visible));
+    unawaited(_reportProgress(tour.code, 'start', step: visible));
     return true;
   }
 
@@ -287,7 +287,7 @@ class TourController extends ChangeNotifier {
     _open = code;
     _stepIndex = step;
     notifyListeners();
-    await recordTourProgress(code, step == 0 ? 'start' : 'step', step: step);
+    await _reportProgress(code, step == 0 ? 'start' : 'step', step: step);
   }
 
   /// «راهنمای این صفحه» — the only way back after a skip or a finish.
@@ -303,7 +303,7 @@ class TourController extends ChangeNotifier {
     // minutes later in another.
     _pendingTimer = Timer(const Duration(seconds: 20), () => _pending = null);
     considerAutoStart(anchorNames);
-    await recordTourProgress(code, 'replay');
+    await _reportProgress(code, 'replay');
   }
 
   void next() {
@@ -315,7 +315,7 @@ class TourController extends ChangeNotifier {
     }
     _stepIndex += 1;
     notifyListeners();
-    unawaited(recordTourProgress(tour.code, 'step', step: _stepIndex));
+    unawaited(_reportProgress(tour.code, 'step', step: _stepIndex));
   }
 
   void previous() {
@@ -330,7 +330,7 @@ class TourController extends ChangeNotifier {
     _stepIndex = 0;
     notifyListeners();
     if (code != null) {
-      unawaited(recordTourProgress(code, 'complete'));
+      unawaited(_reportProgress(code, 'complete'));
       // Local mirror of what the server now knows, so a rebuild in this session
       // cannot reopen it while the write is still in flight. Rebind rather than
       // write into whatever map instance is in place: if anything ever hands us
@@ -348,7 +348,7 @@ class TourController extends ChangeNotifier {
     _stepIndex = 0;
     notifyListeners();
     if (code != null) {
-      unawaited(recordTourProgress(code, 'dismiss'));
+      unawaited(_reportProgress(code, 'dismiss'));
       // A dismissal is a pause, not an ending: the server offers the tour again
       // once the office's retry gap has passed. Locally we only stop asking for
       // the rest of this session, which is what «رد کردن» promises.
@@ -443,6 +443,21 @@ class TourController extends ChangeNotifier {
 
   List<String> get anchorNames => _registry.keys.toList();
 
+  /// Test seam: silence the network progress reports. Production code never
+  /// sets this; it exists because [FakeAsync] in a widget test never completes
+  /// a real network request, so any code path that *awaits* one deadlocks
+  /// until the ten-minute test timeout — which is exactly what the tour
+  /// widget tests did once the Android build started baking a default server.
+  @visibleForTesting
+  bool debugMuteProgressForTest = false;
+
+  /// Best-effort progress reporting, funneled through one place so tests can
+  /// mute the network entirely. Production ordering is unchanged.
+  Future<void> _reportProgress(String code, String action, {int step = 0}) {
+    if (debugMuteProgressForTest) return Future<void>.value();
+    return recordTourProgress(code, action, step: step);
+  }
+
   /// Test seam: inject a catalogue without touching the network, and put the
   /// singleton back the way it was found. Production code never calls these;
   /// they exist so the tour overlay can be pumped in a widget test — the only
@@ -472,6 +487,7 @@ class TourController extends ChangeNotifier {
     _started.clear();
     _frames.clear();
     _progress = {};
+    debugMuteProgressForTest = false;
     notifyListeners();
   }
 }

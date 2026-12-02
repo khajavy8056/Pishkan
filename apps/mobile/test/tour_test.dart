@@ -141,7 +141,12 @@ void main() {
 
     testWidgets('«بعدی» advances the step instead of taking the tree down', (tester) async {
       final controller = TourController.instance;
+      // A suggested server is baked into the build, so the progress call that
+      // begin() awaits would be a real network request — and in FakeAsync a
+      // real request never completes, which hung these tests until the
+      // ten-minute timeout. Mute the progress reports for the test instead.
       controller.debugSetCatalogueForTest([sampleTour()]);
+      controller.debugMuteProgressForTest = true;
       // Pin the surface so the Persian pixel math is deterministic instead of
       // depending on the runner's default window size.
       tester.view.physicalSize = const Size(400, 800);
@@ -195,7 +200,12 @@ void main() {
 
     testWidgets('the last step turns «بعدی» into «فهمیدم» and closing ends quietly', (tester) async {
       final controller = TourController.instance;
+      // A suggested server is baked into the build, so the progress call that
+      // begin() awaits would be a real network request — and in FakeAsync a
+      // real request never completes, which hung these tests until the
+      // ten-minute timeout. Mute the progress reports for the test instead.
       controller.debugSetCatalogueForTest([sampleTour()]);
+      controller.debugMuteProgressForTest = true;
       // Pin the surface so the Persian pixel math is deterministic instead of
       // depending on the runner's default window size.
       tester.view.physicalSize = const Size(400, 800);
@@ -255,6 +265,7 @@ void main() {
       final controller = TourController.instance;
       controller.debugResetForTest();
       controller.debugSetCatalogueForTest(const [tour]);
+      controller.debugMuteProgressForTest = true; // no network in tests
       try {
         await controller.begin('empty-progress-complete', step: 0);
         // Only one step: next() is the same call the «فهمیدم» button wires up.
