@@ -1,17 +1,18 @@
 /// Build-time configuration.
 ///
-/// Environments are selected with `--dart-define` so the very same source
-/// produces a local, staging or production build; only the connection
-/// settings change (see README):
+/// The customer-facing app ships with a baked-in production server, so a
+/// fresh install connects without ever asking for an address. Only a
+/// `--dart-define` at build time overrides it:
 ///
 ///   flutter run   --dart-define=APP_ENV=local      --dart-define=API_BASE_URL=http://10.0.2.2:3000
-///   flutter build apk --dart-define=APP_ENV=production --dart-define=API_BASE_URL=https://api.example.ir
+///   flutter build apk --dart-define=APP_ENV=production --dart-define=API_BASE_URL=https://omorino.ir
 ///
-/// A server address typed by the user inside the app (needed for LAN/office
-/// installs) always wins over the build-time default.
+/// (CI does exactly this from the `ANDROID_API_BASE_URL` repository variable
+/// and the `APP_ENV` input; the default below is what a bare `flutter build`
+/// or a local run produces.)
 class Env {
   static const String appEnv = String.fromEnvironment('APP_ENV', defaultValue: 'local');
-  static const String defaultApiBaseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: '');
+  static const String defaultApiBaseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: 'https://omorino.ir');
 
   static bool get isProduction => appEnv == 'production';
 }

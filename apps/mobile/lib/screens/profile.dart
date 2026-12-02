@@ -7,7 +7,6 @@ import '../core/biometric.dart';
 import '../core/format.dart';
 import '../core/motion.dart';
 import '../core/sizes.dart';
-import '../core/env.dart';
 import '../core/theme.dart';
 import '../core/theme_mode.dart';
 import '../models/models.dart';
@@ -26,7 +25,6 @@ import 'notifications.dart';
 import 'offers.dart';
 import 'payments.dart';
 import 'referrals.dart';
-import 'server_setup.dart';
 import 'wallet.dart';
 import '../core/tour.dart';
 import '../core/home_navigation.dart';
@@ -223,10 +221,6 @@ class _ProfileTabState extends State<ProfileTab> {
             SoftCard(
               padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
               child: Column(children: [
-                if (!(Env.isProduction && Env.defaultApiBaseUrl.isNotEmpty)) ...[
-                  _link(Icons.dns_rounded, 'آدرس سرور سامانه', session.serverUrl.isEmpty ? 'تنظیم نشده' : session.serverUrl, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ServerSetupScreen(fromProfile: true))), ltr: true),
-                  const Divider(height: 1),
-                ],
                 _link(Icons.language_rounded, 'باز کردن نسخهٔ وب', 'همان حساب و همان پرونده‌ها در مرورگر', () async {
                   final uri = Uri.tryParse(session.serverUrl);
                   if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
