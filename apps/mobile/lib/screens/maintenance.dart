@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../core/bypass.dart';
 import '../core/format.dart';
 import '../core/maintenance.dart';
 import 'splash.dart';
@@ -75,9 +77,18 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
   Future<void> _reProbe() async {
     if (_checking || _navigating) return;
     setState(() => _checking = true);
-    final result = await probeMaintenance();
+    // A stored office code reopens the path even while the flag says armed,
+    // exactly like the web holding page's cookie. Otherwise watch the flag:
+    // disarming means the gate is off for everyone.
+    var mayEnter = false;
+    if (maintenanceBypass != null) {
+      mayEnter = await verifyMaintenanceBypass() == MaintenanceGateAnswer.open;
+    } else {
+      final result = await probeMaintenance();
+      mayEnter = result.state == MaintenanceState.disarmed;
+    }
     if (!mounted) return;
-    if (result.state == MaintenanceState.disarmed) {
+    if (mayEnter) {
       _navigating = true;
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const SplashScreen()));
       return;
@@ -103,9 +114,10 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
             ),
           ),
           child: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(22, 18, 22, 26),
-              children: [
+            child: Stack(children: [
+              ListView(
+                padding: const EdgeInsets.fromLTRB(22, 18, 22, 26),
+                children: [
                 const SizedBox(height: 6),
                 // Wordmark — the same «تک پیشخوان» the web holding page carries.
                 Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -234,7 +246,175 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
                   style: TextStyle(color: Color(0xFF3A507A), fontSize: 10.5, letterSpacing: 0.4),
                 ),
               ],
-            ),
+              ),
+              // The office's key — same mechanism as the web holding page:
+              // a lone key icon, no label, no explanation. Customers never
+              // know it is there; the office taps it, types the code from
+              // `pishkan maintenance on`, and walks through.
+              Positioned(
+                left: 14,
+                bottom: 14,
+                child: Semantics(
+                  label: 'ورود',
+                  button: true,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: IconButton(
+                      tooltip: 'ورود',
+                      onPressed: _openBypass,
+                      icon: const Icon(Icons.key_rounded, size: 26, color: Color(0xFFFFE2A1)),
+                      style: IconButton.styleFrom(
+                        backgroundColor: const Color(0xFF14284A).withValues(alpha: 0.94),
+                        side: const BorderSide(color: Color(0x59FFC965), width: 1),
+                        padding: const EdgeInsets.all(10),
+                        shape: const CircleBorder(),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openBypass() async {
+    final navigator = Navigator.of(context);
+    final opened = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) => const _BypassSheet(),
+    );
+    if (opened == true && mounted) {
+      navigator.pushReplacement(MaterialPageRoute(builder: (_) => const SplashScreen()));
+    }
+  }
+}
+
+/// The password prompt behind the key icon: one field, one button, zero
+/// explanatory copy — the web holding page's rule, kept verbatim.
+class _BypassSheet extends StatefulWidget {
+  const _BypassSheet();
+
+  @override
+  State<_BypassSheet> createState() => _BypassSheetState();
+}
+
+class _BypassSheetState extends State<_BypassSheet> {
+  final _controller = TextEditingController();
+  bool _busy = false;
+  String _error = '';
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final code = _controller.text.trim();
+    if (code.isEmpty || _busy) return;
+    setState(() {
+      _busy = true;
+      _error = '';
+    });
+    await setMaintenanceBypass(code);
+    final answer = await verifyMaintenanceBypass();
+    if (!mounted) return;
+    switch (answer) {
+      case MaintenanceGateAnswer.open:
+        Navigator.of(context).pop(true); // caller proceeds into the app
+        return;
+      case MaintenanceGateAnswer.closed:
+        await clearMaintenanceBypass();
+        if (!mounted) return;
+        _controller.clear();
+        setState(() {
+          _busy = false;
+          _error = 'کد درست نیست.';
+        });
+        return;
+      case MaintenanceGateAnswer.unknown:
+        // Keep the code stored: the network may just be dropping; the splash
+        // re-verifies on every armed boot anyway.
+        setState(() {
+          _busy = false;
+          _error = 'ارتباط با سرور برقرار نشد.';
+        });
+        return;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF14284A), Color(0xFF081527)]),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+            border: Border(top: BorderSide(color: Color(0x38FFD65A))),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(width: 44, height: 4.5, decoration: BoxDecoration(color: Color(0xFF2A4560), borderRadius: BorderRadius.circular(99))),
+              const SizedBox(height: 14),
+              const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(Icons.key_rounded, size: 18, color: Color(0xFFFFE2A1)),
+                SizedBox(width: 8),
+                Text('ورود', style: TextStyle(color: Color(0xFFF4F9FF), fontSize: 15, fontWeight: FontWeight.w800)),
+              ]),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _controller,
+                obscureText: true,
+                autofocus: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                textAlign: TextAlign.center,
+                maxLength: 32,
+                onSubmitted: (_) => _submit(),
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9A-Za-z-]'))],
+                style: const TextStyle(color: Color(0xFFEAF7FF), fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: 8, fontFamily: 'monospace'),
+                decoration: const InputDecoration(
+                  counterText: '',
+                  filled: true,
+                  fillColor: Color(0xFF030C1A),
+                  hintText: '••••••',
+                  hintStyle: TextStyle(color: Color(0xFF3A507A), letterSpacing: 8),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(13)), borderSide: BorderSide(color: Color(0xFF24405F))),
+                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(13)), borderSide: BorderSide(color: Color(0xFF24405F))),
+                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(13)), borderSide: BorderSide(color: Color(0xFF38BDF8), width: 2)),
+                ),
+              ),
+              if (_error.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(_error, style: const TextStyle(color: Color(0xFFFFB4B4), fontSize: 12)),
+              ],
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: FilledButton(
+                  onPressed: _busy ? null : _submit,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFF4C465),
+                    foregroundColor: const Color(0xFF241703),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                  ),
+                  child: _busy
+                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF241703)))
+                      : const Text('ورود', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                ),
+              ),
+            ],
           ),
         ),
       ),

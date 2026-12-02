@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import '../models/models.dart';
 import '../services/notifier.dart' show AppPrefs;
 import '../services/services.dart';
+import '../core/bypass.dart';
 import '../core/maintenance.dart';
 import 'home_shell.dart';
 import 'login.dart';
@@ -95,8 +96,15 @@ class _SplashScreenState extends State<SplashScreen> {
     }
     if (!mounted) return;
     if (maintenance.state == MaintenanceState.armed) {
-      _go(MaintenanceScreen(info: maintenance.info!));
-      return;
+      // The office handset may hold the bypass code — for it the site is not
+      // closed. The probe cannot prove that on its own (it is never gated),
+      // so a gated path decides; on any doubt route to the holding page.
+      if (maintenanceBypass != null && await verifyMaintenanceBypass() == MaintenanceGateAnswer.open) {
+        // Fall through to the normal boot.
+      } else {
+        _go(MaintenanceScreen(info: maintenance.info!));
+        return;
+      }
     }
     AppConfig? config;
     try {

@@ -303,6 +303,8 @@ fi
 
 install -d -o "$APP_USER" -g "$APP_GROUP" "$APP_ROOT" "$RELEASES_DIR" "$STATE_DIR" "$LOG_DIR"
 install -d -o "$APP_USER" -g "$APP_GROUP" -m 0750 "$UPLOAD_DIR"
+# Stable home for the customer APK, served read-only by nginx at /downloads/.
+install -d -o root -g root -m 0755 "${STATE_DIR}/downloads"
 install -d -o root -g "$APP_GROUP" -m 0750 "$BACKUP_DIR" "$CONFIG_DIR"
 ok "Paths are ready."
 journal_step "paths" "ok" "user=${APP_USER} dirs ready"

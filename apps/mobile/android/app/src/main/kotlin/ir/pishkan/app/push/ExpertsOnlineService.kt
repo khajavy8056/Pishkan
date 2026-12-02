@@ -143,6 +143,10 @@ class ExpertsOnlineService : Service() {
             setRequestProperty("Authorization", "Bearer $token")
             setRequestProperty("Accept", "text/event-stream")
             setRequestProperty("Cache-Control", "no-cache")
+            // The office handset holds the maintenance bypass like the office
+            // browser does; without it this stream is refused with 503 while
+            // the gate is armed.
+            OfficeGate.cookieHeader(this@ExpertsOnlineService)?.let { setRequestProperty("Cookie", it) }
             doInput = true
         }
         try {
@@ -444,6 +448,7 @@ object ExpertsOnline {
                 readTimeout = 10_000
                 setRequestProperty("Authorization", "Bearer $token")
                 setRequestProperty("Content-Type", "application/json")
+                OfficeGate.cookieHeader(context)?.let { setRequestProperty("Cookie", it) }
                 doOutput = true
             }
             val body = JSONObject()

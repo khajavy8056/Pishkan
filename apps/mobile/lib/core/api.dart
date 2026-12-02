@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import 'bypass.dart';
 import 'env.dart';
 import 'session.dart';
 
@@ -44,6 +45,12 @@ class ApiClient {
         if (token != null && token.isNotEmpty && sameServerOrigin(SessionStore.instance.serverUrl, options.uri.toString())) {
           options.headers['Authorization'] = 'Bearer $token';
         }
+        // The maintenance bypass travels as the same cookie the web gate
+        // understands — the gate cannot tell a handset from a browser.
+        final bypass = maintenanceBypassCookie();
+        if (bypass != null && sameServerOrigin(SessionStore.instance.serverUrl, options.uri.toString())) {
+          options.headers['Cookie'] = bypass;
+        }
         options.headers['X-Pishkan-Client'] = 'android-app';
         handler.next(options);
       }));
@@ -63,9 +70,15 @@ class ApiClient {
   }
 
   Map<String, String> authHeaders(String url) {
+    final headers = <String, String>{};
+    if (!sameServerOrigin(SessionStore.instance.serverUrl, absolute(url))) return const {};
     final token = SessionStore.instance.token;
-    if (token == null || token.isEmpty || !sameServerOrigin(SessionStore.instance.serverUrl, absolute(url))) return const {};
-    return {'Authorization': 'Bearer $token'};
+    if (token != null && token.isNotEmpty) headers['Authorization'] = 'Bearer $token';
+    // Gated assets (catalogue images, banners) need the same bypass cookie
+    // as the API calls while maintenance is armed.
+    final bypass = maintenanceBypassCookie();
+    if (bypass != null) headers['Cookie'] = bypass;
+    return headers;
   }
 
   /// Resolve a server-relative path (`/api/files/x?v=preview`) to a URL.

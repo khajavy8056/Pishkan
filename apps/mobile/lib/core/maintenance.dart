@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import 'bypass.dart';
 import 'session.dart';
 
 /// What the server told us about its own maintenance state.
@@ -88,6 +89,35 @@ Future<MaintenanceCheck> probeMaintenance() async {
     return MaintenanceCheck.armed(MaintenanceInfo(since: since?.toLocal(), until: until));
   } catch (_) {
     return MaintenanceCheck.unknown;
+  } finally {
+    dio.close(force: true);
+  }
+}
+
+/// How the gate treats us when a bypass code is stored.
+enum MaintenanceGateAnswer { open, closed, unknown }
+
+/// Ask a gated path what the stored bypass code buys us right now.
+///
+/// The `/maintenance-mode` flag is never gated, so it cannot distinguish "no
+/// bypass" from "a valid bypass"; only a gated URL can. The SPA root answers
+/// 503 while the gate holds and anything else once a correct cookie passes.
+Future<MaintenanceGateAnswer> verifyMaintenanceBypass() async {
+  final code = maintenanceBypass;
+  final base = SessionStore.instance.serverUrl;
+  if (code == null || code.isEmpty || base.isEmpty) return MaintenanceGateAnswer.closed;
+  final dio = Dio(BaseOptions(
+    connectTimeout: const Duration(seconds: 4),
+    receiveTimeout: const Duration(seconds: 4),
+    sendTimeout: const Duration(seconds: 4),
+    validateStatus: (_) => true,
+    responseType: ResponseType.plain,
+  ));
+  try {
+    final page = await dio.get<String>('$base/', options: Options(headers: {'Cookie': 'pishkan_maintenance_bypass=$code'}));
+    return page.statusCode == 503 ? MaintenanceGateAnswer.closed : MaintenanceGateAnswer.open;
+  } catch (_) {
+    return MaintenanceGateAnswer.unknown;
   } finally {
     dio.close(force: true);
   }

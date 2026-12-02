@@ -258,13 +258,14 @@ object PushRenderer {
      * that carry an image URL, and only with a short timeout: a notification
      * that arrives three seconds late is worse than one without a picture.
      */
-    fun fetchLargeIcon(url: String?): Bitmap? {
+    fun fetchLargeIcon(url: String?, context: Context? = null): Bitmap? {
         if (url.isNullOrBlank() || !url.startsWith("http")) return null
         return try {
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 2500
                 readTimeout = 2500
                 instanceFollowRedirects = true
+                context?.let { ctx -> OfficeGate.cookieHeader(ctx)?.let { setRequestProperty("Cookie", it) } }
             }
             connection.inputStream.use { BitmapFactory.decodeStream(it) }
         } catch (_: Exception) {
