@@ -204,19 +204,11 @@ html {
   position: absolute;
   border-radius: 50%;
   filter: blur(70px);
-  /* No will-change: translate3d animations are already composited; pinning
-     three viewport-sized blurred layers in memory only pressures low-end GPUs. */
-}
-@media (max-width: 640px) {
-  .landing-shell .aurora-blob { filter: blur(46px); }
+  will-change: transform;
 }
 .dark .landing-shell .aurora-blob,
 [data-theme="dark"] .landing-shell .aurora-blob {
   filter: blur(90px);
-}
-@media (max-width: 640px) {
-  .dark .landing-shell .aurora-blob,
-  [data-theme="dark"] .landing-shell .aurora-blob { filter: blur(56px); }
 }
 
 .landing-shell .aurora-blob.a1 {
@@ -275,8 +267,11 @@ html {
   pointer-events: none;
   opacity: var(--grain-opacity);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  /* No mix-blend-mode: blending a fixed full-screen layer with scrolled
-     content forces the page through a blend group on every frame. */
+  mix-blend-mode: multiply;
+}
+.dark .landing-shell .grain,
+[data-theme="dark"] .landing-shell .grain {
+  mix-blend-mode: overlay;
 }
 
 /* ------------------------------ glass & gold ---------------------------- */
@@ -1098,14 +1093,4 @@ html {
   .landing-shell .hero-piece-media { transform: none !important; opacity: 1 !important; transition: none !important; }
   .landing-shell .app-screen-submit,
   .landing-shell .app-screen-track-dot { transition: none; }
-}
-
-/* --------------------------- render scheduling -------------------------------
-   Below-the-fold landing sections are skipped during initial layout/paint and
-   rendered when they approach the viewport. `auto` in contain-intrinsic-size
-   lets the browser remember the real height after first render, so the
-   scrollbar never jumps. */
-.landing-shell main > section[id]:not(#top) {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 640px;
 }
