@@ -13,6 +13,10 @@
     <title>تک پیشخوان</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <!-- Apply the saved theme before first paint (external on purpose: strict CSP). -->
+    <script src="/theme-bootstrap.js"></script>
+    <!-- Persian text font: start the 46 KB arabic subset before CSS arrives. -->
+    <link rel="preload" href="/fonts/vazirmatn-arabic.woff2" as="font" type="font/woff2" crossorigin />
     <!-- LCP on the landing page is this image; start it before the bundle boots. -->
     <link
       rel="preload"
@@ -24,7 +28,6 @@
     />
   </head>
   <body>
-    <script src="/theme-bootstrap.js"></script>
     <div id="root"><div role="status" style="font-family: 'Vazirmatn Variable','Tahoma',system-ui,sans-serif; text-align: center; padding: 3rem 1rem; color: #30465e;">
       در حال بارگذاری پیشخوان… اگر صفحه باز نشد، اتصال شبکه را بررسی و <a href="">دوباره تلاش کنید</a>.
     </div></div>
