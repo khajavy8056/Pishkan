@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BellRing, ShieldAlert, X } from 'lucide-react';
 import { Button, Modal, useToast } from './ui';
 import { currentPushState, enablePush } from '../lib/push';
+import { markPushGateSettled } from '../lib/pushGate';
 
 const STAFF_DISMISS_KEY = 'pishkan.notifGate.sessionDismissed';
 const CUSTOMER_DISMISS_KEY = 'pishkan.notifGate.customerDismissedAt';
@@ -109,6 +110,19 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
       setState('ok');
     }
   };
+
+  // The guided tour must never auto-start while the notification ask is still
+  // a modal on screen — the person has to see and answer this one first.
+  useEffect(() => {
+    const settledNow =
+      state !== 'checking' &&
+      (state === 'ok' ||
+        state === 'server-off' ||
+        state === 'banner' ||
+        state === 'insecure' ||
+        (state === 'denied' && !guideOpen));
+    if (settledNow) markPushGateSettled();
+  }, [state, guideOpen]);
 
   if (state === 'checking' || state === 'ok' || state === 'server-off') return null;
 

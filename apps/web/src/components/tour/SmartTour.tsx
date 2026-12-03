@@ -31,6 +31,7 @@ import {
   beginTour, closeTour, completeTour, dismissTourHint, resolveAnchor, stepTour, tourForRoute, toursStore,
   type Tour, type TourHintCopy,
 } from '../../lib/tours';
+import { waitForPushGate } from '../../lib/pushGate';
 
 /** Padding around the highlighted element, in px. */
 const PAD = 8;
@@ -139,17 +140,27 @@ export function SmartTour() {
   // The store is loaded by the shell; this only decides when to auto-start, and
   // it happens once per screen, after the page has painted what the tour points
   // at — starting a tour before its target exists means pointing at nothing.
+  // It also waits for the notification gate: an ask the office cannot afford
+  // to miss owns the screen first, then the tour may open.
   useEffect(() => {
     if (!state.loaded || state.open) return;
     const tour = tourForRoute(location.pathname);
     if (!tour) return;
     const first = tour.steps.find((step) => resolveAnchor([step.target, ...(step.altTargets ?? [])]));
     if (!first) return;
-    const timer = window.setTimeout(() => {
-      const current = tourForRoute(location.pathname);
-      if (current) beginTour(current.code, Math.max(0, current.steps.indexOf(first)));
-    }, 650);
-    return () => window.clearTimeout(timer);
+    let cancelled = false;
+    let timer: number | undefined;
+    void waitForPushGate().then(() => {
+      if (cancelled) return;
+      timer = window.setTimeout(() => {
+        const current = tourForRoute(location.pathname);
+        if (current) beginTour(current.code, Math.max(0, current.steps.indexOf(first)));
+      }, 650);
+    });
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
   }, [state.loaded, state.open, state.progress, location.pathname]);
 
   const tour = state.tours.find((item) => item.code === state.open) ?? null;
@@ -226,7 +237,7 @@ function TourSpotlight({ tour, stepIndex }: { tour: Tour; stepIndex: number }) {
         aria-modal="false"
         aria-label={`راهنمای ${tour.label} — مرحلهٔ ${stepIndex + 1} از ${tour.steps.length}`}
         tabIndex={-1}
-        className="pishkan-tour-card rounded-2xl border border-white/15 bg-navy-900/95 p-4 text-white shadow-2xl backdrop-blur"
+        className="pishkan-tour-card rounded-2xl border border-white/15 bg-[#0d1f39]/95 p-4 text-white shadow-2xl backdrop-blur"
         style={{ top: position.top, left: position.left }}
       >
         <div className="mb-2 flex items-center justify-between gap-3">
@@ -252,7 +263,7 @@ function TourSpotlight({ tour, stepIndex }: { tour: Tour; stepIndex: number }) {
               </button>
             )}
             <button type="button" autoFocus onClick={() => (last ? completeTour() : stepTour(1))}
-              className="rounded-lg bg-white px-3.5 py-1.5 text-xs font-bold text-navy-900 transition hover:bg-white/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+              className="rounded-lg bg-white px-3.5 py-1.5 text-xs font-bold text-[#0d1f39] transition hover:bg-white/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70">
               {interactive ? 'انجامش می‌دهم' : last ? 'فهمیدم' : 'بعدی'}
             </button>
           </div>
@@ -287,18 +298,18 @@ function TourTip({ tip, dim }: { tip: TourHintCopy | null; dim?: boolean }) {
     : { top: window.innerHeight - size.height - 20, left: window.innerWidth - size.width - 20 };
   return createPortal(
     <div ref={cardRef} role="status" aria-live="polite" data-tour-hint={tip.key}
-      className={`pishkan-tour-tip rounded-2xl border p-3.5 shadow-xl backdrop-blur ${dim ? 'border-accent/40 bg-navy-900/95 text-white' : 'border-amber-300 bg-amber-50 text-navy-900'}`}
+      className={`pishkan-tour-tip rounded-2xl border p-3.5 shadow-xl backdrop-blur ${dim ? 'border-white/15 bg-[#0d1f39]/95 text-white' : 'border-amber-300 bg-amber-50 text-[#0d1f39]'}`}
       style={{ top: position.top, left: position.left }}>
       <div className="flex items-start gap-2.5">
-        <span aria-hidden="true" className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-full text-[13px] ${dim ? 'bg-accent text-white' : 'bg-amber-400 text-navy-900'}`}>
+        <span aria-hidden="true" className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-full text-[13px] ${dim ? 'bg-accent text-white' : 'bg-amber-400 text-[#0d1f39]'}`}>
           ✦
         </span>
         <div className="min-w-0">
-          <p className={`text-[13px] font-bold ${dim ? 'text-white' : 'text-navy-900'}`}>{tip.title}</p>
-          <p className={`mt-0.5 text-xs leading-6 ${dim ? 'text-white/85' : 'text-navy-700'}`}>{tip.body}</p>
+          <p className={`text-[13px] font-bold ${dim ? 'text-white' : 'text-[#0d1f39]'}`}>{tip.title}</p>
+          <p className={`mt-0.5 text-xs leading-6 ${dim ? 'text-white/85' : 'text-[#3a4a63]'}`}>{tip.body}</p>
         </div>
         <button type="button" onClick={dismissTourHint} aria-label="بستن این راهنما"
-          className={`mr-auto shrink-0 rounded-lg p-1 text-xs font-semibold transition ${dim ? 'text-white/70 hover:bg-white/10' : 'text-navy-500 hover:bg-amber-100'}`}>
+          className={`mr-auto shrink-0 rounded-lg p-1 text-xs font-semibold transition ${dim ? 'text-white/70 hover:bg-white/10' : 'text-[#55688a] hover:bg-amber-100'}`}>
           ✕
         </button>
       </div>
