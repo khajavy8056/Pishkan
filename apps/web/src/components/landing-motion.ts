@@ -244,7 +244,13 @@ export function useVisibilityPause<T extends HTMLElement>() {
 }
 
 /**
- * Reveals children as they enter the viewport (fail-open).
+ * Landing sections must be fully painted the moment the initial preloader
+ * lifts. This used to arm an IntersectionObserver and fade/translate sections
+ * in as they entered the viewport — which is precisely why fast scrolling
+ * met blank gaps while content waited for the observer. There is now no
+ * hidden state and no scroll gate: everything tagged `data-reveal` is shown
+ * on mount (and any late-mounted node is stamped by the cheap observer below).
+ * Journey-style section-internal effects are untouched.
  */
 export function useRevealOnScroll<T extends HTMLElement>(options: {
   stagger?: number;
@@ -252,89 +258,29 @@ export function useRevealOnScroll<T extends HTMLElement>(options: {
   observe?: React.RefObject<HTMLElement | null>;
 } = {}) {
   const ownRef = useRef<T>(null);
-  const { stagger = 70, threshold = 0.12, observe } = options;
+  const { observe } = options;
   const ref = observe ?? (ownRef as React.RefObject<T | null>);
 
   useEffect(() => {
     const node = ref.current;
-    if (!node) return;
+    if (!node) return undefined;
 
-    const reduced = typeof window.matchMedia === 'function'
-      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const canObserve = typeof IntersectionObserver === 'function' && !reduced;
-
-    const seen = new WeakSet<Element>();
-    let observer: IntersectionObserver | null = null;
-    const scopedObservers: IntersectionObserver[] = [];
-
-    const showNow = (el: HTMLElement) => el.classList.add('is-in');
-
-    const inScroller = (el: Element): Element | null => {
-      let parent = el.parentElement;
-      while (parent && parent !== node) {
-        const style = window.getComputedStyle(parent);
-        if (/(auto|scroll)/.test(style.overflowX) || /(auto|scroll)/.test(style.overflowY)) return parent;
-        parent = parent.parentElement;
-      }
-      return null;
+    const showAll = () => {
+      node.querySelectorAll<HTMLElement>('[data-reveal]').forEach((el) => {
+        el.classList.add('is-in');
+        el.style.removeProperty('transition-delay');
+      });
     };
+    showAll();
 
-    const watch = (el: HTMLElement) => {
-      if (seen.has(el)) return;
-      seen.add(el);
-      if (!el.dataset.revealIndex) el.dataset.revealIndex = String(seenCount++);
-      if (!canObserve) { showNow(el); return; }
-
-      const scroller = inScroller(el);
-      if (scroller) {
-        // Items inside a horizontal snap-scroll rail should appear as soon as the rail is seen.
-        showNow(el);
-        return;
-      }
-      const rect = el.getBoundingClientRect();
-      if (rect.top < (window.innerHeight || 900) + 120) {
-        showNow(el);
-        return;
-      }
-      observer?.observe(el);
-    };
-
-    let seenCount = 0;
-    const scan = () => {
-      const found = Array.from(node.querySelectorAll<HTMLElement>('[data-reveal]'));
-      if (!found.length) return;
-      if (canObserve) node.classList.add('reveal-armed');
-      for (const el of found) watch(el);
-    };
-
-    if (canObserve) {
-      observer = new IntersectionObserver((entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting && entry.boundingClientRect.top > (window.innerHeight || 900)) continue;
-          const el = entry.target as HTMLElement;
-          const index = Number(el.dataset.revealIndex ?? 0);
-          el.style.transitionDelay = `${Math.min(index * stagger, 320)}ms`;
-          el.classList.add('is-in');
-          observer?.unobserve(el);
-        }
-      }, { threshold: 0.01, rootMargin: '140px 0px 140px 0px' });
-    }
-
-    scan();
-
-    let mutationObserver: MutationObserver | null = null;
+    // Safety net for nodes inserted after mount (dynamic lists). Stamps, never hides.
     if (typeof MutationObserver === 'function') {
-      mutationObserver = new MutationObserver(() => scan());
-      mutationObserver.observe(node, { childList: true, subtree: true });
+      const observer = new MutationObserver(showAll);
+      observer.observe(node, { childList: true, subtree: true });
+      return () => observer.disconnect();
     }
-
-    return () => {
-      observer?.disconnect();
-      scopedObservers.forEach((o) => o.disconnect());
-      mutationObserver?.disconnect();
-      node.classList.remove('reveal-armed');
-    };
-  }, [stagger, threshold, ref]);
+    return undefined;
+  }, [ref]);
 
   return ref;
 }
