@@ -783,46 +783,16 @@
 
 /* ------------------------------ scroll reveal ----------------------------- */
 
-/* Fail-open scroll reveal.
+/* Reveal-on-scroll is intentionally inert.
 
-   The hidden starting state is scoped to `.reveal-armed`, a class the hook adds
-   to its container *before the first paint*. So:
-
-     - JS never runs, or a section is moved outside its container → no
-       `.reveal-armed`, and the content is simply visible. (This is what went
-       wrong before: the CTA block, the request-stack steps and the parallax
-       pillars each carried `data-reveal` with no container to observe them, so
-       they sat at opacity:0 for the life of the page.)
-     - Normal case → armed, so the element starts hidden and fades in when the
-       observer marks it `.is-in`.
-
-   The previous version hid `[data-reveal]` unconditionally, which meant any
-   wiring mistake deleted content with no error anywhere. */
-[data-reveal] {
-  transition:
-    opacity 0.75s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.75s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-/* Direction variants sit inside the armed rule so each keeps its own travel
-   vector. Written as :not(.is-in) rather than as a separate base rule because
-   `.reveal-armed [data-reveal]:not(.is-in)` (0,3,0) would otherwise override a
-   bare `[data-reveal='left']` (0,1,0) and flatten every direction to "up". */
-.reveal-armed [data-reveal]:not(.is-in) {
-  opacity: 0;
-  transform: translate3d(0, 26px, 0) scale(0.985);
-  will-change: opacity, transform;
-}
-.reveal-armed [data-reveal='left']:not(.is-in) { transform: translate3d(34px, 0, 0) scale(0.985); }
-.reveal-armed [data-reveal='right']:not(.is-in) { transform: translate3d(-34px, 0, 0) scale(0.985); }
-.reveal-armed [data-reveal='zoom']:not(.is-in) { transform: scale(0.9); }
-.reveal-armed [data-reveal='blur']:not(.is-in) { filter: blur(10px); transform: translate3d(0, 18px, 0); }
-[data-reveal].is-in {
-  opacity: 1;
-  transform: none;
-  will-change: auto;
-}
-[data-reveal='blur'].is-in { filter: blur(0); }
+   The landing must be fully painted the moment the initial preloader lifts:
+   no section hides until the user scrolls to it, and fast scrolling must
+   never meet a blank viewport. `data-reveal` survives only as a marker that
+   the reveal utility (`useRevealOnScroll`) stamps with `.is-in` on mount;
+   there is no hidden state, no observer gate and no will-change anywhere in
+   this path. Section-internal effects (journey steps, ticker, orbit, counters)
+   are untouched. */
+[data-reveal] { opacity: 1; transform: none; filter: none; }
 
 /* Native <details> in the FAQ. Safari still draws its own triangle unless the
    ::-webkit-details-marker is removed, and `marker:hidden` alone is not enough
@@ -830,20 +800,6 @@
 details > summary { cursor: pointer; }
 details > summary::-webkit-details-marker { display: none; }
 details > summary::marker { content: ''; }
-
-@media (max-width: 767px) {
-  [data-reveal] { transform: translate3d(0, 18px, 0); }
-  [data-reveal='left'], [data-reveal='right'] { transform: translate3d(0, 18px, 0); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-reveal] {
-    opacity: 1 !important;
-    transform: none !important;
-    filter: none !important;
-    transition: none !important;
-  }
-}
 
 /* ------------------------- app install buttons --------------------------- */
 /* Three destinations, one shape. Kept out of the Tailwind component layer

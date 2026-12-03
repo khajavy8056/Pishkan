@@ -207,7 +207,7 @@ describe('landing page', () => {
     expect(container.querySelector('#app')).toBeNull();
   });
 
-  it('gives every reveal-driven block a container that can observe it', async () => {
+  it('renders every reveal-tagged block fully visible on mount, without any observer gate', async () => {
     const { container } = renderAt('/', <HomePage />);
     await screen.findByRole('heading', { level: 1 });
     const hidden = Array.from(container.querySelectorAll('[data-reveal]'))
@@ -239,12 +239,12 @@ describe('landing page', () => {
     expect(STYLES).toContain('[data-reveal]');
   });
 
-  it('never hides a revealed element unless the observer is actually armed', () => {
+  it('never hides reveal-tagged content at all — no hidden state exists', () => {
+    expect(STYLES).not.toContain('reveal-armed');
     const baseRule = STYLES.match(/\[data-reveal\] \{([^}]*)\}/)?.[1] ?? '';
-    expect(baseRule).not.toMatch(/opacity:\s*0/);
-    expect(STYLES).toContain('.reveal-armed [data-reveal]:not(.is-in)');
+    expect(baseRule).toContain('opacity: 1');
     const bareHidden = [...STYLES.matchAll(/(?:^|})\s*\[data-reveal[^{]*\{([^}]*)\}/g)]
-      .filter((m) => /opacity:\s*0(?!\.)/.test(m[1]) && !m[0].includes('reveal-armed'));
+      .filter((m) => /opacity:\s*0(?!\.)/.test(m[1]));
     expect(bareHidden).toHaveLength(0);
   });
 
