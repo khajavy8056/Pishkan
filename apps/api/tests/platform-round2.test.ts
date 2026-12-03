@@ -200,6 +200,9 @@ describe('organization-fee invoices', () => {
     const byExpert = await request(server).post(`/api/requests/${created.id}/external-invoices`)
       .set('Cookie', expert.cookie).send({ title: 'هزینه سازمانی آزمون', amount: 1000 });
     expect(byExpert.status).toBe(403);
+    // The manager must take explicit ownership before issuing case work.
+    await request(server).patch(`/api/requests/${created.id}/assign`).set('Cookie', admin.cookie).send({ staffId: null }).expect(200);
+    await request(server).post(`/api/requests/${created.id}/claim`).set('Cookie', admin.cookie).send({}).expect(200);
     const byAdmin = await request(server).post(`/api/requests/${created.id}/external-invoices`)
       .set('Cookie', admin.cookie).send({ title: 'هزینه سازمانی آزمون', amount: 1000 });
     expect(byAdmin.status).toBe(201);

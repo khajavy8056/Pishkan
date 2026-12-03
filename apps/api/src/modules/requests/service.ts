@@ -861,7 +861,7 @@ export async function createRequest(input: CreateRequestInput, actor?: { id: str
       await notifyUser(candidate.id, {
         title: 'پروندهٔ تازه در صف آزاد',
         body: `«${service.title}» — کد پیگیری ${toPersianDigits(trackingCode)}`,
-        kind: 'info', link: '/staff/queue', push: true,
+        kind: 'info', link: '/staff/requests?tab=available', push: true,
         idempotencyKey: `queue:${requestId}:${candidate.id}`,
       }).catch(() => undefined);
     }
@@ -890,7 +890,7 @@ export async function createRequest(input: CreateRequestInput, actor?: { id: str
 
 /* ---------------------------------- read ----------------------------------- */
 
-export async function getRequest(requestId: string, viewer?: { actorId: string; isCustomer: boolean; canViewDocuments?: boolean }) {
+export async function getRequest(requestId: string, viewer?: { actorId: string; isCustomer: boolean; canViewDocuments?: boolean; canViewEarnings?: boolean }) {
   const row = await one<any>(`
     SELECT r.*, s.title AS service_title, s.slug AS service_slug, s.workflow_steps, s.is_custom,
            s.has_external_costs, s.external_costs_note, s.external_cost_items, s.requires_manager_approval,
@@ -933,7 +933,7 @@ export async function getRequest(requestId: string, viewer?: { actorId: string; 
   const invoices = await q<any>('SELECT * FROM invoices WHERE request_id = ? ORDER BY created_at ASC', [requestId]);
   // "Your share from this case" for percentage staff; null for customers,
   // fixed-salary staff and anyone without a stake in this request.
-  const earningPreview = viewer && !viewer.isCustomer
+  const earningPreview = viewer && !viewer.isCustomer && viewer.canViewEarnings !== false
     ? (await earningsByRequest(viewer.actorId, [row]).catch(() => new Map())).get(row.id) ?? null
     : null;
 
@@ -1355,7 +1355,7 @@ export async function announceOpenCase(requestId: string, reason: 'released' | '
       title: reason === 'created' ? 'پروندهٔ تازه در صف آزاد' : 'پرونده‌ای دوباره در صف آزاد است',
       body: `«${row.service_title}» — کد پیگیری ${toPersianDigits(row.tracking_code)}`,
       kind: 'info',
-      link: '/staff/queue',
+      link: '/staff/requests?tab=available',
       eventType: 'assignment',
       idempotencyKey: `queue:${reason}:${requestId}:${candidate.id}:${day}`,
     }).catch(() => undefined);
@@ -1750,7 +1750,7 @@ export async function quoteRequest(serviceId: string, customerId: string, priori
  *    employee must never see a percentage they do not earn)
  *  - the claim that somebody else already accepted it (server-side truth)
  */
-export async function eligibleQueue(staffId: string) {
+export async function eligibleQueue(staffId: string, options: { managerMode?: boolean } = {}) {
   const rows = await q<any>(
     `SELECT r.id, r.tracking_code, r.service_id, r.created_at, r.priority, r.status, r.total,
             r.estimated_completion_at, r.force_assign_at, s.title,
@@ -1764,13 +1764,15 @@ export async function eligibleQueue(staffId: string) {
      ORDER BY CASE r.priority WHEN 'high' THEN 0 ELSE 1 END, r.created_at ASC LIMIT 200`,
     [staffId],
   );
-  const type = await cooperationType(staffId);
+  const type = options.managerMode ? 'manager' : await cooperationType(staffId);
   const result: any[] = [];
   for (const r of rows) {
     const service = await getServiceById(r.service_id);
     if (!service) continue;
-    const eligible = (await candidatesForService(service)).some((candidate) => candidate.id === staffId);
-    if (!eligible) continue;
+    if (!options.managerMode) {
+      const eligible = (await candidatesForService(service)).some((candidate) => candidate.id === staffId);
+      if (!eligible) continue;
+    }
     const officeRevenue = Number(r.net_total ?? 0) > 0 ? Number(r.net_total) : Math.max(0, Number(r.total ?? 0));
     const percent = type === 'commission' ? await commissionPercentFor(staffId, r.service_id) : 0;
     result.push({
@@ -1946,7 +1948,7 @@ export async function createExternalCostInvoice(
   return getRequest(requestId);
 }
 
-export async function claimRequest(requestId: string, staffId: string, name: string) {
+export async function claimRequest(requestId: string, staffId: string, name: string, options: { managerMode?: boolean } = {}) {
   // The attempt log lives outside the transaction on purpose: a losing claim
   // is rolled back, but the evidence of "somebody else took it" must survive.
   let outcome: { result: string; reason?: string } = { result: 'invalid', reason: 'unexpected failure' };
@@ -1970,11 +1972,13 @@ export async function claimRequest(requestId: string, staffId: string, name: str
         outcome = { result: 'invalid', reason: `status ${r.status}` };
         throw conflict('این پرونده در وضعیت قابل پذیرش نیست.');
       }
-      const service = await getServiceById(r.service_id);
-      const eligible = service ? (await candidatesForService(service)).some((candidate) => candidate.id === staffId) : false;
-      if (!eligible) {
-        outcome = { result: 'ineligible', reason: 'skill, shift or capacity' };
-        throw forbidden('مهارت، شیفت یا ظرفیت لازم برای این خدمت را ندارید.');
+      if (!options.managerMode) {
+        const service = await getServiceById(r.service_id);
+        const eligible = service ? (await candidatesForService(service)).some((candidate) => candidate.id === staffId) : false;
+        if (!eligible) {
+          outcome = { result: 'ineligible', reason: 'skill, shift or capacity' };
+          throw forbidden('مهارت، شیفت یا ظرفیت لازم برای این خدمت را ندارید.');
+        }
       }
       const assignedAt = nowIso();
       const nextStatus = r.status === 'under_review' ? 'under_review' : 'assigned';

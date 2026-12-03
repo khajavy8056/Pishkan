@@ -26,7 +26,7 @@ interface QueueItem {
   estimatedCompletionAt: string | null;
   forceAssignAt: string | null;
   remainingMinutes: number | null;
-  cooperationType: 'commission' | 'monthly' | 'none';
+  cooperationType: 'commission' | 'monthly' | 'none' | 'manager';
   earnings: { percent: number; officeRevenue: number; amount: number; estimate: boolean } | null;
   serviceEstimatedMinutes?: number;
   documentsRequired?: number;
@@ -131,8 +131,9 @@ function PushToggle() {
 
 const PAGE_SIZE = 6;
 
-export function EligibleQueue() {
+export function EligibleQueue({ variant = 'staff', embedded = false }: { variant?: 'staff' | 'admin'; embedded?: boolean }) {
   const { user } = useAuth();
+  const managerMode = ['super_admin', 'manager'].includes(user?.roleCode ?? '');
   const [rows, setRows] = useState<QueueItem[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
@@ -157,7 +158,7 @@ export function EligibleQueue() {
     setConflict(null);
     try {
       await api.post(`/api/requests/${item.id}/claim`);
-      notify('پرونده به شما سپرده شد و از صف سایر همکاران حذف شد.', 'success');
+      notify(managerMode ? 'پرونده به نام شما ثبت شد و از صف دیگران خارج شد.' : 'پرونده به شما سپرده شد و از صف سایر همکاران حذف شد.', 'success');
       load();
     } catch (err) {
       const message = err instanceof ApiFailure ? err.message : 'پذیرش پرونده ناموفق بود.';
@@ -183,7 +184,7 @@ export function EligibleQueue() {
     }
   };
 
-  const commission = (rows?.[0]?.cooperationType ?? user?.cooperationType) === 'commission';
+  const commission = !managerMode && (rows?.[0]?.cooperationType ?? user?.cooperationType) === 'commission';
 
   const filtered = useMemo(() => {
     let list = [...(rows ?? [])];
@@ -201,18 +202,18 @@ export function EligibleQueue() {
 
   const pageRows = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  return (
-    <AppShell variant="staff">
-      <HeroShell image="/images/queue-hero.jpg" aside={(
+  const content = (
+    <>
+      {!embedded && <HeroShell image="/images/queue-hero.jpg" aside={(
         <Button variant="ghost" onClick={load}><RefreshCw className="size-4" /> تازه‌سازی صف</Button>
       )}>
         <span className="chip-soft mb-3">صف درخواست‌های آزاد</span>
-        <h1 className="text-2xl font-black tracking-tight text-navy-900 sm:text-[1.8rem]">دریافت درخواست‌ها</h1>
+        <h1 className="text-2xl font-black tracking-tight text-navy-900 sm:text-[1.8rem]">{managerMode ? 'پذیرش برای اجرای مدیر' : 'دریافت درخواست‌ها'}</h1>
         <p className="mt-2 max-w-xl text-sm leading-7 text-navy-600">
-          درخواست‌هایی که هنوز کارشناس ندارند اینجایند؛ با «تأیید و قبول انجام» پرونده همان لحظه به شما سپرده
-          می‌شود. با «رد کردن» فقط از صف شما کنار می‌رود و همکاران دیگر همچنان می‌توانند آن را بردارند.
+          درخواست‌هایی که هنوز مسئول ندارند اینجایند؛ با «{managerMode ? 'من انجام می‌دهم' : 'تأیید و قبول انجام'}» پرونده همان لحظه به شما سپرده
+          می‌شود. با «صرف‌نظر» فقط از صف شما کنار می‌رود و همکاران دیگر همچنان می‌توانند آن را بردارند.
         </p>
-      </HeroShell>
+      </HeroShell>}
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <GlossyStat color="#2563eb" icon={<Inbox className="size-7" />} label="درخواست آزاد در صف"
@@ -226,6 +227,9 @@ export function EligibleQueue() {
           <GlossyStat color="#16a34a" icon={<Coins className="size-7" />} label="سهم برآوردی من از صف"
             value={rial(rows?.reduce((sum, r) => sum + (r.earnings?.amount ?? 0), 0) ?? 0)}
             sub="برآورد؛ پس از پرداخت مشتری قطعی می‌شود" />
+        ) : managerMode ? (
+          <GlossyStat color="#334155" icon={<Wallet className="size-7" />} label="مسیر انجام مدیر"
+            value="پذیرش دستی" sub="درآمد یا پورسانت اینجا محاسبه نمی‌شود" />
         ) : (
           <GlossyStat color="#334155" icon={<Wallet className="size-7" />} label="نوع همکاری من"
             value="حقوق ثابت" sub="درآمد درصدی برای شما تعریف نشده است" />
@@ -345,16 +349,18 @@ export function EligibleQueue() {
                   </div>
                 ) : (
                   <div className="shrink-0 rounded-[1.2rem] bg-surface-3 p-4 ring-1 ring-line xl:w-60">
-                    <p className="text-[11px] text-navy-500">نوع همکاری</p>
-                    <p className="mt-1 text-base font-black text-navy-900">حقوق ثابت</p>
-                    <p className="mt-1 text-[11px] leading-5 text-navy-500">حقوق شما ماهانه طبق قرارداد پرداخت می‌شود؛ درآمد درصدی برای شما تعریف نشده است.</p>
+                    <p className="text-[11px] text-navy-500">{managerMode ? 'نحوهٔ انجام' : 'نوع همکاری'}</p>
+                    <p className="mt-1 text-base font-black text-navy-900">{managerMode ? 'اجرای مدیریتی' : 'حقوق ثابت'}</p>
+                    <p className="mt-1 text-[11px] leading-5 text-navy-500">{managerMode
+                      ? 'با پذیرش، مسئولیت این پرونده به نام شما ثبت می‌شود؛ مبلغ پورسانت نمایش داده نمی‌شود.'
+                      : 'حقوق شما ماهانه طبق قرارداد پرداخت می‌شود؛ درآمد درصدی برای شما تعریف نشده است.'}</p>
                   </div>
                 )}
 
                 <div className="flex shrink-0 flex-col gap-2 sm:flex-row xl:w-44 xl:flex-col">
                   <button type="button" disabled={busy === item.id} onClick={() => void accept(item)}
                     className="btn btn-md flex-1 bg-gradient-to-b from-emerald-500 to-emerald-600 font-bold text-white shadow-[0_10px_20px_-10px_rgb(16_185_129/.8),inset_0_1px_0_rgb(255_255_255/.35)] transition hover:from-emerald-600 hover:to-emerald-700 disabled:opacity-60">
-                    <Check className="size-4" /> تأیید و قبول انجام
+                    <Check className="size-4" /> {managerMode ? 'من انجام می‌دهم' : 'تأیید و قبول انجام'}
                   </button>
                   <button type="button" disabled={busy === item.id} onClick={() => void decline(item)}
                     className="btn btn-md flex-1 border border-rose-200 bg-rose-50 font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-60">
@@ -378,8 +384,9 @@ export function EligibleQueue() {
           اطلاعات هویتی مشتری تا لحظه پذیرش نمایش داده نمی‌شود. اگر دو همکار هم‌زمان بپذیرند، فقط یکی موفق می‌شود و
           به دیگری پیام روشن «توسط شخص دیگر پذیرفته شد» داده می‌شود. «رد کردن» فقط صف شما را تغییر می‌دهد.
         </p>
-        <Link className="btn-soft" to="/staff/requests">پرونده‌های من</Link>
+        <Link className="btn-soft" to={variant === 'admin' ? '/admin/requests' : '/staff/requests'}>{managerMode ? 'درخواست‌های من' : 'پرونده‌های من'}</Link>
       </div>
-    </AppShell>
+    </>
   );
+  return embedded ? content : <AppShell variant={variant}>{content}</AppShell>;
 }

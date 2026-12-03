@@ -60,7 +60,6 @@ const StaffShifts = lazyPage(() => import('./pages/staff/StaffPages'), 'StaffShi
 const StaffAccount = lazyPage(() => import('./pages/staff/Account'), 'StaffAccount');
 const StaffWorkbench = lazyPage(() => import('./pages/staff/Workbench'), 'StaffWorkbench');
 const StaffEarnings = lazyPage(() => import('./pages/staff/Earnings'), 'StaffEarnings');
-const EligibleQueue = lazyPage(() => import('./pages/staff/Queue'), 'EligibleQueue');
 const StaffSupportPage = lazyPage(() => import('./pages/support/Support'), 'StaffSupportPage');
 const MessageCenter = lazyPage(() => import('./pages/shared/MessageCenter'), 'MessageCenter');
 const AutomationInbox = lazyPage(() => import('./pages/shared/Automation'), 'AutomationInbox');
@@ -188,7 +187,7 @@ function App() {
               <Route path="/staff/referrals" element={financial(<AdminReferrals variant="staff" />,'discounts.view')} />
               <Route path="/staff/shifts" element={staffOnly(<StaffShifts />)} />
               <Route path="/staff/account" element={staffOnly(<StaffAccount />)} />
-              <Route path="/staff/queue" element={staffOnly(<EligibleQueue />,'requests.edit')} />
+              <Route path="/staff/queue" element={staffOnly(<Navigate to="/staff/requests?tab=available" replace />,'requests.edit')} />
               <Route path="/staff/accounting" element={financial(<AdminFinance />,'invoices.view')} />
               <Route path="/staff/reports" element={financial(<AdminReports />,'reports.view')} />
               <Route path="/staff/payroll" element={financial(<AdminPayroll />,'payroll.view')} />
@@ -202,6 +201,7 @@ function App() {
 
               {/* admin */}
               <Route path="/admin" element={adminOnly(<AdminDashboard />)} />
+              <Route path="/admin/queue" element={adminOnly(<Navigate to="/admin/requests?tab=available" replace />)} />
               <Route path="/admin/requests" element={adminOnly(<StaffRequests variant="admin" />)} />
               <Route path="/admin/requests/:id" element={adminOnly(<RequestDetail variant="admin" />)} />
               <Route path="/admin/services" element={adminOnly(<AdminServices />,'services.view')} />

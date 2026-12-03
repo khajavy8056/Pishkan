@@ -202,7 +202,7 @@ describe('notifications that actually arrive', () => {
     const fresh = after.filter((n) => !before.some((b) => b.id === n.id));
     const queueNotice = fresh.find((n) => n.title === 'پروندهٔ تازه در صف آزاد');
     expect(queueNotice).toBeTruthy();
-    expect(queueNotice.link).toBe('/staff/queue');
+    expect(queueNotice.link).toBe('/staff/requests?tab=available');
   });
 
   it('marking one notification read decrements the unread badge by exactly one', async () => {

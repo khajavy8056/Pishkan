@@ -43,6 +43,7 @@ describe('smart assistant (context-aware, agentic, isolated)', () => {
     }).expect(201);
     requestId = created.body.data.id;
     trackingCode = created.body.data.trackingCode;
+    await request(server).post(`/api/requests/${requestId}/claim`).set('Cookie', admin.cookie).send({}).expect(200);
 
     // A rejected document with a human-readable reason.
     const detail = await request(server).get(`/api/requests/${requestId}`).set('Cookie', admin.cookie).expect(200);

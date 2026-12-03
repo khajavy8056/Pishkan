@@ -11,6 +11,7 @@ import { authUser, fetchMock, setAuthUser } from './setup';
 import { PublicLayout } from '../src/components/public-layout';
 import { AppShell } from '../src/components/shell';
 import { MessageCenter } from '../src/pages/shared/MessageCenter';
+import { StaffRequests } from '../src/pages/staff/StaffPages';
 
 /**
  * Mobile experience guards: the public bottom dock, short panel-dock labels
@@ -63,6 +64,8 @@ function installApi() {
     if (path.startsWith('/api/auth/me')) return authUser ? json(authUser) : json({ code: 'unauthorized', message: 'وارد شوید' }, 401);
     if (path.startsWith('/api/public/bootstrap')) return json(bootstrap);
     if (path.startsWith('/api/customers/me/notifications')) return json([], 200, { unread: 0, total: 0 });
+    if (path.startsWith('/api/requests/queue/eligible')) return json([]);
+    if (method === 'GET' && path.startsWith('/api/requests')) return json([], 200, { total: 0, page: 1, pageSize: 15 });
     if (method === 'GET' && path.match(/^\/api\/messages\/threads\/[^/]+/)) return json({ ...thread, messages: [] });
     if (path.startsWith('/api/messages/threads')) return json([thread], 200, { total: 1, page: 1, pageSize: 100 });
     return json({ code: 'not_found', message: 'یافت نشد' }, 404);
@@ -123,6 +126,32 @@ describe('panel mobile dock', () => {
     expect(shellSource).toContain('app-shell min-h-dvh min-w-0 w-full max-w-full');
     expect(css).toContain('.app-content :where(.grid, .flex) > * { min-width: 0; }');
     expect(css).toContain('.app-content .card { min-width: 0;');
+  });
+
+  it('combines free-queue access into the requests workspace as a large-touch tab', async () => {
+    setAuthUser(adminUser);
+    installApi();
+    renderAt(<StaffRequests variant="admin" />, '/admin/requests');
+
+    const workTab = await screen.findByRole('tab', { name: 'همهٔ درخواست‌ها' });
+    const freeTab = screen.getByRole('tab', { name: 'درخواست‌های آزاد' });
+    expect(workTab.getAttribute('aria-selected')).toBe('true');
+    expect(freeTab.className).toContain('min-h-11');
+    fireEvent.click(freeTab);
+    await waitFor(() => expect(freeTab.getAttribute('aria-selected')).toBe('true'));
+    expect(await screen.findByText('درخواست آزاد در صف')).toBeTruthy();
+  });
+
+  it('keeps the side rail and full desktop header only when the remaining panel width is ample', () => {
+    const shellSource = fs.readFileSync(path.resolve(process.cwd(), 'src/components/shell.tsx'), 'utf8');
+    expect(shellSource).toContain('app-shell min-h-dvh min-w-0 w-full max-w-full xl:flex');
+    expect(shellSource).toContain('xl:sticky xl:top-0 xl:h-dvh xl:translate-x-0');
+    expect(shellSource).toContain('xl:hidden');
+    expect(shellSource).toContain("variant === 'customer' ? 'order-3 min-w-0 flex-1 px-1 md:block' : 'xl:block'");
+    expect(shellSource).toContain("variant === 'customer' ? 'order-3 md:hidden' : 'xl:hidden'");
+    expect(shellSource).toContain('2xl:flex" aria-label="ساعت و تاریخ امروز"');
+    expect(shellSource).toContain('<ThemeToggle className="hidden sm:flex" />');
+    expect(shellSource).toContain('xl:hidden">');
   });
 
   it('mirrors the approved phone mock for the admin (داشبورد، درخواست‌ها، خدمات، کیف پول، منو)', async () => {

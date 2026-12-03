@@ -2,7 +2,7 @@ import { handoff,deliver,handoffsForCase } from '../modules/automation/service.j
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncRoute, requireAuth, requirePermission } from '../http/middleware.js';
-import { badRequest, forbidden, notFound } from '../http/errors.js';
+import { badRequest, conflict, forbidden, notFound } from '../http/errors.js';
 import { created, dateRange, ok, pagination } from '../http/respond.js';
 import { hasPermission } from '../lib/permissions.js';
 import { officeScope } from '../lib/scope.js';
@@ -29,8 +29,21 @@ const requestViewer = (req: any) => ({
   actorId: req.auth.user.id,
   isCustomer: req.auth.user.kind === 'customer',
   canViewDocuments: req.auth.user.kind === 'customer' || hasPermission(req.auth.permissions, 'documents.view'),
+  canViewEarnings: !managerExecutor(req.auth),
 });
 const safeRequest = (req: any, requestId: string) => getRequest(requestId, requestViewer(req));
+const managerExecutor = (auth: any) => ['super_admin', 'manager'].includes(auth?.user?.roleCode);
+
+/** A manager may inspect or reassign any case, but must explicitly claim it before doing the work. */
+async function requireManagerClaim(reqId: string, req: any) {
+  const current = await loadAuthorized(reqId, req);
+  if (managerExecutor(req.auth) && current.assignedTo !== req.auth.user.id) {
+    throw conflict(current.assignedTo
+      ? `این پرونده به ${current.assigneeName ?? 'کارمند دیگری'} سپرده شده است؛ برای انجام کار باید ابتدا از مدیر درخواست ارجاع شود.`
+      : 'برای شروع کار، ابتدا «پذیرش و انجام درخواست» را بزنید یا پرونده را به کارمند واجد شرایط ارجاع دهید.');
+  }
+  return current;
+}
 
 /** Load a request and enforce object-level access control. */
 async function loadAuthorized(reqId: string, req: any) {
@@ -61,7 +74,7 @@ requestsRouter.get('/', asyncRoute(async (req, res) => {
     page, pageSize,
     // Staff cards carry the viewer's own share (percentage staff only —
     // the helper returns nothing for fixed-salary contracts).
-    viewerId: isCustomer ? undefined : auth.user.id,
+    viewerId: isCustomer || managerExecutor(auth) ? undefined : auth.user.id,
     customerId: isCustomer ? auth.user.id : (typeof req.query.customerId === 'string' ? req.query.customerId : undefined),
     assignedTo: !isCustomer && !officeScope(auth) ? auth.user.id : typeof req.query.assignedTo === 'string'
       ? req.query.assignedTo
@@ -76,9 +89,18 @@ requestsRouter.get('/', asyncRoute(async (req, res) => {
   ok(res, result.items, { total: result.total, page: result.page, pageSize: result.pageSize });
 }));
 
-requestsRouter.get('/queue/eligible',requirePermission('requests.view'),asyncRoute(async(req,res)=>{ok(res,await eligibleQueue(req.auth!.user.id))}));
-requestsRouter.post('/:id/claim',requirePermission('requests.edit'),asyncRoute(async(req,res)=>{ok(res,await claimRequest(param(req,'id'),req.auth!.user.id,req.auth!.user.fullName))}));
-requestsRouter.post('/:id/decline',requirePermission('requests.edit'),asyncRoute(async(req,res)=>{ok(res,await declineRequest(param(req,'id'),req.auth!.user.id))}));
+requestsRouter.get('/queue/eligible', requirePermission('requests.view'), asyncRoute(async (req, res) => {
+  if (!hasPermission(req.auth!.permissions, 'requests.edit')) throw forbidden('دسترسی به صف پذیرش برای شما فعال نیست.');
+  const managerMode = managerExecutor(req.auth);
+  ok(res, await eligibleQueue(req.auth!.user.id, { managerMode }));
+}));
+requestsRouter.post('/:id/claim', requirePermission('requests.edit'), asyncRoute(async (req, res) => {
+  const managerMode = managerExecutor(req.auth);
+  ok(res, await claimRequest(param(req, 'id'), req.auth!.user.id, req.auth!.user.fullName, { managerMode }));
+}));
+requestsRouter.post('/:id/decline', requirePermission('requests.edit'), asyncRoute(async (req, res) => {
+  ok(res, await declineRequest(param(req, 'id'), req.auth!.user.id));
+}));
 /** Evidence of who tried to accept a request first (manager view). */
 requestsRouter.get('/:id/claim-attempts',requirePermission('requests.view'),asyncRoute(async(req,res)=>{ok(res,await claimAttempts(param(req,'id')))}));
 /**
@@ -223,15 +245,26 @@ requestsRouter.post('/',
   }));
 
 requestsRouter.get('/:id/handoffs',asyncRoute(async(req,res)=>{ok(res,await handoffsForCase(param(req,'id'),req.auth!))}));
-requestsRouter.post('/:id/handoffs',asyncRoute(async(req,res)=>{const b=z.object({department:z.enum(['management','accounting']),reason:z.string().trim().min(5).max(2000)}).parse(req.body);created(res,await handoff(param(req,'id'),b.department,b.reason,req.auth!))}));
-requestsRouter.post('/:id/deliver',asyncRoute(async(req,res)=>{const b=z.object({files:z.array(z.object({fileId:z.string(),title:z.string().trim().min(2).max(200),replacesDocumentId:z.string().min(3).max(80).optional()})).max(10).default([]),summary:z.string().trim().min(5).max(2000)}).parse(req.body);ok(res,await deliver(param(req,'id'),b.files,b.summary,req.auth!))}));
+requestsRouter.post('/:id/handoffs', asyncRoute(async (req, res) => {
+  const body = z.object({ department: z.enum(['management', 'accounting']), reason: z.string().trim().min(5).max(2000) }).parse(req.body);
+  await requireManagerClaim(param(req, 'id'), req);
+  created(res, await handoff(param(req, 'id'), body.department, body.reason, req.auth!));
+}));
+requestsRouter.post('/:id/deliver', asyncRoute(async (req, res) => {
+  const body = z.object({
+    files: z.array(z.object({ fileId: z.string(), title: z.string().trim().min(2).max(200), replacesDocumentId: z.string().min(3).max(80).optional() })).max(10).default([]),
+    summary: z.string().trim().min(5).max(2000),
+  }).parse(req.body);
+  await requireManagerClaim(param(req, 'id'), req);
+  ok(res, await deliver(param(req, 'id'), body.files, body.summary, req.auth!));
+}));
 
 requestsRouter.patch('/:id/status', requirePermission('requests.edit'), asyncRoute(async (req, res) => {
   const body = z.object({
     status: z.enum(STATUSES),
     note: z.string().max(2000).optional(),
   }).parse(req.body);
-  const request = await loadAuthorized(param(req, 'id'), req);
+  const request = await requireManagerClaim(param(req, 'id'), req);
   if (['completed', 'ready'].includes(body.status) && (!officeScope(req.auth!) || !hasPermission(req.auth!.permissions, 'requests.approve'))) {
     throw forbidden('برای این تغییر وضعیت دسترسی تأیید لازم است.');
   }
@@ -256,7 +289,7 @@ const stepBody = z.object({ note: z.string().max(2000).optional() });
 for (const [path, direction] of [['advance', 1], ['back', -1]] as const) {
   requestsRouter.post(`/:id/steps/${path}`, requirePermission('requests.edit'), asyncRoute(async (req, res) => {
     const body = stepBody.parse(req.body ?? {});
-    await loadAuthorized(param(req, 'id'), req);
+    await requireManagerClaim(param(req, 'id'), req);
     const updated = await moveStep(param(req, 'id'), direction, { id: req.auth!.user.id, name: req.auth!.user.fullName, ip: req.ip }, body.note);
     ok(res, updated);
   }));
@@ -271,7 +304,7 @@ requestsRouter.post('/:id/external-invoices', requirePermission('requests.edit')
     amount: z.number().int().positive().max(10_000_000_000),
     note: z.string().max(500).nullish(),
   }).parse(req.body);
-  const current = await loadAuthorized(param(req, 'id'), req);
+  const current = await requireManagerClaim(param(req, 'id'), req);
   const service = await getServiceById(current.serviceId);
   if (!service?.hasExternalCosts && !officeScope(req.auth!)) {
     throw forbidden('برای این خدمت «هزینهٔ سازمانی حین انجام» فعال نیست؛ ابتدا مدیر باید آن را در تعریف خدمت فعال کند تا مشتری از قبل در جریان باشد.');
@@ -393,6 +426,7 @@ requestsRouter.post('/:id/documents', asyncRoute(async (req, res) => {
   if (!body.fileId && !body.customerDocumentId) throw badRequest('شناسه فایل یا مدرک پروفایل لازم است.');
   const request = await loadAuthorized(param(req, 'id'), req);
   const isCustomer = req.auth!.user.kind === 'customer';
+  if (!isCustomer) await requireManagerClaim(param(req, 'id'), req);
   if (!isCustomer && !hasPermission(req.auth!.permissions, 'requests.edit')) throw forbidden();
   if (isCustomer && body.replacesDocumentId) throw badRequest('جایگزینی مدرک مشتری بر اساس نیازمندی پرونده انجام می‌شود.');
   const snapshotService = (request.snapshot as any)?.service ?? {};
@@ -458,6 +492,7 @@ requestsRouter.post('/:id/documents/:docId/review', requirePermission('documents
     note: z.string().max(1000).optional(),
   }).parse(req.body);
   const request = await loadAuthorized(param(req, 'id'), req);
+  await requireManagerClaim(param(req, 'id'), req);
   const doc = await one<{ request_id: string; kind: string; status: string }>('SELECT request_id, kind, status FROM request_documents WHERE id = ? AND request_id = ?', [param(req, 'docId'), param(req, 'id')]);
   if (!doc) throw notFound('مدرک یافت نشد.');
   if(doc.kind==='staff'&&!officeScope(req.auth!))throw forbidden('تأیید فایل نتیجه فقط توسط مدیریت مجاز است.');

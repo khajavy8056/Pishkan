@@ -80,6 +80,12 @@ export async function accrueCommission(paymentId: string, reverse = false) {
     if (payment.status !== 'confirmed' || !payment.request_id) return null;
     const request = await one<any>('SELECT * FROM requests WHERE id=?', [payment.request_id]);
     if (!request?.assigned_to) return null;
+    const executorRole = await one<any>(
+      `SELECT r.code FROM users u LEFT JOIN roles r ON r.id=u.role_id WHERE u.id=?`, [request.assigned_to],
+    );
+    // A manager may claim a request to own its execution, but that is not an
+    // employee commission contract and must never create payroll earnings.
+    if (['super_admin', 'manager'].includes(executorRole?.code ?? '')) return null;
     const paidAt = String(payment.paid_at ?? nowIso());
     const date = paidAt.slice(0, 10);
     const contract = await activeContract(request.assigned_to, date);
