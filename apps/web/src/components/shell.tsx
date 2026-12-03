@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, ClipboardList, Wallet, MessageSquare, User, Bell, LogOut, Menu, X, Search, Activity,
@@ -150,6 +150,10 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
   const [open, setOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [notificationsFlip, setNotificationsFlip] = useState(false);
+  const [accountFlip, setAccountFlip] = useState(false);
+  const notificationsRef = useRef<HTMLDivElement>(null);
+  const accountRef = useRef<HTMLDivElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [unread, setUnread] = useState(0);
@@ -157,6 +161,57 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
   // than on the first page that wants it) is what lets a step point at the
   // shell's own navigation and lets auto-start decide before the first paint.
   useEffect(() => { void loadTours(); }, []);
+  // Header popovers must never be clipped by, or painted under, page content.
+  // Decide flip (open upward) once per open based on the measured popover and
+  // the space left below the trigger; re-check on resize.
+  useLayoutEffect(() => {
+    const decide = (wrap: HTMLDivElement | null, setFlip: (value: boolean) => void) => {
+      if (!wrap) return;
+      const popover = wrap.querySelector<HTMLElement>('[data-popover]');
+      if (!popover) return;
+      const trigger = wrap.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - trigger.bottom;
+      const spaceAbove = trigger.top;
+      const height = popover.offsetHeight || 320;
+      setFlip(spaceBelow < height + 12 && spaceAbove > spaceBelow);
+    };
+    const compute = () => {
+      if (notificationsOpen) decide(notificationsRef.current, setNotificationsFlip);
+      else setNotificationsFlip(false);
+      if (accountOpen) decide(accountRef.current, setAccountFlip);
+      else setAccountFlip(false);
+    };
+    compute();
+    window.addEventListener('resize', compute);
+    return () => window.removeEventListener('resize', compute);
+  }, [accountOpen, notificationsOpen]);
+  // Close popovers on outside pointer-down, Escape and route changes — an
+  // open dropdown must never linger over the «اطلاعات حساب» cards.
+  useEffect(() => {
+    if (!accountOpen && !notificationsOpen) return undefined;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (target && (notificationsRef.current?.contains(target) || accountRef.current?.contains(target))) return;
+      setAccountOpen(false);
+      setNotificationsOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setAccountOpen(false);
+        setNotificationsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [accountOpen, notificationsOpen]);
+  useEffect(() => {
+    setAccountOpen(false);
+    setNotificationsOpen(false);
+  }, [location.pathname]);
   // Panels are private surfaces: search engines must never index them. The
   // server robots.txt also disallows these paths; this meta tag is the second
   // layer for crawlers that reach the URL anyway (e.g. via an external link).
@@ -473,10 +528,10 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
         </div>
       </aside>
 
-      {open && <div className="fixed inset-0 z-30 bg-scrim backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} aria-hidden="true" />}
+      {open && <div className="fixed inset-0 z-[35] bg-scrim backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} aria-hidden="true" />}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="glass sticky top-0 z-20">
+        <header className="glass sticky top-0 z-30">
           <div className="flex items-center gap-2 px-4 py-3 sm:gap-3 sm:px-6">
             <button className="icon-btn lg:hidden" onClick={() => setOpen(true)} aria-label="باز کردن منو">
               <Menu className="size-5" />
@@ -532,7 +587,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
               ? <ThemeSegmented className="order-4 hidden shrink-0 sm:flex" />
               : <ThemeToggle />}
 
-            <div className={clsx('relative', variant === 'customer' && 'order-2 shrink-0')}>
+            <div className={clsx('relative', variant === 'customer' && 'order-2 shrink-0')} ref={notificationsRef}>
               <button
                 type="button"
                 onClick={() => { setNotificationsOpen((v) => !v); setAccountOpen(false); }}
@@ -549,7 +604,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
               </button>
 
               {notificationsOpen && (
-                <div className="animate-pop absolute left-0 top-12 w-[min(21rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl">
+                <div data-popover role="dialog" aria-label="اعلان‌ها" className={clsx('animate-pop absolute left-0 z-50 w-[min(21rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl', notificationsFlip ? 'bottom-full mb-2' : 'top-12')}>
                   <div className="flex items-center justify-between border-b border-line px-4 py-3">
                     <span className="text-sm font-semibold text-navy-900">اعلان‌ها</span>
                     {unread > 0 && <button className="text-xs font-medium text-accent hover:underline" onClick={markAllRead}>خواندن همه</button>}
@@ -573,7 +628,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
               )}
             </div>
 
-            <div className={clsx('relative', variant === 'customer' && 'order-1 shrink-0')}>
+            <div className={clsx('relative', variant === 'customer' && 'order-1 shrink-0')} ref={accountRef}>
               <button
                 type="button"
                 onClick={() => { setAccountOpen((v) => !v); setNotificationsOpen(false); }}
@@ -592,7 +647,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
               </button>
 
               {accountOpen && (
-                <div className="animate-pop absolute left-0 top-14 w-[min(16rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-line bg-surface p-2 shadow-2xl">
+                <div data-popover role="dialog" aria-label="حساب کاربری" className={clsx('animate-pop absolute left-0 z-50 w-[min(16rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-line bg-surface p-2 shadow-2xl', accountFlip ? 'bottom-full mb-2' : 'top-14')}>
                   <div className="rounded-xl bg-surface-2 px-3 py-2">
                     <p className="truncate text-sm font-semibold text-navy-900">{user?.fullName}</p>
                     <p className="mt-0.5 truncate text-[11px] text-navy-500">{roleLabel}</p>

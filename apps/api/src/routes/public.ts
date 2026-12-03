@@ -51,6 +51,10 @@ publicRouter.get('/cities', asyncRoute(async (_req, res) => {
 
 /** Everything the web app needs before the user logs in. */
 publicRouter.get('/bootstrap', asyncRoute(async (req, res) => {
+  // 30 s browser reuse (never shared caches, never longer) so a hard reload
+  // in the same minute does not re-download 65 KB of public settings;
+  // maintenance enforcement and the watchdog are server-side and unaffected.
+  res.setHeader('cache-control', 'private, max-age=30, stale-while-revalidate=60');
   const settings = await publicSettings();
   const categories = await listCategories();
   const [popular, newest] = await Promise.all([

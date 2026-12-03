@@ -8,6 +8,9 @@ import { formatDuration, useSite, type Service } from '../../lib/site';
 import { faNum, rial } from '../../lib/format';
 import { useExitProgress } from '../landing-motion';
 
+const HERO_SRCSET =
+  '/images/landing-hero-building-640.webp 640w, /images/landing-hero-building-1024.webp 1024w, /images/landing-hero-building.webp 1536w';
+
 export function LandingHero() {
   const heroRef = useExitProgress<HTMLElement>(0.8);
   const { user } = useAuth();
@@ -36,7 +39,8 @@ export function LandingHero() {
     .map((s) => s.trim())
     .filter(Boolean);
 
-  const heroImage = setting('landing.hero_image_url') || '/images/landing-hero-building.webp';
+  const isDefaultHero = !setting('landing.hero_image_url');
+  const heroImage = setting('landing.hero_image_url') || '/images/landing-hero-building-1024.webp';
   const primaryLink = user ? homeFor(user) : '/login?next=%2Fapp%2Fservices';
 
   useEffect(() => {
@@ -225,10 +229,13 @@ export function LandingHero() {
             <div className="hero-media-frame">
               <img
                 src={heroImage}
+                srcSet={isDefaultHero ? HERO_SRCSET : undefined}
+                sizes="(min-width: 1024px) 46rem, 100vw"
                 alt={brand.name}
-                width={1024}
+                width={1536}
                 height={1024}
                 fetchPriority="high"
+                decoding="async"
                 className="aspect-[4/4] w-full object-cover sm:aspect-[5/4.6]"
               />
             </div>

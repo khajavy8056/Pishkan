@@ -538,7 +538,7 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
         <div className="grid gap-6 lg:grid-cols-3">
           <div className="lg:col-span-2">
             <div className="card card-pad">
-              {service.image && <img src={service.image} alt="" className="mb-4 h-44 w-full rounded-2xl object-cover sm:h-56" />}
+              {service.image && <img src={service.image} alt="" fetchPriority="high" decoding="async" className="mb-4 h-44 w-full rounded-2xl object-cover sm:h-56" />}
               <div className="flex flex-wrap items-center gap-2">
                 <span className="flex items-center gap-2"><CategoryIcon name={service.icon} className="size-7" /><span className="badge bg-brand-50 text-accent">{service.categoryTitle ?? 'خدمت'}</span></span>
                 {service.needsReview && (

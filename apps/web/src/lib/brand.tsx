@@ -18,7 +18,7 @@ export function useBrand() {
     tagline: setting('site.tagline'),
     /** Uploaded/configured logo image; empty → built-in vector mark. */
     logoUrl: setting('site.logo_url') || (logoFileId ? '/api/public/brand-asset/logo' : ''),
-    heroImage: setting('landing.hero_image_url') || '/images/hero-building.jpg',
+    heroImage: setting('landing.hero_image_url') || '/images/hero-building.webp',
     panelHero: setting('landing.panel_hero_url') || setting('landing.hero_image_url') || '/images/panel-hero.jpg',
     mascot: setting('landing.mascot_url') || '/images/mascot-robot.jpg',
   };

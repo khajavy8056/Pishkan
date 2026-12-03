@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Field, Input } from './ui';
 import {
   JALALI_MONTHS, JALALI_WEEKDAYS, faDigits, formatJalaliIso, jalaliMonthGrid, jalaliOfIso,
@@ -90,6 +90,8 @@ function JalaliControl(props: JalaliDateFieldProps & { native: boolean }) {
     return { jy: parts?.jy ?? today?.jy ?? 1404, jm: parts?.jm ?? 1 };
   });
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const [flip, setFlip] = useState(false);
 
   // The last value the box was made to match. Syncing on *change* rather than on
   // every render is what lets a rejected date stay on screen: the alternative is
@@ -101,6 +103,20 @@ function JalaliControl(props: JalaliDateFieldProps & { native: boolean }) {
     setText(iso ? formatJalaliIso(iso) : '');
     setInvalid(false);
   }, [iso, typing]);
+
+  // Flip the calendar above the field when there is not enough room below
+  // (short viewport, modal near the bottom edge) so it is never clipped.
+  useLayoutEffect(() => {
+    if (!open) { setFlip(false); return undefined; }
+    const wrap = wrapRef.current;
+    const popover = popoverRef.current;
+    if (!wrap || !popover) return undefined;
+    const rect = wrap.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const height = popover.offsetHeight || 320;
+    setFlip(spaceBelow < height + 12 && rect.top > spaceBelow);
+    return undefined;
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -235,7 +251,8 @@ function JalaliControl(props: JalaliDateFieldProps & { native: boolean }) {
           role="dialog"
           aria-modal="false"
           aria-label="انتخاب تاریخ شمسی"
-          className="absolute z-50 mt-1 w-[292px] max-w-[92vw] rounded-2xl border border-navy-100 bg-white p-3 shadow-xl"
+          ref={popoverRef}
+          className={`absolute z-50 w-[292px] max-w-[92vw] rounded-2xl border border-navy-100 bg-white p-3 shadow-xl ${flip ? 'bottom-full mb-1' : 'mt-1'}`}
           data-testid="jalali-calendar"
         >
           <div className="mb-2 flex items-center justify-between gap-1">

@@ -1,6 +1,7 @@
 import { automationRouter } from '../routes/automation.js';
 import { payrollRouter } from '../routes/payroll.js';
 import express, { type Express, type Request, type Response, type NextFunction } from 'express';
+import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import fs from 'node:fs';
@@ -113,6 +114,17 @@ export async function createApp(): Promise<Express> {
   const secureHeaders = securityHeaders(true);
   const httpHeaders = securityHeaders(false);
   app.use((req, res, next) => (req.secure ? secureHeaders : httpHeaders)(req, res, next));
+
+  // Gzip everything compressible (JS/CSS/JSON/HTML/SVG) — before this, the
+  // 645 KB entry bundle crossed the wire uncompressed. SSE must stream raw,
+  // unbuffered, so the live-notification channel is exempted.
+  app.use(compression({
+    threshold: 1024,
+    filter: (req, res) => {
+      if (req.path.startsWith('/api/notifications/stream')) return false;
+      return compression.filter(req, res);
+    },
+  }));
 
   // SEO integrations (GA4/GTM/Enamad) need their exact origins in the CSP.
   // The extension is settings-driven and additive: with nothing configured
@@ -333,8 +345,34 @@ export async function createApp(): Promise<Express> {
   });
 
   if (dist) {
-    app.use(express.static(dist, { index: false, maxAge: '1h' }));
-    app.get(/^\/(?!api\/|uploads\/).*/, (_req, res) => {
+    app.use(express.static(dist, {
+      index: false,
+      maxAge: '1h',
+      setHeaders: (res, filePath) => {
+        const normalized = filePath.split(path.sep).join('/');
+        // Vite fingerprints everything under /assets/ — safe to cache forever.
+        if (normalized.includes('/assets/')) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          return;
+        }
+        // Fonts, artwork, icons: content-stable public files — a week.
+        if (/\.(?:woff2?|png|webp|jpe?g|svg|ico)$/i.test(normalized)) {
+          res.setHeader('Cache-Control', 'public, max-age=604800');
+        }
+      },
+    }));
+    const fontLink = '</fonts/vazirmatn-arabic.woff2>; rel=preload; as=font; type=font/woff2; crossorigin';
+    const heroLink = '</images/landing-hero-building-1024.webp>; rel=preload; as=image; fetchpriority=high; imagesrcset="/images/landing-hero-building-640.webp 640w, /images/landing-hero-building-1024.webp 1024w, /images/landing-hero-building.webp 1536w"; imagesizes="(min-width: 1024px) 46rem, 100vw"';
+    app.get(/^\/(?!api\/|uploads\/).*/, (req, res) => {
+      // 103 Early Hints can start the font (and, on the landing, the hero)
+      // while the HTML itself is still being framed — before the loading
+      // screen even paints. Node supports it; proxies that strip 103 do no harm.
+      const links = req.path === '/' ? [fontLink, heroLink] : [fontLink];
+      try {
+        (res as unknown as { writeEarlyHints?: (hints: { link: string[] }) => void })
+          .writeEarlyHints?.({ link: links });
+      } catch { /* early hints are strictly optional */ }
+      res.setHeader('Link', links.join(', '));
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(dist, 'index.html'));
     });
