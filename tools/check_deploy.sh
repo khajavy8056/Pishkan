@@ -947,6 +947,22 @@ holding_until_token_present() {
 }
 check "the release copy keeps the countdown placeholder token for maintenance on to stamp" holding_until_token_present
 
+holding_auto_probe() {
+  grep -q 'pishkan:auto-probe' "$MAINT_HTML" \
+    && grep -q "fetch('/maintenance-mode'" "$MAINT_HTML" \
+    && grep -q 'location.reload()' "$MAINT_HTML"
+}
+check "the holding page auto-reloads into the site once the gate disarms (countdown-zero contract)" holding_auto_probe
+
+cli_arms_auto_off() {
+  grep -q 'maintenance_schedule_auto_off()' "$PISHKA_CLI" \
+    && grep -q 'maintenance_schedule_auto_off "$until_iso"' "$PISHKA_CLI" \
+    && grep -q 'maintenance auto-off "$3"' "$PISHKA_CLI" \
+    && grep -q 'maintenance_reconcile_auto_off()' "$PISHKA_CLI" \
+    && grep -q "sed -n 's/\^UNTIL=//p'" "$PISHKA_CLI"
+}
+check "arming maintenance schedules its own auto-off for the countdown deadline" cli_arms_auto_off
+
 nginx_spa_shell_no_store() {
   sed -n '/^    # SPA fallback/,/^    }/p' "$NGINX_TPL" | grep -q 'Cache-Control "no-store"'
 }

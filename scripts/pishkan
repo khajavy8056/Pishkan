@@ -13,8 +13,11 @@
 #   pishkan provision [--tls]
 #   pishkan maintenance [on [CODE] [--minutes N]|off|status]
 #   During `pishkan update` the site is closed behind the maintenance gate
-#   automatically, and reopens ten minutes after the update completes — unless
-#   maintenance was already armed (then the update leaves it alone).
+#   automatically. Whenever that gate is armed — by hand or by the updater —
+#   it is scheduled to disarm itself the moment the countdown on the holding
+#   page reaches zero; a manual re-arm reschedules it and `maintenance off`
+#   cancels it. (If the update fails, the gate still reopens at the end of
+#   the original countdown.)
 #   pishkan doctor
 #
 # Customer, invoice, transaction, settings and administrator data are never
@@ -66,10 +69,11 @@ Pishkan — install lifecycle management
   pishkan seed [--catalog-only]  load/refresh the sample catalogue
   pishkan reset-admin            new password for the super-admin (shown once)
   pishkan provision [--tls]      re-apply deploy.conf to nginx, TLS and settings
-  pishkan maintenance on [CODE] [--minutes N]  hold the site behind the update page (owner bypass code)
-  pishkan maintenance off        reopen the site to everyone
-  (during `pishkan update` the gate arms itself and reopens 10 minutes after a successful update,
-   unless maintenance was already on — then it is left alone)
+  pishkan maintenance on [CODE] [--minutes N]  hold the site behind the holding page (owner bypass code)
+  pishkan maintenance off        reopen the site to everyone now
+  (the countdown IS the contract: the gate disarms itself when the timer reaches zero;
+   during `pishkan update` it arms itself and reopens 10 minutes after the update completes;
+   if maintenance was already on, the update leaves it alone)
   pishkan maintenance status     whether the holding page is armed
   pishkan doctor                 full check of prerequisites and configuration
 EOF
@@ -502,12 +506,13 @@ cmd_update() {
 
   # --- Maintenance for the whole update --------------------------------------
   # Nobody works against a half-migrated database. The gate is armed BEFORE
-  # anything on disk is touched, and it is only ever disarmed automatically
-  # when we were the ones who armed it: if the site was already in maintenance
-  # (armed by hand) the update leaves it exactly as it is. After a successful
-  # update the gate stays up for a ten-minute confidence window and then a
-  # detached timer (written marker file) reopens it; if the update fails at
-  # any point, the site stays held (fail-safe) until a human reopens it.
+  # anything on disk is touched. If the site was already in maintenance (armed
+  # by hand) the update leaves it exactly as it is. The armed countdown is
+  # the contract: the gate reopens by itself when the timer on the holding
+  # page reaches zero. On a successful update the deadline is re-anchored to
+  # ten minutes past the completion (a fresh timer); if the update fails, the
+  # original countdown still reopens the gate at its end — re-arm with a
+  # fresh --minutes to hold it closed longer.
   # NOTE: deliberately NOT `local` — the EXIT trap that reports a failed
   # update runs after this function has unwound, so locals are gone by then.
   maintenance_was_on=0 update_armed_maintenance=0
@@ -522,13 +527,11 @@ cmd_update() {
     auto_code="$(shuf -i 100000-999999 -n 1 2>/dev/null || echo "$((RANDOM % 900000 + 100000))")"
     if PISHKAN_NONINTERACTIVE=1 cmd_maintenance on "$auto_code" --minutes 60; then
       update_armed_maintenance=1
-      printf '# Armed by pishkan update at %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >"$MAINTENANCE_AUTO_OFF_MARKER"
-      chmod 0640 "$MAINTENANCE_AUTO_OFF_MARKER" 2>/dev/null || true
       trap 'rc=$?; if [ "$update_armed_maintenance" = "1" ] && [ "$rc" -ne 0 ]; then
-              rm -f "$MAINTENANCE_AUTO_OFF_MARKER"
-              err "The update did NOT complete — the site stays in maintenance mode (fail-safe)."
+              err "The update did NOT complete — the gate stays up until the countdown ends (or until you reopen it)."
               err "  Fix the problem and re-run the update, or reopen the site now with:"
               err "    sudo pishkan maintenance off"
+              err "  or extend the hold with a fresh window, e.g.:  sudo pishkan maintenance on --minutes 120"
             fi' EXIT
     else
       die "Could not arm maintenance mode; the update was stopped before making any changes. Run: sudo pishkan provision, then retry the update."
@@ -695,18 +698,26 @@ cmd_update() {
     prune_releases "$(config_get KEEP_RELEASES 5)"
 
     # The ten-minute post-update confidence window. Only when THIS update armed
-    # the gate itself (never when maintenance was already on). A detached timer
-    # reopens the site; if the operator re-arms maintenance by hand before it
-    # fires, the manual `on` deletes the marker and the timer does nothing.
+    # the gate itself (never when maintenance was already on). The countdown is
+    # re-anchored to ten minutes past now and a fresh detached timer reopens
+    # the site at zero; if the operator re-arms maintenance by hand before it
+    # fires, the re-arm reschedules the timer — the stale one does nothing.
     if [ "$update_armed_maintenance" = "1" ]; then
       log "Maintenance mode stays ON for 10 minutes so you can verify the new version; then it reopens automatically."
-      mkdir -p "$LOG_DIR" 2>/dev/null || true
-      local autooff_log="${LOG_DIR}/maintenance-auto-off.log"
-      if command -v setsid >/dev/null 2>&1; then
-        setsid bash -c 'sleep 600; exec "$0" maintenance auto-off' "${CURRENT_LINK}/scripts/pishkan" >>"$autooff_log" 2>&1 </dev/null &
+      local ten_until
+      ten_until="$(date -u -d '+10 minutes' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" \
+        || ten_until="$(date -u -v+10M '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" || true
+      if [ -n "$ten_until" ]; then
+        if maintenance_ensure_page "$ten_until"; then
+          maintenance_schedule_auto_off "$ten_until" \
+            || warn "Could not schedule the automatic reopen; the original countdown remains armed. Use: sudo pishkan maintenance off"
+        else
+          # Do not replace the original marker/timer unless the served page was
+          # successfully re-stamped; auto-off checks these values match.
+          warn "Could not re-stamp the holding page; the original countdown and timer remain in effect."
+        fi
       else
-        nohup bash -c 'sleep 600; exec "$0" maintenance auto-off' "${CURRENT_LINK}/scripts/pishkan" >>"$autooff_log" 2>&1 </dev/null &
-        disown
+        warn "Could not compute the 10-minute deadline; the gate reopens at the original countdown."
       fi
       log "To reopen the site immediately:  sudo pishkan maintenance off"
     elif [ "$maintenance_was_on" = "1" ]; then
@@ -777,9 +788,14 @@ cmd_rollback() {
 # upstream, and the on-snippet's location-scoped error_page maps that 503 to
 # the holding page; when the gate is OFF the snippet is inert (no directives),
 # so API responses — including 5xx — pass through untouched.
-# `pishkan update` arms the gate before it touches anything and reopens it ten
-# minutes after a successful update, via a marker file; a manually armed gate
-# is never auto-reopened (`on`/`off` delete the marker).
+# The countdown IS the contract: every armed gate — manual or updater's —
+# reopens by itself when the timer on the holding page reaches zero, because
+# `on` schedules a detached `maintenance auto-off` at the same UNTIL it stamps.
+# Each timer carries its own deadline token; auto-off compares that token with
+# the current marker, so a stale timer cannot reopen a re-armed window.
+# After a successful update the deadline is re-anchored to ten minutes past
+# completion; if the update fails, the original countdown still reopens the
+# gate when it ends (re-arm with a fresh --minutes to extend it).
 MAINTENANCE_SNIPPET="/etc/nginx/snippets/pishkan-maintenance.conf"
 MAINTENANCE_COOKIE="pishkan_maintenance_bypass"
 MAINTENANCE_AUTO_OFF_MARKER="${STATE_DIR}/maintenance.auto-off"
@@ -877,9 +893,99 @@ maintenance_ensure_page() {
     # Stamp the countdown target into the *served* copy. Handles both a fresh
     # copy from the release (placeholder token) and a page stamped by an
     # earlier run. The git-tracked file keeps its token.
-    sed -i "s|window.__PISHKAN_MAINTENANCE_UNTIL = .*;|window.__PISHKAN_MAINTENANCE_UNTIL = '${until_iso}';|" \
-      "${webroot}/maintenance.html" || warn "Could not stamp the countdown target into ${webroot}/maintenance.html"
+    if ! sed -i "s|window.__PISHKAN_MAINTENANCE_UNTIL = .*;|window.__PISHKAN_MAINTENANCE_UNTIL = '${until_iso}';|" \
+      "${webroot}/maintenance.html"; then
+      warn "Could not stamp the countdown target into ${webroot}/maintenance.html"
+      return 1
+    fi
+    if ! grep -Fq "window.__PISHKAN_MAINTENANCE_UNTIL = '${until_iso}';" "${webroot}/maintenance.html"; then
+      warn "The served maintenance page does not contain the expected countdown deadline."
+      return 1
+    fi
   fi
+}
+
+# maintenance_schedule_auto_off <until_iso>
+# Bind the armed countdown to an automatic disarm: a detached timer fires
+# `pishkan maintenance auto-off <until_iso>`. The marker stores the same UNTIL
+# and the timer carries its own token, so a stale timer (the gate was re-armed
+# for a newer window) never reopens it; `maintenance off` deletes the marker,
+# which makes any pending timer a no-op.
+maintenance_page_until() {
+  local candidate stamped
+  for candidate in \
+    "${CURRENT_LINK}/apps/web/dist/maintenance.html" \
+    "${APP_ROOT}/previous/apps/web/dist/maintenance.html"; do
+    stamped="$(grep -oE "window.__PISHKAN_MAINTENANCE_UNTIL = '[^']+'" "$candidate" 2>/dev/null | head -1 | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' || true)"
+    if [ -n "$stamped" ]; then
+      printf '%s\n' "$stamped"
+      return 0
+    fi
+  done
+  return 1
+}
+
+maintenance_schedule_auto_off() {
+  local until_iso="${1:-}"
+  [ -n "$until_iso" ] || { warn "maintenance_schedule_auto_off: no deadline given"; return 1; }
+  local now target delta
+  now="$(date -u +%s)" || return 1
+  target="$(date -u -d "$until_iso" +%s 2>/dev/null)" \
+    || target="$(date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$until_iso" +%s 2>/dev/null)" \
+    || { warn "Could not parse the auto-off deadline: $until_iso"; return 1; }
+  delta=$((target - now))
+  [ "$delta" -lt 1 ] && delta=1
+  mkdir -p "${STATE_DIR}" 2>/dev/null || true
+  printf 'UNTIL=%s\n' "$until_iso" >"$MAINTENANCE_AUTO_OFF_MARKER" \
+    || { warn "Could not write $MAINTENANCE_AUTO_OFF_MARKER"; return 1; }
+  chmod 0640 "$MAINTENANCE_AUTO_OFF_MARKER" 2>/dev/null || true
+  local script_path="${CURRENT_LINK}/scripts/pishkan"
+  [ -x "$script_path" ] || script_path="${BASH_SOURCE[0]:-$0}"
+  mkdir -p "${LOG_DIR}" 2>/dev/null || true
+  local autooff_log="${LOG_DIR}/maintenance-auto-off.log"
+  log "The gate reopens automatically at ${until_iso} (UTC) — when the countdown hits zero."
+  if command -v setsid >/dev/null 2>&1; then
+    setsid bash -c 'sleep "$1"; exec "$2" maintenance auto-off "$3"' _ "$delta" "$script_path" "$until_iso" >>"$autooff_log" 2>&1 </dev/null &
+  elif command -v nohup >/dev/null 2>&1; then
+    nohup bash -c 'sleep "$1"; exec "$2" maintenance auto-off "$3"' _ "$delta" "$script_path" "$until_iso" >>"$autooff_log" 2>&1 </dev/null &
+    disown
+  else
+    warn "Neither setsid nor nohup available — the countdown will NOT disarm itself; use: sudo pishkan maintenance off"
+    return 1
+  fi
+  return 0
+}
+
+# Upgrade bridge for an already-armed gate created by an older CLI. Previous
+# releases stamped the served page but did not schedule manual gates; the old
+# updater may also leave a legacy comment marker. Preserve the page deadline
+# where possible, re-stamp the current release, and make the timer durable
+# across the release switch (its executable path follows CURRENT_LINK).
+maintenance_reconcile_auto_off() {
+  maintenance_snippet_on || return 0
+  local until_iso="" marker_line="" legacy_start=""
+  if [ -f "$MAINTENANCE_AUTO_OFF_MARKER" ]; then
+    marker_line="$(head -1 "$MAINTENANCE_AUTO_OFF_MARKER" 2>/dev/null || true)"
+    until_iso="$(sed -n 's/^UNTIL=//p' "$MAINTENANCE_AUTO_OFF_MARKER" | head -1)"
+  fi
+  if [ -z "$until_iso" ]; then
+    until_iso="$(maintenance_page_until || true)"
+  fi
+  if [ -z "$until_iso" ] && [[ "$marker_line" =~ ^#\ Armed\ by\ pishkan\ update\ at\ (.+)$ ]]; then
+    legacy_start="${BASH_REMATCH[1]}"
+    until_iso="$(date -u -d "$legacy_start + 60 minutes" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" \
+      || until_iso="$(date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$legacy_start" -v+60M '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" \
+      || until_iso=""
+  fi
+  if [ -z "$until_iso" ]; then
+    until_iso="$(date -u -d '+60 minutes' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" \
+      || until_iso="$(date -u -v+60M '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" \
+      || { warn "Could not infer a maintenance deadline; leave the gate unchanged."; return 1; }
+    warn "No countdown stamp survived the release switch; migrating the armed gate to a fresh 60-minute deadline."
+  fi
+  maintenance_ensure_page "$until_iso" \
+    || warn "Could not restore the countdown stamp on the current holding page."
+  maintenance_schedule_auto_off "$until_iso"
 }
 
 # verify_shell_or_holding <url> <label>
@@ -923,7 +1029,7 @@ cmd_maintenance() {
           --hours=*)
             hours="${1#--hours=}"; shift ;;
           -h|--help)
-            printf 'Usage: pishkan maintenance on [CODE] [--minutes N]\n  CODE        bypass code for you (blank = random 6-digit)\n  --minutes N countdown length in minutes, shown on the holding page (default 60, 1-43200)\n  --hours N   deprecated alias, converted to minutes\n'
+            printf 'Usage: pishkan maintenance on [CODE] [--minutes N]\n  CODE        bypass code for you (blank = random 6-digit)\n  --minutes N minutes until the gate reopens by itself (default 60, 1-43200)\n  --hours N   deprecated alias, converted to minutes\n'
             exit 0 ;;
           *)
             if [ -z "$code" ]; then code="$1"; else die "Unexpected argument: $1"; fi
@@ -993,15 +1099,19 @@ EOF
       chmod 0640 "$MAINTENANCE_SNIPPET"
       maintenance_reload_or_die "$backup"
       rm -f "$backup"
-      # A manually armed gate takes ownership: cancel any pending update auto-off.
-      rm -f "$MAINTENANCE_AUTO_OFF_MARKER"
+      # Arming arms the contract too: when the countdown hits zero the gate
+      # disarms itself — for a manually armed gate exactly as for the updater's.
       maintenance_write_flag "$stamp"
+      maintenance_schedule_auto_off "$until_iso" \
+        || warn "Could not schedule the automatic reopen; the gate stays up until: sudo pishkan maintenance off"
 
       heading "Maintenance mode is ON"
       printf '  Public site:  holding page (HTTP 503) — customers cannot pass.
 '
       printf '  Countdown:    the page counts down for %s minute(s), until %s (UTC).
 ' "$minutes" "$until_iso"
+      printf '  Auto reopen:  the gate reopens by itself at %s (UTC), when the countdown hits zero.
+' "$until_iso"
       printf '  Owner bypass: open the site and tap the key icon to enter this code:
 
 '
@@ -1055,7 +1165,12 @@ EOF
         [ -n "$stamped" ] && printf '  Countdown ends:  %s (UTC) — as shown on the holding page.\n' "$stamped"
         [ ! -f "$MAINTENANCE_FLAG" ] && warn "maintenance.flag is missing — open pages will NOT auto-reload into the holding page. Re-run: sudo pishkan maintenance off && sudo pishkan maintenance on"
         if [ -f "$MAINTENANCE_AUTO_OFF_MARKER" ]; then
-          printf '  Post-update hold: an automatic 10-minute window is pending; the site reopens by itself.\n'
+          local pending; pending="$(sed -n 's/^UNTIL=//p' "$MAINTENANCE_AUTO_OFF_MARKER" | head -1)"
+          if [ -n "$pending" ]; then
+            printf '  Auto reopen:      pending — the gate disarms itself at %s (UTC).\n' "$pending"
+          else
+            printf '  Auto reopen:      pending — the gate disarms itself when the countdown reaches zero.\n'
+          fi
         fi
         printf '  Public: holding page.  Owner: open the site and tap the key icon to enter the code.
 '
@@ -1066,13 +1181,13 @@ EOF
       fi
       ;;
 
-    # Internal action, used by the 10-minute post-update timer that `pishkan
-    # update` schedules. Only reopens the gate when the marker file proves the
-    # update itself armed it — a manually armed gate is never touched, because
-    # `maintenance on|off` deletes the marker.
+    # Internal action fired by the timer that `maintenance on` schedules (manual
+    # arm or updater). Only disarms when the armed countdown still matches this
+    # timer — a re-armed (newer) window is left alone; a missing marker
+    # (`maintenance off`) makes the timer a no-op.
     auto-off)
       if [ ! -f "$MAINTENANCE_AUTO_OFF_MARKER" ]; then
-        ok "No update-armed maintenance window is pending; nothing to do."
+        ok "No automatic maintenance window is pending; nothing to do."
         return 0
       fi
       if ! maintenance_snippet_on; then
@@ -1080,9 +1195,24 @@ EOF
         ok "Maintenance mode is already OFF."
         return 0
       fi
-      log "Ten minutes passed since the update completed — reopening the site…"
+      local expect fired="${1:-}" marker_line
+      expect="$(sed -n 's/^UNTIL=//p' "$MAINTENANCE_AUTO_OFF_MARKER" | head -1)"
+      if [ -z "$fired" ]; then
+        marker_line="$(head -1 "$MAINTENANCE_AUTO_OFF_MARKER" 2>/dev/null || true)"
+        if [[ "$marker_line" =~ ^#\ Armed\ by\ pishkan\ update\ at\  ]]; then
+          log "Reconciling a legacy update timer with the stamped maintenance countdown…"
+          maintenance_reconcile_auto_off
+          return $?
+        fi
+        warn "Auto-off requires its scheduled deadline token; leaving the maintenance gate unchanged."
+        return 1
+      fi
+      if [ "$expect" != "$fired" ]; then
+        ok "A newer maintenance window is armed${expect:+ (until ${expect})}; this timer (${fired}) has no effect."
+        return 0
+      fi
+      log "The maintenance countdown reached zero — reopening the site…"
       cmd_maintenance off
-      rm -f "$MAINTENANCE_AUTO_OFF_MARKER"
       ;;
 
     *)
@@ -1659,6 +1789,10 @@ cmd_provision() {
   # on failure. The whole gate lives in apply_nginx_config so `update` can
   # run the exact same check as a pre-flight, before the release switch.
   apply_nginx_config "$CURRENT_LINK" apply
+
+  # Migrate a pre-existing/manual gate from an older CLI and re-arm its timer
+  # after release switches (detached processes do not survive a reboot).
+  maintenance_reconcile_auto_off || warn "Could not reconcile the maintenance countdown; inspect with: sudo pishkan maintenance status"
 
   # --- 4. restart only if the environment actually changed ------------------
   if [ "$changed" = "1" ]; then
