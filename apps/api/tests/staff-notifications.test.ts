@@ -80,7 +80,7 @@ describe('staff notifications', () => {
     const expertNotices = (await notificationsOf(expert)).filter((n) => !beforeExpert.some((b) => b.id === n.id));
     const pool = expertNotices.find((n) => n.title.includes('صف آزاد'));
     expect(pool, 'whoever can claim the case must be told it is free').toBeTruthy();
-    expect(pool.link).toBe('/staff/queue');
+    expect(pool.link).toBe('/staff/requests?tab=available');
     expect(pool.eventType).toBe('assignment');
 
     // The manager who released it does not get a copy of their own action.
@@ -89,33 +89,40 @@ describe('staff notifications', () => {
     expect(adminNotices.some((n) => n.title.includes('بدون مسئول'))).toBe(false);
   });
 
-  it('notifies the assignee when someone else moves their case', async () => {
+  it('requires the manager to claim a staff-owned case before changing its work status', async () => {
     await request(server).patch(`/api/requests/${requestId}/assign`).set('Cookie', admin.cookie)
       .send({ staffId: expertId }).expect(200);
     const before = await notificationsOf(expert);
     await request(server).patch(`/api/requests/${requestId}/status`).set('Cookie', admin.cookie)
-      .send({ status: 'waiting_documents' }).expect(200);
-    const fresh = (await notificationsOf(expert)).filter((n) => !before.some((b) => b.id === n.id));
-    const notice = fresh.find((n) => n.title.includes('وضعیت پروندهٔ شما تغییر کرد'));
-    expect(notice, 'the person holding the case must hear about a move they did not make').toBeTruthy();
-    expect(notice.link).toBe(`/staff/requests/${requestId}`);
+      .send({ status: 'waiting_documents' }).expect(409);
+    const after = await notificationsOf(expert);
+    expect(after.map((item) => item.id)).toEqual(before.map((item) => item.id));
   });
 
-  it('never repeats the same event for one person', async () => {
+  it('never repeats a customer status event after the manager explicitly claims the case', async () => {
+    await request(server).patch(`/api/requests/${requestId}/assign`).set('Cookie', admin.cookie)
+      .send({ staffId: null }).expect(200);
+    await request(server).post(`/api/requests/${requestId}/claim`).set('Cookie', admin.cookie).send({}).expect(200);
+    await request(server).patch(`/api/requests/${requestId}/status`).set('Cookie', admin.cookie)
+      .send({ status: 'in_progress' }).expect(200);
+    await request(server).patch(`/api/requests/${requestId}/status`).set('Cookie', admin.cookie)
+      .send({ status: 'waiting_documents' }).expect(200);
     const before = await one<{ c: number }>(
-      `SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND dedupe_key LIKE 'request-status:%'`, [expertId],
+      `SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND dedupe_key LIKE ?`, [customerId, `request:${requestId}:status:%`],
     );
     // Re-sending the identical transition (the office double-clicks, a client
-    // retries) must not stack a second notice.
+    // retries) must not stack a second customer notice or timeline event.
     await request(server).patch(`/api/requests/${requestId}/status`).set('Cookie', admin.cookie)
       .send({ status: 'waiting_documents' }).expect(200);
     const after = await one<{ c: number }>(
-      `SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND dedupe_key LIKE 'request-status:%'`, [expertId],
+      `SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND dedupe_key LIKE ?`, [customerId, `request:${requestId}:status:%`],
     );
     expect(Number(after?.c ?? 0)).toBe(Number(before?.c ?? 0));
   });
 
   it('points a customer message at the conversation, not at a panel home page', async () => {
+    await request(server).patch(`/api/requests/${requestId}/assign`).set('Cookie', admin.cookie)
+      .send({ staffId: expertId }).expect(200);
     const opened = await request(server).post('/api/messages/threads').set('Cookie', expert.cookie)
       .send({ requestId }).expect(201);
     const threadId = opened.body.data.id;

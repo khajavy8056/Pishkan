@@ -12,6 +12,7 @@ import { api, ApiFailure } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useBrand } from '../../lib/brand';
 import { faDate, faDateShort, faNum, relative, rial } from '../../lib/format';
+import { FreeRequestsWidget } from '../shared/FreeRequestsWidget';
 
 /** Management approval (handoff) decision with a mandatory note. */
 function DecisionModal({ item, decision, onClose, onDone }: {
@@ -97,6 +98,8 @@ export function AdminDashboard() {
           <Link to="/admin/automation" className="btn-ghost btn-md"><ClipboardList className="size-4" /> کارتابل تأیید</Link>
         </div>
       </HeroShell>
+
+      <FreeRequestsWidget variant="admin" />
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <GlossyStat color="#16a34a" icon={<Wallet className="size-7" />} label="درآمد کل سیستم"

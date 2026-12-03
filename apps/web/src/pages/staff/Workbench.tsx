@@ -14,6 +14,7 @@ import { api, ApiFailure } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useBrand } from '../../lib/brand';
 import { daysAgo, faDate, faDateShort, faNum, faTime, relative, rial } from '../../lib/format';
+import { FreeRequestsWidget } from '../shared/FreeRequestsWidget';
 
 /* ------------------------------------------------------------------ types */
 
@@ -654,6 +655,7 @@ export function StaffWorkbench() {
 
   return (
     <AppShell variant="staff">
+      <FreeRequestsWidget />
       {payroll?.cooperationType === 'commission' ? <PercentHome ctx={ctx} /> : <FixedHome ctx={ctx} />}
     </AppShell>
   );

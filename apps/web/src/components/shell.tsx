@@ -35,11 +35,13 @@ export interface NavItem {
 
 const SECTION_WORK = 'فضای کار';
 const SECTION_ACCOUNT = 'حساب و ارتباط';
-const SECTION_OPS = 'عملیات روزانه';
-const SECTION_MANAGE = 'مدیریت';
-const SECTION_SYSTEM = 'مالی و سامانه';
-const SECTION_MORE = 'سایر بخش‌ها';
-const SECTION_SUPPORT = 'پشتیبانی';
+const SECTION_OPS = 'درخواست‌ها و عملیات';
+const SECTION_MANAGE = 'مشتریان و نیروی انسانی';
+const SECTION_CONTENT = 'خدمات و محتوا';
+const SECTION_FINANCE = 'مالی و درآمد';
+const SECTION_TEAM = 'برنامهٔ کاری';
+const SECTION_SYSTEM = 'سامانه و امنیت';
+const SECTION_SUPPORT = 'پیام و پشتیبانی';
 
 const customerNav: NavItem[] = [
   { to: '/app', label: 'داشبورد', icon: <LayoutDashboard className="size-5" />, end: true, section: SECTION_WORK },
@@ -62,44 +64,43 @@ const staffNav: NavItem[] = [
   { to: '/staff/requests', label: 'درخواست‌ها', icon: <ClipboardList className="size-5" />, permission: 'requests.view', section: SECTION_OPS },
   { to: '/staff/documents', label: 'بررسی مدارک', short: 'مدارک', icon: <ClipboardCheck className="size-5" />, permission: 'documents.view', section: SECTION_OPS },
   { to: '/staff/customers', label: 'مشتریان', icon: <Users className="size-5" />, permission: 'customers.view', section: SECTION_OPS },
-  { to: '/staff/queue', label: 'صف درخواست‌های آزاد', short: 'صف آزاد', icon: <ClipboardList className="size-5" />, permission: 'requests.view', section: SECTION_OPS },
-  { to: '/staff/custom-services', label: 'خدمت اختصاصی', short: 'سفارشی', icon: <Sparkles className="size-5" />, permission: 'services.create', section: SECTION_MORE },
-  { to: '/staff/messages', label: 'پیام‌ها', icon: <MessageSquare className="size-5" />, permission: 'messages.view', section: SECTION_MORE },
-  { to: '/staff/support', label: 'تیکت‌های پشتیبانی', short: 'تیکت‌ها', icon: <Headset className="size-5" />, permission: 'support.view', section: SECTION_MORE },
-  { to: '/staff/shifts', label: 'شیفت و حضور', short: 'شیفت', icon: <CalendarClock className="size-5" />, section: SECTION_MORE },
-  { to: '/staff/finance', label: 'درآمد، عملکرد و تسویه', icon: <Receipt className="size-5" />, section: SECTION_MORE },
-  { to: '/staff/performance', label: 'عملکرد من', short: 'عملکرد', icon: <BarChart3 className="size-5" />, section: SECTION_MORE },
-  { to: '/staff/blog', label: 'بلاگ و تولید محتوا', short: 'بلاگ', icon: <Newspaper className="size-5" />, permission: 'blog.view', section: SECTION_MORE },
+  { to: '/staff/custom-services', label: 'خدمت اختصاصی', short: 'سفارشی', icon: <Sparkles className="size-5" />, permission: 'services.create', section: SECTION_CONTENT },
+  { to: '/staff/messages', label: 'پیام‌ها', icon: <MessageSquare className="size-5" />, permission: 'messages.view', section: SECTION_SUPPORT },
+  { to: '/staff/support', label: 'تیکت‌های پشتیبانی', short: 'تیکت‌ها', icon: <Headset className="size-5" />, permission: 'support.view', section: SECTION_SUPPORT },
+  { to: '/staff/shifts', label: 'شیفت و حضور', short: 'شیفت', icon: <CalendarClock className="size-5" />, section: SECTION_TEAM },
+  { to: '/staff/finance', label: 'درآمد، عملکرد و تسویه', icon: <Receipt className="size-5" />, section: SECTION_FINANCE },
+  { to: '/staff/performance', label: 'عملکرد من', short: 'عملکرد', icon: <BarChart3 className="size-5" />, section: SECTION_FINANCE },
+  { to: '/staff/blog', label: 'بلاگ و تولید محتوا', short: 'بلاگ', icon: <Newspaper className="size-5" />, permission: 'blog.view', section: SECTION_CONTENT },
 ];
 
 const accountantNav: NavItem[] = [
-  { to: '/staff/accounting', label: 'حسابداری دفتر', short: 'حسابداری', icon: <Wallet className="size-5" />, permission: 'invoices.view', section: SECTION_SYSTEM },
-  { to: '/staff/reports', label: 'گزارش‌های مالی', short: 'گزارش‌ها', icon: <BarChart3 className="size-5" />, permission: 'reports.view', section: SECTION_SYSTEM },
-  { to: '/staff/payroll', label: 'حقوق و تسویه کارکنان', short: 'حقوق', icon: <Receipt className="size-5" />, permission: 'payroll.view', section: SECTION_SYSTEM },
-  { to: '/staff/referrals', label: 'کمپین‌های دعوت', icon: <Users className="size-5" />, permission: 'discounts.view', section: SECTION_SYSTEM },
-  { to: '/staff/discounts', label: 'کدهای تخفیف', short: 'تخفیف', icon: <TicketPercent className="size-5" />, permission: 'discounts.view', section: SECTION_SYSTEM },
+  { to: '/staff/accounting', label: 'حسابداری دفتر', short: 'حسابداری', icon: <Wallet className="size-5" />, permission: 'invoices.view', section: SECTION_FINANCE },
+  { to: '/staff/reports', label: 'گزارش‌های مالی', short: 'گزارش‌ها', icon: <BarChart3 className="size-5" />, permission: 'reports.view', section: SECTION_FINANCE },
+  { to: '/staff/payroll', label: 'حقوق و تسویه کارکنان', short: 'حقوق', icon: <Receipt className="size-5" />, permission: 'payroll.view', section: SECTION_FINANCE },
+  { to: '/staff/referrals', label: 'کمپین‌های دعوت', icon: <Users className="size-5" />, permission: 'discounts.view', section: SECTION_FINANCE },
+  { to: '/staff/discounts', label: 'کدهای تخفیف', short: 'تخفیف', icon: <TicketPercent className="size-5" />, permission: 'discounts.view', section: SECTION_FINANCE },
 ];
 
 const adminNav: NavItem[] = [
   { to: '/admin/automation', label: 'کارتابل تأیید و ارجاع', short: 'کارتابل', icon: <ClipboardCheck className="size-5" />, permission: 'requests.view', section: SECTION_OPS },
   { to: '/admin', label: 'داشبورد مدیریت', short: 'داشبورد', icon: <LayoutDashboard className="size-5" />, end: true, section: SECTION_OPS },
   { to: '/admin/requests', label: 'درخواست‌ها', icon: <ClipboardList className="size-5" />, permission: 'requests.view', section: SECTION_OPS },
-  { to: '/admin/services', label: 'خدمات و دسته‌ها', short: 'خدمات', icon: <Shapes className="size-5" />, permission: 'services.view', section: SECTION_MANAGE },
-  { to: '/admin/blog', label: 'بلاگ و تولید محتوا', short: 'بلاگ', icon: <Newspaper className="size-5" />, permission: 'blog.view', section: SECTION_MANAGE },
+  { to: '/admin/services', label: 'خدمات و دسته‌ها', short: 'خدمات', icon: <Shapes className="size-5" />, permission: 'services.view', section: SECTION_CONTENT },
+  { to: '/admin/blog', label: 'بلاگ و تولید محتوا', short: 'بلاگ', icon: <Newspaper className="size-5" />, permission: 'blog.view', section: SECTION_CONTENT },
   { to: '/admin/customers', label: 'مشتریان', icon: <Users className="size-5" />, permission: 'customers.view', section: SECTION_MANAGE },
   { to: '/admin/staff', label: 'کارکنان و نقش‌ها', short: 'کارکنان', icon: <BadgeCheck className="size-5" />, permission: 'staff.view', section: SECTION_MANAGE },
-  { to: '/admin/shifts', label: 'شیفت و حضور', short: 'شیفت', icon: <CalendarClock className="size-5" />, permission: 'shifts.view', section: SECTION_MANAGE },
-  { to: '/admin/messages', label: 'گفت‌وگوها', icon: <MessageSquare className="size-5" />, permission: 'messages.view', section: SECTION_MANAGE },
-  { to: '/admin/support', label: 'پشتیبانی و تیکت‌ها', short: 'پشتیبانی', icon: <Headset className="size-5" />, permission: 'support.view', section: SECTION_MANAGE },
-  { to: '/admin/finance', label: 'حسابداری', icon: <Wallet className="size-5" />, permission: 'invoices.view', section: SECTION_SYSTEM },
-  { to: '/admin/wallet', label: 'کیف پول مشتریان', short: 'کیف پول', icon: <Wallet className="size-5" />, permission: 'wallet.view', section: SECTION_SYSTEM },
-  { to: '/admin/referrals', label: 'کمپین‌های دعوت', icon: <Users className="size-5" />, permission: 'discounts.view', section: SECTION_SYSTEM },
-  { to: '/admin/discounts', label: 'کدهای تخفیف', short: 'تخفیف', icon: <TicketPercent className="size-5" />, permission: 'discounts.view', section: SECTION_SYSTEM },
+  { to: '/admin/shifts', label: 'شیفت و حضور', short: 'شیفت', icon: <CalendarClock className="size-5" />, permission: 'shifts.view', section: SECTION_TEAM },
+  { to: '/admin/messages', label: 'گفت‌وگوها', icon: <MessageSquare className="size-5" />, permission: 'messages.view', section: SECTION_SUPPORT },
+  { to: '/admin/support', label: 'پشتیبانی و تیکت‌ها', short: 'پشتیبانی', icon: <Headset className="size-5" />, permission: 'support.view', section: SECTION_SUPPORT },
+  { to: '/admin/finance', label: 'حسابداری', icon: <Wallet className="size-5" />, permission: 'invoices.view', section: SECTION_FINANCE },
+  { to: '/admin/wallet', label: 'کیف پول مشتریان', short: 'کیف پول', icon: <Wallet className="size-5" />, permission: 'wallet.view', section: SECTION_FINANCE },
+  { to: '/admin/referrals', label: 'کمپین‌های دعوت', icon: <Users className="size-5" />, permission: 'discounts.view', section: SECTION_FINANCE },
+  { to: '/admin/discounts', label: 'کدهای تخفیف', short: 'تخفیف', icon: <TicketPercent className="size-5" />, permission: 'discounts.view', section: SECTION_FINANCE },
   { to: '/admin/monitoring', label: 'مرکز پایش', short: 'پایش', icon: <Activity className="size-5" />, permission: 'monitoring.view', section: SECTION_SYSTEM },
   { to: '/admin/guard', label: 'گارد تک پیشخوان', short: 'گارد', icon: <ShieldAlert className="size-5" />, permission: 'guard.view', section: SECTION_SYSTEM },
   { to: '/admin/update', label: 'به‌روزرسانی سامانه', short: 'به‌روزرسانی', icon: <RefreshCw className="size-5" />, permission: 'system.view', section: SECTION_SYSTEM },
-  { to: '/admin/payroll', label: 'حقوق و تسویه کارکنان', short: 'حقوق', icon: <Users className="size-5" />, permission: 'payroll.view', section: SECTION_SYSTEM },
-  { to: '/admin/reports', label: 'گزارش‌ها', icon: <BarChart3 className="size-5" />, permission: 'reports.view', section: SECTION_SYSTEM },
+  { to: '/admin/payroll', label: 'حقوق و تسویه کارکنان', short: 'حقوق', icon: <Users className="size-5" />, permission: 'payroll.view', section: SECTION_FINANCE },
+  { to: '/admin/reports', label: 'گزارش‌ها', icon: <BarChart3 className="size-5" />, permission: 'reports.view', section: SECTION_FINANCE },
   { to: '/admin/android-app', label: 'اپ اندروید', short: 'اپ', icon: <Smartphone className="size-5" />, permission: 'app.manage', section: SECTION_SYSTEM },
   { to: '/admin/settings', label: 'تنظیمات سامانه', short: 'تنظیمات', icon: <Settings className="size-5" />, permission: 'settings.view', section: SECTION_SYSTEM },
   { to: '/admin/system', label: 'زیرساخت', icon: <ServerCog className="size-5" />, permission: 'system.view', section: SECTION_SYSTEM },
@@ -113,7 +114,7 @@ export function navFor(kind: string) {
 function groupNav(items: NavItem[]): { section: string; items: NavItem[] }[] {
   const groups: { section: string; items: NavItem[] }[] = [];
   for (const item of items) {
-    const section = item.section ?? SECTION_MORE;
+    const section = item.section ?? SECTION_SYSTEM;
     const group = groups.find((entry) => entry.section === section);
     if (group) group.items.push(item);
     else groups.push({ section, items: [item] });
@@ -131,7 +132,7 @@ function NowPill() {
   const time = new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit' }).format(now);
   const date = new Intl.DateTimeFormat('fa-IR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now);
   return (
-    <div className="hidden shrink-0 items-center gap-3 rounded-full border border-line bg-surface px-3.5 py-1.5 text-xs text-navy-600 shadow-xs xl:flex" aria-label="ساعت و تاریخ امروز">
+    <div className="hidden shrink-0 items-center gap-3 rounded-full border border-line bg-surface px-3.5 py-1.5 text-xs text-navy-600 shadow-xs 2xl:flex" aria-label="ساعت و تاریخ امروز">
       <span className="flex items-center gap-1.5 font-bold text-navy-800"><Clock3 className="size-4 text-accent" /> {time}</span>
       <span className="h-4 w-px bg-line" aria-hidden="true" />
       <span className="flex items-center gap-1.5"><CalendarDays className="size-4 text-accent" /> {date}</span>
@@ -234,7 +235,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
   const nav = useMemo(() => {
     const list = navFor(user?.kind === 'admin' ? 'admin' : variant === 'customer' ? 'customer' : 'staff');
     const base = user?.roleCode === 'accountant'
-      ? [...accountantNav, ...staffNav.filter((n) => !['/staff/custom-services', '/staff/queue'].includes(n.to))]
+      ? [...accountantNav, ...staffNav.filter((n) => n.to !== '/staff/custom-services')]
       : list;
     // The money page is named by the server-decided contract: percentage
     // employees get income wording, fixed-salary employees get salary wording.
@@ -393,7 +394,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
   };
 
   return (
-    <div className="app-shell min-h-dvh min-w-0 w-full max-w-full lg:flex">
+    <div className="app-shell min-h-dvh min-w-0 w-full max-w-full xl:flex">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[70] focus:rounded-xl focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:text-primary-fg"
@@ -404,7 +405,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
       {/* Sidebar */}
       <aside
         className={clsx(
-          'app-sidebar fixed inset-y-0 right-0 z-40 flex w-[min(17.5rem,86vw)] shrink-0 flex-col border-l border-shell-line text-shell-fg shadow-2xl transition-transform duration-300 lg:sticky lg:top-0 lg:h-dvh lg:translate-x-0 lg:shadow-none',
+          'app-sidebar fixed inset-y-0 right-0 z-40 flex w-[min(17.5rem,86vw)] shrink-0 flex-col border-l border-shell-line text-shell-fg shadow-2xl transition-transform duration-300 xl:sticky xl:top-0 xl:h-dvh xl:translate-x-0 xl:shadow-none',
           open ? 'translate-x-0' : 'translate-x-full',
         )}
         aria-label="منوی اصلی"
@@ -416,7 +417,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
           <Link to={brandHome} className="group flex min-w-0 items-center gap-3 rounded-2xl p-1 transition hover:bg-navy-900/5 dark:hover:bg-white/5">
             <BrandLockup subtitle={variant === 'customer' ? undefined : roleLabel} />
           </Link>
-          <button className="icon-btn text-shell-muted hover:bg-navy-900/8 hover:text-shell-fg dark:hover:bg-white/10 lg:hidden" onClick={() => setOpen(false)} aria-label="بستن منو">
+          <button className="icon-btn text-shell-muted hover:bg-navy-900/8 hover:text-shell-fg dark:hover:bg-white/10 xl:hidden" onClick={() => setOpen(false)} aria-label="بستن منو">
             <X className="size-5" />
           </button>
         </div>
@@ -528,17 +529,17 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
         </div>
       </aside>
 
-      {open && <div className="fixed inset-0 z-[35] bg-scrim backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} aria-hidden="true" />}
+      {open && <div className="fixed inset-0 z-[35] bg-scrim backdrop-blur-sm xl:hidden" onClick={() => setOpen(false)} aria-hidden="true" />}
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="glass sticky top-0 z-30">
           <div className="flex min-w-0 max-w-full items-center gap-2 px-4 py-3 sm:gap-3 sm:px-6">
-            <button className="icon-btn lg:hidden" onClick={() => setOpen(true)} aria-label="باز کردن منو">
+            <button className="icon-btn xl:hidden" onClick={() => setOpen(true)} aria-label="باز کردن منو">
               <Menu className="size-5" />
             </button>
 
             {variant !== 'customer' && (
-              <div className="hidden min-w-0 items-center gap-2 text-xs text-navy-500 sm:flex">
+              <div className="hidden min-w-0 items-center gap-2 text-xs text-navy-500 xl:flex">
                 <Link to="/" className="inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 transition hover:bg-surface-3 hover:text-navy-800">
                   <Building2 className="size-4" /> صفحه اصلی
                 </Link>
@@ -554,13 +555,16 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
             {variant !== 'customer' && <><NowPill /><div className="flex-1" /></>}
 
             <form
-              className={clsx('hidden md:block', variant === 'customer' && 'order-3 min-w-0 flex-1 px-1')}
+              className={clsx(
+                'hidden',
+                variant === 'customer' ? 'order-3 min-w-0 flex-1 px-1 md:block' : 'xl:block',
+              )}
               onSubmit={submitHeaderSearch}
               role="search"
             >
               <label className={clsx(
                 'flex items-center gap-2 rounded-full border border-line bg-surface-2 px-3.5 py-2 transition focus-within:border-primary/50 focus-within:bg-surface focus-within:ring-4 focus-within:ring-primary/10',
-                variant === 'customer' ? 'mx-auto w-full max-w-xl' : 'w-56 focus-within:w-72 lg:w-64',
+                variant === 'customer' ? 'mx-auto w-full max-w-xl' : 'w-56 focus-within:w-72 xl:w-64',
               )}>
                 <Search className="size-4 shrink-0 text-navy-400" />
                 <input
@@ -575,7 +579,10 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
 
             <button
               type="button"
-              className={clsx('icon-btn shrink-0 md:hidden', variant === 'customer' && 'order-3')}
+              className={clsx(
+                'icon-btn shrink-0',
+                variant === 'customer' ? 'order-3 md:hidden' : 'xl:hidden',
+              )}
               onClick={() => setSearchOpen((v) => !v)}
               aria-label="جست‌وجو"
               aria-expanded={searchOpen}
@@ -585,7 +592,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
 
             {variant === 'customer'
               ? <ThemeSegmented className="order-4 hidden shrink-0 sm:flex" />
-              : <ThemeToggle />}
+              : <ThemeToggle className="hidden sm:flex" />}
 
             <div className={clsx('relative', variant === 'customer' && 'order-2 shrink-0')} ref={notificationsRef}>
               <button
@@ -699,9 +706,9 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
           )}
         </header>
 
-        <main id="main-content" className="app-content mx-auto min-w-0 w-full max-w-7xl flex-1 px-4 py-6 pb-28 sm:px-6 lg:py-8 lg:pb-10">{children}</main>
+        <main id="main-content" className="app-content mx-auto min-w-0 w-full max-w-7xl flex-1 px-4 py-6 pb-28 sm:px-6 xl:py-8 xl:pb-10">{children}</main>
 
-        <nav aria-label="دسترسی سریع موبایل" className="mobile-dock fixed inset-x-0 bottom-0 z-20 flex justify-around border-t border-line px-2 pt-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
+        <nav aria-label="دسترسی سریع موبایل" className="mobile-dock fixed inset-x-0 bottom-0 z-20 flex justify-around border-t border-line px-2 pt-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-md xl:hidden">
           {dockItems.map((item) => (
             <NavLink
               key={item.to}
@@ -726,8 +733,8 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
           </button>
         </nav>
 
-        <footer className="border-t border-line px-6 pt-4 pb-24 text-center text-xs text-navy-400 lg:pb-4">
-          {brand.name} — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1224'}
+        <footer className="border-t border-line px-6 pt-4 pb-24 text-center text-xs text-navy-400 xl:pb-4">
+          {brand.name} — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1226'}
         </footer>
 
         <NotificationGate kind={variant} />

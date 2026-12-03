@@ -278,6 +278,34 @@ describe('multi-staff commission split', () => {
   });
 });
 
+describe('manager request ownership and explicit handoff', () => {
+  it('requires a manager to claim before working, then preserves progress on forced staff assignment', async () => {
+    const created = await createRequest(serviceId);
+    const openQueue = await request(server).get('/api/requests/queue/eligible').set('Cookie', admin.cookie).expect(200);
+    const managerQueueItem = openQueue.body.data.find((row: any) => row.id === created.id);
+    expect(managerQueueItem).toBeTruthy();
+    expect(managerQueueItem.earnings).toBeNull();
+    await pay(created);
+
+    await request(server).patch(`/api/requests/${created.id}/status`).set('Cookie', admin.cookie)
+      .send({ status: 'in_progress', note: 'بدون پذیرش نباید ثبت شود' }).expect(409);
+
+    await request(server).post(`/api/requests/${created.id}/claim`).set('Cookie', admin.cookie).send({}).expect(200);
+    const owned = await detail(created.id, admin);
+    expect(owned.assignedTo).toBe((await request(server).get('/api/auth/me').set('Cookie', admin.cookie)).body.data.id);
+    expect(owned.earnings).toBeNull();
+    expect(Number((await one<any>('SELECT COUNT(*) AS c FROM compensation_entries WHERE request_id=?', [created.id]))?.c ?? 0)).toBe(0);
+
+    const progress = await request(server).post(`/api/requests/${created.id}/steps/advance`)
+      .set('Cookie', admin.cookie).send({ note: 'مرحلهٔ نخست را انجام دادم' }).expect(200);
+    expect(progress.body.data.currentStep).toBe(1);
+
+    const reassigned = await request(server).patch(`/api/requests/${created.id}/assign`).set('Cookie', admin.cookie)
+      .send({ staffId: expert2Id }).expect(200);
+    expect(reassigned.body.data).toMatchObject({ assignedTo: expert2Id, currentStep: 1 });
+  });
+});
+
 describe('weighted capacity and the overdue-unassigned alert', () => {
   it('lets staff with only waiting cases claim within a max of 1 real case', async () => {
     await run('UPDATE staff_profiles SET max_active_cases = 1 WHERE user_id = ?', [expert2Id]);

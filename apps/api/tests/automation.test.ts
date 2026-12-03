@@ -105,6 +105,9 @@ describe('role-aware professional case automation',()=>{
   const revisedDocument=await one<any>("SELECT file_id FROM request_documents WHERE request_id=? AND kind='staff' AND replaces_document_id IS NOT NULL ORDER BY created_at DESC LIMIT 1",[requestId]);
   await request(server).get(`/api/files/${revisedDocument.file_id}`).set('Cookie',customer.cookie).expect(200);
   const customerView=await request(server).get(`/api/requests/${requestId}`).set('Cookie',customer.cookie);expect(customerView.body.data.documents).toHaveLength(1);
+  // The manager takes explicit ownership before applying the final operational status.
+  await request(server).patch(`/api/requests/${requestId}/assign`).set('Cookie',manager.cookie).send({staffId:null}).expect(200);
+  await request(server).post(`/api/requests/${requestId}/claim`).set('Cookie',manager.cookie).send({}).expect(200);
   await request(server).patch(`/api/requests/${requestId}/status`).set('Cookie',manager.cookie).send({status:'ready'}).expect(409);
   await request(server).post(`/api/automation/${accountingId}/decision`).set('Cookie',accountant.cookie).send({decision:'approved',note:'فاکتور بررسی شد؛ ثبت پرداخت عملیاتی جداگانه است'}).expect(200);
   expect((await one<any>('SELECT COUNT(*) AS c FROM payments WHERE request_id=?',[requestId])).c).toBe(0);

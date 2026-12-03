@@ -19,6 +19,7 @@ import { faDate, faDateTime, faNum, relative, rial, STATUS_LABELS } from '../../
 import { useAuth } from '../../lib/auth';
 import { formatDuration, STEP_KIND_LABELS, useSite } from '../../lib/site';
 import { JalaliDateField } from '../../components/JalaliDateField';
+import { EligibleQueue } from './Queue';
 
 const BUCKET_LABELS: Record<string, string> = {
   action: 'نیازمند اقدام', in_progress: 'در حال انجام', waiting_customer: 'منتظر مشتری',
@@ -46,6 +47,7 @@ const serviceDurationFactor = (unit: string) => SERVICE_DURATION_UNITS.find((ite
 const STATUS_OPTIONS = Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }));
 
 export function StaffRequests({ variant = 'staff' }: { variant?: 'staff' | 'admin' }) {
+  const { can } = useAuth();
   const [params, setParams] = useSearchParams();
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -59,6 +61,8 @@ export function StaffRequests({ variant = 'staff' }: { variant?: 'staff' | 'admi
   const mine = params.get('mine') === 'true';
   const unassigned = params.get('unassigned') === 'true';
   const bucket = params.get('bucket') ?? '';
+  const canUseFreeQueue = variant === 'admin' || can('requests.edit');
+  const tab = params.get('tab') === 'available' && canUseFreeQueue ? 'available' : 'work';
 
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -93,6 +97,17 @@ export function StaffRequests({ variant = 'staff' }: { variant?: 'staff' | 'admi
       <PageHeader title="درخواست‌ها" description="صف پرونده‌ها با فیلتر وضعیت، ارجاع و جست‌وجو."
         actions={<Link to={variant === 'admin' ? '/admin' : '/staff'} className="btn-ghost btn-sm">بازگشت به داشبورد</Link>} />
 
+      <div className={clsx('mb-4 grid gap-2 rounded-2xl bg-surface-3 p-1.5', canUseFreeQueue ? 'grid-cols-2' : 'grid-cols-1')} role="tablist" aria-label="نمای درخواست‌ها">
+        <button type="button" role="tab" aria-selected={tab === 'work'} onClick={() => setParam('tab', '')}
+          className={clsx('min-h-11 rounded-xl px-3 py-2.5 text-sm font-bold transition', tab === 'work' ? 'bg-surface text-navy-900 shadow-sm' : 'text-navy-500 hover:text-navy-800')}>
+          {variant === 'admin' ? 'همهٔ درخواست‌ها' : 'کارتابل من'}
+        </button>
+        {canUseFreeQueue && <button type="button" role="tab" aria-selected={tab === 'available'} onClick={() => setParam('tab', 'available')}
+          className={clsx('min-h-11 rounded-xl px-3 py-2.5 text-sm font-bold transition', tab === 'available' ? 'bg-surface text-navy-900 shadow-sm' : 'text-navy-500 hover:text-navy-800')}>
+          درخواست‌های آزاد
+        </button>}
+      </div>
+      {tab === 'available' ? <EligibleQueue variant={variant} embedded /> : <>
       <div className="card mb-4 space-y-3 p-3">
         <div className="flex flex-col gap-2 sm:flex-row">
           <div className="flex flex-1 items-center gap-2 rounded-xl bg-surface-3 px-3">
@@ -202,6 +217,7 @@ export function StaffRequests({ variant = 'staff' }: { variant?: 'staff' | 'admi
           <Button size="sm" variant="ghost" disabled={page * 15 >= total} onClick={() => setPage((p) => p + 1)}>بعدی</Button>
         </div>
       )}
+      </>}
     </AppShell>
   );
 }
@@ -290,6 +306,7 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
   const { id } = useParams();
   const { can,user } = useAuth();
   const office=['super_admin','manager','accountant'].includes(user?.roleCode??'');
+  const managerExecutor=['super_admin','manager'].includes(user?.roleCode??'');
   const { notify } = useToast();
   const [request, setRequest] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -340,6 +357,19 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
       // past; the tip points at the block that has to be cleared, and the
       // server keeps it to people who actually keep doing it.
       if (direction > 0 && /مدرک|مدارک/.test(message)) void fireTourHint('confirm-before-document');
+    } finally { setBusy(false); }
+  };
+
+  const claimForManager = async () => {
+    setBusy(true);
+    try {
+      const res = await api.post<{ data: any }>(`/api/requests/${id}/claim`, {});
+      notify('درخواست به نام شما ثبت شد؛ اکنون می‌توانید کار را شروع کنید.', 'success');
+      setRequest((current: any) => ({ ...current, ...res.data }));
+      load();
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'پذیرش درخواست ناموفق بود.', 'error');
+      load();
     } finally { setBusy(false); }
   };
 
@@ -506,6 +536,9 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
   if (error || !request) return <AppShell variant={variant}><ErrorState message={error || 'درخواست یافت نشد'} onRetry={load} /></AppShell>;
 
   const allowed = request.allowedStatuses ?? STATUS_OPTIONS.map(s=>s.value).filter(s=>!['ready','completed'].includes(s)||request.canApprove);
+  const managerOwnsCase = request.assignedTo === user?.id;
+  const managerCanWork = !managerExecutor || managerOwnsCase;
+  const managerCanStart = managerExecutor && !request.assignedTo && ['new', 'under_review'].includes(request.status);
 
   return (
     <AppShell variant={variant}>
@@ -515,14 +548,25 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
         backTo={`${base}/requests`}
         actions={
           <div className="flex flex-wrap gap-2">
-            {can('requests.edit') && ['assigned', 'in_progress', 'waiting_documents', 'waiting_customer'].includes(request.status) && <Button size="sm" onClick={() => setDeliverModal(true)}><PackageCheck className="size-4" /> تحویل به مشتری</Button>}
-            {can('requests.edit')&&<Button size="sm" variant="ghost" onClick={() => { setNextStatus(request.status); setStatusModal(true); }}>تغییر وضعیت</Button>}
+            {managerCanStart && <Button size="sm" className="min-h-11 bg-emerald-600 text-white hover:bg-emerald-700" loading={busy} onClick={() => void claimForManager()}><CheckCircle2 className="size-4" /> من انجام می‌دهم</Button>}
+            {managerExecutor && request.assignedTo && !managerOwnsCase && <Badge tone="warning">مسئول: {request.assigneeName ?? 'کارمند دیگر'}</Badge>}
+            {can('requests.edit') && managerCanWork && ['assigned', 'in_progress', 'waiting_documents', 'waiting_customer'].includes(request.status) && <Button size="sm" onClick={() => setDeliverModal(true)}><PackageCheck className="size-4" /> تحویل به مشتری</Button>}
+            {can('requests.edit') && managerCanWork && <Button size="sm" variant="ghost" onClick={() => { setNextStatus(request.status); setStatusModal(true); }}>تغییر وضعیت</Button>}
             {can('requests.edit')&&<Button size="sm" variant="ghost" onClick={openDeadline}><CalendarClock className="size-4" /> مهلت قطعی</Button>}
-            {office&&can('requests.edit')&&<Button size="sm" variant="ghost" data-tour="case-assign" onClick={openAssign}><UserPlus className="size-4" /> ارجاع مسئول</Button>}
+            {office&&can('requests.edit')&&<Button size="sm" variant="ghost" data-tour="case-assign" onClick={openAssign}><UserPlus className="size-4" /> {managerExecutor && (managerOwnsCase || request.currentStep > 0) ? 'واگذاری ادامهٔ کار' : 'ارجاع مسئول'}</Button>}
             <Link to={`${base}/messages?request=${request.id}`} data-tour="case-chat" className="btn-ghost btn-sm"><MessageSquare className="size-4" /> گفت‌وگو</Link>
           </div>
         }
       />
+
+      {managerExecutor && !managerOwnsCase && (
+        <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between" role="status">
+          <p className="leading-6">{request.assignedTo
+            ? `این پرونده در حال حاضر به ${request.assigneeName ?? 'کارمند دیگری'} واگذار شده است. برای واگذاری ادامهٔ کار، از «واگذاری ادامهٔ کار» استفاده کنید.`
+            : 'برای شروع عملیات روی این پرونده، ابتدا باید آن را به نام خود بپذیرید؛ یا آن را به کارمند واجد شرایط واگذار کنید.'}</p>
+          {managerCanStart && <Button className="min-h-11 shrink-0 bg-emerald-600 text-white hover:bg-emerald-700" loading={busy} onClick={() => void claimForManager()}><CheckCircle2 className="size-4" /> من انجام می‌دهم</Button>}
+        </div>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
@@ -573,7 +617,7 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
                 ))}
               </ol>
             )}
-            {can('requests.edit') && request.workflow?.length > 1 && !['completed', 'cancelled', 'rejected'].includes(request.status) && (
+            {can('requests.edit') && managerCanWork && request.workflow?.length > 1 && !['completed', 'cancelled', 'rejected'].includes(request.status) && (
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <Button size="sm" variant="ghost" disabled={busy || request.currentStep <= 0} onClick={() => void moveStep(-1)}>مرحلهٔ قبل</Button>
                 {request.currentStep >= request.workflow.length - 1 || request.workflow[request.currentStep]?.kind === 'delivery' ? (
@@ -617,7 +661,7 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
                     <Button size="sm" variant="ghost" onClick={() => setViewer(doc)}>
                       <Download className="size-3.5" /> مشاهده
                     </Button>
-                    {doc.status === 'pending' && can('documents.approve') && (doc.kind!=='staff'||office) && (
+                    {doc.status === 'pending' && can('documents.approve') && managerCanWork && (doc.kind!=='staff'||office) && (
                       <>
                         <button onClick={() => reviewDoc(doc.id, 'approved')} className="btn-sm rounded-lg bg-emerald-600 px-2.5 py-1 text-xs text-white hover:brightness-110">
                           <CheckCircle2 className="inline size-3.5" /> تأیید
@@ -634,7 +678,7 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
             </div>
             <input ref={fileInput} type="file" className="hidden" accept=".jpg,.jpeg,.png,.webp,.pdf"
               onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
-            {can('requests.edit')&&<Button variant="ghost" className="mt-3 w-full" onClick={() => fileInput.current?.click()}>
+            {can('requests.edit') && managerCanWork && <Button variant="ghost" className="mt-3 w-full" onClick={() => fileInput.current?.click()}>
               <UploadCloud className="size-4" /> پیوست مدرک تکمیلی (نیازمند تأیید)
             </Button>}
           </Card>
@@ -710,7 +754,7 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
                 </div>
               ))}
             </div>
-            {can('requests.edit') && (request.externalCosts?.enabled || office)
+            {can('requests.edit') && managerCanWork && (request.externalCosts?.enabled || office)
               && !['completed', 'cancelled', 'rejected'].includes(request.status) && (
               <Button size="sm" variant="ghost" className="mt-3 w-full" onClick={() => setExternalModal(true)}>
                 <Landmark className="size-4" /> صدور فاکتور هزینهٔ سازمانی برای مشتری
@@ -835,10 +879,12 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
         </div>
       </Modal>
 
-      <Modal open={assignModal} onClose={() => setAssignModal(false)} title="ارجاع پرونده"
-        footer={<><Button variant="ghost" onClick={() => setAssignModal(false)}>بستن</Button><Button loading={busy} onClick={autoAssign}><RefreshCw className="size-4" /> ارجاع خودکار</Button></>}>
+      <Modal open={assignModal} onClose={() => setAssignModal(false)} title={managerExecutor && (managerOwnsCase || request.currentStep > 0) ? 'واگذاری ادامهٔ کار' : 'ارجاع درخواست'}
+        footer={<><Button variant="ghost" onClick={() => setAssignModal(false)}>بستن</Button><Button className="min-h-11" loading={busy} onClick={autoAssign}><RefreshCw className="size-4" /> ارجاع خودکار</Button></>}>
         <p className="mb-2 text-xs leading-6 text-navy-500">
-          کارشناسان واجد شرایط بر اساس تخصص خدمت، شیفت فعال و ظرفیت کاری فهرست شده‌اند.
+          {managerExecutor
+            ? 'با انتخاب کارمند، پرونده مستقیماً به او سپرده می‌شود و نیازی نیست از صف آزاد آن را بپذیرد. مرحلهٔ فعلی پرونده حفظ می‌شود.'
+            : 'کارشناسان واجد شرایط بر اساس تخصص خدمت، شیفت فعال و ظرفیت کاری فهرست شده‌اند.'}
         </p>
         {request.assigneeName && (
           <button onClick={() => assign(null)} className="mb-2 w-full rounded-xl bg-rose-50 px-3 py-2 text-right text-xs text-rose-700 hover:bg-rose-100">
@@ -848,7 +894,7 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
         <div className="space-y-2">
           {candidates.map((candidate) => (
             <button key={candidate.id} onClick={() => assign(candidate.id)} disabled={busy}
-              className="flex w-full items-center justify-between rounded-xl bg-surface-3 px-3 py-2.5 text-right hover:bg-brand-50">
+              className="flex min-h-12 w-full items-center justify-between rounded-xl bg-surface-3 px-3 py-2.5 text-right hover:bg-brand-50">
               <span className="text-sm font-medium text-navy-900">{candidate.name}</span>
               <span className="text-[11px] text-navy-500">بار کاری {faNum(candidate.load)} {candidate.onShift ? '• در شیفت' : ''}</span>
             </button>

@@ -62,6 +62,13 @@ async function requestInput(server: any, customer: { cookie: string[] }, service
   return { ...overrides, serviceId: service.id, formData, documentIds: [...documentIds, ...suppliedDocuments] };
 }
 
+async function prepareManagerExecution(server: any, admin: any, requestId: string) {
+  // These lifecycle tests focus on manager-owned work; open a clean fixture
+  // before exercising the explicit acceptance endpoint.
+  await run("UPDATE requests SET assigned_to=NULL,status='new',force_assign_at=NULL WHERE id=?", [requestId]);
+  await request(server).post(`/api/requests/${requestId}/claim`).set('Cookie', admin.cookie).send({}).expect(200);
+}
+
 async function createStaffWithPermissions(prefix: string, permissions: string[]) {
   const suffix = id('test').slice(-8);
   const roleCode = `${prefix}_${suffix}`;
@@ -442,6 +449,7 @@ describe('request lifecycle', () => {
     const created = await request(server).post('/api/requests').set('Cookie', customer.cookie)
       .send(await requestInput(server, customer, service, { paymentMethod: 'online' })).expect(201);
     const requestId = created.body.data.id;
+    await prepareManagerExecution(server, admin, requestId);
     expect(created.body.data.paymentMethod).toBe('online');
     expect(created.body.data.paymentStatus).toBe('unpaid');
     expect(created.body.data.status).not.toBe('completed');
@@ -525,6 +533,7 @@ describe('request lifecycle', () => {
     const created = await request(server).post('/api/requests').set('Cookie', customer.cookie)
       .send(await requestInput(server, customer, service, { paymentMethod: 'online' })).expect(201);
     const requestId = created.body.data.id;
+    await prepareManagerExecution(server, admin, requestId);
     const accountant = await createStaff('accountant', { username: 'requests_file_accountant', password: 'Accountant#File123', fullName: 'حسابدار بدون دسترسی مدرک' });
     const restrictedView = await request(server).get(`/api/requests/${requestId}`).set('Cookie', accountant.cookie).expect(200);
     expect(restrictedView.body.data.documents).toEqual([]);
@@ -561,6 +570,7 @@ describe('request lifecycle', () => {
     const created = await request(server).post('/api/requests').set('Cookie', customer.cookie)
       .send(await requestInput(server, customer, serviceResponse.body.data, { paymentMethod: 'online' })).expect(201);
     const requestId = created.body.data.id;
+    await prepareManagerExecution(server, admin, requestId);
     const rejected = created.body.data.documents.find((document: any) => document.requirementKey === 'identity_front');
     // Submitting the request already put the document in the profile archive:
     // the mirror is server-side so the web form and the app behave the same.
@@ -663,6 +673,7 @@ describe('request lifecycle', () => {
       .set('Cookie', admin.cookie)
       .send({ status: 'completed' });
     expect(illegal.status).toBe(409);
+    await prepareManagerExecution(server, admin, requestId);
 
     const legal = await request(server)
       .patch(`/api/requests/${requestId}/status`)
@@ -684,6 +695,7 @@ describe('request lifecycle', () => {
       .set('Cookie', customer.cookie)
       .send(await requestInput(server, customer, service));
     const requestId = created.body.data.id;
+    await prepareManagerExecution(server, admin, requestId);
 
     await request(server).patch(`/api/requests/${requestId}/status`).set('Cookie', admin.cookie).send({ status: 'in_progress' });
     await request(server).patch(`/api/requests/${requestId}/status`).set('Cookie', admin.cookie).send({ status: 'under_review' });
@@ -722,6 +734,7 @@ describe('request lifecycle', () => {
       .set('Cookie', customer.cookie)
       .send(await requestInput(server, customer, service));
     const requestId = created.body.data.id;
+    await prepareManagerExecution(server, admin, requestId);
 
     await request(server).patch(`/api/requests/${requestId}/status`).set('Cookie', admin.cookie).send({ status: 'in_progress' }).expect(200);
     expect(await one<any>("SELECT id FROM audit_logs WHERE entity_type='request' AND entity_id=? AND action='request.status'", [requestId])).toBeTruthy();
