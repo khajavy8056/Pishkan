@@ -68,7 +68,8 @@ services:
       start_period: 30s
 
   webmail:
-    image: roundcube/roundcubemail:1.6-apache
+    # Upstream publishes the rolling stable branch tag as 1.6.x-apache.
+    image: roundcube/roundcubemail:1.6.x-apache
     container_name: pishkan-webmail
     restart: unless-stopped
     depends_on:

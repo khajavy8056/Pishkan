@@ -982,7 +982,7 @@ check "doctor tests DOMAIN_WWW and DOMAIN_ALIASES, not only DOMAIN" doctor_check
 webmail_is_https_and_loopback_only() {
   local compose="$REPO_ROOT/scripts/mail/docker-compose.mail.yml"
   local mail_cli="$REPO_ROOT/scripts/mail/pishkan-mail"
-  grep -q 'roundcube/roundcubemail:1.6-apache' "$compose" \
+  grep -q 'roundcube/roundcubemail:1.6.x-apache' "$compose" \
     && grep -q '127.0.0.1:8081:80' "$compose" \
     && grep -q 'webmail-db:' "$compose" \
     && grep -q 'ssl://mail' "$compose" \
