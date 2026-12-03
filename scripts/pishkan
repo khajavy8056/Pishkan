@@ -3,7 +3,7 @@
 # pishkan — lifecycle management for a Pishkan installation
 #
 #   pishkan status | health | version
-#   pishkan logs [api|nginx] [-f]
+#   pishkan logs [api|nginx] [-f] [-n lines]
 #   pishkan restart
 #   pishkan update [--ref <40-char-commit-SHA>] [--no-backup]
 #   pishkan rollback [--to <release-id>]
@@ -54,7 +54,7 @@ Pishkan — install lifecycle management
   pishkan status                 service status, version and API health
   pishkan health                 health check (exit 0 means healthy)
   pishkan version                installed version and release id (commit)
-  pishkan logs [api|nginx] [-f]  view logs
+  pishkan logs [api|nginx] [-f] [-n lines]  view logs
   pishkan restart                restart the API service
   pishkan update [--ref SHA]     update from a pinned full commit; rolls back on failure
   pishkan provision [--tls]      re-apply deploy.conf to nginx, TLS and settings
@@ -136,18 +136,38 @@ cmd_status() {
 }
 
 cmd_logs() {
-  local target="api" follow=0
-  for arg in "$@"; do
-    case "$arg" in
+  local target="api" follow=0 lines=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
       -f|--follow) follow=1 ;;
-      api|nginx) target="$arg" ;;
-      *) die "Invalid argument for logs: $arg" ;;
+      -n|--lines)
+        shift
+        case "${1:-}" in
+          ''|*[!0-9]*) die "Invalid argument for logs: -n ${1:-<missing>} (expected a positive number of lines)" ;;
+        esac
+        lines="$1" ;;
+      -n*)
+        lines="${1#-n}"
+        case "$lines" in
+          ''|*[!0-9]*) die "Invalid argument for logs: $1 (expected a positive number of lines, e.g. -n 60)" ;;
+        esac ;;
+      --lines=*)
+        lines="${1#--lines=}"
+        case "$lines" in
+          ''|*[!0-9]*) die "Invalid argument for logs: $1 (expected a positive number of lines)" ;;
+        esac ;;
+      api|nginx) target="$1" ;;
+      *) die "Invalid argument for logs: $1" ;;
     esac
+    shift
   done
+  [ -z "$lines" ] && lines=$([ "$target" = "nginx" ] && echo 100 || echo 150)
+  if [ "$lines" -lt 1 ]; then lines=1; fi
+  if [ "$lines" -gt 10000 ]; then lines=10000; fi
   case "$target" in
-    nginx) if [ "$follow" = "1" ]; then journalctl -u nginx -f; else journalctl -u nginx -n 100 --no-pager; fi ;;
+    nginx) if [ "$follow" = "1" ]; then journalctl -u nginx -f; else journalctl -u nginx -n "$lines" --no-pager; fi ;;
     api|""|"*") if [ "$follow" = "1" ]; then journalctl -u "$SERVICE_NAME" -f
-               else journalctl -u "$SERVICE_NAME" -n 150 --no-pager; fi ;;
+               else journalctl -u "$SERVICE_NAME" -n "$lines" --no-pager; fi ;;
     *) die "Invalid log target. Use api or nginx." ;;
   esac
 }
