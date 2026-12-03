@@ -1,8 +1,8 @@
 {
   "product": "Pishkan",
   "productFa": "پیشکان",
-  "appVersion": "1.0.1222",
-  "installerVersion": "1.0.1222",
+  "appVersion": "1.0.1223",
+  "installerVersion": "1.0.1223",
   "channel": "local-test",
   "entry": {
     "installer": "windows/PishkanSetup.cmd",
