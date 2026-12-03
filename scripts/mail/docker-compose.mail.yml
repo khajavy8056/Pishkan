@@ -48,3 +48,46 @@ services:
       timeout: 10s
       retries: 5
       start_period: 60s
+
+  webmail-db:
+    image: mariadb:11.4
+    container_name: pishkan-webmail-db
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: roundcube
+      MARIADB_USER: roundcube
+      MARIADB_PASSWORD: ${MAIL_WEB_DB_PASSWORD}
+      MARIADB_ROOT_PASSWORD: ${MAIL_WEB_DB_PASSWORD}
+    volumes:
+      - roundcube-db:/var/lib/mysql/
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  webmail:
+    image: roundcube/roundcubemail:1.6-apache
+    container_name: pishkan-webmail
+    restart: unless-stopped
+    depends_on:
+      webmail-db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8081:80"
+    environment:
+      ROUNDCUBEMAIL_DB_TYPE: mysql
+      ROUNDCUBEMAIL_DB_HOST: webmail-db
+      ROUNDCUBEMAIL_DB_NAME: roundcube
+      ROUNDCUBEMAIL_DB_USER: roundcube
+      ROUNDCUBEMAIL_DB_PASSWORD: ${MAIL_WEB_DB_PASSWORD}
+      ROUNDCUBEMAIL_DEFAULT_HOST: ssl://mail
+      ROUNDCUBEMAIL_DEFAULT_PORT: 993
+      ROUNDCUBEMAIL_SMTP_SERVER: tls://mail
+      ROUNDCUBEMAIL_SMTP_PORT: 587
+      ROUNDCUBEMAIL_UPLOAD_MAX_FILESIZE: 25M
+      ROUNDCUBEMAIL_SKIN: elastic
+
+volumes:
+  roundcube-db:

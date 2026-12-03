@@ -72,7 +72,7 @@ export function GlossyStat({ color = '#2563eb', icon, label, value, sub, delta, 
       {children}
     </>
   );
-  const cls = 'card card-pad lift block h-full';
+  const cls = 'card card-pad lift block h-full min-w-0';
   return to ? <Link to={to} className={cls}>{body}</Link> : <div className={cls}>{body}</div>;
 }
 
@@ -85,7 +85,7 @@ export function PanelCard({ title, action, children, className, pad = true }: {
   pad?: boolean;
 }) {
   return (
-    <section className={clsx('card', pad && 'card-pad', className)}>
+    <section className={clsx('card min-w-0', pad && 'card-pad', className)}>
       {(title || action) && (
         <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
           {title && <h2 className="font-black text-navy-900">{title}</h2>}
@@ -278,7 +278,7 @@ export function HeroShell({ image, dark = false, children, className, aside }: {
   image: string; dark?: boolean; children: ReactNode; className?: string; aside?: ReactNode;
 }) {
   return (
-    <section className={clsx('relative isolate mb-6 overflow-hidden rounded-[1.6rem] shadow-soft ring-1 ring-line', className)}>
+    <section className={clsx('relative isolate mb-6 min-w-0 max-w-full overflow-hidden rounded-[1.6rem] shadow-soft ring-1 ring-line', className)}>
       <img src={image} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover object-left" />
       <div aria-hidden="true" className={clsx('absolute inset-0 -z-10',
         dark

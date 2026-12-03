@@ -963,6 +963,35 @@ cli_arms_auto_off() {
 }
 check "arming maintenance schedules its own auto-off for the countdown deadline" cli_arms_auto_off
 
+maintenance_preopen_diagnostics() {
+  grep -q 'maintenance_preopen_guard()' "$PISHKA_CLI" \
+    && grep -q '"${CURRENT_LINK}/scripts/pishkan" doctor' "$PISHKA_CLI" \
+    && grep -q "date -u -d '+60 minutes'" "$PISHKA_CLI" \
+    && grep -q 'maintenance_schedule_auto_off "$next_until"' "$PISHKA_CLI" \
+    && grep -q 'maintenance_preopen_guard || return 1' "$PISHKA_CLI"
+}
+check "the gate runs option-2 diagnostics before opening and extends one hour on failure" maintenance_preopen_diagnostics
+
+doctor_checks_all_configured_hosts() {
+  grep -q 'for configured_host in $(config_main_hosts)' "$PISHKA_CLI" \
+    && grep -q 'Homepage loads via ${configured_host}' "$PISHKA_CLI" \
+    && grep -q 'API is healthy via ${configured_host}' "$PISHKA_CLI"
+}
+check "doctor tests DOMAIN_WWW and DOMAIN_ALIASES, not only DOMAIN" doctor_checks_all_configured_hosts
+
+webmail_is_https_and_loopback_only() {
+  local compose="$REPO_ROOT/scripts/mail/docker-compose.mail.yml"
+  local mail_cli="$REPO_ROOT/scripts/mail/pishkan-mail"
+  grep -q 'roundcube/roundcubemail:1.6-apache' "$compose" \
+    && grep -q '127.0.0.1:8081:80' "$compose" \
+    && grep -q 'webmail-db:' "$compose" \
+    && grep -q 'ssl://mail' "$compose" \
+    && grep -q 'webmail_vhost_apply()' "$mail_cli" \
+    && grep -q 'certbot certonly --webroot' "$mail_cli" \
+    && grep -q 'install -m 0755 "${CURRENT_LINK}/scripts/mail/pishkan-mail" /usr/local/bin/pishkan-mail' "$PISHKA_CLI"
+}
+check "organizational webmail has a TLS vhost, loopback-only Roundcube and update delivery" webmail_is_https_and_loopback_only
+
 nginx_spa_shell_no_store() {
   sed -n '/^    # SPA fallback/,/^    }/p' "$NGINX_TPL" | grep -q 'Cache-Control "no-store"'
 }

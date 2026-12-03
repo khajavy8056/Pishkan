@@ -661,6 +661,13 @@ cmd_update() {
         install -m 0755 "${CURRENT_LINK}/scripts/${tool}" "/usr/local/bin/${tool}"
       fi
     done
+    # Keep the separately-installed mail CLI and its compose template aligned
+    # with the release too (webmail/DNS changes otherwise stay stranded in git).
+    if [ -f "${CURRENT_LINK}/scripts/mail/pishkan-mail" ]; then
+      install -m 0755 "${CURRENT_LINK}/scripts/mail/pishkan-mail" /usr/local/bin/pishkan-mail
+      install -d -m 0755 /usr/local/share/pishkan
+      install -m 0644 "${CURRENT_LINK}/scripts/mail/docker-compose.mail.yml" /usr/local/share/pishkan/docker-compose.mail.yml
+    fi
     install -m 0644 "${CURRENT_LINK}/deploy/systemd/pishkan-backup.service" /etc/systemd/system/ 2>/dev/null || true
 
     # A new release may change the nginx template itself (a new header, a new
@@ -988,6 +995,31 @@ maintenance_reconcile_auto_off() {
   maintenance_schedule_auto_off "$until_iso"
 }
 
+# Verify the same blocking checks as terminal option 2 before exposing the site.
+# On failure, extend the public countdown by one hour and schedule another
+# diagnostic attempt; keep the site gated until `pishkan doctor` is green.
+maintenance_preopen_guard() {
+  mkdir -p "$LOG_DIR" 2>/dev/null || true
+  local doctor_log="${LOG_DIR}/maintenance-preopen-doctor.log"
+  if ! "${CURRENT_LINK}/scripts/pishkan" doctor >"$doctor_log" 2>&1; then
+    err "Pre-open diagnostics found failures; the site remains behind maintenance."
+    tail -n 50 "$doctor_log" | sed 's/^/  /' >&2
+    local next_until
+    next_until="$(date -u -d '+60 minutes' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" \
+      || next_until="$(date -u -v+60M '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" \
+      || next_until=""
+    if [ -n "$next_until" ] && maintenance_ensure_page "$next_until"; then
+      maintenance_schedule_auto_off "$next_until" \
+        || warn "Could not schedule the next diagnostic/reopen attempt; gate remains closed."
+    else
+      warn "Could not extend the holding-page countdown. Keep the gate closed and inspect: sudo pishkan doctor"
+    fi
+    return 1
+  fi
+  ok "All pre-open diagnostics passed; reopening the site."
+  return 0
+}
+
 # verify_shell_or_holding <url> <label>
 # The shell answers the holding page (503) while maintenance mode is armed, so a
 # plain 200-check would report a false failure. Both the installer-era doctor and
@@ -1211,7 +1243,7 @@ EOF
         ok "A newer maintenance window is armed${expect:+ (until ${expect})}; this timer (${fired}) has no effect."
         return 0
       fi
-      log "The maintenance countdown reached zero — reopening the site…"
+      maintenance_preopen_guard || return 1
       cmd_maintenance off
       ;;
 
@@ -1404,6 +1436,27 @@ cmd_doctor() {
       if verify_acme_reachable "$domain"; then :; else
         problems=$((problems + 1))
       fi
+
+      # The configured www/alias names are real browser entry points too.
+      # Checking only DOMAIN made it possible for the primary host to work
+      # while the alternate hostname had no DNS route or no live nginx path.
+      local configured_host host_scheme host_url
+      host_scheme="$(config_app_url)"; host_scheme="${host_scheme%%://*}"
+      for configured_host in $(config_main_hosts); do
+        [ "$configured_host" = "$domain" ] && continue
+        host_url="${host_scheme}://${configured_host}"
+        kind="$(dns_classify "$configured_host")"
+        case "$kind" in
+          cloudflare|direct) ok "DNS ${configured_host}: ${kind}" ;;
+          elsewhere) err "DNS for ${configured_host} does not point at this server."; problems=$((problems + 1)) ;;
+          unresolved) err "DNS for ${configured_host} is not published yet."; problems=$((problems + 1)) ;;
+        esac
+        verify_shell_or_holding "${host_url}/" "Homepage loads via ${configured_host}" \
+          || problems=$((problems + 1))
+        verify_api_health "${host_url}/api/health" "API is healthy via ${configured_host}" \
+          || problems=$((problems + 1))
+        verify_acme_reachable "$configured_host" || problems=$((problems + 1))
+      done
 
       # Certificate expiry: a renewal that has been failing for weeks looks
       # exactly like a working server until the day it is not.

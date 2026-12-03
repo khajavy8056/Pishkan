@@ -115,6 +115,24 @@ sudo pishkan provision
 
 > ⚠️ **نکتهٔ `DOMAIN_WWW`:** اگر `DOMAIN` را عوض کنید و `DOMAIN_WWW` را جا بگذارید، مقدار نمونه (مثل `www.example.ir`) خودکار نادیده گرفته می‌شود — ولی برای گواهی، `BLOG_SUBDOMAIN` نمونه خطا می‌دهد. هر دو را هماهنگ کنید.
 
+### دامنهٔ اصلی بدون www (مثال: omorino.ir)
+
+برای اینکه هم `https://omorino.ir` و هم `https://www.omorino.ir` کار کنند، در `/etc/pishkan/deploy.conf` بنویسید:
+
+```ini
+DOMAIN=omorino.ir
+DOMAIN_WWW=www.omorino.ir
+```
+
+در DNS هر دو نام باید به VPS برسند: برای `@` یک `A` به IPv4 عمومی VPS، و برای `www` یک `CNAME` به `@` (یا `A` هم‌مقصد). اگر رکورد `AAAA` می‌گذارید، IPv6 باید واقعاً روی VPS و nginx فعال باشد؛ یک `AAAA` اشتباه می‌تواند بعضی دستگاه‌ها را از دسترس خارج کند. بعد از انتشار DNS اجرا کنید:
+
+```bash
+sudo pishkan provision
+sudo pishkan doctor
+```
+
+`provision` هر دو نام را در nginx و گواهی قرار می‌دهد؛ `doctor` حالا DNS، صفحه، API و ACME را برای نام اصلی و همهٔ `DOMAIN_WWW`/`DOMAIN_ALIASES`های تنظیم‌شده جداگانه می‌آزماید. اگر `www` باز می‌شود ولی دامنهٔ بدون www نه، معمولاً رکورد `A`/`AAAA` مربوط به `@` جاافتاده/اشتباه است یا `DOMAIN` در config روی `www...` گذاشته شده؛ فقط تغییر کد کافی نیست.
+
 ### Cloudflare
 
 دامنه پشت Cloudflare می‌آید و بعد به سرور. دو نکتهٔ حیاتی:
