@@ -992,6 +992,15 @@ webmail_is_https_and_loopback_only() {
 }
 check "organizational webmail has a TLS vhost, loopback-only Roundcube and update delivery" webmail_is_https_and_loopback_only
 
+dkim_reuses_existing_public_key() {
+  local mail_cli="$REPO_ROOT/scripts/mail/pishkan-mail"
+  grep -q 'find_dkim_dns_file()' "$mail_cli" \
+    && grep -q '\.public.dns.txt' "$mail_cli" \
+    && grep -q 'Using the existing DKIM key' "$mail_cli" \
+    && grep -q 'no key was overwritten' "$mail_cli"
+}
+check "mail install reuses the existing Rspamd DKIM public record without overwriting keys" dkim_reuses_existing_public_key
+
 nginx_spa_shell_no_store() {
   sed -n '/^    # SPA fallback/,/^    }/p' "$NGINX_TPL" | grep -q 'Cache-Control "no-store"'
 }
