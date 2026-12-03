@@ -267,7 +267,7 @@ h1 .thin{display:block;font-size:14px;font-weight:600;color:var(--ice);margin-to
   </div>
   <div class="progress" id="progress-wrap"><i id="progress-bar"></i></div>
   <p class="until" id="until-line">زمان تقریبی بازگشت: <b id="until-time">—</b></p>
-  <p class="done" id="done-line">لحظاتی دیگر سامانه برمی‌گردد؛ لطفاً صفحه را تازه کنید.</p>
+  <p class="done" id="done-line">لحظاتی دیگر سامانه باز می‌شود؛ صفحه خودبه‌خود تازه می‌شود.</p>
 
   <p class="foot">تک پیشخوان — پل ارتباطی خدمات دولت الکترونیک</p>
 </main>
@@ -358,6 +358,31 @@ h1 .thin{display:block;font-size:14px;font-weight:600;color:var(--ice);margin-to
     var toFa = function (s) { return String(s).replace(/[0-9]/g, function (d) { return faDigits[+d]; }); };
     var pad2 = function (n) { return (n < 10 ? '0' : '') + n; };
 
+    /* pishkan:auto-probe — the countdown IS the contract. When it reaches
+       zero the server disarms the gate (its own detached timer). Keep showing
+       the zero-state UI and poll the ungated probe; the moment the gate is
+       gone (non-200, or the flag absent), hard-reload into the site. Network
+       trouble or an unreadable body is NOT a signal — keep waiting. */
+    var probeTimer = null;
+    var startAutoProbe = function () {
+      if (probeTimer !== null) return;
+      var probe = function () {
+        fetch('/maintenance-mode', { cache: 'no-store', headers: { accept: 'application/json' } })
+          .then(function (response) {
+            if (response.status !== 200) return true; // gate is off (flag file removed)
+            return response.json().then(function (body) {
+              return !(body && body.maintenance === true); // off unless the flag says armed
+            }).catch(function () { return null; }); // unreadable: stay
+          })
+          .then(function (open) {
+            if (open === true) window.location.reload();
+          })
+          .catch(function () { /* network trouble — retry on the next tick */ });
+      };
+      probeTimer = setInterval(probe, 2000);
+      probe();
+    };
+
     {
       // The progress bar holds a full-day window; longer deadlines just sit at 100%.
       var DAY = 24 * 3600 * 1000;
@@ -370,6 +395,7 @@ h1 .thin{display:block;font-size:14px;font-weight:600;color:var(--ice);margin-to
           progressWrap.style.display = 'none';
           untilLine.style.display = 'none';
           doneLine.style.display = 'block';
+          startAutoProbe();
           return;
         }
         var d = Math.floor(remaining / DAY);
