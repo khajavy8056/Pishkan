@@ -56,6 +56,19 @@ ensure_docker() {
 
 dexec() { docker exec "$CONTAINER" "$@"; }
 
+find_dkim_dns_file() {
+  local dkim_dir="${MAIL_ROOT}/config/rspamd/dkim"
+  [ -d "$dkim_dir" ] || return 1
+  find "$dkim_dir" -maxdepth 1 -type f -name "${MAIL_DOMAIN}-*.public.dns.txt" -print -quit
+}
+
+cache_dkim_dns_record() {
+  local dkim_file="$1"
+  [ -s "$dkim_file" ] || return 1
+  tr -d '\r\n' < "$dkim_file" > "${MAIL_ROOT}/config/dkim-dns.txt"
+  chmod 0640 "${MAIL_ROOT}/config/dkim-dns.txt"
+}
+
 valid_address() {
   [[ "$1" =~ ^[a-z0-9]([a-z0-9._-]{0,29}[a-z0-9])?@[a-z0-9.-]+\.[a-z]{2,}$ ]]
 }
@@ -115,9 +128,27 @@ EOF
 
   ( cd "$MAIL_ROOT" && docker compose up -d )
   say "${G}✓ Mail server and webmail are starting. Web login: https://${MAIL_HOSTNAME}.${MAIL_DOMAIN}/${R}"
-  say "${G}Generating DKIM key…${R}"
+  say "${G}Preparing DKIM record…${R}"
   sleep 8
-  dexec setup config dkim > "${MAIL_ROOT}/config/dkim-dns.txt" 2>&1 || say "${Y}Automatic DKIM generation did not complete; run pishkan-mail dns later.${R}"
+  local dkim_file
+  dkim_file="$(find_dkim_dns_file || true)"
+  if [ -n "$dkim_file" ] && cache_dkim_dns_record "$dkim_file"; then
+    say "${G}Using the existing DKIM key; no key was overwritten.${R}"
+  elif dexec setup config dkim domain "$MAIL_DOMAIN" > "${MAIL_ROOT}/config/dkim-dns.txt" 2>&1; then
+    dkim_file="$(find_dkim_dns_file || true)"
+    if [ -n "$dkim_file" ] && cache_dkim_dns_record "$dkim_file"; then
+      say "${G}DKIM key is ready.${R}"
+    else
+      say "${Y}DKIM setup returned success but its public DNS file was not found; inspect ${MAIL_ROOT}/config/dkim-dns.txt.${R}"
+    fi
+  else
+    dkim_file="$(find_dkim_dns_file || true)"
+    if [ -n "$dkim_file" ] && cache_dkim_dns_record "$dkim_file"; then
+      say "${Y}DKIM generation was skipped because files already exist; using the existing public key.${R}"
+    else
+      say "${Y}Automatic DKIM generation did not complete; inspect ${MAIL_ROOT}/config/dkim-dns.txt and run pishkan-mail dns later.${R}"
+    fi
+  fi
   say ""
   cmd_dns
   say ""
@@ -320,8 +351,11 @@ cmd_dns() {
   local json=0; [ "${1:-}" = "--json" ] && json=1
   [ -n "$MAIL_DOMAIN" ] || die "Run install first."
   local fqdn="${MAIL_HOSTNAME}.${MAIL_DOMAIN}"
-  local dkim=""
-  if [ -f "${MAIL_ROOT}/config/dkim-dns.txt" ]; then
+  local dkim="" dkim_file=""
+  dkim_file="$(find_dkim_dns_file || true)"
+  if [ -n "$dkim_file" ] && [ -s "$dkim_file" ]; then
+    dkim="$(tr -d '\r\n' < "$dkim_file")"
+  elif [ -f "${MAIL_ROOT}/config/dkim-dns.txt" ]; then
     dkim="$(grep -iE 'v=DKIM1|p=' "${MAIL_ROOT}/config/dkim-dns.txt" | head -1 || true)"
   fi
   if [ "$json" = 1 ]; then
