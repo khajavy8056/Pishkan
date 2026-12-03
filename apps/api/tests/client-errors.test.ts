@@ -33,7 +33,7 @@ describe('client crash diagnostics (the tour-crash report path)', () => {
         message: 'Bad state: RectTween produced an inverted rectangle',
         stack: '#0 FrameSuitedEntry\n#1 _TourCard.build\npackage:pishkan_app/core/tour.dart',
         context: 'while building _TourCard(dirty, dependencies: [_InheritedTheme, MediaQuery])',
-        appVersion: '1.0.1221+1221',
+        appVersion: '1.0.1222+1222',
         buildNumber: '1218',
         platform: 'android',
       })
@@ -51,7 +51,7 @@ describe('client crash diagnostics (the tour-crash report path)', () => {
     const details = JSON.parse(rows[0].details as string);
     expect(details.stack).toContain('_TourCard.build');
     expect(details.context).toContain('_TourCard');
-    expect(details.appVersion).toBe('1.0.1221+1221');
+    expect(details.appVersion).toBe('1.0.1222+1222');
   });
 
   it('rejects a tag that is not a reverse-ish label (no forged free text)', async () => {

@@ -17,7 +17,8 @@
 #   status [--json]                 installed / running / domain / hostname
 #   dns [--json]                    print the DNS records to create
 #   gmail [--json]                  IMAP/SMTP settings for the Gmail app
-#   tls                             (re)provision the Let's Encrypt cert
+#   webmail                         print the browser webmail URL
+#   tls                             (re)provision webmail TLS and nginx vhost
 #   uninstall                       stop + remove the container (keeps data)
 #
 # Honest note: actual delivery (Gmail inbox, PTR, port 25) is verified on the
@@ -42,6 +43,7 @@ load_env() {
   MAIL_DOMAIN="${MAIL_DOMAIN:-}"
   MAIL_HOSTNAME="${MAIL_HOSTNAME:-mail}"
   MAIL_IMAGE="${MAIL_IMAGE:-ghcr.io/docker-mailserver/docker-mailserver:latest}"
+  MAIL_WEB_DB_PASSWORD="${MAIL_WEB_DB_PASSWORD:-}"
 }
 
 ensure_docker() {
@@ -63,6 +65,7 @@ require_running() {
 }
 
 cmd_install() {
+  load_env
   local domain="" hostname="mail" image=""
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -80,12 +83,18 @@ cmd_install() {
   done
   [ -n "$domain" ] || die "Domain required: pishkan-mail install --domain office.ir"
   [[ "$domain" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || die "Invalid domain: $domain"
+  [[ "$hostname" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die "Invalid mail hostname: $hostname"
   ensure_docker
   install -d -m 0750 "$MAIL_ROOT"/{data,state,config,logs}
+  local web_db_password="${MAIL_WEB_DB_PASSWORD:-}"
+  if [ -z "$web_db_password" ]; then
+    web_db_password="$(openssl rand -hex 24)" || die "Could not generate the webmail database password."
+  fi
   cat > "$ENV_FILE" <<EOF
 MAIL_DOMAIN=${domain}
 MAIL_HOSTNAME=${hostname}
 MAIL_IMAGE=${image:-ghcr.io/docker-mailserver/docker-mailserver:latest}
+MAIL_WEB_DB_PASSWORD=${web_db_password}
 EOF
   chmod 0640 "$ENV_FILE"
   load_env
@@ -98,12 +107,15 @@ EOF
   sed -e "s/\${MAIL_DOMAIN}/${MAIL_DOMAIN}/g" \
       -e "s/\${MAIL_HOSTNAME}/${MAIL_HOSTNAME}/g" \
       -e "s#\${MAIL_IMAGE:-ghcr.io/docker-mailserver/docker-mailserver:latest}#${MAIL_IMAGE}#g" \
+      -e "s|\${MAIL_WEB_DB_PASSWORD}|${MAIL_WEB_DB_PASSWORD}|g" \
       "$tpl" > "${MAIL_ROOT}/docker-compose.yml"
+  chmod 0600 "${MAIL_ROOT}/docker-compose.yml"
 
   cmd_tls || say "${Y}Warning: TLS certificate not ready; after setting DNS, run pishkan-mail tls.${R}"
 
   ( cd "$MAIL_ROOT" && docker compose up -d )
-  say "${G}✓ Mail server is up. Generating DKIM key…${R}"
+  say "${G}✓ Mail server and webmail are starting. Web login: https://${MAIL_HOSTNAME}.${MAIL_DOMAIN}/${R}"
+  say "${G}Generating DKIM key…${R}"
   sleep 8
   dexec setup config dkim > "${MAIL_ROOT}/config/dkim-dns.txt" 2>&1 || say "${Y}Automatic DKIM generation did not complete; run pishkan-mail dns later.${R}"
   say ""
@@ -113,18 +125,110 @@ EOF
   say "then create the first mailbox with ${B}pishkan-mail add admin@${MAIL_DOMAIN} <password>${R} and connect it in Gmail."
 }
 
+webmail_vhost_apply() {
+  local fqdn="$1" tls="${2:-0}"
+  local available="/etc/nginx/sites-available/pishkan-webmail.conf"
+  local enabled="/etc/nginx/sites-enabled/pishkan-webmail.conf"
+  local backup; backup="$(mktemp)"
+  if [ -f "$available" ]; then cp -a "$available" "$backup"; else : > "$backup"; fi
+  if [ "$tls" = "1" ]; then
+    cat > "$available" <<EOF
+# Managed by pishkan-mail — HTTPS webmail at ${fqdn}
+server {
+    listen 80;
+    server_name ${fqdn};
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+        default_type text/plain;
+        try_files \$uri =404;
+    }
+    location / { return 301 https://\$host\$request_uri; }
+}
+server {
+    listen 443 ssl;
+    server_name ${fqdn};
+    ssl_certificate /etc/letsencrypt/live/${fqdn}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${fqdn}/privkey.pem;
+    client_max_body_size 30m;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options SAMEORIGIN always;
+    location / {
+        proxy_pass http://127.0.0.1:8081;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 300s;
+    }
+}
+EOF
+  else
+    cat > "$available" <<EOF
+# Managed by pishkan-mail — ACME challenge only until HTTPS is provisioned.
+server {
+    listen 80;
+    server_name ${fqdn};
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+        default_type text/plain;
+        try_files \$uri =404;
+    }
+    location / { return 503 "Webmail TLS is not provisioned yet."; }
+}
+EOF
+  fi
+  ln -sfn "$available" "$enabled"
+  if nginx -t >/dev/null 2>&1; then
+    systemctl reload nginx
+    rm -f "$backup"
+    return 0
+  fi
+  if [ -s "$backup" ]; then cp -a "$backup" "$available"; else rm -f "$available" "$enabled"; fi
+  rm -f "$backup"
+  nginx -t >/dev/null 2>&1 && systemctl reload nginx || true
+  return 1
+}
+
+install_mail_renew_hook() {
+  install -d -m 0755 /etc/letsencrypt/renewal-hooks/deploy
+  cat > /etc/letsencrypt/renewal-hooks/deploy/pishkan-mail.sh <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+systemctl reload nginx
+if [ -f /opt/pishkan/mail/docker-compose.yml ]; then
+  cd /opt/pishkan/mail
+  docker compose restart mail >/dev/null 2>&1 || true
+fi
+EOF
+  chmod 0750 /etc/letsencrypt/renewal-hooks/deploy/pishkan-mail.sh
+}
+
 cmd_tls() {
   load_env
-  [ -n "$MAIL_DOMAIN" ] || die "Run install first."
+  [ -n "$MAIL_DOMAIN" ] || { say "✖ Run install first." >&2; return 1; }
   local fqdn="${MAIL_HOSTNAME}.${MAIL_DOMAIN}"
-  command -v certbot >/dev/null 2>&1 || die "certbot is not installed (it is installed with the main system)."
-  if command -v nginx >/dev/null 2>&1; then
-    certbot --nginx -d "$fqdn" --non-interactive --agree-tos --register-unsafely-without-email || \
-    certbot certonly --nginx -d "$fqdn" --non-interactive --agree-tos --register-unsafely-without-email || die "Certificate issuance for ${fqdn} failed."
-  else
-    certbot certonly --standalone -d "$fqdn" --non-interactive --agree-tos --register-unsafely-without-email || die "Certificate issuance for ${fqdn} failed."
+  command -v certbot >/dev/null 2>&1 || { say "✖ certbot is not installed (it is installed with the main system)." >&2; return 1; }
+  command -v nginx >/dev/null 2>&1 || { say "✖ nginx is required to serve HTTPS webmail." >&2; return 1; }
+  install -d -m 0755 /var/www/letsencrypt/.well-known/acme-challenge
+  webmail_vhost_apply "$fqdn" 0 || { say "✖ Could not install the temporary ACME webmail vhost; nginx rejected the config." >&2; return 1; }
+
+  local email_args=()
+  local acme_email=""
+  if [ -f /etc/pishkan/deploy.conf ]; then
+    acme_email="$(sed -n 's/^ACME_EMAIL=//p' /etc/pishkan/deploy.conf | head -1 | tr -d '\"' | xargs || true)"
   fi
-  say "${G}✓ TLS certificate for ${fqdn} is ready.${R}"
+  if [ -n "$acme_email" ]; then email_args=(--email "$acme_email"); else email_args=(--register-unsafely-without-email); fi
+  certbot certonly --webroot -w /var/www/letsencrypt -d "$fqdn" \
+    --cert-name "$fqdn" --non-interactive --agree-tos --keep-until-expiring \
+    "${email_args[@]}" || { say "✖ Certificate issuance for ${fqdn} failed. Check DNS A/AAAA, port 80 and the ACME challenge." >&2; return 1; }
+
+  [ -s "/etc/letsencrypt/live/${fqdn}/fullchain.pem" ] \
+    && [ -s "/etc/letsencrypt/live/${fqdn}/privkey.pem" ] \
+    || { say "✖ Let's Encrypt did not create the expected certificate for ${fqdn}." >&2; return 1; }
+  webmail_vhost_apply "$fqdn" 1 || { say "✖ Certificate is issued but nginx rejected the HTTPS webmail vhost." >&2; return 1; }
+  install_mail_renew_hook
+  say "${G}✓ HTTPS webmail is ready at https://${fqdn}/${R}"
 }
 
 cmd_add() {
@@ -207,6 +311,7 @@ cmd_status() {
     printf '{"installed":%s,"running":%s,"domain":"%s","hostname":"%s"}\n' "$installed" "$running" "$MAIL_DOMAIN" "$MAIL_HOSTNAME"
   else
     say "Installed: ${installed} | Running: ${running} | Domain: ${MAIL_DOMAIN:-—} | Host: ${MAIL_HOSTNAME}"
+    [ -n "$MAIL_DOMAIN" ] && say "Webmail: https://${MAIL_HOSTNAME}.${MAIL_DOMAIN}/"
   fi
 }
 
@@ -269,7 +374,8 @@ case "${1:-}" in
   status) shift; cmd_status "$@" ;;
   dns) shift; cmd_dns "$@" ;;
   gmail) shift; cmd_gmail "$@" ;;
+  webmail) load_env; [ -n "$MAIL_DOMAIN" ] || die "Run install first."; say "https://${MAIL_HOSTNAME}.${MAIL_DOMAIN}/" ;;
   tls) shift; cmd_tls "$@" ;;
   uninstall) shift; cmd_uninstall "$@" ;;
-  *) die "Unknown command. usage: pishkan-mail {install|add|passwd|enable|disable|del|list|status|dns|gmail|tls|uninstall}" ;;
+  *) die "Unknown command. usage: pishkan-mail {install|add|passwd|enable|disable|del|list|status|dns|gmail|webmail|tls|uninstall}" ;;
 esac

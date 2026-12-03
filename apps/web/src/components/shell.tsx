@@ -393,7 +393,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
   };
 
   return (
-    <div className="min-h-dvh lg:flex">
+    <div className="app-shell min-h-dvh min-w-0 w-full max-w-full lg:flex">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[70] focus:rounded-xl focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:text-primary-fg"
@@ -532,7 +532,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="glass sticky top-0 z-30">
-          <div className="flex items-center gap-2 px-4 py-3 sm:gap-3 sm:px-6">
+          <div className="flex min-w-0 max-w-full items-center gap-2 px-4 py-3 sm:gap-3 sm:px-6">
             <button className="icon-btn lg:hidden" onClick={() => setOpen(true)} aria-label="باز کردن منو">
               <Menu className="size-5" />
             </button>
@@ -632,14 +632,14 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
               <button
                 type="button"
                 onClick={() => { setAccountOpen((v) => !v); setNotificationsOpen(false); }}
-                className="flex items-center gap-2 rounded-full border border-line bg-surface py-1.5 pr-1.5 pl-2.5 text-right shadow-xs transition hover:bg-surface-3"
+                className="flex min-w-0 max-w-[min(12rem,42vw)] shrink items-center gap-2 rounded-full border border-line bg-surface py-1.5 pr-1.5 pl-2.5 text-right shadow-xs transition hover:bg-surface-3"
                 aria-label="حساب کاربری"
                 aria-expanded={accountOpen}
               >
                 <span className="grid size-8 place-items-center rounded-full bg-gradient-to-br from-brand-500 via-brand-700 to-[#0b2b4a] text-xs font-bold text-white shadow-md shadow-brand-600/25">
                   {user?.fullName?.slice(0, 1) ?? '؟'}
                 </span>
-                <span className="leading-tight">
+                <span className="min-w-0 leading-tight">
                   <span className="block max-w-20 truncate text-xs font-bold text-navy-900 sm:max-w-32">{user?.fullName}</span>
                   <span className="block text-[10px] text-navy-400">{variant === 'customer' ? 'مشتری گرامی' : (user?.roleName ?? 'کارمند دفتر')}</span>
                 </span>
@@ -699,7 +699,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
           )}
         </header>
 
-        <main id="main-content" className="app-content mx-auto w-full max-w-7xl flex-1 px-4 py-6 pb-28 sm:px-6 lg:py-8 lg:pb-10">{children}</main>
+        <main id="main-content" className="app-content mx-auto min-w-0 w-full max-w-7xl flex-1 px-4 py-6 pb-28 sm:px-6 lg:py-8 lg:pb-10">{children}</main>
 
         <nav aria-label="دسترسی سریع موبایل" className="mobile-dock fixed inset-x-0 bottom-0 z-20 flex justify-around border-t border-line px-2 pt-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
           {dockItems.map((item) => (
@@ -727,7 +727,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
         </nav>
 
         <footer className="border-t border-line px-6 pt-4 pb-24 text-center text-xs text-navy-400 lg:pb-4">
-          {brand.name} — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1221'}
+          {brand.name} — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1222'}
         </footer>
 
         <NotificationGate kind={variant} />

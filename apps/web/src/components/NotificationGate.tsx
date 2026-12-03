@@ -27,7 +27,7 @@ function reloadOnceIfUncontrolled() {
   window.setTimeout(() => window.location.reload(), 1200);
 }
 
-type GateState = 'checking' | 'ok' | 'prompt' | 'banner' | 'denied' | 'insecure' | 'server-off';
+type GateState = 'checking' | 'ok' | 'prompt' | 'repair' | 'banner' | 'denied' | 'insecure' | 'server-off';
 
 /**
  * Notifications are part of the job, not an opt-in extra: staff and managers
@@ -59,7 +59,10 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
           reloadOnceIfUncontrolled();
           return;
         }
-        setState(result === 'server-off' ? 'server-off' : 'prompt');
+        // Browser permission and an application push subscription are distinct.
+        // If permission is already granted, never show another permission prompt;
+        // explain that device/server registration needs repair instead.
+        setState(result === 'server-off' ? 'server-off' : Notification.permission === 'granted' ? 'repair' : 'prompt');
         return;
       }
       // 'default' — never asked yet.
@@ -96,7 +99,13 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
         setState(isStaffSide ? 'banner' : 'ok');
         notify('سرویس‌ورکر مرورگر فعال نشد. صفحه را تازه‌سازی (F5) کنید و دوباره تلاش کنید.', 'error');
       } else {
-        notify('فعال‌سازی اعلان ناموفق بود؛ دوباره تلاش کنید.', 'error');
+        setState(Notification.permission === 'granted' ? 'repair' : 'prompt');
+        notify(
+          Notification.permission === 'granted'
+            ? 'اجازهٔ اعلان در مرورگر برقرار است، اما اتصال اعلان این دستگاه کامل نشد؛ اتصال سامانه یا سرویس‌ورکر را بررسی و دوباره تلاش کنید.'
+            : 'فعال‌سازی اعلان ناموفق بود؛ دوباره تلاش کنید.',
+          'error',
+        );
       }
     } finally { setBusy(false); }
   };
@@ -187,20 +196,24 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
         <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 shadow-xl">
           <ShieldAlert className="mt-0.5 size-5 shrink-0 text-amber-700" />
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-bold text-amber-900">اعلان‌های این دستگاه فعال نیست</p>
+            <p className="text-sm font-bold text-amber-900">
+              {state === 'repair' ? 'اجازهٔ مرورگر هست؛ اتصال اعلان کامل نیست' : 'اعلان‌های این دستگاه فعال نیست'}
+            </p>
             <p className="mt-0.5 text-[11px] leading-5 text-amber-900/80">
               {state === 'insecure'
                 ? 'روی این نشانی (شبکهٔ محلی بدون HTTPS) مرورگر اجازهٔ اعلان نمی‌دهد. سامانه را روی همین رایانه با نشانی localhost یا از نشانی امن (HTTPS) باز کنید، یا اعلان‌ها را از زنگولهٔ بالای صفحه دنبال کنید.'
                 : state === 'denied'
                   ? 'مرورگر اعلان‌ها را مسدود کرده است؛ ممکن است ارجاع یا پیام جدید را از دست بدهید.'
-                  : 'برای دریافت فوری ارجاع‌ها، پیام‌های مشتریان و یادآوری‌ها، اعلان‌ها را فعال کنید.'}
+                  : state === 'repair'
+                    ? 'اجازهٔ نمایش اعلان در تنظیمات مرورگر فعال است؛ اما اشتراک این دستگاه در سامانه یا سرویس‌ورکر کامل نشد. برای ترمیم اتصال دوباره تلاش کنید؛ درخواست اجازهٔ مرورگر تکرار نمی‌شود.'
+                    : 'برای دریافت فوری ارجاع‌ها، پیام‌های مشتریان و یادآوری‌ها، اعلان‌ها را فعال کنید.'}
             </p>
             <div className="mt-2 flex gap-2">
               {state === 'denied' ? (
                 <Button size="sm" onClick={() => setGuideOpen(true)}>راهنمای فعال‌سازی</Button>
               ) : state !== 'insecure' ? (
                 <Button size="sm" loading={busy} onClick={() => void activate()}>
-                  <BellRing className="size-4" /> فعال‌سازی
+                  <BellRing className="size-4" /> {state === 'repair' ? 'تلاش دوباره برای اتصال' : 'فعال‌سازی'}
                 </Button>
               ) : null}
               <button type="button" aria-label="بستن یادآوری"

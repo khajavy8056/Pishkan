@@ -111,6 +111,20 @@ describe('public mobile navigation', () => {
 });
 
 describe('panel mobile dock', () => {
+  it('lets app content and nested grid/flex cards shrink to the phone viewport', async () => {
+    setAuthUser(adminUser);
+    installApi();
+    renderAt(<AppShell variant="admin"><div className="grid"><section>محتوا</section></div></AppShell>, '/admin');
+
+    const main = await waitFor(() => document.querySelector<HTMLElement>('.app-content'));
+    expect(main?.className.split(/\s+/)).toContain('min-w-0');
+    const shellSource = fs.readFileSync(path.resolve(process.cwd(), 'src/components/shell.tsx'), 'utf8');
+    const css = fs.readFileSync(path.resolve(process.cwd(), 'src/styles.css'), 'utf8');
+    expect(shellSource).toContain('app-shell min-h-dvh min-w-0 w-full max-w-full');
+    expect(css).toContain('.app-content :where(.grid, .flex) > * { min-width: 0; }');
+    expect(css).toContain('.app-content .card { min-width: 0;');
+  });
+
   it('mirrors the approved phone mock for the admin (داشبورد، درخواست‌ها، خدمات، کیف پول، منو)', async () => {
     setAuthUser(adminUser);
     installApi();
