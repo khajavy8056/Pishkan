@@ -18,8 +18,8 @@ import { useEffect, useRef, useState } from 'react';
 
 /**
  * Shrink a desktop-only content group to the available viewport height without
- * scaling it up. The width compensation keeps the group centered at its normal
- * measure while `zoom` reduces typography, gaps, images and cards together.
+ * scaling it up. Keep its CSS width unchanged: compensating the width for zoom
+ * makes RTL grid children overflow off the left edge on short screens.
  */
 export function useFitToViewport<T extends HTMLElement>(options: {
   minWidth?: number;
@@ -78,17 +78,20 @@ export function useFitToViewport<T extends HTMLElement>(options: {
       node.style.zoom = '1';
       node.style.width = '100%';
       const naturalHeight = node.getBoundingClientRect().height;
-      if (naturalHeight <= 0 || naturalHeight <= availableHeight) return;
+      if (naturalHeight <= 0) {
+        clearFit();
+        return;
+      }
+      if (naturalHeight <= availableHeight) return;
 
       let scale = Math.max(minScale, Math.min(1, (availableHeight / naturalHeight) * 0.985));
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        node.style.width = `${(100 / scale).toFixed(3)}%`;
         node.style.zoom = scale.toFixed(3);
         const renderedHeight = node.getBoundingClientRect().height;
         if (renderedHeight <= availableHeight || renderedHeight <= 0) break;
         scale = Math.max(minScale, scale * (availableHeight / renderedHeight) * 0.99);
       }
-      node.style.width = `${(100 / scale).toFixed(3)}%`;
+      node.style.width = '100%';
       node.style.zoom = scale.toFixed(3);
     };
     const schedule = () => {

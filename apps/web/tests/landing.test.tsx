@@ -92,13 +92,25 @@ describe('landing page', () => {
     expect(container.querySelector('.landing-first-stage .hero-title')).toBeTruthy();
     expect(container.querySelector('.landing-category-stage [aria-label="دسته‌بندی خدمات"]')).toBeTruthy();
     expect(container.querySelector('.landing-services-stage #services')).toBeTruthy();
+    for (const stage of [
+      '.landing-stats-stage',
+      '.landing-app-stage',
+      '.landing-features-stage',
+      '.landing-faq-stage',
+      '.landing-cta-stage',
+      '.landing-footer-stage',
+    ]) {
+      expect(container.querySelector(stage), `${stage} should share desktop viewport fitting`).toBeTruthy();
+    }
 
     const home = fs.readFileSync(path.resolve(__dirname, '../src/pages/public/Home.tsx'), 'utf8');
     const fitHook = fs.readFileSync(path.resolve(__dirname, '../src/components/landing-motion.ts'), 'utf8');
     expect(home).toContain('minWidth: 1024');
     expect(fitHook).toContain('Math.min(1, (availableHeight / naturalHeight)');
     expect(fitHook).toContain('window.innerWidth >= minWidth');
-    expect(LANDING_STYLES).toContain('.landing-shell .landing-category-stage');
+    expect(fitHook).not.toContain('(100 / scale)');
+    expect(LANDING_STYLES).toContain('.landing-shell .landing-viewport-stage');
+    expect(LANDING_STYLES).toContain('justify-items: center;');
   });
 
   it('uses clearer, task-focused headlines across the landing page', async () => {
@@ -205,7 +217,7 @@ describe('landing page', () => {
     const topNav = fs.readFileSync(path.resolve(__dirname, '../src/components/landing/LandingTopNav.tsx'), 'utf8');
     expect(styles).toContain('.landing-shell .journey-track { position: relative; height: 300vh; height: 300svh; }');
     expect(styles).toMatch(/\.landing-shell \.journey-sticky \{[\s\S]*?position: sticky;[\s\S]*?height: 100svh;/);
-    expect(styles).toContain('.landing-shell .journey-content { zoom: 0.58; }');
+    expect(styles).toContain('.landing-shell .journey-content { display: flex; flex-direction: column; gap: 0.9rem; width: 100%; min-width: 0; }');
     expect(styles).toContain('.landing-shell .journey-content .step-item { padding: 0.55rem 0.7rem; gap: 0.55rem; }');
     expect(styles).not.toMatch(/\.journey-track \{ height: auto; \}/);
     expect(journey).toContain('const fitContent = () =>');
@@ -214,7 +226,7 @@ describe('landing page', () => {
     expect(journey).toContain('const total = Math.max(1, track.offsetHeight - window.innerHeight);');
     expect(journey).toContain('const targetP = Math.min(0.98, Math.max(0, (index + 0.5) / steps.length));');
     expect(app).toContain('app-panel-content');
-    expect(styles).toContain('.landing-shell .app-panel-content { zoom: 0.82; }');
+    expect(styles).toContain('.landing-shell .app-panel-content { zoom: 0.92; gap: 1rem; padding: 1rem; }');
     expect(topNav).toContain('Math.max(0.035, progress)');
     expect(topNav).toContain("bar.style.opacity = '1'");
     expect(styles).not.toContain('scroll-snap-type:');
