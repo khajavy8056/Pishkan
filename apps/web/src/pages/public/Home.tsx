@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { useFitToViewport } from '../../components/landing-motion';
 import { NavLink } from 'react-router-dom';
 import { House, LayoutGrid, Newspaper, Sparkles, UserRound } from 'lucide-react';
 import clsx from 'clsx';
@@ -22,6 +23,30 @@ import {
   LandingFeaturesSection,
   LandingFooter,
 } from '../../components/landing/LandingFaqCtaFooter';
+
+function LandingViewportStage({
+  children,
+  className,
+  offsetParentForHeader = false,
+}: {
+  children: ReactNode;
+  className: string;
+  offsetParentForHeader?: boolean;
+}) {
+  const fitContentRef = useFitToViewport<HTMLDivElement>({
+    minWidth: 1024,
+    reserveHeader: true,
+    offsetParentForHeader,
+  });
+
+  return (
+    <div className={className}>
+      <div ref={fitContentRef} className="landing-viewport-content">
+        {children}
+      </div>
+    </div>
+  );
+}
 
 export function HomePage() {
   const { user } = useAuth();
@@ -58,10 +83,16 @@ export function HomePage() {
         <LandingTopNav onOpenAuth={openAuth} />
 
         <main id="main-content">
-          <LandingHero />
-          <LandingTicker />
-          <LandingCategoryRail />
-          <LandingServicesSection />
+          <LandingViewportStage className="landing-first-stage" offsetParentForHeader>
+            <LandingHero />
+            <LandingTicker />
+          </LandingViewportStage>
+          <LandingViewportStage className="landing-category-stage" offsetParentForHeader>
+            <LandingCategoryRail />
+          </LandingViewportStage>
+          <LandingViewportStage className="landing-services-stage" offsetParentForHeader>
+            <LandingServicesSection />
+          </LandingViewportStage>
           <LandingStatsBand />
           <LandingJourney />
           <LandingAppSection />

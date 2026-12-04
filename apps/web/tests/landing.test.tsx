@@ -86,6 +86,21 @@ describe('landing page', () => {
     expect(container.querySelector('.phone')).toBeTruthy();
   });
 
+  it('fits the first three desktop stages without changing the mobile stage layout', async () => {
+    const { container } = renderAt('/', <HomePage />);
+    await waitFor(() => expect(container.querySelector('.landing-first-stage .ticker-track')).toBeTruthy());
+    expect(container.querySelector('.landing-first-stage .hero-title')).toBeTruthy();
+    expect(container.querySelector('.landing-category-stage [aria-label="دسته‌بندی خدمات"]')).toBeTruthy();
+    expect(container.querySelector('.landing-services-stage #services')).toBeTruthy();
+
+    const home = fs.readFileSync(path.resolve(__dirname, '../src/pages/public/Home.tsx'), 'utf8');
+    const fitHook = fs.readFileSync(path.resolve(__dirname, '../src/components/landing-motion.ts'), 'utf8');
+    expect(home).toContain('minWidth: 1024');
+    expect(fitHook).toContain('Math.min(1, (availableHeight / naturalHeight)');
+    expect(fitHook).toContain('window.innerWidth >= minWidth');
+    expect(LANDING_STYLES).toContain('.landing-shell .landing-category-stage');
+  });
+
   it('uses clearer, task-focused headlines across the landing page', async () => {
     const { container } = renderAt('/', <HomePage />);
     await waitFor(() => expect(container.querySelector('h1.hero-title')).toBeTruthy());
@@ -178,22 +193,30 @@ describe('landing page', () => {
     const topNav = fs.readFileSync(path.resolve(__dirname, '../src/components/landing/LandingTopNav.tsx'), 'utf8');
     expect(topNav).toContain('scroll-hairline');
     expect(topNav).toContain('progressRef');
-    expect(topNav).toContain('scaleX(${progress.toFixed(4)})');
+    expect(topNav).toContain('scaleX(${visibleProgress.toFixed(4)})');
     expect(topNav).not.toContain('useScrollState');
     expect(fs.readFileSync(path.resolve(__dirname, '../src/components/landing-motion.ts'), 'utf8')).not.toContain('export function useScrollState');
   });
 
-  it('lets the Journey section flow on short desktop viewports and uses one fixed-header anchor offset', () => {
+  it('pins and scales the whole Journey on every viewport and keeps the app content responsive', () => {
     const styles = fs.readFileSync(path.resolve(__dirname, '../src/styles/landing.css'), 'utf8');
     const journey = fs.readFileSync(path.resolve(__dirname, '../src/components/landing/LandingJourney.tsx'), 'utf8');
-    const services = fs.readFileSync(path.resolve(__dirname, '../src/components/landing/LandingServices.tsx'), 'utf8');
     const app = fs.readFileSync(path.resolve(__dirname, '../src/components/landing/LandingAppSection.tsx'), 'utf8');
-    expect(styles).toMatch(/@media \(min-width: 1024px\) and \(max-height: 850px\)[\s\S]*?\.landing-shell \.journey-track \{ height: auto; \}[\s\S]*?position: relative;[\s\S]*?min-height: 0;/);
-    expect(journey).toContain('if (total <= 0)');
-    expect(journey).toContain("paper.style.opacity = '1'");
-    expect(styles).toContain('scroll-padding-top: 110px;');
-    expect(services).not.toContain('id="services" className="scroll-mt-24');
-    expect(app).not.toContain('id="app" className="scroll-mt-24');
+    const topNav = fs.readFileSync(path.resolve(__dirname, '../src/components/landing/LandingTopNav.tsx'), 'utf8');
+    expect(styles).toContain('.landing-shell .journey-track { position: relative; height: 300vh; height: 300svh; }');
+    expect(styles).toMatch(/\.landing-shell \.journey-sticky \{[\s\S]*?position: sticky;[\s\S]*?height: 100svh;/);
+    expect(styles).toContain('.landing-shell .journey-content { zoom: 0.58; }');
+    expect(styles).toContain('.landing-shell .journey-content .step-item { padding: 0.55rem 0.7rem; gap: 0.55rem; }');
+    expect(styles).not.toMatch(/\.journey-track \{ height: auto; \}/);
+    expect(journey).toContain('const fitContent = () =>');
+    expect(journey).toContain('content.style.zoom = scale.toFixed(3)');
+    expect(journey).toContain("window.addEventListener('resize', onResize, { passive: true })");
+    expect(journey).toContain('const total = Math.max(1, track.offsetHeight - window.innerHeight);');
+    expect(journey).toContain('const targetP = Math.min(0.98, Math.max(0, (index + 0.5) / steps.length));');
+    expect(app).toContain('app-panel-content');
+    expect(styles).toContain('.landing-shell .app-panel-content { zoom: 0.82; }');
+    expect(topNav).toContain('Math.max(0.035, progress)');
+    expect(topNav).toContain("bar.style.opacity = '1'");
     expect(styles).not.toContain('scroll-snap-type:');
   });
 
@@ -353,12 +376,17 @@ describe('landing page', () => {
     expect(bareHidden).toHaveLength(0);
   });
 
-  it('keeps the sticky 3D journey off the mobile layout and enables the mobile rail', () => {
-    expect(LANDING_STYLES).toMatch(/@media \(max-width: 1023px\)[\s\S]*?\.landing-shell \.journey-mobile-rail \{ display: block; \}/);
-    expect(LANDING_STYLES).toMatch(/@media \(max-width: 1023px\)[\s\S]*?\.landing-shell \.journey-track \{ height: auto; \}/);
+  it('keeps the pinned Journey and its compact progress rail active on mobile', () => {
+    expect(LANDING_STYLES).toContain('.landing-shell .journey-mobile-rail { display: block; }');
+    expect(LANDING_STYLES).toContain('.landing-shell .journey-content { display: flex; flex-direction: column; gap: 0.9rem; width: 100%; min-width: 0; }');
+    expect(LANDING_STYLES).toContain('.landing-shell .journey-sticky { gap: 0.35rem; padding: 4.9rem 0 0.8rem; }');
+    expect(LANDING_STYLES).not.toContain('.landing-shell .journey-track { height: auto; }');
     expect(LANDING_STYLES).toContain('overflow-x: clip');
     expect(LANDING_STYLES).toContain('.landing-shell .landing-bg-stage');
     expect(LANDING_STYLES).toContain('--svc-tint');
+    const journey = fs.readFileSync(path.resolve(__dirname, '../src/components/landing/LandingJourney.tsx'), 'utf8');
+    expect(journey).toContain("if (!isDesktop()) {");
+    expect(journey).toContain('content.style.zoom = \'\';');
   });
 
   it('renders the category ticker as a single horizontal marquee track', async () => {
