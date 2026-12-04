@@ -404,16 +404,12 @@ html {
 
 .landing-shell .hero-piece-text,
 .landing-shell .hero-piece-media {
-  will-change: transform, opacity;
-  transition: opacity 0.15s linear, transform 0.2s ease-out;
-}
-.landing-shell .hero-piece-text {
-  transform: translate3d(0, calc(var(--hero, 0) * -110px), 0);
-  opacity: calc(1 - var(--hero, 0) * 0.72);
-}
-.landing-shell .hero-piece-media {
-  transform: translate3d(0, calc(var(--hero, 0) * -170px), 0) scale(calc(1 - var(--hero, 0) * 0.12));
-  opacity: calc(1 - var(--hero, 0) * 0.35);
+  /* Keep the first-screen content stable while scrolling. Scroll-linked fades
+     made the hero look unloaded when people swiped quickly on mobile. The
+     request-journey stack below keeps its intentional scroll choreography. */
+  transform: none;
+  opacity: 1;
+  transition: none;
 }
 
 .landing-shell .hero-eyebrow {

@@ -6,6 +6,7 @@ import { SiteProvider } from './lib/site';
 import { ToastProvider } from './components/ui';
 import { ThemeProvider } from './lib/theme';
 import { RequireRole } from './components/shell';
+import { NotificationGate } from './components/NotificationGate';
 import { ScrollTopButton } from './components/ScrollTopButton';
 import { MaintenanceWatchdog } from './components/MaintenanceWatchdog';
 import type { ReactNode } from 'react';
@@ -106,6 +107,16 @@ function PanelEntry() {
  * first navigation into the signed-in app, on a slow connection, instead of a
  * blank screen.
  */
+function PanelNotificationGate() {
+  const { user } = useAuth();
+  const { pathname } = useLocation();
+  if (!user) return null;
+  if ((pathname === '/app' || pathname.startsWith('/app/')) && user.kind === 'customer') return <NotificationGate kind="customer" />;
+  if (pathname.startsWith('/admin/') || pathname === '/admin') return <NotificationGate kind="admin" />;
+  if (pathname.startsWith('/staff/') || pathname === '/staff') return <NotificationGate kind="staff" />;
+  return null;
+}
+
 function RouteFallback() {
   return (
     <div className="grid min-h-[60vh] place-items-center px-4" role="status" aria-live="polite">
@@ -135,6 +146,7 @@ function App() {
           <BrowserRouter>
             <ScrollToTop />
             <ScrollTopButton />
+            <PanelNotificationGate />
             <Suspense fallback={<RouteFallback />}>
             <Routes>
               {/* public */}

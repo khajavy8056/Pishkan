@@ -6,13 +6,11 @@ import { useAuth, homeFor } from '../../lib/auth';
 import { useBrand } from '../../lib/brand';
 import { formatDuration, useSite, type Service } from '../../lib/site';
 import { faNum, rial } from '../../lib/format';
-import { useExitProgress } from '../landing-motion';
 
 const HERO_SRCSET =
   '/images/landing-hero-building-640.webp 640w, /images/landing-hero-building-1024.webp 1024w, /images/landing-hero-building.webp 1536w';
 
 export function LandingHero() {
-  const heroRef = useExitProgress<HTMLElement>(0.8);
   const { user } = useAuth();
   const brand = useBrand();
   const { site, setting } = useSite();
@@ -86,7 +84,6 @@ export function LandingHero() {
 
   return (
     <section
-      ref={heroRef}
       id="top"
       className="relative pb-16 pt-24 lg:pb-24 lg:pt-28"
       aria-label="معرفی سامانه"

@@ -5,7 +5,7 @@ import { badRequest } from '../http/errors.js';
 import { ok } from '../http/respond.js';
 import { hasPermission } from '../lib/permissions.js';
 import {
-  pushPublicKey, pushSubscriptionCount, subscribePush, unsubscribePush,
+  hasPushSubscription, pushPublicKey, pushSubscriptionCount, subscribePush, unsubscribePush,
 } from '../modules/notifications/push.js';
 import {
   deviceCount, pushDiagnostics, pushToUsers, recentDeliveries, registerDevice, unregisterDevice,
@@ -22,6 +22,16 @@ pushRouter.use(requireAuth);
 pushRouter.get('/public-key', asyncRoute(async (req, res) => {
   const state = await pushPublicKey();
   ok(res, { ...state, subscriptions: await pushSubscriptionCount(req.auth!.user.id) });
+}));
+
+pushRouter.get('/subscription-status', asyncRoute(async (req, res) => {
+  const endpoint = z.string().url().max(1000).safeParse(req.query.endpoint);
+  if (!endpoint.success) throw badRequest('نقطهٔ اتصال اعلان نامعتبر است.');
+  const state = await pushPublicKey();
+  ok(res, {
+    enabled: state.enabled,
+    registered: state.enabled && await hasPushSubscription(req.auth!.user.id, endpoint.data),
+  });
 }));
 
 pushRouter.post('/subscribe', asyncRoute(async (req, res) => {

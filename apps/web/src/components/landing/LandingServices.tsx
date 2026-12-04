@@ -77,7 +77,8 @@ export function LandingTicker() {
                 <img
                   src={resolveCategoryImage(cat)}
                   alt=""
-                  loading="lazy"
+                  loading="eager"
+                  decoding="async"
                   className="size-5 shrink-0 rounded-md object-cover"
                 />
                 <span>{cat.title}</span>
@@ -162,7 +163,8 @@ export function LandingCategoryRail() {
                     <img
                       src={resolveCategoryImage(cat)}
                       alt={cat.title}
-                      loading="lazy"
+                      loading="eager"
+                      decoding="async"
                       className="size-full object-cover"
                     />
                   </div>
@@ -221,7 +223,8 @@ function ServiceCard({
           <img
             src={imageSrc}
             alt={service.title}
-            loading="lazy"
+            loading="eager"
+            decoding="async"
             className="size-full object-cover"
           />
         </div>

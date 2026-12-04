@@ -25,6 +25,7 @@ vi.mock('../src/modules/notifications/push.js', () => ({
     return { sent: userIds.length };
   }),
   pushPublicKey: vi.fn(async () => ({ enabled: true, publicKey: 'test' })),
+  hasPushSubscription: vi.fn(async () => true),
   subscribePush: vi.fn(),
   unsubscribePush: vi.fn(),
   pushSubscriptionCount: vi.fn(async () => 1),
@@ -61,6 +62,15 @@ beforeEach(() => {
 });
 
 describe('notification delivery', () => {
+  it('reports browser endpoint registration from the authenticated server-side subscription table', async () => {
+    const response = await request(server)
+      .get('/api/push/subscription-status')
+      .query({ endpoint: 'https://push.example.test/endpoint/abc' })
+      .set('Cookie', (await adminSession()).cookie)
+      .expect(200);
+    expect(response.body.data).toEqual({ enabled: true, registered: true });
+  });
+
   it('sends the browser notification for a notice that never asked for one', async () => {
     const { push } = await notifyPlain({
       title: 'پیام جدید مشتری', body: 'یک پیام تازه دارید.', kind: 'info',

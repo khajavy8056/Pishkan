@@ -102,6 +102,27 @@ describe('landing page', () => {
     expect(reveals.length).toBeGreaterThan(5);
   });
 
+  it('starts loading landing card artwork before a visitor scrolls to it', async () => {
+    const { container } = renderAt('/', <HomePage />);
+    await waitFor(() => expect(container.querySelector('.svc-card img')).toBeTruthy());
+    const artwork = container.querySelectorAll('.ticker-item img, .cat-card img, .svc-card img');
+    expect(artwork.length).toBeGreaterThan(0);
+    artwork.forEach((image) => expect(image.getAttribute('loading')).toBe('eager'));
+    const preloader = fs.readFileSync(path.resolve(__dirname, '../src/components/landing/LandingPreloader.tsx'), 'utf8');
+    expect(preloader).toContain('warmHeroImage');
+    expect(preloader).not.toContain("querySelectorAll('img')");
+  });
+
+  it('keeps the hero visible while scrolling and preserves choreography only in the request journey', () => {
+    const styles = fs.readFileSync(path.resolve(__dirname, '../src/styles/landing.css'), 'utf8');
+    const hero = fs.readFileSync(path.resolve(__dirname, '../src/components/landing/LandingHero.tsx'), 'utf8');
+    const journey = fs.readFileSync(path.resolve(__dirname, '../src/components/landing/LandingJourney.tsx'), 'utf8');
+    expect(hero).not.toContain('useExitProgress');
+    expect(styles).toMatch(/\.landing-shell \.hero-piece-text,[\s\S]*?opacity: 1;[\s\S]*?transition: none;/);
+    expect(journey).toContain('paper.style.opacity');
+    expect(journey).toContain('window.addEventListener(\'scroll\', schedule');
+  });
+
   it('marks the hero search as a combobox backed by public search and can dismiss it', async () => {
     const { container } = renderAt('/', <HomePage />);
     const input = container.querySelector('input[aria-label="جست‌وجوی خدمات"]')!;

@@ -142,6 +142,13 @@ describe('panel mobile dock', () => {
     expect(await screen.findByText('درخواست آزاد در صف')).toBeTruthy();
   });
 
+  it('mounts notification diagnostics once at the router level, not once per page shell', () => {
+    const shell = fs.readFileSync(path.resolve(process.cwd(), 'src/components/shell.tsx'), 'utf8');
+    const router = fs.readFileSync(path.resolve(process.cwd(), 'src/main.tsx'), 'utf8');
+    expect(shell).not.toContain('<NotificationGate');
+    expect(router).toContain('<PanelNotificationGate />');
+  });
+
   it('keeps the side rail and full desktop header only when the remaining panel width is ample', () => {
     const shellSource = fs.readFileSync(path.resolve(process.cwd(), 'src/components/shell.tsx'), 'utf8');
     expect(shellSource).toContain('app-shell min-h-dvh min-w-0 w-full max-w-full xl:flex');
@@ -167,6 +174,9 @@ describe('panel mobile dock', () => {
     expect(within(dock).getByText('کیف پول')).toBeTruthy();
     expect(within(dock).queryByText('خدمات و دسته‌ها')).toBeNull();
     expect(within(dock).getByRole('button', { name: /منو/ })).toBeTruthy();
+    const sideMenu = screen.getByRole('complementary', { name: 'منوی اصلی' });
+    expect(within(sideMenu).queryByRole('img', { name: 'ربات پشتیبانی هوشمند' })).toBeNull();
+    expect(within(sideMenu).queryByRole('link', { name: /دستیار هوشمند/ })).toBeNull();
   });
 
   it('mirrors the approved phone mock for the customer', async () => {
@@ -179,6 +189,9 @@ describe('panel mobile dock', () => {
     expect(hrefs).toEqual(['/app', '/app/requests', '/app/services', '/app/wallet']);
     expect(within(dock).getByText('پیگیری')).toBeTruthy();
     expect(within(dock).getByText('کیف پول')).toBeTruthy();
+    const sideMenu = screen.getByRole('complementary', { name: 'منوی اصلی' });
+    expect(within(sideMenu).getByRole('link', { name: /دستیار هوشمند/ }).getAttribute('href')).toBe('/assistant');
+    expect(within(sideMenu).queryByRole('img', { name: 'ربات پشتیبانی هوشمند' })).toBeNull();
   });
 
   it('seats the active page in the dock even when it is far down the nav (content manager → blog)', async () => {
