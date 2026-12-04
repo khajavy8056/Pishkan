@@ -52,12 +52,12 @@ export function LandingFeaturesSection() {
   const features = parseListSetting<FeatureItem>(setting('landing.features'), DEFAULT_FEATURES);
   if (!features.length) return null;
 
-  const title = setting('landing.features_title') || `چرا ${brand.name}؟`;
+  const title = setting('landing.features_title') || 'یک مسیر روشن برای انجام کارهای اداری';
 
   return (
     <section ref={revealRef} className="lp-container py-12 lg:py-16">
       <div className="mb-8 text-center" data-reveal>
-        <span className="text-xs font-extrabold tracking-widest text-emerald-400">مزیت‌های سامانه</span>
+        <span className="text-xs font-extrabold tracking-widest text-emerald-400">از ثبت درخواست تا دریافت نتیجه</span>
         <h2 className="mt-1.5 text-2xl font-black text-text sm:text-3xl">{title}</h2>
       </div>
 
@@ -93,7 +93,7 @@ export function LandingFaqSection() {
           <HelpCircle className="size-4" />
           پرسش‌های متداول
         </span>
-        <h2 className="mt-1.5 text-2xl font-black text-text sm:text-3xl">سؤالات پرتکرار مراجعان</h2>
+        <h2 className="mt-1.5 text-2xl font-black text-text sm:text-3xl">پاسخ پرسش‌های شما</h2>
       </div>
 
       <div className="space-y-3" data-reveal>
@@ -147,14 +147,14 @@ export function LandingCtaSection() {
 
         <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1 text-xs font-extrabold text-[#e0f2fe] ring-1 ring-white/25">
           <Sparkles className="size-3.5 text-[#fde68a]" />
-          همین حالا شروع کنید
+          درخواست آنلاین
         </span>
 
         <h2 className="mt-4 text-3xl font-black text-white sm:text-4xl">
-          آمادهٔ ثبت اولین درخواست آنلاین هستید؟
+          کارتان را همین حالا آنلاین شروع کنید
         </h2>
         <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-[#e0f2fe]/90 sm:text-base">
-          خدمت خود را انتخاب کنید، مدارک را آپلود کنید و بقیه کار را به دفتر پیشخوان آنلاین بسپارید.
+          خدمت موردنیاز را انتخاب کنید، مدارک را بارگذاری کنید و روند درخواست را از حساب کاربری‌تان پیگیری کنید.
         </p>
 
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">

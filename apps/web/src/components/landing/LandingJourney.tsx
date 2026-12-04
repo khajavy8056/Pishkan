@@ -133,33 +133,33 @@ const STARTS = [-0.13, 0.02, 0.22, 0.42, 0.62];
 const DEFAULT_STEPS = [
   {
     id: 'step-1',
-    title: 'انتخاب خدمت و پر کردن فرم',
-    body: 'خدمت را پیدا کنید، فرم ساده را پر کنید و تصویر مدارک را بارگذاری نمایید.',
-    tag: 'کمتر از ۲ دقیقه',
+    title: 'خدمت را انتخاب و درخواست را ثبت کنید',
+    body: 'فرم همان خدمت را تکمیل کنید و مدارک لازم را بارگذاری کنید.',
+    tag: 'شروع آنلاین',
   },
   {
     id: 'step-2',
-    title: 'ایجاد خودکار پرونده دیجیتال',
-    body: 'بلافاصله کد رهگیری یکتا صادر می‌شود و پرونده در صف بررسی قرار می‌گیرد.',
-    tag: 'کد رهگیری آنی',
+    title: 'پرونده‌تان تشکیل می‌شود',
+    body: 'پس از ثبت، کد پیگیری دریافت می‌کنید و درخواست برای بررسی ارسال می‌شود.',
+    tag: 'کد پیگیری',
   },
   {
     id: 'step-3',
-    title: 'بررسی و تطبیق مدارک',
-    body: 'کیفیت و کامل بودن مدارک شما کنترل می‌شود تا بدون نقص ارسال شوند.',
-    tag: 'کنترل کیفیت',
+    title: 'مدارک شما بررسی می‌شود',
+    body: 'کامل بودن مدارک بررسی می‌شود و اگر موردی کم باشد، به شما اطلاع می‌دهیم.',
+    tag: 'بررسی مدارک',
   },
   {
     id: 'step-4',
-    title: 'ارجاع هوشمند به کارشناس',
-    body: 'کارشناس متخصص پرونده را برعهده می‌گیرد و وضعیت را لحظه‌ای به‌روزرسانی می‌کند.',
-    tag: 'پاسخ‌گویی مستقیم',
+    title: 'کارشناس درخواست را پیگیری می‌کند',
+    body: 'پس از بررسی مدارک، کارشناس مسئول مراحل بعدی را دنبال می‌کند.',
+    tag: 'پیگیری کارشناسی',
   },
   {
     id: 'step-5',
-    title: 'تحویل نهایی و گواهی دیجیتال',
-    body: 'نتیجه، قبض یا سند نهایی در پنل و پیامک برای شما ارسال و آرشیو می‌شود.',
-    tag: 'آرشیو دائمی',
+    title: 'نتیجه را آنلاین دریافت کنید',
+    body: 'پس از تکمیل درخواست، نتیجه در حساب کاربری‌تان قرار می‌گیرد و اطلاع‌رسانی می‌شود.',
+    tag: 'دریافت نتیجه',
   },
 ];
 
@@ -176,10 +176,10 @@ export function LandingJourney() {
   const [activeIndex, setActiveIndex] = useState(0);
   const reduced = usePrefersReducedMotion();
 
-  const journeyTitle = setting('landing.journey_title') || 'از ثبت تا تحویل، همه‌چیز در یک زنجیرهٔ روشن';
+  const journeyTitle = setting('landing.journey_title') || 'درخواست شما، قدم‌به‌قدم تا نتیجه';
   const journeySubtitle =
     setting('landing.journey_subtitle') ||
-    'با اسکرول به پایین ببینید پروندهٔ شما چطور در پیشخوان شکل می‌گیرد و تحویل داده می‌شود.';
+    'مراحل روشن و قابل پیگیری؛ از ثبت درخواست و بررسی مدارک تا دریافت نتیجه.';
 
   const steps = DEFAULT_STEPS.map((fallback, idx) => ({
     ...fallback,
@@ -217,8 +217,22 @@ export function LandingJourney() {
       }
 
       const total = track.offsetHeight - window.innerHeight;
+      if (total <= 0) {
+        // If the complete natural-flow section fits in this viewport, show a
+        // readable resting stack instead of leaving every scroll-driven card
+        // transparent with no scroll distance available to reveal it.
+        paperRefs.current.forEach((paper, i) => {
+          if (!paper) return;
+          paper.style.opacity = '1';
+          paper.style.transform = `translateX(-50%) translateY(${LIFTS[i]}px) rotate(${ROTATIONS[i]}deg) translateZ(${i * 110}px)`;
+        });
+        if (railRef.current) railRef.current.style.width = '0%';
+        setActiveIndex((prev) => (prev === 0 ? prev : 0));
+        return;
+      }
+
       const start = track.getBoundingClientRect().top + window.scrollY;
-      const p = total <= 0 ? 0 : Math.min(1, Math.max(0, (window.scrollY - start) / total));
+      const p = Math.min(1, Math.max(0, (window.scrollY - start) / total));
 
       paperRefs.current.forEach((paper, i) => {
         if (!paper) return;
@@ -291,7 +305,7 @@ export function LandingJourney() {
         <header className="max-w-2xl">
           <span className="journey-eyebrow">
             <Sparkles className="size-3.5 text-[#d97706] dark:text-gold" />
-            مسیر ثبت یک درخواست
+            مراحل انجام درخواست
           </span>
           <h2 className="journey-heading">{journeyTitle}</h2>
           <p className="mt-2 text-sm leading-7 text-muted">{journeySubtitle}</p>

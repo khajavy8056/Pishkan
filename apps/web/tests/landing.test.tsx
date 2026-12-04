@@ -86,6 +86,16 @@ describe('landing page', () => {
     expect(container.querySelector('.phone')).toBeTruthy();
   });
 
+  it('uses clearer, task-focused headlines across the landing page', async () => {
+    const { container } = renderAt('/', <HomePage />);
+    await waitFor(() => expect(container.querySelector('h1.hero-title')).toBeTruthy());
+    expect(container.querySelector('h1.hero-title')?.textContent).toBe('خدمات اداری را آنلاین، ساده و مطمئن انجام دهید');
+    expect(container.textContent).toContain('چه خدمتی نیاز دارید؟');
+    expect(container.textContent).toContain('خدماتی که بیشتر انتخاب می‌شوند');
+    expect(container.textContent).toContain('درخواست شما، قدم‌به‌قدم تا نتیجه');
+    expect(container.textContent).toContain('خدمات موردنیازتان، همیشه در دسترس');
+  });
+
   it('assembles the request journey out of five paper layers and steps', async () => {
     const { container } = renderAt('/', <HomePage />);
     const papers = container.querySelectorAll('.paper-layer');
@@ -93,7 +103,7 @@ describe('landing page', () => {
     const steps = container.querySelectorAll('.step-item');
     expect(steps.length).toBe(5);
     expect(container.querySelector('.journey-mobile-rail')).toBeTruthy();
-    expect(container.textContent).toContain('تحویل نهایی و گواهی دیجیتال');
+    expect(container.textContent).toContain('نتیجه را آنلاین دریافت کنید');
   });
 
   it('keeps every scroll-driven section hooked up to a reveal container', async () => {
@@ -171,6 +181,20 @@ describe('landing page', () => {
     expect(topNav).toContain('scaleX(${progress.toFixed(4)})');
     expect(topNav).not.toContain('useScrollState');
     expect(fs.readFileSync(path.resolve(__dirname, '../src/components/landing-motion.ts'), 'utf8')).not.toContain('export function useScrollState');
+  });
+
+  it('lets the Journey section flow on short desktop viewports and uses one fixed-header anchor offset', () => {
+    const styles = fs.readFileSync(path.resolve(__dirname, '../src/styles/landing.css'), 'utf8');
+    const journey = fs.readFileSync(path.resolve(__dirname, '../src/components/landing/LandingJourney.tsx'), 'utf8');
+    const services = fs.readFileSync(path.resolve(__dirname, '../src/components/landing/LandingServices.tsx'), 'utf8');
+    const app = fs.readFileSync(path.resolve(__dirname, '../src/components/landing/LandingAppSection.tsx'), 'utf8');
+    expect(styles).toMatch(/@media \(min-width: 1024px\) and \(max-height: 850px\)[\s\S]*?\.landing-shell \.journey-track \{ height: auto; \}[\s\S]*?position: relative;[\s\S]*?min-height: 0;/);
+    expect(journey).toContain('if (total <= 0)');
+    expect(journey).toContain("paper.style.opacity = '1'");
+    expect(styles).toContain('scroll-padding-top: 110px;');
+    expect(services).not.toContain('id="services" className="scroll-mt-24');
+    expect(app).not.toContain('id="app" className="scroll-mt-24');
+    expect(styles).not.toContain('scroll-snap-type:');
   });
 
   it('keeps the hero visible while scrolling and preserves choreography only in the request journey', () => {

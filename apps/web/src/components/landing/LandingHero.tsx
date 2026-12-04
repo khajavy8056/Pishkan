@@ -21,12 +21,13 @@ export function LandingHero() {
   const [openResults, setOpenResults] = useState(false);
   const searchWrapRef = useRef<HTMLDivElement>(null);
 
-  const badgeText = setting('landing.hero_badge') || 'سامانه یکپارچه خدمات دولتی و اداری';
+  const badgeText = setting('landing.hero_badge') || 'خدمات اداری، آنلاین و بی‌دردسر';
   const titleText =
-    setting('landing.hero_title') || 'کارهای پیشخوانی را سریع، شفاف و از خانه انجام بده';
+    setting('landing.hero_title') || 'خدمات اداری را آنلاین، ساده و مطمئن انجام دهید';
   const leadText =
+    setting('landing.hero_text') ||
     setting('landing.hero_lead') ||
-    'از سابقهٔ بیمه و گواهی‌نامه تا امور مالیاتی و بانکی؛ با چند کلیک درخواست بدهید و مرحله به مرحله پیگیری کنید.';
+    'درخواستتان را ثبت کنید، مدارک را بارگذاری کنید و از شروع تا دریافت نتیجه، وضعیت پرونده را شفاف پیگیری کنید.';
   const primaryLabel = setting('landing.hero_primary_cta') || 'ثبت درخواست خدمت';
   const secondaryLabel = setting('landing.hero_secondary_cta') || 'مشاهده خدمات';
   const trustPoints = (

@@ -20,7 +20,7 @@ const bootstrap = {
   settings: {
     'site.name': 'دفتر پیشخوان دولت',
     'site.short_name': 'پیشخوان',
-    'site.tagline': 'خدمات دولتی، سریع و شفاف',
+    'site.tagline': 'خدمات اداری، با پیگیری شفاف',
     'site.description': 'سامانه نمونه برای آزمون',
     'site.support_notice': 'پشتیبانی ۹ تا ۱۷',
     'office.name': 'دفتر پیشخوان مرکزی',
