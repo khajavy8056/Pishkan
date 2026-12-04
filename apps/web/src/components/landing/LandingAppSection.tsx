@@ -273,7 +273,7 @@ export function LandingAppSection() {
 
   if (setting('landing.show_app_section') === 'false') return null;
 
-  const title = setting('landing.app_title') || `اپلیکیشن ${brand.name} همیشه همراه شماست`;
+  const title = setting('landing.app_title') || 'خدمات موردنیازتان، همیشه در دسترس';
   const text =
     setting('landing.app_text') ||
     'نسخهٔ اندروید برای ثبت سریع درخواست، عکس‌برداری از مدارک، پرداخت آنلاین و دریافت اعلان وضعیت طراحی شده است.';
@@ -292,7 +292,7 @@ export function LandingAppSection() {
   ];
 
   return (
-    <section ref={reveal} id="app" className="scroll-mt-24 py-16 sm:py-20" aria-label="اپلیکیشن اندروید">
+    <section ref={reveal} id="app" className="py-16 sm:py-20" aria-label="اپلیکیشن اندروید">
       <div className="lp-container">
         <div className="app-panel relative overflow-hidden rounded-[2.2rem] border border-line">
           <div className="app-panel-glow" aria-hidden="true" />

@@ -94,7 +94,7 @@ export function LandingTopNav({
   }, []);
 
   const supportNotice = setting('site.support_notice');
-  const tagline = brand.tagline || setting('site.tagline') || 'دفتر خدمات دولتی دیجیتال';
+  const tagline = brand.tagline || setting('site.tagline') || 'خدمات اداری، با پیگیری شفاف';
 
   return (
     <>
