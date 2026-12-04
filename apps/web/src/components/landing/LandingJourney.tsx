@@ -168,11 +168,12 @@ const DEFAULT_STEPS = [
 export function LandingJourney() {
   const { setting } = useSite();
   const trackRef = useRef<HTMLElement>(null);
+  const stickyRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const arenaRef = useRef<HTMLDivElement>(null);
   const paperRefs = useRef<(HTMLDivElement | null)[]>([]);
   const railRef = useRef<HTMLDivElement>(null);
   const railMobileRef = useRef<HTMLDivElement>(null);
-  const stepRefs = useRef<(HTMLLIElement | null)[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const reduced = usePrefersReducedMotion();
 
@@ -186,6 +187,7 @@ export function LandingJourney() {
     title: setting(`landing.step${idx + 1}_title`) || fallback.title,
     body: setting(`landing.step${idx + 1}_body`) || fallback.body,
   }));
+  const stepContentKey = steps.map(({ title, body }) => `${title}|${body}`).join('¦');
 
   const isDesktop = () => window.matchMedia('(min-width: 1024px)').matches;
 
@@ -194,45 +196,59 @@ export function LandingJourney() {
     if (!track) return;
 
     let frame = 0;
+    let mounted = true;
     let nearViewport = typeof IntersectionObserver !== 'function';
+    const fitContent = () => {
+      const sticky = stickyRef.current;
+      const content = contentRef.current;
+      if (!sticky || !content) return;
+
+      if (!isDesktop()) {
+        content.style.zoom = '';
+        sticky.style.paddingTop = '';
+        return;
+      }
+
+      const stickyStyle = window.getComputedStyle(sticky);
+      const configuredTopPadding = Number.parseFloat(stickyStyle.paddingTop || '0');
+      const headerBottom = document.querySelector<HTMLElement>('.landing-shell .lp-nav')?.getBoundingClientRect().bottom ?? 0;
+      const topPadding = Math.max(configuredTopPadding, headerBottom + 12);
+      sticky.style.paddingTop = `${topPadding}px`;
+      const availableHeight =
+        sticky.clientHeight -
+        topPadding -
+        Number.parseFloat(stickyStyle.paddingBottom || '0') -
+        4;
+      content.style.zoom = '1';
+      const naturalHeight = content.getBoundingClientRect().height;
+      if (availableHeight <= 0 || naturalHeight <= 0) {
+        content.style.zoom = '';
+        return;
+      }
+      if (naturalHeight <= availableHeight) return;
+
+      let scale = Math.max(0.4, Math.min(1, availableHeight / naturalHeight));
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        content.style.zoom = scale.toFixed(3);
+        const renderedHeight = content.getBoundingClientRect().height;
+        if (renderedHeight <= availableHeight || renderedHeight <= 0) break;
+        scale = Math.max(0.4, scale * (availableHeight / renderedHeight) * 0.99);
+      }
+      content.style.zoom = scale.toFixed(3);
+    };
     const read = () => {
       frame = 0;
       if (!nearViewport) return;
       const desktop = isDesktop();
 
-      if (!desktop) {
-        const total = track.offsetHeight - window.innerHeight * 0.45;
-        const start = track.getBoundingClientRect().top + window.scrollY;
-        const p = total <= 0 ? 0 : Math.min(1, Math.max(0, (window.scrollY - start) / total));
-        if (railMobileRef.current) railMobileRef.current.style.width = `${(p * 100).toFixed(1)}%`;
-
-        let idx = 0;
-        stepRefs.current.forEach((el, i) => {
-          if (!el) return;
-          const r = el.getBoundingClientRect();
-          if (r.top < window.innerHeight * 0.48) idx = i;
-        });
-        setActiveIndex((prev) => (prev === idx ? prev : idx));
-        return;
-      }
-
-      const total = track.offsetHeight - window.innerHeight;
-      if (total <= 0) {
-        // If the complete natural-flow section fits in this viewport, show a
-        // readable resting stack instead of leaving every scroll-driven card
-        // transparent with no scroll distance available to reveal it.
-        paperRefs.current.forEach((paper, i) => {
-          if (!paper) return;
-          paper.style.opacity = '1';
-          paper.style.transform = `translateX(-50%) translateY(${LIFTS[i]}px) rotate(${ROTATIONS[i]}deg) translateZ(${i * 110}px)`;
-        });
-        if (railRef.current) railRef.current.style.width = '0%';
-        setActiveIndex((prev) => (prev === 0 ? prev : 0));
-        return;
-      }
-
+      const total = Math.max(1, track.offsetHeight - window.innerHeight);
       const start = track.getBoundingClientRect().top + window.scrollY;
       const p = Math.min(1, Math.max(0, (window.scrollY - start) / total));
+      const index = Math.min(steps.length - 1, Math.max(0, Math.floor(p * steps.length)));
+
+      if (railMobileRef.current) railMobileRef.current.style.width = `${(p * 100).toFixed(1)}%`;
+      setActiveIndex((prev) => (prev === index ? prev : index));
+      if (!desktop) return;
 
       paperRefs.current.forEach((paper, i) => {
         if (!paper) return;
@@ -246,9 +262,6 @@ export function LandingJourney() {
       });
 
       if (railRef.current) railRef.current.style.width = `${p * 100}%`;
-
-      const index = Math.min(steps.length - 1, Math.max(0, Math.floor(p * steps.length)));
-      setActiveIndex((prev) => (prev === index ? prev : index));
     };
 
     const schedule = () => {
@@ -266,32 +279,37 @@ export function LandingJourney() {
         : null;
     observer?.observe(track);
 
+    const onResize = () => {
+      fitContent();
+      schedule();
+    };
     window.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', schedule, { passive: true });
+    window.addEventListener('resize', onResize, { passive: true });
+    fitContent();
+    document.fonts?.ready.then(() => {
+      if (mounted) {
+        fitContent();
+        schedule();
+      }
+    });
     if (nearViewport) read();
     return () => {
+      mounted = false;
       window.removeEventListener('scroll', schedule);
-      window.removeEventListener('resize', schedule);
+      window.removeEventListener('resize', onResize);
       observer?.disconnect();
       track.removeAttribute('data-scene-active');
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [steps.length, reduced]);
+  }, [steps.length, stepContentKey, journeyTitle, journeySubtitle, reduced]);
 
   const jumpToStep = (index: number) => {
     const track = trackRef.current;
     if (!track) return;
-    if (isDesktop()) {
-      const total = track.offsetHeight - window.innerHeight;
-      const start = track.getBoundingClientRect().top + window.scrollY;
-      const targetP = Math.min(0.95, Math.max(0, (index + 0.35) / steps.length));
-      window.scrollTo({ top: start + total * targetP, behavior: 'smooth' });
-    } else {
-      const el = stepRefs.current[index];
-      if (!el) return;
-      const top = el.getBoundingClientRect().top + window.scrollY - 165;
-      window.scrollTo({ top, behavior: 'smooth' });
-    }
+    const total = Math.max(1, track.offsetHeight - window.innerHeight);
+    const start = track.getBoundingClientRect().top + window.scrollY;
+    const targetP = Math.min(0.98, Math.max(0, (index + 0.5) / steps.length));
+    window.scrollTo({ top: start + total * targetP, behavior: 'smooth' });
   };
 
   return (
@@ -301,83 +319,82 @@ export function LandingJourney() {
       className="journey-track relative border-y border-line/40 bg-canvas-2/60"
       aria-label="مسیر ثبت یک درخواست"
     >
-      <div className="journey-sticky lp-container">
-        <header className="max-w-2xl">
-          <span className="journey-eyebrow">
-            <Sparkles className="size-3.5 text-[#d97706] dark:text-gold" />
-            مراحل انجام درخواست
-          </span>
-          <h2 className="journey-heading">{journeyTitle}</h2>
-          <p className="mt-2 text-sm leading-7 text-muted">{journeySubtitle}</p>
-        </header>
+      <div ref={stickyRef} className="journey-sticky lp-container">
+        <div ref={contentRef} className="journey-content">
+          <header className="max-w-2xl">
+            <span className="journey-eyebrow">
+              <Sparkles className="size-3.5 text-[#d97706] dark:text-gold" />
+              مراحل انجام درخواست
+            </span>
+            <h2 className="journey-heading">{journeyTitle}</h2>
+            <p className="mt-2 text-sm leading-7 text-muted">{journeySubtitle}</p>
+          </header>
 
-        {/* desktop: inline rail inside the pinned viewport */}
-        <div className="progress-rail mt-5 hidden lg:block" aria-hidden="true">
-          <div ref={railRef} />
-        </div>
-
-        <div className="journey-body py-4 lg:py-6">
-          {/* ---------------- the layered dossier (desktop) ---------------- */}
-          <div className="relative order-first hidden self-stretch lg:order-last lg:block" aria-hidden="true">
-            <div ref={arenaRef} className="stack-arena">
-              <div className="stack-desk" />
-              <div className="stack-orbit" />
-              {PAPER_CONTENT.map((Paper, index) => (
-                <div
-                  key={index}
-                  ref={(el) => {
-                    paperRefs.current[index] = el;
-                  }}
-                  className="paper-layer"
-                  style={{ zIndex: index + 1 }}
-                >
-                  <Paper />
-                </div>
-              ))}
-            </div>
+          {/* desktop: inline rail inside the pinned viewport */}
+          <div className="progress-rail mt-5 hidden lg:block" aria-hidden="true">
+            <div ref={railRef} />
           </div>
 
-          {/* ---------------- the stepper ---------------- */}
-          <div className="order-last min-w-0 lg:order-first">
-            {/* mobile: sticky rail above the steps */}
-            <div className="journey-mobile-rail" aria-hidden="true">
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="text-[0.72rem] font-extrabold text-brand-text">
-                  مرحله {faNum(activeIndex + 1)} از {faNum(steps.length)}
-                </span>
-                <span className="truncate text-[0.68rem] font-semibold text-muted">
-                  {steps[activeIndex]?.title}
-                </span>
-              </div>
-              <div className="progress-rail mt-2">
-                <div ref={railMobileRef} style={{ width: '0%' }} />
+          <div className="journey-body py-4 lg:py-6">
+            {/* ---------------- the layered dossier (desktop) ---------------- */}
+            <div className="relative order-first hidden self-stretch lg:order-last lg:block" aria-hidden="true">
+              <div ref={arenaRef} className="stack-arena">
+                <div className="stack-desk" />
+                <div className="stack-orbit" />
+                {PAPER_CONTENT.map((Paper, index) => (
+                  <div
+                    key={index}
+                    ref={(el) => {
+                      paperRefs.current[index] = el;
+                    }}
+                    className="paper-layer"
+                    style={{ zIndex: index + 1 }}
+                  >
+                    <Paper />
+                  </div>
+                ))}
               </div>
             </div>
 
-            <ol className="step-list mt-1 lg:mt-0">
-              {steps.map((step, index) => {
-                const state = index < activeIndex ? 'done' : index === activeIndex ? 'active' : 'next';
-                return (
-                  <li
-                    key={step.id}
-                    ref={(el) => {
-                      stepRefs.current[index] = el;
-                    }}
-                    onClick={() => jumpToStep(index)}
-                    className={`step-item cursor-pointer is-${state}`}
-                  >
-                    <span className="step-num">
-                      {state === 'done' ? <Check className="size-4" strokeWidth={3.5} /> : faNum(index + 1)}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="step-title">{step.title}</p>
-                      <p className="step-body">{step.body}</p>
-                      <span className="step-tag">{step.tag}</span>
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
+            {/* ---------------- the stepper ---------------- */}
+            <div className="order-last min-w-0 lg:order-first">
+              {/* mobile: sticky rail above the steps */}
+              <div className="journey-mobile-rail" aria-hidden="true">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-[0.72rem] font-extrabold text-brand-text">
+                    مرحله {faNum(activeIndex + 1)} از {faNum(steps.length)}
+                  </span>
+                  <span className="truncate text-[0.68rem] font-semibold text-muted">
+                    {steps[activeIndex]?.title}
+                  </span>
+                </div>
+                <div className="progress-rail mt-2">
+                  <div ref={railMobileRef} style={{ width: '0%' }} />
+                </div>
+              </div>
+
+              <ol className="step-list mt-1 lg:mt-0">
+                {steps.map((step, index) => {
+                  const state = index < activeIndex ? 'done' : index === activeIndex ? 'active' : 'next';
+                  return (
+                    <li
+                      key={step.id}
+                      onClick={() => jumpToStep(index)}
+                      className={`step-item cursor-pointer is-${state}`}
+                    >
+                      <span className="step-num">
+                        {state === 'done' ? <Check className="size-4" strokeWidth={3.5} /> : faNum(index + 1)}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="step-title">{step.title}</p>
+                        <p className="step-body">{step.body}</p>
+                        <span className="step-tag">{step.tag}</span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
           </div>
         </div>
       </div>

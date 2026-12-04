@@ -16,6 +16,106 @@
  */
 import { useEffect, useRef, useState } from 'react';
 
+/**
+ * Shrink a desktop-only content group to the available viewport height without
+ * scaling it up. The width compensation keeps the group centered at its normal
+ * measure while `zoom` reduces typography, gaps, images and cards together.
+ */
+export function useFitToViewport<T extends HTMLElement>(options: {
+  minWidth?: number;
+  reserveHeader?: boolean;
+  reserveDock?: boolean;
+  offsetParentForHeader?: boolean;
+  minScale?: number;
+} = {}) {
+  const ref = useRef<T>(null);
+  const {
+    minWidth = 1024,
+    reserveHeader = true,
+    reserveDock = false,
+    offsetParentForHeader = false,
+    minScale = 0.45,
+  } = options;
+
+  useEffect(() => {
+    const node = ref.current;
+    const parent = node?.parentElement;
+    if (!node || !parent) return;
+
+    let frame = 0;
+    let disposed = false;
+    const eligible = () => window.innerWidth >= minWidth;
+    const clearFit = () => {
+      node.style.zoom = '';
+      node.style.width = '';
+      if (offsetParentForHeader) parent.style.paddingTop = '';
+    };
+    const fit = () => {
+      if (!eligible()) {
+        clearFit();
+        return;
+      }
+
+      const viewportHeight = Math.max(1, window.innerHeight);
+      const headerBottom = reserveHeader
+        ? (document.querySelector<HTMLElement>('.landing-shell .lp-nav')?.getBoundingClientRect().bottom ?? 0)
+        : 0;
+      const headerInset = reserveHeader && headerBottom > 0 ? headerBottom + 12 : 0;
+      if (offsetParentForHeader) parent.style.paddingTop = `${headerInset}px`;
+
+      let dockInset = 0;
+      if (reserveDock) {
+        const dock = document.querySelector<HTMLElement>('.mobile-dock');
+        if (dock && window.getComputedStyle(dock).display !== 'none') {
+          const dockRect = dock.getBoundingClientRect();
+          if (dockRect.height > 0 && dockRect.top < viewportHeight) {
+            dockInset = Math.max(0, viewportHeight - dockRect.top) + 8;
+          }
+        }
+      }
+
+      const availableHeight = Math.max(1, viewportHeight - headerInset - dockInset - 8);
+      node.style.zoom = '1';
+      node.style.width = '100%';
+      const naturalHeight = node.getBoundingClientRect().height;
+      if (naturalHeight <= 0 || naturalHeight <= availableHeight) return;
+
+      let scale = Math.max(minScale, Math.min(1, (availableHeight / naturalHeight) * 0.985));
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        node.style.width = `${(100 / scale).toFixed(3)}%`;
+        node.style.zoom = scale.toFixed(3);
+        const renderedHeight = node.getBoundingClientRect().height;
+        if (renderedHeight <= availableHeight || renderedHeight <= 0) break;
+        scale = Math.max(minScale, scale * (availableHeight / renderedHeight) * 0.99);
+      }
+      node.style.width = `${(100 / scale).toFixed(3)}%`;
+      node.style.zoom = scale.toFixed(3);
+    };
+    const schedule = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        if (!disposed) fit();
+      });
+    };
+
+    fit();
+    window.addEventListener('resize', schedule, { passive: true });
+    const observer = typeof MutationObserver === 'function' ? new MutationObserver(schedule) : null;
+    observer?.observe(node, { childList: true, characterData: true, subtree: true });
+    document.fonts?.ready.then(schedule);
+    return () => {
+      disposed = true;
+      window.removeEventListener('resize', schedule);
+      observer?.disconnect();
+      if (frame) window.cancelAnimationFrame(frame);
+      clearFit();
+    };
+  }, [minWidth, minScale, reserveHeader, reserveDock, offsetParentForHeader]);
+
+  return ref;
+}
+
 /** True when the visitor asked the OS to reduce motion. */
 export function usePrefersReducedMotion(): boolean {
   const [reduced, setReduced] = useState(() => {
