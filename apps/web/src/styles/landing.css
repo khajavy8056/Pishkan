@@ -126,12 +126,14 @@ html {
   padding-inline: var(--lp-gutter);
 }
 
-/* Viewport-fit wrappers are neutral in flow; their children are scaled only
-   by the desktop-height hook at 1024px and above. Mobile stays on its own
-   unscaled layout and the desktop stage content remains full-bleed where needed. */
-.landing-shell .landing-first-stage,
-.landing-shell .landing-category-stage,
-.landing-shell .landing-services-stage,
+/* Every landing section uses the same centered stage. The hook only applies
+   desktop height fitting (1024px+); mobile keeps its independent layout. */
+.landing-shell .landing-viewport-stage {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  min-width: 0;
+}
 .landing-shell .landing-viewport-content {
   width: 100%;
   min-width: 0;
@@ -736,13 +738,8 @@ html {
 @media (max-width: 767px) { .landing-shell .journey-content { zoom: 0.88; } }
 @media (max-width: 400px) { .landing-shell .journey-content { zoom: 0.82; } }
 
-/* Height rules follow width rules so compact landscape screens always get the
-   smaller scale required to fit the complete title, rail, steps and artwork. */
-@media (min-width: 1024px) and (max-height: 900px) { .landing-shell .journey-content { zoom: 0.92; } }
-@media (min-width: 1024px) and (max-height: 760px) { .landing-shell .journey-content { zoom: 0.82; } }
-@media (min-width: 1024px) and (max-height: 680px) { .landing-shell .journey-content { zoom: 0.74; } }
-@media (min-width: 1024px) and (max-height: 600px) { .landing-shell .journey-content { zoom: 0.66; } }
-@media (min-width: 1024px) and (max-height: 520px) { .landing-shell .journey-content { zoom: 0.58; } }
+/* The Journey's desktop scale is measured in its sticky hook so the full title,
+   progress rail, steps and artwork share one consistent fit calculation. */
 
 .landing-shell .journey-eyebrow { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.72rem; font-weight: 800; color: var(--brand-text); }
 .landing-shell .journey-heading { font-size: clamp(1.55rem, 3.4vw, 2.5rem); font-weight: 900; line-height: 1.32; letter-spacing: -0.02em; margin-top: 0.35rem; text-wrap: balance; color: var(--text); }
@@ -1009,9 +1006,6 @@ html {
   .landing-shell .app-panel-content .phone { width: clamp(10.5rem, 45vw, 13.5rem); }
 }
 @media (max-width: 400px) { .landing-shell .app-panel-content { zoom: 0.88; } }
-@media (min-width: 1024px) and (max-height: 760px) { .landing-shell .app-panel-content { zoom: 0.9; } }
-@media (min-width: 1024px) and (max-height: 640px) { .landing-shell .app-panel-content { zoom: 0.82; } }
-
 
 /* install cards — brand-colored, both themes */
 .landing-shell .install-card {

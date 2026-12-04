@@ -27,20 +27,23 @@ import {
 function LandingViewportStage({
   children,
   className,
-  offsetParentForHeader = false,
+  offsetParentForHeader = true,
+  minScale = 0.45,
 }: {
   children: ReactNode;
   className: string;
   offsetParentForHeader?: boolean;
+  minScale?: number;
 }) {
   const fitContentRef = useFitToViewport<HTMLDivElement>({
     minWidth: 1024,
     reserveHeader: true,
     offsetParentForHeader,
+    minScale,
   });
 
   return (
-    <div className={className}>
+    <div className={`landing-viewport-stage ${className}`}>
       <div ref={fitContentRef} className="landing-viewport-content">
         {children}
       </div>
@@ -93,15 +96,27 @@ export function HomePage() {
           <LandingViewportStage className="landing-services-stage" offsetParentForHeader>
             <LandingServicesSection />
           </LandingViewportStage>
-          <LandingStatsBand />
+          <LandingViewportStage className="landing-stats-stage">
+            <LandingStatsBand />
+          </LandingViewportStage>
           <LandingJourney />
-          <LandingAppSection />
-          <LandingFeaturesSection />
-          <LandingFaqSection />
-          <LandingCtaSection />
+          <LandingViewportStage className="landing-app-stage">
+            <LandingAppSection />
+          </LandingViewportStage>
+          <LandingViewportStage className="landing-features-stage">
+            <LandingFeaturesSection />
+          </LandingViewportStage>
+          <LandingViewportStage className="landing-faq-stage" minScale={0.68}>
+            <LandingFaqSection />
+          </LandingViewportStage>
+          <LandingViewportStage className="landing-cta-stage">
+            <LandingCtaSection />
+          </LandingViewportStage>
         </main>
 
-        <LandingFooter />
+        <LandingViewportStage className="landing-footer-stage" minScale={0.72}>
+          <LandingFooter />
+        </LandingViewportStage>
       </div>
 
       <LandingAuthModal open={authOpen} onClose={() => setAuthOpen(false)} initialTab={authTab} />
