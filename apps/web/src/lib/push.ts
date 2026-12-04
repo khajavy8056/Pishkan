@@ -24,7 +24,7 @@ export function pushSupport(): PushSupport {
   return 'ready';
 }
 
-export type PushState = 'subscribed' | 'unsubscribed' | 'denied' | 'default' | 'unsupported' | 'insecure';
+export type PushState = 'subscribed' | 'unsubscribed' | 'denied' | 'default' | 'unsupported' | 'insecure' | 'unknown';
 
 function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -49,7 +49,7 @@ function withTimeoutReject<T>(promise: Promise<T>, ms: number, message: string):
 const SW_PROBE_MS = 1500;   // getRegistration() is usually instant; bound it anyway.
 const SW_READY_MS = 8000;   // worst case: worker installs on a slow, loaded machine.
 const SW_CALL_MS = 5000;    // pushManager calls are local and fast.
-const HTTP_CALL_MS = 8000;  // public-key fetch / subscribe POST.
+const HTTP_CALL_MS = 8000;  // public-key fetch / subscription status / subscribe POST.
 
 /**
  * Resolve a push-capable registration, or null when the browser will not
@@ -99,7 +99,22 @@ export async function currentPushState(): Promise<PushState> {
     const registration = await pushRegistration();
     if (!registration) return 'unsubscribed';
     const subscription = await currentSubscription(registration);
-    return subscription ? 'subscribed' : 'unsubscribed';
+    if (!subscription) return 'unsubscribed';
+    // Browser permission and a local PushSubscription are not enough: the
+    // endpoint must also exist in this account's server-side delivery table.
+    try {
+      const server = await withTimeoutReject(
+        api.get<{ data: { enabled: boolean; registered: boolean } }>('/api/push/subscription-status', { endpoint: subscription.endpoint }),
+        HTTP_CALL_MS,
+        'subscription status request timed out',
+      );
+      return server.data.enabled && server.data.registered ? 'subscribed' : 'unsubscribed';
+    } catch {
+      // A failed diagnostic is not proof that the endpoint is broken. Keep a
+      // functioning browser subscription quiet; the user can explicitly retry
+      // from settings if delivery has actually stopped.
+      return 'unknown';
+    }
   } catch {
     return 'unsubscribed';
   }

@@ -4,7 +4,7 @@ import {
   LayoutDashboard, ClipboardList, Wallet, MessageSquare, User, Bell, LogOut, Menu, X, Search, Activity,
   Building2, Users, CalendarClock, FileText, Receipt, BarChart3, Settings, Database, ShieldCheck,
   LifeBuoy, Shapes, Sparkles, Compass, ChevronDown, Plus, BadgeCheck, ServerCog, ClipboardCheck, ArrowLeft, Smartphone,
-  Moon, Sun, Monitor, Headset, TicketPercent, ListChecks, BotMessageSquare, CirclePlus, Clock3, CalendarDays, Newspaper,
+  Moon, Sun, Monitor, Headset, TicketPercent, ListChecks, CirclePlus, Clock3, CalendarDays, Newspaper,
   RefreshCw, ShieldAlert,
 } from 'lucide-react';
 import clsx from 'clsx';
@@ -14,10 +14,8 @@ import { api } from '../lib/api';
 import { relative, faNum } from '../lib/format';
 import { ThemeToggle, ThemeSegmented, useTheme } from '../lib/theme';
 import { BrandLockup, useBrand } from '../lib/brand';
-import { useSite } from '../lib/site';
 import { Button, Spinner, useToast } from './ui';
 import { ChatWidget } from './ChatWidget';
-import { NotificationGate } from './NotificationGate';
 import { SmartTour } from './tour/SmartTour';
 import { loadTours, replayTour, tourSnapshot } from '../lib/tours';
 
@@ -143,7 +141,6 @@ function NowPill() {
 export function AppShell({ children, variant }: { children: ReactNode; variant: 'customer' | 'staff' | 'admin' }) {
   const { user, logout, can } = useAuth();
   const brand = useBrand();
-  const { site } = useSite();
   const [headerQuery, setHeaderQuery] = useState('');
   const { notify } = useToast();
   const navigate = useNavigate();
@@ -454,50 +451,6 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
           ))}
         </nav>
 
-        {(
-          <div className="relative px-3 pb-3">
-            <div className="group relative overflow-hidden rounded-3xl border border-shell-line bg-surface/80 shadow-soft dark:border-white/10 dark:bg-white/5 dark:shadow-none">
-              <div className="perspective-1200">
-                <img
-                  src={brand.mascot}
-                  alt="ربات پشتیبانی هوشمند"
-                  loading="lazy"
-                  className="h-40 w-full object-cover object-[50%_18%] transition duration-700 ease-out group-hover:scale-[1.06] group-hover:-rotate-1"
-                />
-              </div>
-              <div aria-hidden="true" className="absolute inset-x-0 top-14 bottom-0 bg-gradient-to-t from-shell via-shell/90 to-transparent" />
-              <div className="relative -mt-12 p-3.5">
-                <p className="text-sm font-black text-shell-fg">
-                  {variant === 'customer' ? 'ربات پشتیبانی هوشمند' : variant === 'admin' ? brand.name : 'پشتیبانی آنلاین'}
-                </p>
-                <p className="mt-0.5 text-[11px] text-shell-muted">
-                  {variant === 'customer'
-                    ? 'همیشه در کنار شما؛ سؤال دارید؟ همین حالا بپرسید.'
-                    : variant === 'admin'
-                      ? `سامانهٔ مدیریت یکپارچهٔ دفتر${site?.version ? ` • نسخهٔ ${faNum(site.version)}` : ''}`
-                      : 'پاسخگوی شما هستیم؛ برای راهنمایی همین حالا گفت‌وگو کنید.'}
-                </p>
-                {variant === 'admin' ? (
-                  <Link to="/admin/settings" className="btn-primary btn-sm mt-3 w-full">
-                    <Settings className="size-4" /> تنظیمات سامانه
-                  </Link>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn-primary btn-sm mt-3 w-full"
-                    onClick={() => {
-                      setOpen(false);
-                      window.setTimeout(() => window.dispatchEvent(new CustomEvent('pishkan:open-chat', { detail: {} })), 60);
-                    }}
-                  >
-                    <BotMessageSquare className="size-4" /> شروع گفت‌وگو
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
         <div className="border-t border-shell-line p-3">
           <div className="rounded-2xl border border-shell-line bg-surface/80 p-3 dark:bg-white/5">
             <div className="flex items-center gap-2.5">
@@ -737,7 +690,6 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
           {brand.name} — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1226'}
         </footer>
 
-        <NotificationGate kind={variant} />
         <ChatWidget />
         {/* Guided tour: mounted once for every signed-in screen so a step can
             point at anything on the page, including the shell's own navigation. */}

@@ -17,11 +17,39 @@ function renderGate() {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  window.sessionStorage.removeItem('pishkan.notifGate.sessionDismissed');
+  window.localStorage.removeItem('pishkan.notifGate.customerDismissedAt');
   push.currentPushState.mockReset();
   push.enablePush.mockReset();
 });
 
 describe('notification gate with browser permission already granted', () => {
+  it('stays completely quiet when browser permission and the device subscription are already active', async () => {
+    vi.stubGlobal('Notification', { permission: 'granted' });
+    push.currentPushState.mockResolvedValue('subscribed');
+
+    renderGate();
+
+    await waitFor(() => expect(push.currentPushState).toHaveBeenCalledTimes(1));
+    expect(push.enablePush).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('status', { name: 'وضعیت اعلان‌های این دستگاه' })).toBeNull();
+  });
+
+  it('does not interrupt work with a modal when the permission has not been requested', async () => {
+    vi.stubGlobal('Notification', { permission: 'default' });
+    push.currentPushState.mockResolvedValue('default');
+
+    renderGate();
+
+    expect(await screen.findByRole('status', { name: 'وضعیت اعلان‌های این دستگاه' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'فعال‌سازی اعلان‌ها' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'بعداً' }));
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'وضعیت اعلان‌های این دستگاه' })).toBeNull());
+    expect(window.sessionStorage.getItem('pishkan.notifGate.sessionDismissed')).toBe('1');
+  });
+
   it('does not show an activation/permission prompt when system permission is allowed but device registration fails', async () => {
     vi.stubGlobal('Notification', { permission: 'granted' });
     push.currentPushState.mockResolvedValue('unsubscribed');
@@ -29,11 +57,24 @@ describe('notification gate with browser permission already granted', () => {
 
     renderGate();
 
-    expect(await screen.findByText('اجازهٔ مرورگر هست؛ اتصال اعلان کامل نیست')).toBeTruthy();
-    expect(screen.getByText(/اجازهٔ نمایش اعلان در تنظیمات مرورگر فعال است/)).toBeTruthy();
+    expect(await screen.findByText('اتصال اعلان نیاز به ترمیم دارد')).toBeTruthy();
+    expect(screen.getByText(/اجازهٔ مرورگر برقرار است/)).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'فعال‌سازی اعلان‌ها' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'تلاش دوباره برای اتصال' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'تلاش دوباره' })).toBeTruthy();
     expect(push.enablePush).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains that the manager must enable server push when the retry cannot repair a disabled system setting', async () => {
+    vi.stubGlobal('Notification', { permission: 'granted' });
+    push.currentPushState.mockResolvedValue('unsubscribed');
+    push.enablePush.mockResolvedValueOnce('error').mockResolvedValueOnce('server-off');
+
+    renderGate();
+    fireEvent.click(await screen.findByRole('button', { name: 'تلاش دوباره' }));
+
+    expect(await screen.findByText('ارسال اعلان در تنظیمات سامانه خاموش است')).toBeTruthy();
+    expect(screen.getByText(/مدیر سامانه باید آن را فعال کند/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'تلاش دوباره' })).toBeNull();
   });
 
   it('retries registration without asking for browser permission again', async () => {
@@ -42,7 +83,7 @@ describe('notification gate with browser permission already granted', () => {
     push.enablePush.mockResolvedValueOnce('error').mockResolvedValueOnce('subscribed');
 
     renderGate();
-    const retry = await screen.findByRole('button', { name: 'تلاش دوباره برای اتصال' });
+    const retry = await screen.findByRole('button', { name: 'تلاش دوباره' });
     fireEvent.click(retry);
 
     await waitFor(() => expect(push.enablePush).toHaveBeenCalledTimes(2));

@@ -9,31 +9,34 @@ const CUSTOMER_DISMISS_KEY = 'pishkan.notifGate.customerDismissedAt';
 const CUSTOMER_RETRY_MS = 7 * 24 * 60 * 60 * 1000;
 const RELOAD_ONCE_KEY = 'pishkan.notifGate.reloaded';
 
-/**
- * After a successful activation on a page that the service worker did not
- * control yet, one soft reload makes the worker (and its push handler) fully
- * authoritative. Bounded to one reload per tab session so a misconfigured
- * browser can never reload-loop.
- */
+function readSession(key: string): string | null {
+  try { return sessionStorage.getItem(key); } catch { return null; }
+}
+function writeSession(key: string, value: string): void {
+  try { sessionStorage.setItem(key, value); } catch { /* storage can be disabled */ }
+}
+function readLocal(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function writeLocal(key: string, value: string): void {
+  try { localStorage.setItem(key, value); } catch { /* storage can be disabled */ }
+}
+
+/** After first-time activation, reload once if the current page is not controlled by the PWA worker. */
 function reloadOnceIfUncontrolled() {
-  if (typeof navigator === 'undefined') return;
-  if (navigator.serviceWorker?.controller) return;
-  try {
-    if (sessionStorage.getItem(RELOAD_ONCE_KEY) === '1') return;
-    sessionStorage.setItem(RELOAD_ONCE_KEY, '1');
-  } catch {
-    /* storage unavailable — still allow the single reload */
-  }
+  if (typeof navigator === 'undefined' || navigator.serviceWorker?.controller) return;
+  if (readSession(RELOAD_ONCE_KEY) === '1') return;
+  writeSession(RELOAD_ONCE_KEY, '1');
   window.setTimeout(() => window.location.reload(), 1200);
 }
 
-type GateState = 'checking' | 'ok' | 'prompt' | 'repair' | 'banner' | 'denied' | 'insecure' | 'server-off';
+type GateState = 'checking' | 'ok' | 'prompt' | 'repair' | 'denied' | 'insecure' | 'server-off';
 
 /**
- * Notifications are part of the job, not an opt-in extra: staff and managers
- * are asked — persistently — to turn browser notifications on, and told
- * exactly how to unblock them when the browser has them denied. Customers
- * get one friendly prompt and are left alone for a week after dismissing.
+ * A non-blocking device status hint. The gate is mounted once beside the
+ * router, not inside each page shell, so navigation cannot replay the check or
+ * reopen a permission dialog. Browser permission is requested only after an
+ * explicit click; in-app notifications remain available regardless.
  */
 export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin' }) {
   const { notify } = useToast();
@@ -47,11 +50,17 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
     (async () => {
       const push = await currentPushState();
       if (!active) return;
-      if (push === 'subscribed' || push === 'unsupported') { setState('ok'); return; }
+
+      // If the user already dismissed a staff reminder in this tab, don't
+      // resurrect it while moving between panel routes or after a refresh.
+      if (isStaffSide && readSession(STAFF_DISMISS_KEY)) { setState('ok'); return; }
+      if (push === 'subscribed' || push === 'unsupported' || push === 'unknown') { setState('ok'); return; }
       if (push === 'insecure') { setState(isStaffSide ? 'insecure' : 'ok'); return; }
       if (push === 'denied') { setState(isStaffSide ? 'denied' : 'ok'); return; }
       if (push === 'unsubscribed') {
-        // Permission already granted in the past — silently resubscribe.
+        // A past browser grant is reused silently. This never calls
+        // requestPermission; if the worker/server cannot be repaired, show a
+        // small status hint instead of a modal or an error toast.
         const result = await enablePush();
         if (!active) return;
         if (result === 'subscribed') {
@@ -59,20 +68,24 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
           reloadOnceIfUncontrolled();
           return;
         }
-        // Browser permission and an application push subscription are distinct.
-        // If permission is already granted, never show another permission prompt;
-        // explain that device/server registration needs repair instead.
-        setState(result === 'server-off' ? 'server-off' : Notification.permission === 'granted' ? 'repair' : 'prompt');
+        if (result === 'server-off') { setState('server-off'); return; }
+        if (result === 'unsupported') { setState('ok'); return; }
+        if (result === 'insecure') { setState(isStaffSide ? 'insecure' : 'ok'); return; }
+        if (result === 'denied') { setState(isStaffSide ? 'denied' : 'ok'); return; }
+        setState(typeof Notification !== 'undefined' && Notification.permission === 'granted' ? 'repair' : 'prompt');
         return;
       }
-      // 'default' — never asked yet.
-      if (isStaffSide) {
-        setState(sessionStorage.getItem(STAFF_DISMISS_KEY) ? 'banner' : 'prompt');
-      } else {
-        const dismissedAt = Number(localStorage.getItem(CUSTOMER_DISMISS_KEY) ?? 0);
+
+      // 'default' means no browser decision has been made. Offer a compact,
+      // optional prompt; never cover the panel or force a modal.
+      if (isStaffSide) setState('prompt');
+      else {
+        const dismissedAt = Number(readLocal(CUSTOMER_DISMISS_KEY) ?? 0);
         setState(dismissedAt && Date.now() - dismissedAt < CUSTOMER_RETRY_MS ? 'ok' : 'prompt');
       }
-    })();
+    })().catch(() => {
+      if (active) setState('ok'); // notification diagnostics must fail open
+    });
     return () => { active = false; };
   }, [isStaffSide]);
 
@@ -83,144 +96,93 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
       if (result === 'subscribed') {
         setState('ok');
         setGuideOpen(false);
-        notify('اعلان‌های این دستگاه فعال شد؛ از این پس رویدادهای مهم را همان لحظه دریافت می‌کنید.', 'success');
+        notify('اعلان‌های این دستگاه فعال شد.', 'success');
         reloadOnceIfUncontrolled();
-      } else if (result === 'denied') {
-        setState('denied');
-        setGuideOpen(true);
-      } else if (result === 'server-off') {
-        setState('server-off');
-        notify('اعلان لحظه‌ای فعلاً در تنظیمات سامانه خاموش است؛ اعلان‌ها داخل سامانه (زنگولهٔ بالای صفحه) نمایش داده می‌شوند.', 'error');
-      } else if (result === 'insecure') {
-        setState('insecure');
-      } else if (result === 'sw-unavailable') {
-        // The browser refused or never finished registering the app worker —
-        // a reload usually repairs it. Never leave the user on a spinner.
-        setState(isStaffSide ? 'banner' : 'ok');
-        notify('سرویس‌ورکر مرورگر فعال نشد. صفحه را تازه‌سازی (F5) کنید و دوباره تلاش کنید.', 'error');
-      } else {
-        setState(Notification.permission === 'granted' ? 'repair' : 'prompt');
-        notify(
-          Notification.permission === 'granted'
-            ? 'اجازهٔ اعلان در مرورگر برقرار است، اما اتصال اعلان این دستگاه کامل نشد؛ اتصال سامانه یا سرویس‌ورکر را بررسی و دوباره تلاش کنید.'
-            : 'فعال‌سازی اعلان ناموفق بود؛ دوباره تلاش کنید.',
-          'error',
-        );
+        return;
       }
+      if (result === 'denied') { setState('denied'); return; }
+      if (result === 'server-off') { setState('server-off'); return; }
+      if (result === 'unsupported') { setState('ok'); return; }
+      if (result === 'insecure') { setState('insecure'); return; }
+
+      // Re-read the real browser state before displaying any warning. A valid
+      // existing subscription wins over a transient subscribe/API error.
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        const actual = await currentPushState();
+        if (actual === 'subscribed' || actual === 'unsupported') { setState('ok'); return; }
+      }
+      setState(typeof Notification !== 'undefined' && Notification.permission === 'granted' ? 'repair' : 'prompt');
+    } catch {
+      // No toast: the persistent inline hint is enough, and it doesn't block work.
+      setState(typeof Notification !== 'undefined' && Notification.permission === 'granted' ? 'repair' : 'prompt');
     } finally { setBusy(false); }
   };
 
   const dismiss = () => {
-    if (isStaffSide) {
-      sessionStorage.setItem(STAFF_DISMISS_KEY, '1');
-      setState('banner');
-    } else {
-      localStorage.setItem(CUSTOMER_DISMISS_KEY, String(Date.now()));
-      setState('ok');
-    }
+    if (isStaffSide) writeSession(STAFF_DISMISS_KEY, '1');
+    else writeLocal(CUSTOMER_DISMISS_KEY, String(Date.now()));
+    setGuideOpen(false);
+    setState('ok');
   };
 
-  // The guided tour must never auto-start while the notification ask is still
-  // a modal on screen — the person has to see and answer this one first.
+  // The tour can proceed as soon as the non-blocking hint has been decided.
   useEffect(() => {
-    const settledNow =
-      state !== 'checking' &&
-      (state === 'ok' ||
-        state === 'server-off' ||
-        state === 'banner' ||
-        state === 'insecure' ||
-        (state === 'denied' && !guideOpen));
+    const settledNow = state !== 'checking' && !(state === 'denied' && guideOpen);
     if (settledNow) markPushGateSettled();
   }, [state, guideOpen]);
 
-  if (state === 'checking' || state === 'ok' || state === 'server-off') return null;
+  if (state === 'checking' || state === 'ok') return null;
 
+  const prompt = state === 'prompt';
   const deniedGuide = (
     <Modal open={guideOpen} onClose={() => setGuideOpen(false)} title="راهنمای فعال‌سازی اعلان در مرورگر"
       footer={<Button onClick={() => setGuideOpen(false)}>متوجه شدم</Button>}>
       <div className="space-y-3 text-sm leading-7 text-navy-700">
         <p>مرورگر شما اعلان‌های این سامانه را مسدود کرده است. برای بازکردن آن:</p>
         <ol className="list-decimal space-y-1.5 pr-5">
-          <li>کنار نوار نشانی مرورگر، روی آیکون قفل (یا «تنظیمات سایت») کلیک کنید.</li>
+          <li>کنار نوار نشانی مرورگر، روی آیکون تنظیمات سایت بزنید.</li>
           <li>گزینهٔ «اعلان‌ها» (Notifications) را روی «مجاز» (Allow) بگذارید.</li>
-          <li>صفحه را تازه‌سازی (F5) کنید و دکمهٔ «فعال‌سازی اعلان‌ها» را بزنید.</li>
+          <li>صفحه را تازه‌سازی کنید و از همین‌جا دوباره تلاش کنید.</li>
         </ol>
-        <p className="text-xs text-navy-500">
-          در ویندوز همچنین مطمئن شوید در تنظیمات ویندوز، بخش Notifications، اعلان‌های مرورگر شما روشن است و حالت «مزاحم نشوید» (Focus) خاموش است.
-        </p>
       </div>
     </Modal>
   );
 
-  if (state === 'prompt') {
-    return (
-      <Modal open onClose={dismiss} title="فعال‌سازی اعلان‌ها"
-        footer={(
-          <>
-            <Button variant="ghost" onClick={dismiss}>بعداً</Button>
-            <Button loading={busy} onClick={() => void activate()}>
-              <BellRing className="size-4" /> فعال‌سازی اعلان‌ها
-            </Button>
-          </>
-        )}>
-        <div className="space-y-3 text-sm leading-7 text-navy-700">
-          <p className="flex items-start gap-2">
-            <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-brand-50 text-accent ring-1 ring-brand-100">
-              <BellRing className="size-5" />
-            </span>
-            <span>
-              {isStaffSide ? (
-                <>
-                  برای کارکنان دفتر، روشن‌بودن اعلان‌ها <b>الزامی</b> است؛ ارجاع پروندهٔ جدید، پیام مشتری،
-                  یادآوری پیگیری و تحویل‌ها فقط با اعلان به‌موقع می‌رسند. اگر الان فعال نکنید، این یادآوری در هر ورود دوباره نمایش داده می‌شود.
-                </>
-              ) : (
-                <>
-                  با فعال‌کردن اعلان‌ها، تغییر مرحلهٔ پرونده، پاسخ پشتیبانی، فاکتور جدید و لحظهٔ تحویل کار را
-                  همان موقع روی همین دستگاه می‌بینید و لازم نیست مدام سامانه را بررسی کنید.
-                </>
-              )}
-            </span>
-          </p>
-          <p className="text-xs text-navy-500">بعد از کلیک، مرورگر از شما اجازه می‌خواهد؛ گزینهٔ «Allow / مجاز» را بزنید.</p>
-        </div>
-      </Modal>
-    );
-  }
-
-  // banner / denied / insecure — persistent slim reminder (staff side only reaches here).
   return (
     <>
       {deniedGuide}
-      <div className="fixed inset-x-3 bottom-20 z-40 sm:inset-x-auto sm:right-4 sm:w-[24rem] lg:bottom-6" role="alert">
-        <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 shadow-xl">
+      <div className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+5.25rem)] z-30 sm:inset-x-auto sm:right-4 sm:w-[22rem] sm:bottom-5" role={prompt ? 'status' : 'alert'} aria-label="وضعیت اعلان‌های این دستگاه">
+        <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50/95 p-3 shadow-lg backdrop-blur-md">
           <ShieldAlert className="mt-0.5 size-5 shrink-0 text-amber-700" />
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-bold text-amber-900">
-              {state === 'repair' ? 'اجازهٔ مرورگر هست؛ اتصال اعلان کامل نیست' : 'اعلان‌های این دستگاه فعال نیست'}
+            <p className="text-xs font-bold text-amber-900">
+              {prompt ? 'اعلان‌های این دستگاه هنوز فعال نشده' : state === 'repair' ? 'اتصال اعلان نیاز به ترمیم دارد' : state === 'server-off' ? 'ارسال اعلان در تنظیمات سامانه خاموش است' : state === 'denied' ? 'اعلان در تنظیمات مرورگر مسدود است' : state === 'insecure' ? 'این نشانی امن نیست' : 'اعلان‌های این دستگاه فعال نیست'}
             </p>
             <p className="mt-0.5 text-[11px] leading-5 text-amber-900/80">
-              {state === 'insecure'
-                ? 'روی این نشانی (شبکهٔ محلی بدون HTTPS) مرورگر اجازهٔ اعلان نمی‌دهد. سامانه را روی همین رایانه با نشانی localhost یا از نشانی امن (HTTPS) باز کنید، یا اعلان‌ها را از زنگولهٔ بالای صفحه دنبال کنید.'
+              {prompt
+                ? isStaffSide
+                  ? 'برای دریافت اعلان فوری پرونده و پیام، هر زمان خواستید فعال‌سازی را بزنید. می‌توانید هم‌زمان با کار در سامانه ادامه دهید.'
+                  : 'اگر مایلید، اعلان تغییر وضعیت پرونده و پاسخ پیام را روی این دستگاه دریافت کنید.'
+                : state === 'repair'
+                  ? 'اجازهٔ مرورگر برقرار است، اما اتصال این دستگاه تکمیل نشده. درخواست اجازه تکرار نمی‌شود؛ برای تلاش دوباره دکمه را بزنید.'
+                  : state === 'server-off'
+                  ? 'اجازه و اشتراک این دستگاه بررسی شد، اما ارسال سراسری اعلان در تنظیمات مدیر خاموش است. مدیر سامانه باید آن را فعال کند؛ زدن دوبارهٔ دکمه در این دستگاه مشکل را برطرف نمی‌کند.'
                 : state === 'denied'
-                  ? 'مرورگر اعلان‌ها را مسدود کرده است؛ ممکن است ارجاع یا پیام جدید را از دست بدهید.'
-                  : state === 'repair'
-                    ? 'اجازهٔ نمایش اعلان در تنظیمات مرورگر فعال است؛ اما اشتراک این دستگاه در سامانه یا سرویس‌ورکر کامل نشد. برای ترمیم اتصال دوباره تلاش کنید؛ درخواست اجازهٔ مرورگر تکرار نمی‌شود.'
-                    : 'برای دریافت فوری ارجاع‌ها، پیام‌های مشتریان و یادآوری‌ها، اعلان‌ها را فعال کنید.'}
+                    ? 'اجازه از تنظیمات سایت مرورگر بسته شده است. برای راهنمای بازکردن آن بزنید.'
+                    : state === 'insecure'
+                      ? 'اعلان مرورگر در نشانی‌های بدون HTTPS پشتیبانی نمی‌شود؛ زنگولهٔ داخل سامانه همچنان در دسترس است.'
+                      : 'برای دریافت اعلان‌های فوری، اتصال دستگاه را دوباره امتحان کنید.'}
             </p>
-            <div className="mt-2 flex gap-2">
+            <div className="mt-2 flex flex-wrap items-center gap-2">
               {state === 'denied' ? (
                 <Button size="sm" onClick={() => setGuideOpen(true)}>راهنمای فعال‌سازی</Button>
-              ) : state !== 'insecure' ? (
+              ) : state !== 'insecure' && state !== 'server-off' ? (
                 <Button size="sm" loading={busy} onClick={() => void activate()}>
-                  <BellRing className="size-4" /> {state === 'repair' ? 'تلاش دوباره برای اتصال' : 'فعال‌سازی'}
+                  <BellRing className="size-4" /> {prompt ? 'فعال‌سازی' : 'تلاش دوباره'}
                 </Button>
               ) : null}
-              <button type="button" aria-label="بستن یادآوری"
-                className="grid size-8 place-items-center rounded-lg text-amber-800 transition hover:bg-amber-100"
-                onClick={() => setState('ok')}>
-                <X className="size-4" />
-              </button>
+              {prompt && <Button size="sm" variant="ghost" onClick={dismiss}>بعداً</Button>}
+              {!prompt && <button type="button" aria-label="بستن یادآوری" className="grid size-8 place-items-center rounded-lg text-amber-800 transition hover:bg-amber-100" onClick={dismiss}><X className="size-4" /></button>}
             </div>
           </div>
         </div>

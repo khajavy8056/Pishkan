@@ -4,15 +4,13 @@ import { useBrand } from '../../lib/brand';
 import { useSite } from '../../lib/site';
 
 /**
- * The curtain lifts only when the landing is genuinely ready — every image
- * the visitor is about to see, the hero, and the web fonts. Anything less
- * used to reveal a page painted half-finished: cards whose artwork popped in
- * late, journey steps whose layers drew in after the click-through, fonts
- * swapping mid-read. All of that is downloaded *before* the curtain lifts;
- * the cap below is a fail-open for pathological networks, not a budget.
+ * The curtain waits for the essentials only: site data, the hero artwork and
+ * web fonts. Warming every below-the-fold image delayed the first useful paint
+ * and still did not guarantee lazy <img> elements had decoded when fast-scrolling
+ * visitors reached them. Other landing artwork starts eagerly in the document.
  */
 
-const MAX_WAIT_MS = 8000;
+const MAX_WAIT_MS = 4000;
 
 /** Fetch one rendered image (with its srcset, when present) into the cache. */
 function warmImage(el: HTMLImageElement, seen: Set<string>): Promise<void> {
@@ -22,6 +20,7 @@ function warmImage(el: HTMLImageElement, seen: Set<string>): Promise<void> {
   seen.add(key);
   return new Promise<void>((resolve) => {
     const clone = new Image();
+    clone.decoding = 'async';
     const fin = () => resolve();
     clone.onload = fin;
     clone.onerror = fin;
@@ -36,14 +35,11 @@ function warmImage(el: HTMLImageElement, seen: Set<string>): Promise<void> {
   });
 }
 
-/** Every <img> currently in the document, warmed in parallel. */
-function warmDocumentImages(): Promise<PromiseSettledResult<void>[]> {
-  const seen = new Set<string>();
-  const jobs: Promise<void>[] = [];
-  document.querySelectorAll('img').forEach((node) => {
-    if (node instanceof HTMLImageElement) jobs.push(warmImage(node, seen));
-  });
-  return Promise.allSettled(jobs);
+/** Warm only the large, high-priority hero image; cards load eagerly in place. */
+function warmHeroImage(): Promise<void> {
+  const hero = document.querySelector('.hero-media-frame img');
+  if (!(hero instanceof HTMLImageElement)) return Promise.resolve();
+  return warmImage(hero, new Set());
 }
 
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -87,15 +83,14 @@ export function LandingPreloader() {
         ? document.fonts.ready.catch(() => undefined)
         : Promise.resolve();
 
-    // Two frames: the first paints the React tree from `site`, the second
-    // guarantees every <img> (hero, ticker, rail, service cards, journey, …) is
-    // in the DOM so we can warm the exact set the visitor will scroll through.
+    // Two frames let the React tree paint from `site` and mount the hero image;
+    // do not hold the curtain for every image deeper in the page.
     void (async () => {
       await fontsPromise;
       await nextFrame();
       await nextFrame();
       if (cancelled) return;
-      await warmDocumentImages();
+      await warmHeroImage();
       finalize();
     })();
 
@@ -136,7 +131,7 @@ export function LandingPreloader() {
         </div>
 
         <p className="mt-5 text-lg font-black text-text">{brand.name}</p>
-        <p className="mt-1 text-xs font-semibold text-muted">در حال آماده‌سازی کامل صفحه و خدمات…</p>
+        <p className="mt-1 text-xs font-semibold text-muted">در حال آماده‌سازی صفحه…</p>
 
         <div className="mt-5 h-1.5 w-44 overflow-hidden rounded-full bg-surface-3">
           <div className="h-full w-2/3 animate-[lpLoadSlide_1.1s_ease-in-out_infinite] rounded-full bg-gradient-to-l from-cyan-400 via-sky-400 to-emerald-400" />

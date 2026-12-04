@@ -80,6 +80,15 @@ export async function pushSubscriptionCount(userId: string): Promise<number> {
   return Number(row?.c ?? 0);
 }
 
+/** Check whether this browser's current endpoint is actually registered server-side. */
+export async function hasPushSubscription(userId: string, endpoint: string): Promise<boolean> {
+  const row = await one<{ id: string }>(
+    'SELECT id FROM push_subscriptions WHERE user_id = ? AND endpoint = ? LIMIT 1',
+    [userId, endpoint],
+  );
+  return Boolean(row);
+}
+
 /** Send one notification to every device of the given users. Never throws. */
 export async function sendPushToUsers(
   userIds: string[],
