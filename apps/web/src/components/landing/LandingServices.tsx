@@ -223,7 +223,7 @@ function ServiceCard({
           <img
             src={imageSrc}
             alt={service.title}
-            loading="eager"
+            loading="lazy"
             decoding="async"
             className="size-full object-cover"
           />
