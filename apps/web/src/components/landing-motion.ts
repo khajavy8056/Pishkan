@@ -286,35 +286,3 @@ export function useRevealOnScroll<T extends HTMLElement>(options: {
 }
 
 export const useReveal = useRevealOnScroll;
-
-/**
- * Tracks whether the page has scrolled past a threshold, for the sticky header
- * and the scroll-progress bar.
- */
-export function useScrollState(threshold = 24) {
-  const [state, setState] = useState({ scrolled: false, progress: 0 });
-  useEffect(() => {
-    let frame = 0;
-    const read = () => {
-      frame = 0;
-      const doc = document.documentElement;
-      const max = doc.scrollHeight - window.innerHeight;
-      const progress = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
-      setState((prev) => {
-        const scrolled = window.scrollY > threshold;
-        if (prev.scrolled === scrolled && Math.abs(prev.progress - progress) < 0.004) return prev;
-        return { scrolled, progress };
-      });
-    };
-    const schedule = () => { if (!frame) frame = requestAnimationFrame(read); };
-    read();
-    window.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', schedule, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', schedule);
-      window.removeEventListener('resize', schedule);
-      if (frame) cancelAnimationFrame(frame);
-    };
-  }, [threshold]);
-  return state;
-}

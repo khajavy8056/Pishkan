@@ -102,15 +102,75 @@ describe('landing page', () => {
     expect(reveals.length).toBeGreaterThan(5);
   });
 
-  it('starts loading landing card artwork before a visitor scrolls to it', async () => {
+  it('keeps the hero and landing sections mounted when scrolling down and back to the top', async () => {
+    const { container } = renderAt('/', <HomePage />);
+    const landmarks = ['#top', '#services', '#journey', '#app'].map((selector) => {
+      const node = container.querySelector(selector);
+      expect(node, `missing landing landmark ${selector}`).toBeTruthy();
+      return node;
+    });
+
+    for (const y of [900, 2600, 5200, 1800, 0]) {
+      Object.defineProperty(window, 'scrollY', { configurable: true, value: y });
+      fireEvent.scroll(window);
+      await waitFor(() => {
+        landmarks.forEach((node) => expect(node?.isConnected).toBe(true));
+      });
+    }
+
+    ['#top', '#services', '#journey', '#app'].forEach((selector, index) => {
+      expect(container.querySelector(selector)).toBe(landmarks[index]);
+    });
+  });
+
+  it('keeps near-fold artwork eager and defers card images to avoid flooding mobile decode', async () => {
     const { container } = renderAt('/', <HomePage />);
     await waitFor(() => expect(container.querySelector('.svc-card img')).toBeTruthy());
-    const artwork = container.querySelectorAll('.ticker-item img, .cat-card img, .svc-card img');
-    expect(artwork.length).toBeGreaterThan(0);
-    artwork.forEach((image) => expect(image.getAttribute('loading')).toBe('eager'));
+    const tickerImages = container.querySelectorAll('.ticker-item img');
+    const categoryImages = container.querySelectorAll('.cat-card img');
+    const serviceImages = container.querySelectorAll('.svc-card img');
+    expect(tickerImages.length).toBeGreaterThan(0);
+    expect(categoryImages.length + serviceImages.length).toBeGreaterThan(0);
+    tickerImages.forEach((image) => expect(image.getAttribute('loading')).toBe('eager'));
+    categoryImages.forEach((image) => expect(image.getAttribute('loading')).toBe('eager'));
+    serviceImages.forEach((image) => {
+      expect(image.getAttribute('loading')).toBe('lazy');
+      expect(image.getAttribute('fetchpriority')).toBeNull();
+    });
     const preloader = fs.readFileSync(path.resolve(__dirname, '../src/components/landing/LandingPreloader.tsx'), 'utf8');
     expect(preloader).toContain('warmHeroImage');
     expect(preloader).not.toContain("querySelectorAll('img')");
+    expect(preloader).not.toContain('if (!site) return;');
+    expect(preloader).toContain('const { loading, setting } = useSite();');
+    expect(preloader.indexOf('const maxTimer = window.setTimeout')).toBeLessThan(preloader.indexOf('if (loading)'));
+    expect(preloader).toContain('Math.max(0, MAX_WAIT_MS - elapsed)');
+  });
+
+  it('keeps landing effects on mobile while bounding explicit compositor layers and preserving Journey animation', () => {
+    const styles = fs.readFileSync(path.resolve(__dirname, '../src/styles/landing.css'), 'utf8');
+    const journey = fs.readFileSync(path.resolve(__dirname, '../src/components/landing/LandingJourney.tsx'), 'utf8');
+    expect(styles).toMatch(/@media \(max-width: 767px\), \(max-width: 1023px\) and \(hover: none\)[\s\S]*?\.landing-shell \.aurora-blob \{ filter: blur\(46px\); \}/);
+    expect(styles).toContain('Keep the complete aurora, glass, and glow treatment on touch screens.');
+    expect(styles).not.toContain('.landing-shell .landing-bg-stage { display: none; }');
+    expect(styles).not.toContain('backdrop-filter: none;');
+    expect(styles).not.toContain('.landing-shell .hero-media-glow { filter: none; }');
+    expect(styles).toContain('.landing-shell .hero-media-frame {');
+    expect(styles).toContain('will-change: transform;');
+    expect(styles).toMatch(/\.landing-shell \.aurora-blob \{[\s\S]*?filter: blur\(46px\);/);
+    expect(styles).toContain('.landing-shell .journey-track[data-scene-active] .paper-layer { will-change: transform, opacity; }');
+    expect(styles).not.toContain('filter: drop-shadow(0 24px 38px var(--stage-shadow));');
+    expect(styles).toContain('transform: translate3d(-50%, 0, 0);');
+    expect(styles).toContain('Avoid pinning');
+    expect(journey).toContain('paper.style.opacity');
+    expect(journey).toContain('window.addEventListener(\'scroll\', schedule');
+    expect(journey).toContain("rootMargin: '160px 0px'");
+    expect(journey).toContain('if (!nearViewport) return;');
+    const topNav = fs.readFileSync(path.resolve(__dirname, '../src/components/landing/LandingTopNav.tsx'), 'utf8');
+    expect(topNav).toContain('scroll-hairline');
+    expect(topNav).toContain('progressRef');
+    expect(topNav).toContain('scaleX(${progress.toFixed(4)})');
+    expect(topNav).not.toContain('useScrollState');
+    expect(fs.readFileSync(path.resolve(__dirname, '../src/components/landing-motion.ts'), 'utf8')).not.toContain('export function useScrollState');
   });
 
   it('keeps the hero visible while scrolling and preserves choreography only in the request journey', () => {

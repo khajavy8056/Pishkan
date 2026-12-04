@@ -194,8 +194,10 @@ export function LandingJourney() {
     if (!track) return;
 
     let frame = 0;
+    let nearViewport = typeof IntersectionObserver !== 'function';
     const read = () => {
       frame = 0;
+      if (!nearViewport) return;
       const desktop = isDesktop();
 
       if (!desktop) {
@@ -240,12 +242,24 @@ export function LandingJourney() {
       frame = requestAnimationFrame(read);
     };
 
-    read();
+    const observer =
+      typeof IntersectionObserver === 'function'
+        ? new IntersectionObserver(([entry]) => {
+            nearViewport = entry.isIntersecting;
+            track.toggleAttribute('data-scene-active', nearViewport && isDesktop());
+            if (nearViewport) schedule();
+          }, { rootMargin: '160px 0px' })
+        : null;
+    observer?.observe(track);
+
     window.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', schedule, { passive: true });
+    if (nearViewport) read();
     return () => {
       window.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
+      observer?.disconnect();
+      track.removeAttribute('data-scene-active');
       if (frame) cancelAnimationFrame(frame);
     };
   }, [steps.length, reduced]);

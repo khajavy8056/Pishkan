@@ -203,28 +203,27 @@ html {
 .landing-shell .aurora-blob {
   position: absolute;
   border-radius: 50%;
-  filter: blur(70px);
-  will-change: transform;
+  filter: blur(46px);
 }
 .dark .landing-shell .aurora-blob,
 [data-theme="dark"] .landing-shell .aurora-blob {
-  filter: blur(90px);
+  filter: blur(58px);
 }
 
 .landing-shell .aurora-blob.a1 {
-  width: 46vw; height: 46vw; min-width: 400px; min-height: 400px;
+  width: clamp(20rem, 42vw, 42rem); height: clamp(20rem, 42vw, 42rem);
   top: -18%; right: -10%;
   background: conic-gradient(from 210deg, rgb(34 211 238 / 0.5), rgb(59 130 246 / 0.42), rgb(167 139 250 / 0.34), rgb(34 211 238 / 0.5));
   animation: lpAuroraDrift 26s ease-in-out infinite alternate;
 }
 .landing-shell .aurora-blob.a2 {
-  width: 38vw; height: 38vw; min-width: 320px; min-height: 320px;
+  width: clamp(18rem, 36vw, 38rem); height: clamp(18rem, 36vw, 38rem);
   top: 26%; left: -15%;
   background: conic-gradient(from 20deg, rgb(52 211 153 / 0.32), rgb(34 211 238 / 0.26), rgb(56 189 248 / 0.3), rgb(52 211 153 / 0.32));
   animation: lpAuroraDrift 31s ease-in-out infinite alternate-reverse;
 }
 .landing-shell .aurora-blob.a3 {
-  width: 34vw; height: 34vw; min-width: 300px; min-height: 300px;
+  width: clamp(17rem, 32vw, 34rem); height: clamp(17rem, 32vw, 34rem);
   bottom: -18%; right: 26%;
   background: conic-gradient(from 130deg, rgb(246 196 83 / 0.22), rgb(251 113 133 / 0.18), rgb(167 139 250 / 0.24), rgb(246 196 83 / 0.22));
   animation: lpAuroraDrift 38s ease-in-out infinite alternate;
@@ -494,6 +493,9 @@ html {
   box-shadow: 0 34px 70px -28px var(--stage-shadow), inset 0 1px 0 rgb(255 255 255 / 0.18);
   transform: rotateX(2deg);
   transform-style: preserve-3d;
+  /* One small, continuously transformed scene: keep only this surface ready
+     for compositor updates instead of promoting the whole Hero subtree. */
+  will-change: transform;
   animation: lpHeroFloat 10s ease-in-out infinite;
   background: var(--hero-frame-bg);
 }
@@ -564,9 +566,15 @@ html {
    two halves would be short by half a gap and the loop would visibly jump.
    The spacing lives on each chip as a trailing margin instead, which makes the
    two halves exactly equal and the -50% translate perfectly seamless. */
-.landing-shell .ticker-track { display: flex; width: max-content; animation: lpTicker 36s linear infinite; }
+.landing-shell .ticker-track {
+  display: flex;
+  width: max-content;
+  /* A single moving strip is inexpensive to composite; avoid per-chip layers. */
+  will-change: transform;
+  animation: lpTicker 36s linear infinite;
+}
 .landing-shell .ticker-wrap:hover .ticker-track { animation-play-state: paused; }
-@keyframes lpTicker { to { transform: translateX(-50%); } }
+@keyframes lpTicker { to { transform: translate3d(-50%, 0, 0); } }
 
 .landing-shell .ticker-item {
   display: inline-flex;
@@ -763,10 +771,11 @@ html {
   top: 46%;
   width: min(19rem, 82%);
   transform-origin: center 62%;
-  will-change: transform, opacity;
-  filter: drop-shadow(0 24px 38px var(--stage-shadow));
 }
-@media (max-width: 767px) { .landing-shell .paper-layer { top: 50%; width: min(15rem, 80%); filter: none; } }
+@media (min-width: 1024px) {
+  .landing-shell .journey-track[data-scene-active] .paper-layer { will-change: transform, opacity; }
+}
+@media (max-width: 767px) { .landing-shell .paper-layer { top: 50%; width: min(15rem, 80%); } }
 @media (max-width: 1023px) { .landing-shell .paper-layer { top: 50%; } }
 
 .landing-shell .paper-card {
@@ -1074,6 +1083,22 @@ html {
   .landing-shell .install-card { padding: 0.8rem; gap: 0.8rem; }
   .landing-shell .card-3d,
   .landing-shell .card-3d:hover .svc-icon { transform: none !important; }
+}
+
+/*
+ * Keep the complete aurora, glass, and glow treatment on touch screens. The
+ * mobile pass only reduces the raster cost of the large blurred color fields;
+ * their gradients, blur, and continuous movement remain visible. Avoid pinning
+ * every large blob as an explicit GPU layer: the browser can promote the active
+ * transform animations as needed, without reserving three oversized surfaces.
+ */
+@media (max-width: 767px), (max-width: 1023px) and (hover: none) {
+  .landing-shell .aurora-blob { filter: blur(46px); }
+  .dark .landing-shell .aurora-blob,
+  [data-theme="dark"] .landing-shell .aurora-blob { filter: blur(58px); }
+  .landing-shell .aurora-blob.a1 { width: 82vw; height: 82vw; min-width: 0; min-height: 0; }
+  .landing-shell .aurora-blob.a2 { width: 72vw; height: 72vw; min-width: 0; min-height: 0; }
+  .landing-shell .aurora-blob.a3 { width: 64vw; height: 64vw; min-width: 0; min-height: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

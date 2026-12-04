@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { useBrand } from '../../lib/brand';
 import { useSite } from '../../lib/site';
@@ -7,7 +7,7 @@ import { useSite } from '../../lib/site';
  * The curtain waits for the essentials only: site data, the hero artwork and
  * web fonts. Warming every below-the-fold image delayed the first useful paint
  * and still did not guarantee lazy <img> elements had decoded when fast-scrolling
- * visitors reached them. Other landing artwork starts eagerly in the document.
+ * visitors reached them. Below-the-fold artwork is allowed to load progressively.
  */
 
 const MAX_WAIT_MS = 4000;
@@ -35,7 +35,7 @@ function warmImage(el: HTMLImageElement, seen: Set<string>): Promise<void> {
   });
 }
 
-/** Warm only the large, high-priority hero image; cards load eagerly in place. */
+/** Warm only the large hero image; below-the-fold cards load progressively. */
 function warmHeroImage(): Promise<void> {
   const hero = document.querySelector('.hero-media-frame img');
   if (!(hero instanceof HTMLImageElement)) return Promise.resolve();
@@ -45,8 +45,10 @@ function warmHeroImage(): Promise<void> {
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 export function LandingPreloader() {
-  const { site, setting } = useSite();
+  const { loading, setting } = useSite();
   const brand = useBrand();
+  const startedAtRef = useRef<number | null>(null);
+  if (startedAtRef.current === null) startedAtRef.current = Date.now();
 
   const isTestEnv =
     import.meta.env.MODE === 'test' ||
@@ -59,10 +61,10 @@ export function LandingPreloader() {
 
   useEffect(() => {
     if (isTestEnv || ready) return;
-    if (!site) return;
 
     let cancelled = false;
     let finished = false;
+    let doneTimer: number | undefined;
     const done = () => {
       if (!cancelled) setReady(true);
     };
@@ -70,21 +72,30 @@ export function LandingPreloader() {
       if (cancelled || finished) return;
       finished = true;
       window.clearTimeout(maxTimer);
-      // Small frame cushion so hydrated cards & counters settle before curtain lifts.
-      window.setTimeout(done, 140);
+      // Small frame cushion so the first content paint settles before lifting the curtain.
+      doneTimer = window.setTimeout(done, 140);
     };
 
-    // Fail-open: however degraded the network gets, the curtain never holds
-    // longer than this. In the normal case readiness (below) wins by far.
-    const maxTimer = window.setTimeout(finalize, MAX_WAIT_MS);
+    // Start the fail-open deadline immediately, even if public bootstrap never
+    // returns. API failure must not leave the landing hidden behind this curtain.
+    const elapsed = Date.now() - (startedAtRef.current ?? Date.now());
+    const maxTimer = window.setTimeout(finalize, Math.max(0, MAX_WAIT_MS - elapsed));
+
+    // When bootstrap is still in flight, keep the deadline but wait for either
+    // its result or the timeout before warming the configured hero artwork.
+    if (loading) {
+      return () => {
+        cancelled = true;
+        window.clearTimeout(maxTimer);
+        if (doneTimer) window.clearTimeout(doneTimer);
+      };
+    }
 
     const fontsPromise =
       typeof document !== 'undefined' && document.fonts?.ready
         ? document.fonts.ready.catch(() => undefined)
         : Promise.resolve();
 
-    // Two frames let the React tree paint from `site` and mount the hero image;
-    // do not hold the curtain for every image deeper in the page.
     void (async () => {
       await fontsPromise;
       await nextFrame();
@@ -97,9 +108,10 @@ export function LandingPreloader() {
     return () => {
       cancelled = true;
       window.clearTimeout(maxTimer);
+      if (doneTimer) window.clearTimeout(doneTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [site, heroSrc, isTestEnv, ready]);
+  }, [loading, heroSrc, isTestEnv, ready]);
 
   useEffect(() => {
     if (!ready || hidden) return;

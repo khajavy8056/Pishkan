@@ -1,11 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, LogIn, Menu, Monitor, Moon, ShieldCheck, Sun, Wrench, X } from 'lucide-react';
 import { useAuth, homeFor } from '../../lib/auth';
 import { useBrand } from '../../lib/brand';
 import { useSite } from '../../lib/site';
 import { useTheme, type ThemeMode } from '../../lib/theme';
-import { useScrollState } from '../landing-motion';
 
 const SECTION_LINKS = [
   { href: '#services', label: 'خدمات' },
@@ -63,11 +62,36 @@ export function LandingTopNav({
 }: {
   onOpenAuth: (tab?: 'login' | 'register') => void;
 }) {
-  const { progress } = useScrollState(24);
+  const progressRef = useRef<HTMLDivElement>(null);
   const { user } = useAuth();
   const brand = useBrand();
   const { site, setting } = useSite();
   const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    let frame = 0;
+    const updateProgress = () => {
+      frame = 0;
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const progress = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+      const bar = progressRef.current;
+      if (!bar) return;
+      bar.style.transform = `scaleX(${progress.toFixed(4)})`;
+      bar.style.opacity = progress > 0.01 ? '1' : '0';
+    };
+    const scheduleUpdate = () => {
+      if (!frame) frame = window.requestAnimationFrame(updateProgress);
+    };
+
+    updateProgress();
+    window.addEventListener('scroll', scheduleUpdate, { passive: true });
+    window.addEventListener('resize', scheduleUpdate, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, []);
 
   const supportNotice = setting('site.support_notice');
   const tagline = brand.tagline || setting('site.tagline') || 'دفتر خدمات دولتی دیجیتال';
@@ -76,8 +100,9 @@ export function LandingTopNav({
     <>
       <a href="#top" className="fixed inset-x-4 top-0 z-[75] h-[3px]" aria-hidden="true">
         <div
+          ref={progressRef}
           className="scroll-hairline !relative !inset-auto !h-[3px]"
-          style={{ width: `${(progress * 100).toFixed(2)}%`, opacity: progress > 0.01 ? 1 : 0 }}
+          style={{ width: '100%', transform: 'scaleX(0)', transformOrigin: 'right center', opacity: 0 }}
         />
       </a>
 
