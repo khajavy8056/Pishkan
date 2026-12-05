@@ -130,13 +130,22 @@ html {
    desktop height fitting (1024px+); mobile keeps its independent layout. */
 .landing-shell .landing-viewport-stage {
   display: grid;
-  justify-items: center;
+  justify-items: unsafe center;
   width: 100%;
   min-width: 0;
 }
 .landing-shell .landing-viewport-content {
   width: 100%;
   min-width: 0;
+}
+/* Restore the visual page measure when zoom shrinks the stage vertically: the
+   inverse-width compensation now occupies the viewport instead of max-w caps
+   cutting the section down to a small central column. */
+.landing-shell .landing-viewport-content[data-viewport-fitted] .lp-container {
+  max-width: none;
+}
+.landing-shell .landing-viewport-content[data-viewport-fitted] .hero-media {
+  max-width: none;
 }
 
 /* Narrow, centred reading measure (FAQ, CTA copy, section intros). */
