@@ -729,14 +729,13 @@ html {
   padding-top: 4.8rem;
   padding-bottom: 1.2rem;
 }
-.landing-shell .journey-content { display: flex; flex-direction: column; gap: 0.9rem; width: 100%; min-width: 0; }
+.landing-shell .journey-content { display: flex; flex-direction: column; gap: 0.9rem; width: 100%; min-width: 0; align-self: unsafe center; }
 
 /* Scale the whole content unit, not isolated cards or gaps, on short screens.
    CSS zoom preserves the sticky viewport while reducing its complete layout. */
 @media (max-width: 1023px) {
   /* lp-container already owns the shared horizontal gutter. */
   .landing-shell .journey-sticky { gap: 0.35rem; padding: 4.9rem 0 0.8rem; }
-  .landing-shell .journey-content { zoom: 0.94; }
   .landing-shell .journey-content .journey-body { gap: 0.65rem; }
   .landing-shell .journey-content .journey-mobile-rail { position: relative; top: auto; margin-bottom: 0.45rem; padding: 0.45rem 0.6rem; }
   .landing-shell .journey-content .step-list { gap: 0.32rem; }
@@ -744,11 +743,8 @@ html {
   .landing-shell .journey-content .step-num { width: 1.9rem; height: 1.9rem; font-size: 0.7rem; }
   .landing-shell .journey-content .step-body { margin-top: 0.12rem; font-size: 0.68rem; line-height: 1.45; }
 }
-@media (max-width: 767px) { .landing-shell .journey-content { zoom: 0.88; } }
-@media (max-width: 400px) { .landing-shell .journey-content { zoom: 0.82; } }
-
-/* The Journey's desktop scale is measured in its sticky hook so the full title,
-   progress rail, steps and artwork share one consistent fit calculation. */
+/* The Journey hook measures the complete pinned scene at every viewport size,
+   reserving the fixed header and mobile dock before scaling the content once. */
 
 .landing-shell .journey-eyebrow { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.72rem; font-weight: 800; color: var(--brand-text); }
 .landing-shell .journey-heading { font-size: clamp(1.55rem, 3.4vw, 2.5rem); font-weight: 900; line-height: 1.32; letter-spacing: -0.02em; margin-top: 0.35rem; text-wrap: balance; color: var(--text); }
