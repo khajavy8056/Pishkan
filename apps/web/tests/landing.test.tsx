@@ -108,9 +108,11 @@ describe('landing page', () => {
     expect(home).toContain('minWidth: 1024');
     expect(fitHook).toContain('Math.min(1, (availableHeight / naturalHeight)');
     expect(fitHook).toContain('window.innerWidth >= minWidth');
-    expect(fitHook).not.toContain('(100 / scale)');
+    expect(fitHook).toContain('(100 / scale).toFixed(3)');
+    expect(fitHook).toContain("node.setAttribute('data-viewport-fitted', '')");
     expect(LANDING_STYLES).toContain('.landing-shell .landing-viewport-stage');
-    expect(LANDING_STYLES).toContain('justify-items: center;');
+    expect(LANDING_STYLES).toContain('.landing-viewport-content[data-viewport-fitted] .lp-container {');
+    expect(LANDING_STYLES).toContain('justify-items: unsafe center;');
   });
 
   it('uses clearer, task-focused headlines across the landing page', async () => {

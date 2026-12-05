@@ -18,8 +18,8 @@ import { useEffect, useRef, useState } from 'react';
 
 /**
  * Shrink a desktop-only content group to the available viewport height without
- * scaling it up. Keep its CSS width unchanged: compensating the width for zoom
- * makes RTL grid children overflow off the left edge on short screens.
+ * scaling it up. Compensate for CSS zoom's width reduction so the group can use
+ * the shared page measure; its stage centers the compensated RTL content.
  */
 export function useFitToViewport<T extends HTMLElement>(options: {
   minWidth?: number;
@@ -48,6 +48,7 @@ export function useFitToViewport<T extends HTMLElement>(options: {
     const clearFit = () => {
       node.style.zoom = '';
       node.style.width = '';
+      node.removeAttribute('data-viewport-fitted');
       if (offsetParentForHeader) parent.style.paddingTop = '';
     };
     const fit = () => {
@@ -56,6 +57,7 @@ export function useFitToViewport<T extends HTMLElement>(options: {
         return;
       }
 
+      node.removeAttribute('data-viewport-fitted');
       const viewportHeight = Math.max(1, window.innerHeight);
       const headerBottom = reserveHeader
         ? (document.querySelector<HTMLElement>('.landing-shell .lp-nav')?.getBoundingClientRect().bottom ?? 0)
@@ -85,13 +87,15 @@ export function useFitToViewport<T extends HTMLElement>(options: {
       if (naturalHeight <= availableHeight) return;
 
       let scale = Math.max(minScale, Math.min(1, (availableHeight / naturalHeight) * 0.985));
+      node.setAttribute('data-viewport-fitted', '');
       for (let attempt = 0; attempt < 3; attempt += 1) {
+        node.style.width = `${(100 / scale).toFixed(3)}%`;
         node.style.zoom = scale.toFixed(3);
         const renderedHeight = node.getBoundingClientRect().height;
         if (renderedHeight <= availableHeight || renderedHeight <= 0) break;
         scale = Math.max(minScale, scale * (availableHeight / renderedHeight) * 0.99);
       }
-      node.style.width = '100%';
+      node.style.width = `${(100 / scale).toFixed(3)}%`;
       node.style.zoom = scale.toFixed(3);
     };
     const schedule = () => {
