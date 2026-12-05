@@ -219,7 +219,7 @@ describe('landing page', () => {
     const topNav = fs.readFileSync(path.resolve(__dirname, '../src/components/landing/LandingTopNav.tsx'), 'utf8');
     expect(styles).toContain('.landing-shell .journey-track { position: relative; height: 300vh; height: 300svh; }');
     expect(styles).toMatch(/\.landing-shell \.journey-sticky \{[\s\S]*?position: sticky;[\s\S]*?height: 100svh;/);
-    expect(styles).toContain('.landing-shell .journey-content { display: flex; flex-direction: column; gap: 0.9rem; width: 100%; min-width: 0; }');
+    expect(styles).toContain('.landing-shell .journey-content { display: flex; flex-direction: column; gap: 0.9rem; width: 100%; min-width: 0; align-self: unsafe center; }');
     expect(styles).toContain('.landing-shell .journey-content .step-item { padding: 0.55rem 0.7rem; gap: 0.55rem; }');
     expect(styles).not.toMatch(/\.journey-track \{ height: auto; \}/);
     expect(journey).toContain('const fitContent = () =>');
@@ -392,15 +392,18 @@ describe('landing page', () => {
 
   it('keeps the pinned Journey and its compact progress rail active on mobile', () => {
     expect(LANDING_STYLES).toContain('.landing-shell .journey-mobile-rail { display: block; }');
-    expect(LANDING_STYLES).toContain('.landing-shell .journey-content { display: flex; flex-direction: column; gap: 0.9rem; width: 100%; min-width: 0; }');
+    expect(LANDING_STYLES).toContain('.landing-shell .journey-content { display: flex; flex-direction: column; gap: 0.9rem; width: 100%; min-width: 0; align-self: unsafe center; }');
     expect(LANDING_STYLES).toContain('.landing-shell .journey-sticky { gap: 0.35rem; padding: 4.9rem 0 0.8rem; }');
     expect(LANDING_STYLES).not.toContain('.landing-shell .journey-track { height: auto; }');
     expect(LANDING_STYLES).toContain('overflow-x: clip');
     expect(LANDING_STYLES).toContain('.landing-shell .landing-bg-stage');
     expect(LANDING_STYLES).toContain('--svc-tint');
     const journey = fs.readFileSync(path.resolve(__dirname, '../src/components/landing/LandingJourney.tsx'), 'utf8');
-    expect(journey).toContain("if (!isDesktop()) {");
-    expect(journey).toContain('content.style.zoom = \'\';');
+    expect(journey).not.toContain("if (!isDesktop()) {");
+    expect(journey).toContain("document.querySelector<HTMLElement>('.mobile-dock')");
+    expect(journey).toContain('const bottomPadding = Math.max(configuredBottomPadding, dockInset);');
+    expect(journey).toContain('(100 / scale).toFixed(3)');
+    expect(LANDING_STYLES).not.toContain('.journey-content { zoom: 0.82; }');
   });
 
   it('renders the category ticker as a single horizontal marquee track', async () => {

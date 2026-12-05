@@ -203,37 +203,49 @@ export function LandingJourney() {
       const content = contentRef.current;
       if (!sticky || !content) return;
 
-      if (!isDesktop()) {
-        content.style.zoom = '';
-        sticky.style.paddingTop = '';
-        return;
-      }
-
+      // Re-read responsive CSS padding on every resize rather than compounding
+      // the previous inline values as the viewport crosses breakpoints.
+      sticky.style.paddingTop = '';
+      sticky.style.paddingBottom = '';
+      const desktop = isDesktop();
       const stickyStyle = window.getComputedStyle(sticky);
       const configuredTopPadding = Number.parseFloat(stickyStyle.paddingTop || '0');
+      const configuredBottomPadding = Number.parseFloat(stickyStyle.paddingBottom || '0');
       const headerBottom = document.querySelector<HTMLElement>('.landing-shell .lp-nav')?.getBoundingClientRect().bottom ?? 0;
-      const topPadding = Math.max(configuredTopPadding, headerBottom + 12);
+      const topPadding = Math.max(configuredTopPadding, headerBottom > 0 ? headerBottom + 12 : 0);
+
+      let dockInset = 0;
+      if (!desktop) {
+        const dock = document.querySelector<HTMLElement>('.mobile-dock');
+        if (dock && window.getComputedStyle(dock).display !== 'none') {
+          const dockTop = dock.getBoundingClientRect().top;
+          if (dockTop < window.innerHeight) dockInset = Math.max(0, window.innerHeight - dockTop) + 8;
+        }
+      }
+      const bottomPadding = Math.max(configuredBottomPadding, dockInset);
       sticky.style.paddingTop = `${topPadding}px`;
-      const availableHeight =
-        sticky.clientHeight -
-        topPadding -
-        Number.parseFloat(stickyStyle.paddingBottom || '0') -
-        4;
+      sticky.style.paddingBottom = `${bottomPadding}px`;
+
+      const availableHeight = Math.max(1, sticky.clientHeight - topPadding - bottomPadding - 4);
       content.style.zoom = '1';
+      content.style.width = '100%';
       const naturalHeight = content.getBoundingClientRect().height;
-      if (availableHeight <= 0 || naturalHeight <= 0) {
+      if (naturalHeight <= 0) {
         content.style.zoom = '';
+        content.style.width = '';
         return;
       }
       if (naturalHeight <= availableHeight) return;
 
-      let scale = Math.max(0.4, Math.min(1, availableHeight / naturalHeight));
+      let scale = Math.min(1, (availableHeight / naturalHeight) * 0.985);
       for (let attempt = 0; attempt < 3; attempt += 1) {
+        content.style.width = `${(100 / scale).toFixed(3)}%`;
         content.style.zoom = scale.toFixed(3);
         const renderedHeight = content.getBoundingClientRect().height;
         if (renderedHeight <= availableHeight || renderedHeight <= 0) break;
-        scale = Math.max(0.4, scale * (availableHeight / renderedHeight) * 0.99);
+        scale = Math.min(1, scale * (availableHeight / renderedHeight) * 0.99);
       }
+      content.style.width = `${(100 / scale).toFixed(3)}%`;
       content.style.zoom = scale.toFixed(3);
     };
     const read = () => {
