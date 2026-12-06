@@ -100,7 +100,7 @@ export function LandingCategoryRail() {
 
   const categories = site?.categories ?? [];
   const title = setting('landing.categories_title') || 'چه خدمتی نیاز دارید؟';
-  const subtitle = setting('landing.categories_subtitle') || 'یک دسته را انتخاب کنید تا خدمات مرتبط را ببینید.';
+  const subtitle = setting('landing.categories_subtitle') || 'دستهٔ مورد نظرتان را انتخاب کنید';
 
   const scrollByDir = (dir: -1 | 1) => {
     const node = railRef.current;
@@ -315,16 +315,16 @@ export function LandingServicesSection() {
 
   const title = setting('landing.popular_title') || 'خدماتی که بیشتر انتخاب می‌شوند';
   const subtitle =
-    setting('landing.popular_subtitle') || 'خدمات پرطرفدار را ببینید و گزینهٔ مناسب خود را انتخاب کنید.';
+    setting('landing.popular_subtitle') || 'محبوب‌ترین خدمات آنلاین مشتریان با کمترین زمان انتظار';
 
   return (
-    <section ref={revealRef} id="services" className="py-12 sm:py-16" aria-label="خدمات پرکاربرد">
+    <section ref={revealRef} id="services" className="scroll-mt-24 py-12 sm:py-16" aria-label="خدمات پرکاربرد">
       <div className="lp-container">
         <div className="mb-8 flex flex-wrap items-end justify-between gap-4" data-reveal="">
           <div>
             <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-brand-text">
               <TrendingUp className="size-3.5" />
-              خدمات منتخب
+              کاتالوگ آنلاین
             </span>
             <h2 className="mt-1.5 text-2xl font-black text-text sm:text-3xl">{title}</h2>
             <p className="mt-1 text-sm text-muted">{subtitle}</p>

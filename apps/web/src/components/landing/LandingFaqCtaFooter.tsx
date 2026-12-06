@@ -57,7 +57,7 @@ export function LandingFeaturesSection() {
   return (
     <section ref={revealRef} className="lp-container py-12 lg:py-16">
       <div className="mb-8 text-center" data-reveal>
-        <span className="text-xs font-extrabold tracking-widest text-emerald-400">از ثبت درخواست تا دریافت نتیجه</span>
+        <span className="text-xs font-extrabold tracking-widest text-emerald-400">مزیت‌های سامانه</span>
         <h2 className="mt-1.5 text-2xl font-black text-text sm:text-3xl">{title}</h2>
       </div>
 
@@ -147,14 +147,14 @@ export function LandingCtaSection() {
 
         <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1 text-xs font-extrabold text-[#e0f2fe] ring-1 ring-white/25">
           <Sparkles className="size-3.5 text-[#fde68a]" />
-          درخواست آنلاین
+          همین حالا شروع کنید
         </span>
 
         <h2 className="mt-4 text-3xl font-black text-white sm:text-4xl">
           کارتان را همین حالا آنلاین شروع کنید
         </h2>
         <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-[#e0f2fe]/90 sm:text-base">
-          خدمت موردنیاز را انتخاب کنید، مدارک را بارگذاری کنید و روند درخواست را از حساب کاربری‌تان پیگیری کنید.
+          خدمت خود را انتخاب کنید، مدارک را آپلود کنید و بقیه کار را به دفتر پیشخوان آنلاین بسپارید.
         </p>
 
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
