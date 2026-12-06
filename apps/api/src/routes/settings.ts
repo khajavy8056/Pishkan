@@ -13,6 +13,9 @@ import { sendTestSms, sendTestVoiceSms, smsConfig, smsLogs, smsReady, testConnec
 import { writeAudit } from '../modules/audit/service.js';
 import { one, q } from '../db/index.js';
 import { listSmsTemplates, saveSmsTemplate } from '../modules/sms/templates.js';
+import { campaignDetails, campaignIssues, createCampaign, listCampaigns, previewCampaign, setCampaignState } from '../modules/sms/campaigns.js';
+import { findUserById } from '../modules/auth/service.js';
+import { verifyPassword } from '../lib/crypto.js';
 
 export const settingsRouter = Router();
 settingsRouter.use(requireAuth);
@@ -53,6 +56,33 @@ settingsRouter.post('/admin/reset', requirePermission('settings.edit'), asyncRou
   const body = z.object({ key: z.string().min(3) }).parse(req.body);
   await resetSetting(body.key, { id: req.auth!.user.id, name: req.auth!.user.fullName });
   ok(res, { message: 'مقدار پیش‌فرض بازگردانده شد.' });
+}));
+
+/* Promotional messages cost money and expose a customer audience: super-admin only. */
+const requireCampaignAdmin = asyncRoute(async (req, _res, next) => {
+  if (req.auth?.user.roleCode !== 'super_admin' || req.auth.user.kind !== 'admin') throw forbidden();
+  const user = await findUserById(req.auth.user.id);
+  if (!user || user.status !== 'active') throw forbidden();
+  next();
+});
+const campaignActor = (req: any) => ({id:req.auth.user.id, name:req.auth.user.fullName, ip:req.ip});
+settingsRouter.get('/sms/campaigns/preview', requireCampaignAdmin, asyncRoute(async (_req,res) => { ok(res,await previewCampaign()); }));
+settingsRouter.get('/sms/campaigns', requireCampaignAdmin, asyncRoute(async (_req,res) => { ok(res,await listCampaigns()); }));
+settingsRouter.get('/sms/campaigns/:id/issues', requireCampaignAdmin, asyncRoute(async (req,res) => { ok(res,await campaignIssues(param(req,'id'),Number(req.query.offset ?? 0))); }));
+settingsRouter.get('/sms/campaigns/:id', requireCampaignAdmin, asyncRoute(async (req,res) => { ok(res,await campaignDetails(param(req,'id'))); }));
+settingsRouter.post('/sms/campaigns', requireCampaignAdmin, rateLimit({windowMs:60_000,max:10,key:(req)=>req.auth!.user.id}), asyncRoute(async (req,res) => {
+  const body = z.object({message:z.string().trim().min(1).max(500),requestKey:z.string().uuid()}).parse(req.body);
+  ok(res,await createCampaign(body.message,body.requestKey,campaignActor(req)));
+}));
+settingsRouter.post('/sms/campaigns/:id/:action', requireCampaignAdmin, rateLimit({windowMs:60_000,max:15,key:(req)=>req.auth!.user.id}), asyncRoute(async (req,res) => {
+  const action = z.enum(['start','pause','resume','cancel']).parse(param(req,'action'));
+  const body = z.object({confirm:z.literal(true),count:z.number().int().nonnegative().optional(),password:z.string().min(1).max(200).optional(),consent:z.boolean().optional()}).parse(req.body);
+  if (action === 'start' || action === 'resume') {
+    if (!body.consent) throw badRequest('تأیید مسئولیت ارسال و مجوز دریافت لازم است.');
+    const user = await findUserById(req.auth!.user.id);
+    if (!user || user.status !== 'active' || !body.password || !await verifyPassword(body.password,user.password_hash)) throw badRequest('رمز عبور مدیر کل صحیح نیست.');
+  }
+  ok(res,await setCampaignState(param(req,'id'),action,campaignActor(req),body.count));
 }));
 
 /* ---------------------------------- SMS ----------------------------------- */

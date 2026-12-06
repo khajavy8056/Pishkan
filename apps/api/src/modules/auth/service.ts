@@ -27,6 +27,7 @@ export interface UserRow {
   role_id: string | null;
   mobile: string | null;
   mobile_verified: number;
+  sms_marketing_opt_out: number;
   email_verified?: number;
   email: string | null;
   username: string | null;
@@ -116,6 +117,7 @@ export function publicUser(user: UserRow) {
     fullName: user.full_name,
     mobile: user.mobile,
     mobileVerified: Boolean(user.mobile_verified),
+    ...(user.kind === 'customer' ? { smsMarketingOptOut: Boolean(user.sms_marketing_opt_out) } : {}),
     email: user.email,
     emailVerified: Boolean(user.email_verified),
     username: user.username,
@@ -139,14 +141,17 @@ export function publicUser(user: UserRow) {
 /*                                  sessions                                  */
 /* -------------------------------------------------------------------------- */
 
-async function sessionTtlHours(): Promise<number> {
-  return (await getNumber('auth.session_ttl_hours')) || env.sessionTtlHours;
+async function sessionTtlHours(kind: UserRow['kind']): Promise<number> {
+  if (kind === 'customer') return (await getNumber('auth.session_ttl_hours')) || env.sessionTtlHours;
+  return Math.min(24, Math.max(1, (await getNumber('auth.staff_session_ttl_hours')) || 24));
 }
 
 export async function createSession(userId: string, client: ClientInfo): Promise<{ token: string; sessionId: string; expiresAt: string }> {
   const token = randomToken(32);
   const sessionId = id('ses');
-  const expiresAt = addHours(await sessionTtlHours());
+  const owner = await findUserById(userId);
+  if (!owner) throw unauthorized();
+  const expiresAt = addHours(await sessionTtlHours(owner.kind));
 
   // enforce maximum concurrent sessions
   const maxSessions = await getNumber('security.max_sessions_per_user');
@@ -186,14 +191,24 @@ async function createStaffFirstFactorSession(user: UserRow, client: ClientInfo, 
 
 export async function resolveSession(token: string, client: ClientInfo = {}): Promise<AuthContext | null> {
   if (!token) return null;
-  const session = await one<{ id: string; user_id: string; expires_at: string; revoked_at: string | null; ip: string | null; mfa_enrollment_state: number }>(
+  const session = await one<{ id: string; user_id: string; expires_at: string; created_at: string; revoked_at: string | null; ip: string | null; mfa_enrollment_state: number }>(
     'SELECT * FROM sessions WHERE token_hash = ?', [sha256(token)],
   );
   if (!session || session.revoked_at) return null;
-  if (new Date(session.expires_at).getTime() < Date.now()) return null;
+  if (new Date(session.expires_at).getTime() <= Date.now()) return null;
 
   const user = await findUserById(session.user_id);
   if (!user || user.status === 'suspended') return null;
+  const createdAt = Date.parse(session.created_at);
+  const policyExpires = createdAt + (await sessionTtlHours(user.kind)) * 3_600_000;
+  if (!Number.isFinite(policyExpires)) return null;
+  const storedExpires = Date.parse(session.expires_at);
+  if (!Number.isFinite(storedExpires)) return null;
+  if (policyExpires < storedExpires) {
+    const shortened = new Date(policyExpires).toISOString();
+    await run('UPDATE sessions SET expires_at=? WHERE id=? AND expires_at>?', [shortened, session.id, shortened]);
+  }
+  if (policyExpires <= Date.now()) return null;
 
   if (await getBool('security.bind_session_to_ip')) {
     if (session.ip && client.ip && session.ip !== client.ip) return null;

@@ -705,3 +705,18 @@ export async function smsLogs(limit = 100) {
     items: items.map((item) => ({ ...item, mobile: maskMobile(String(item.mobile ?? '')) })),
   };
 }
+
+/** Free-text promotional campaign; never uses an OTP or service-line pattern. */
+export async function sendCampaignSms(mobile: string, text: string): Promise<SmsResult & { notAttempted?: boolean }> {
+  if (!isValidMobile(mobile)) return {ok:false, provider:'none', error:'شماره معتبر نیست.', errorCode:'invalid_mobile', notAttempted:true};
+  if (!(await getBool('sms.enabled'))) return {ok:false, provider:'none', error:'پیامک غیرفعال است.', errorCode:'disabled', notAttempted:true};
+  if (await dailyLimitReached()) return {ok:false, provider:'none', error:DAILY_LIMIT_ERROR, errorCode:'daily_limit', notAttempted:true};
+  const {provider, failure} = await readyProvider();
+  if (!provider) return {...failure!, notAttempted:true};
+  const result = await attemptSend(provider, () => provider.sendSimple({to:mobile, text}));
+  result.error = await scrubSmsError(result.error);
+  // Do not write promotional text into per-recipient logs, regardless of the
+  // ordinary SMS log-body setting. The campaign itself contains one copy.
+  await logSms({mobile, purpose:'campaign', provider:result.provider, status:result.ok ? 'sent' : 'failed', messageId:result.messageId, error:result.error});
+  return result;
+}

@@ -12,6 +12,8 @@ import {
 } from '../../components/ui';
 import { api, ApiFailure } from '../../lib/api';
 import { MailboxesCard } from '../../components/MailboxesCard';
+import { SmsCampaigns } from '../../components/SmsCampaigns';
+import { useAuth } from '../../lib/auth';
 import { faDateTime, faNum } from '../../lib/format';
 import { Link } from 'react-router-dom';
 
@@ -31,6 +33,7 @@ const GROUP_ICONS: Record<string, string> = {
 
 export function SettingsCenter() {
   const { notify } = useToast();
+  const { user } = useAuth();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -316,6 +319,7 @@ export function SettingsCenter() {
             />
           )}
 
+          {activeGroup === 'sms' && user?.roleCode === 'super_admin' && <SmsCampaigns />}
           {activeGroup === 'sms' && draft['sms.provider'] === 'melipayamak' && <SmsTemplatesPanel notify={notify} />}
 
           {activeGroup === 'notifications' && (

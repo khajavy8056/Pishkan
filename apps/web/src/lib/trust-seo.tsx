@@ -64,7 +64,13 @@ export function EnamadBadge({ className }: { className?: string }) {
   const { setting } = useSite();
   const enabled = setting('site.enamad_enabled') === 'true';
   const code = setting('site.enamad_code');
-  if (!enabled || !code) return null;
+  if (!enabled) return null;
+  if (!code.trim()) return (
+    <div className={clsx('inline-flex flex-col items-center justify-center rounded-xl bg-white/95 p-2 text-center text-xs text-slate-800 ring-1 ring-black/5', className)}>
+      <img src="/images/enamad-pending.webp" alt="نماد اعتماد الکترونیکی در حال دریافت" className="h-auto w-32" loading="lazy" />
+      <span>در حال اقدام برای دریافت اینماد</span>
+    </div>
+  );
   return (
     <div
       className={clsx('inline-flex items-center justify-center rounded-xl bg-white/95 p-2 ring-1 ring-black/5', className)}

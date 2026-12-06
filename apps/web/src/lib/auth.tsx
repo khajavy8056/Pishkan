@@ -11,6 +11,7 @@ export interface CurrentUser {
   nationalId: string | null;
   profileState?: {complete:boolean;missing:string[];profile:any};
   mobileVerified: boolean;
+  smsMarketingOptOut?: boolean;
   emailVerified?: boolean;
   status: string;
   avatar?: { preset: number; photoUrl: string };

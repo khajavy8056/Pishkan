@@ -1524,6 +1524,11 @@ export function CustomerProfile() {
 
         <div className="space-y-6">
           <Card>
+            <h2 className="mb-2 font-bold text-navy-900">پیامک اطلاع‌رسانی و تخفیف</h2>
+            <p className="mb-3 text-xs leading-6">این انتخاب فقط پیام‌های گروهی اطلاع‌رسانی و تبلیغاتی را کنترل می‌کند و پیامک ورود یا وضعیت پرونده را غیرفعال نمی‌کند.</p>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!user?.smsMarketingOptOut} onChange={async (e) => { try { await api.put('/api/auth/sms-marketing-preference', {optOut:!e.target.checked}); await refresh(); notify('انتخاب پیامکی ذخیره شد.', 'success'); } catch (err) { notify(err instanceof ApiFailure ? err.message : 'ذخیره انتخاب ناموفق بود.', 'error'); } }} /> دریافت پیامک‌های اطلاع‌رسانی و تخفیف</label>
+          </Card>
+          <Card>
             <h2 className="mb-2 font-bold text-navy-900">اعلان‌های ایمیلی من</h2>
             <p className="mb-3 text-xs text-navy-500">مشخص کنید کدام رویدادها به ایمیل شما ارسال شوند.</p>
             <EmailAlarmPrefs />
