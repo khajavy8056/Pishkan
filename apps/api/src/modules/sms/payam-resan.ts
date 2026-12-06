@@ -30,7 +30,7 @@ export class PayamResanService {
 
   /** Login and verification codes; no sender or approved template required. */
   sendOtp(destination: number, code: string) { return this.post<PayamSendReceipt[]>('SendOtp', { destination, code }); }
-  /** Spoken verification code, only after an explicit rejection of the SMS request. */
+  /** Spoken verification code, for an explicit test or fallback after an SMS rejection. */
   sendVoiceOtp(destination: number, code: string) { return this.post<PayamSendReceipt[]>('SendVoiceOtp', { destination, code, repeat: false }); }
   /** Free text notification using a sender available to this account. */
   sendSms(sender: number, destination: number, text: string) { return this.post<PayamSendReceipt[]>('Send', { sender, text, recipients: [{ destination }] }); }

@@ -214,6 +214,7 @@ export interface SmsProvider {
   sendSimple(input: SendSimpleInput): Promise<SmsResult>;
   ping(): Promise<{ ok: boolean; message: string; detail?: string }>;
   sendOtp?(to: string, code: string): Promise<SmsResult>;
+  sendVoiceOtp?(to: string, code: string): Promise<SmsResult>;
 }
 
 function melipayamakPanel(cfg: SmsConfig): SmsProvider {
@@ -356,6 +357,10 @@ function payamResanProvider(key: string, senderSetting: string, voiceFallback: b
       if (!sms.ok && sms.definitive && voiceFallback) return { ...convert(await service.sendVoiceOtp(destination(to), code)), channel: 'voice' };
       if (sms.ok) return { ...convert(sms), channel: 'sms' };
       return convert(sms);
+    },
+    async sendVoiceOtp(to, code) {
+      if (!/^\d{4,8}$/.test(code)) return { ok: false, provider: 'payam_resan', errorCode: 'invalid_code', error: 'کد تأیید معتبر نیست.' };
+      return { ...convert(await service.sendVoiceOtp(destination(to), code)), channel: 'voice' };
     },
     async sendSimple({ to, text }) { return sendText(to, text); },
     async sendPattern({ to, args, text }) { return sendText(to, text ?? args.join(' — ')); },
@@ -661,6 +666,27 @@ export async function testConnection(): Promise<{ ok: boolean; message: string; 
 export async function sendTestSms(mobile: string): Promise<SmsResult & { checkedAt: string }> {
   const result = await sendOtpSms(mobile, '12345', 'test');
   return { ...result, checkedAt: nowIso() };
+}
+
+/** Explicit manager-initiated voice test. Never falls back or retries. */
+export async function sendTestVoiceSms(mobile: string): Promise<SmsResult & { checkedAt: string }> {
+  const checkedAt = nowIso();
+  const fail = (error: string, errorCode: string): SmsResult & { checkedAt: string } =>
+    ({ ok: false, provider: 'none', error, errorCode, checkedAt });
+  if (!isValidMobile(mobile)) return fail('شماره موبایل معتبر نیست.', 'invalid_mobile');
+  if (!(await getBool('sms.enabled'))) return fail('ارسال پیامک در تنظیمات سامانه غیرفعال است.', 'disabled');
+  if (await dailyLimitReached()) {
+    await logSms({ mobile, purpose: 'voice-test', provider: 'limit', status: 'skipped', error: DAILY_LIMIT_ERROR });
+    return fail(DAILY_LIMIT_ERROR, 'daily_limit');
+  }
+  const { provider, failure } = await readyProvider();
+  let result: SmsResult;
+  if (!provider) result = failure!;
+  else if (!provider.sendVoiceOtp) result = { ok: false, provider: provider.name, errorCode: 'voice_unsupported', error: 'آزمایش تماس صوتی فقط برای پیام‌رسان پشتیبانی می‌شود.' };
+  else result = await attemptSend(provider, () => provider.sendVoiceOtp!(mobile, '12345'));
+  result.error = (await scrubSmsError(result.error))?.split('12345').join('[redacted]');
+  await logSms({ mobile, purpose: 'voice-test', provider: result.provider, status: result.ok ? 'sent' : 'failed', messageId: result.messageId, error: result.error });
+  return { ...result, checkedAt };
 }
 
 /** Recent sends for the admin panel. Recipients are masked; the full number stays in the database. */

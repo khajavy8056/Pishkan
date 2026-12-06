@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { updateSettings } from '../src/modules/settings/service.js';
 import request from 'supertest';
 import { adminSession, app, createStaff, EXPERT } from './helpers.js';
 import { SETTING_GROUPS } from '../src/modules/settings/definitions.js';
@@ -135,6 +136,30 @@ describe('admin settings', () => {
     const res = await request(server).post('/api/settings/sms/test-send').set('Cookie', admin.cookie).send({ mobile: '09120000000' });
     expect(res.status).toBe(200);
     expect(res.body.data.checkedAt).toBeTruthy();
+  });
+
+  it('requires permission and explicit confirmation for a direct voice test, and never sends an SMS first', async () => {
+    const server = await app();
+    const admin = await adminSession();
+    await request(server).post('/api/settings/sms/test-voice').send({ mobile: '09120000000', confirm: true }).expect(401);
+    await request(server).post('/api/settings/sms/test-voice').set('Cookie', admin.cookie).send({ mobile: '09120000000' }).expect(400);
+    const expert = await createStaff('service_expert', { ...EXPERT, username: 'voice_test_denied' });
+    await request(server).post('/api/settings/sms/test-voice').set('Cookie', expert.cookie).send({ mobile: '09120000000', confirm: true }).expect(403);
+    const actor = { id: 'system', name: 'test' };
+    await updateSettings({ 'sms.enabled': true, 'sms.provider': 'payam_resan', 'sms.payam_resan_api_key': 'voice-secret-example', 'sms.payam_resan_voice_fallback': false, 'sms.daily_limit': 100000 }, actor);
+    const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify({ success: true, result: [{ id: '1850000000000000001' }] })));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const response = await request(server).post('/api/settings/sms/test-voice').set('Cookie', admin.cookie).send({ mobile: '09120000000', confirm: true }).expect(200);
+      expect(response.body.data.ok).toBe(true);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(String(fetchMock.mock.calls[0][0])).toBe('https://www.payam-resan.com/uapi/v4/SendVoiceOtp');
+      expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ apiKey: 'voice-secret-example', destination: 9120000000, code: '12345', repeat: false });
+      expect(JSON.stringify(response.body)).not.toContain('voice-secret-example');
+    } finally {
+      vi.unstubAllGlobals();
+      await updateSettings({ 'sms.provider': 'console' }, actor);
+    }
   });
 
   it('rejects malformed domain/SMS payloads with validation errors', async () => {
