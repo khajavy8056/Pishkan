@@ -89,6 +89,42 @@ describe('notification gate with browser permission already granted', () => {
     await waitFor(() => expect(push.enablePush).toHaveBeenLastCalledWith(true));
   });
 
+  it('explains a permission timeout and stops the spinner', async () => {
+    vi.stubGlobal('Notification', { permission: 'default' });
+    push.currentPushState.mockResolvedValue('default');
+    push.enablePush.mockResolvedValue('permission-timeout');
+    renderGate();
+    fireEvent.click(await screen.findByRole('button', { name: 'فعال‌سازی' }));
+    expect(await screen.findByText(/مرورگر به درخواست اجازه پاسخ نداد/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'فعال‌سازی' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('resumes after a late permission grant on returning to the page', async () => {
+    const notification = { permission: 'default' };
+    vi.stubGlobal('Notification', notification);
+    push.currentPushState.mockResolvedValue('default');
+    push.enablePush.mockResolvedValueOnce('permission-timeout').mockResolvedValueOnce('subscribed');
+    renderGate();
+    fireEvent.click(await screen.findByRole('button', { name: 'فعال‌سازی' }));
+    expect(await screen.findByText(/مرورگر به درخواست اجازه پاسخ نداد/)).toBeTruthy();
+    notification.permission = 'granted';
+    fireEvent.focus(window);
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'وضعیت اعلان‌های این دستگاه' })).toBeNull());
+    expect(push.enablePush).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not reopen a dismissed prompt when an in-flight activation later fails', async () => {
+    vi.stubGlobal('Notification', { permission: 'default' });
+    push.currentPushState.mockResolvedValue('default');
+    let resolve!: (value: string) => void;
+    push.enablePush.mockReturnValue(new Promise((done) => { resolve = done; }));
+    renderGate();
+    fireEvent.click(await screen.findByRole('button', { name: 'فعال‌سازی' }));
+    fireEvent.click(screen.getByRole('button', { name: 'بعداً' }));
+    resolve('permission-timeout');
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'وضعیت اعلان‌های این دستگاه' })).toBeNull());
+  });
+
   it('retries registration without asking for browser permission again', async () => {
     vi.stubGlobal('Notification', { permission: 'granted' });
     push.currentPushState.mockResolvedValue('unsubscribed');
