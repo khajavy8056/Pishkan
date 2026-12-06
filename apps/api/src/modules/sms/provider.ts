@@ -24,6 +24,7 @@
  * from the admin panel without a code change.
  */
 import { getBool, getNumber, getSecret, getString } from '../settings/service.js';
+import { createOtpCode } from '../auth/otp-code.js';
 import { one, q, run, nowIso } from '../../db/index.js';
 import { id } from '../../lib/crypto.js';
 import { tehranNow } from '../../lib/tehran-time.js';
@@ -664,7 +665,8 @@ export async function testConnection(): Promise<{ ok: boolean; message: string; 
 }
 
 export async function sendTestSms(mobile: string): Promise<SmsResult & { checkedAt: string }> {
-  const result = await sendOtpSms(mobile, '12345', 'test');
+  const { code } = await createOtpCode();
+  const result = await sendOtpSms(mobile, code, 'test');
   return { ...result, checkedAt: nowIso() };
 }
 
@@ -680,11 +682,12 @@ export async function sendTestVoiceSms(mobile: string): Promise<SmsResult & { ch
     return fail(DAILY_LIMIT_ERROR, 'daily_limit');
   }
   const { provider, failure } = await readyProvider();
+  const { code } = await createOtpCode();
   let result: SmsResult;
   if (!provider) result = failure!;
   else if (!provider.sendVoiceOtp) result = { ok: false, provider: provider.name, errorCode: 'voice_unsupported', error: 'آزمایش تماس صوتی فقط برای پیام‌رسان پشتیبانی می‌شود.' };
-  else result = await attemptSend(provider, () => provider.sendVoiceOtp!(mobile, '12345'));
-  result.error = (await scrubSmsError(result.error))?.split('12345').join('[redacted]');
+  else result = await attemptSend(provider, () => provider.sendVoiceOtp!(mobile, code));
+  result.error = (await scrubSmsError(result.error))?.split(code).join('[redacted]');
   await logSms({ mobile, purpose: 'voice-test', provider: result.provider, status: result.ok ? 'sent' : 'failed', messageId: result.messageId, error: result.error });
   return { ...result, checkedAt };
 }

@@ -264,7 +264,8 @@ Cookie: pishkan_session=…
 | PUT | `/admin` | `settings.edit` (+ `confirmCritical` برای کلیدهای حساس) |
 | POST | `/admin/reset` | `settings.edit` |
 | POST | `/sms/test-connection` | `settings.edit` |
-| POST | `/sms/test-send` | `settings.edit` — شماره مقصد الزامی |
+| POST | `/sms/test-send` | `settings.edit` — شماره مقصد الزامی؛ تولید و ارسال کد مانند ورود، بدون ثبت کد معتبر ورود |
+| POST | `/sms/test-voice` | `settings.edit` — شماره مقصد و `confirm: true` الزامی؛ تماس مستقل پیام‌رسان |
 | GET | `/sms/logs` | `settings.view` — مقصد ماسک‌شده (`09xx***xxx`)؛ شمارهٔ کامل فقط در پایگاه داده |
 | GET | `/sms/credentials` | `settings.view` — فقط مقدار ماسک‌شده |
 | GET | `/domain-check` | `settings.view` |
