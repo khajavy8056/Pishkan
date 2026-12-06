@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from 'react';
-import { useFitToViewport } from '../../components/landing-motion';
 import { NavLink } from 'react-router-dom';
 import { House, LayoutGrid, Newspaper, Sparkles, UserRound } from 'lucide-react';
 import clsx from 'clsx';
@@ -23,33 +22,6 @@ import {
   LandingFeaturesSection,
   LandingFooter,
 } from '../../components/landing/LandingFaqCtaFooter';
-
-function LandingViewportStage({
-  children,
-  className,
-  offsetParentForHeader = true,
-  minScale = 0.45,
-}: {
-  children: ReactNode;
-  className: string;
-  offsetParentForHeader?: boolean;
-  minScale?: number;
-}) {
-  const fitContentRef = useFitToViewport<HTMLDivElement>({
-    minWidth: 1024,
-    reserveHeader: true,
-    offsetParentForHeader,
-    minScale,
-  });
-
-  return (
-    <div className={`landing-viewport-stage ${className}`}>
-      <div ref={fitContentRef} className="landing-viewport-content">
-        {children}
-      </div>
-    </div>
-  );
-}
 
 export function HomePage() {
   const { user } = useAuth();
@@ -86,37 +58,19 @@ export function HomePage() {
         <LandingTopNav onOpenAuth={openAuth} />
 
         <main id="main-content">
-          <LandingViewportStage className="landing-first-stage" offsetParentForHeader>
-            <LandingHero />
-            <LandingTicker />
-          </LandingViewportStage>
-          <LandingViewportStage className="landing-category-stage" offsetParentForHeader>
-            <LandingCategoryRail />
-          </LandingViewportStage>
-          <LandingViewportStage className="landing-services-stage" offsetParentForHeader>
-            <LandingServicesSection />
-          </LandingViewportStage>
-          <LandingViewportStage className="landing-stats-stage">
-            <LandingStatsBand />
-          </LandingViewportStage>
+          <LandingHero />
+          <LandingTicker />
+          <LandingCategoryRail />
+          <LandingServicesSection />
+          <LandingStatsBand />
           <LandingJourney />
-          <LandingViewportStage className="landing-app-stage">
-            <LandingAppSection />
-          </LandingViewportStage>
-          <LandingViewportStage className="landing-features-stage">
-            <LandingFeaturesSection />
-          </LandingViewportStage>
-          <LandingViewportStage className="landing-faq-stage" minScale={0.68}>
-            <LandingFaqSection />
-          </LandingViewportStage>
-          <LandingViewportStage className="landing-cta-stage">
-            <LandingCtaSection />
-          </LandingViewportStage>
+          <LandingAppSection />
+          <LandingFeaturesSection />
+          <LandingFaqSection />
+          <LandingCtaSection />
         </main>
 
-        <LandingViewportStage className="landing-footer-stage" minScale={0.72}>
-          <LandingFooter />
-        </LandingViewportStage>
+        <LandingFooter />
       </div>
 
       <LandingAuthModal open={authOpen} onClose={() => setAuthOpen(false)} initialTab={authTab} />

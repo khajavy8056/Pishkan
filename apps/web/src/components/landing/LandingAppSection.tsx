@@ -298,7 +298,7 @@ export function LandingAppSection() {
           <div className="app-panel-glow" aria-hidden="true" />
           <div className="app-panel-grid" aria-hidden="true" />
 
-          <div className="app-panel-content relative grid items-center gap-7 p-6 sm:p-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.92fr)] lg:gap-12 lg:p-12 min-[1800px]:p-16 min-[1800px]:gap-20">
+          <div className="relative grid items-center gap-7 p-6 sm:p-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.92fr)] lg:gap-12 lg:p-12 min-[1800px]:p-16 min-[1800px]:gap-20">
             {/* ---------- copy column ---------- */}
             <div className="app-copy order-1">
               <span className="app-badge inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[0.68rem] font-extrabold">
