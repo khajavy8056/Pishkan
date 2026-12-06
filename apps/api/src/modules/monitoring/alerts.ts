@@ -355,6 +355,7 @@ export async function evaluateAlerts(options: { notify?: boolean } = {}) {
       const hour = ts.slice(0, 13).replace(/[-:T]/g, '');
       await notifyRole(['super_admin', 'manager'], {
         title: `هشدار بحرانی: ${detection.title}`,
+        sms: { eventCode: 'monitor_alert', variables: { notice: 'ثبت شد' } },
         body: detection.message,
         kind: 'error',
         link: '/admin/monitoring?tab=alerts',

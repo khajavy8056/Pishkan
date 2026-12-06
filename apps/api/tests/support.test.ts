@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { app, createStaff, customerSession, EXPERT, newCustomer } from './helpers.js';
 import { updateSettings } from '../src/modules/settings/service.js';
+import { saveSmsTemplate } from '../src/modules/sms/templates.js';
+import { one } from '../src/db/index.js';
 
 let server: Awaited<ReturnType<typeof app>>;
 let customer: any;
@@ -42,10 +44,16 @@ describe('support tickets', () => {
   });
 
   it('reply flow drives status and unread counters', async () => {
+    await updateSettings({ 'sms.enabled': true, 'sms.notify_enabled': true, 'sms.provider': 'console' }, {id:'test',name:'test'});
+    await saveSmsTemplate({eventCode:'ticket_reply',bodyId:'12345',patternText:'پاسخ تیکت {ticket_number}',enabled:true}, {id:'test'});
     const reply = await request(server).post(`/api/support/tickets/${ticketId}/reply`).set('Cookie', expert.cookie)
       .send({ body: 'در حال بررسی است؛ فردا خبر می‌دهیم.' });
     expect(reply.status).toBe(200);
     expect(reply.body.data.status).toBe('answered');
+    const log = await one<any>("SELECT * FROM sms_logs WHERE purpose='ticket_reply' AND status='sent' ORDER BY created_at DESC LIMIT 1");
+    expect(log?.body).toBe('event:ticket_reply; params:1');
+    expect(log?.body).not.toContain('فردا');
+
 
     const detail = await request(server).get(`/api/support/tickets/${ticketId}`).set('Cookie', customer.cookie);
     expect(detail.body.data.messages).toHaveLength(2);

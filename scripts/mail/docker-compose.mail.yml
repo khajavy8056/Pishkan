@@ -11,6 +11,11 @@ services:
     container_name: pishkan-mail
     hostname: ${MAIL_HOSTNAME}
     domainname: ${MAIL_DOMAIN}
+    # Resolve the certificate name to the internal container, not the public IP.
+    networks:
+      default:
+        aliases:
+          - ${MAIL_HOSTNAME}.${MAIL_DOMAIN}
     restart: unless-stopped
     stop_grace_period: 1m
     ports:
@@ -77,15 +82,17 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:8081:80"
+    volumes:
+      - ./webmail-login.html:/var/www/html/skins/elastic/templates/login.html:ro
     environment:
       ROUNDCUBEMAIL_DB_TYPE: mysql
       ROUNDCUBEMAIL_DB_HOST: webmail-db
       ROUNDCUBEMAIL_DB_NAME: roundcube
       ROUNDCUBEMAIL_DB_USER: roundcube
       ROUNDCUBEMAIL_DB_PASSWORD: ${MAIL_WEB_DB_PASSWORD}
-      ROUNDCUBEMAIL_DEFAULT_HOST: ssl://mail
+      ROUNDCUBEMAIL_DEFAULT_HOST: ssl://${MAIL_HOSTNAME}.${MAIL_DOMAIN}
       ROUNDCUBEMAIL_DEFAULT_PORT: 993
-      ROUNDCUBEMAIL_SMTP_SERVER: tls://mail
+      ROUNDCUBEMAIL_SMTP_SERVER: tls://${MAIL_HOSTNAME}.${MAIL_DOMAIN}
       ROUNDCUBEMAIL_SMTP_PORT: 587
       ROUNDCUBEMAIL_UPLOAD_MAX_FILESIZE: 25M
       ROUNDCUBEMAIL_SKIN: elastic

@@ -25,6 +25,7 @@
 # real VPS in the install phase — see docs/EMAIL-ORGANIZATIONAL-FA.md.
 # ---------------------------------------------------------------------------
 set -euo pipefail
+umask 077
 
 MAIL_ROOT="/opt/pishkan/mail"
 ENV_FILE="${MAIL_ROOT}/mail.env"
@@ -123,6 +124,9 @@ EOF
       -e "s|\${MAIL_WEB_DB_PASSWORD}|${MAIL_WEB_DB_PASSWORD}|g" \
       "$tpl" > "${MAIL_ROOT}/docker-compose.yml"
   chmod 0600 "${MAIL_ROOT}/docker-compose.yml"
+  local login_template="$(dirname "$tpl")/webmail-login.html"
+  [ -f "$login_template" ] || die "Webmail login template not found."
+  install -m 0644 "$login_template" "${MAIL_ROOT}/webmail-login.html"
 
   cmd_tls || say "${Y}Warning: TLS certificate not ready; after setting DNS, run pishkan-mail tls.${R}"
 
@@ -152,6 +156,8 @@ EOF
   say ""
   cmd_dns
   say ""
+  # Refresh its sandbox after creating MAIL_ROOT, if the helper is already running.
+  systemctl try-restart pishkan-mail-helper.service >/dev/null 2>&1 || true
   say "${G}Next step:${R} create the records above in DNS (Cloudflare), set PTR in the VPS panel,"
   say "then create the first mailbox with ${B}pishkan-mail add admin@${MAIL_DOMAIN} <password>${R} and connect it in Gmail."
 }
@@ -288,31 +294,41 @@ cmd_passwd() {
 accounts_file() { printf '%s/config/postfix-accounts.cf' "$MAIL_ROOT"; }
 suspended_file() { printf '%s/config/suspended-accounts.cf' "$MAIL_ROOT"; }
 
+# Exact first-column matching: substring grep could affect a different mailbox,
+# and grep's exit status 1 on an empty result broke suspending the last account.
+contains_account() { [ -f "$1" ] && awk -F'|' -v a="$2" '$1 == a { found=1 } END { exit !found }' "$1"; }
+move_account() {
+  local from="$1" to="$2" address="$3" tmp
+  contains_account "$from" "$address" || die "Mailbox not found in its expected state."
+  ! contains_account "$to" "$address" || die "Mailbox exists in both account files; inspect them before changing anything."
+  tmp="$(mktemp "${from}.XXXXXX")"
+  chmod --reference="$from" "$tmp"; chown --reference="$from" "$tmp"
+  awk -F'|' -v a="$address" '$1 != a { print }' "$from" > "$tmp"
+  # Append before replacing the source; a crash can duplicate, never lose, a hash.
+  awk -F'|' -v a="$address" '$1 == a { print }' "$from" >> "$to"
+  mv "$tmp" "$from"
+}
+
 cmd_disable() {
   load_env; require_running
   local address="${1:-}"; valid_address "$address" || die "Invalid address: $address"
-  local af sf; af="$(accounts_file)"; sf="$(suspended_file)"
-  [ -f "$af" ] || die "This mailbox is not active or was not found."
-  grep -F "${address}|" "$af" >> "$sf" || die "This mailbox is not active or was not found."
-  grep -vF "${address}|" "$af" > "${af}.tmp" && mv "${af}.tmp" "$af"
+  move_account "$(accounts_file)" "$(suspended_file)" "$address"
   say "${G}✓ Mailbox ${address} suspended (mail is preserved).${R}"
 }
 
 cmd_enable() {
   load_env; require_running
   local address="${1:-}"; valid_address "$address" || die "Invalid address: $address"
-  local af sf; af="$(accounts_file)"; sf="$(suspended_file)"
-  { [ -f "$sf" ] && grep -F "${address}|" "$sf" >> "$af"; } || die "This mailbox is not suspended."
-  grep -vF "${address}|" "$sf" > "${sf}.tmp" && mv "${sf}.tmp" "$sf"
+  move_account "$(suspended_file)" "$(accounts_file)" "$address"
   say "${G}✓ Mailbox ${address} reactivated.${R}"
 }
 
 cmd_del() {
   load_env; require_running
   local address="${1:-}"; valid_address "$address" || die "Invalid address: $address"
+  # Do not silently delete a suspended mailbox or lose track of its data.
+  contains_account "$(suspended_file)" "$address" && die "Reactivate this mailbox before deleting it."
   dexec setup email del -y "$address" || die "Deleting mailbox failed."
-  local sf; sf="$(suspended_file)"
-  if [ -f "$sf" ]; then grep -vF "${address}|" "$sf" > "${sf}.tmp" && mv "${sf}.tmp" "$sf"; fi
   say "${G}✓ Mailbox ${address} deleted.${R}"
 }
 

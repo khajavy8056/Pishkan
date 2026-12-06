@@ -661,21 +661,18 @@ for tool in pishkan-agent-requests pishkan-agent-shell pishkan-agent-diagnostics
     install -m 0755 "${CURRENT_LINK}/scripts/${tool}" "/usr/local/bin/${tool}"
   fi
 done
-# Organizational mail server CLI + compose template. The product API (running as
-# the unprivileged APP_USER) drives mailbox creation through this single scoped
-# sudo rule; the actual docker-mailserver is provisioned later via `pishkan-mail
-# install --domain <domain>` once DNS is ready. See docs/EMAIL-ORGANIZATIONAL-FA.md.
+# Install the CLI, template, and separately socket-activated restricted mail
+# helper. The API stays unprivileged; docker-mailserver is provisioned separately.
+# See docs/EMAIL-ORGANIZATIONAL-FA.md.
 if [ -f "${CURRENT_LINK}/scripts/mail/pishkan-mail" ]; then
   install -m 0755 "${CURRENT_LINK}/scripts/mail/pishkan-mail" /usr/local/bin/pishkan-mail
   install -d -m 0755 /usr/local/share/pishkan
   install -m 0644 "${CURRENT_LINK}/scripts/mail/docker-compose.mail.yml" /usr/local/share/pishkan/docker-compose.mail.yml
-  printf '%s ALL=(root) NOPASSWD: /usr/local/bin/pishkan-mail\n' "$APP_USER" > /etc/sudoers.d/pishkan-mail
-  chmod 0440 /etc/sudoers.d/pishkan-mail
-  if visudo -cf /etc/sudoers.d/pishkan-mail >/dev/null 2>&1; then
-    ok "Organisational mail tool installed (pishkan-mail)."
+  install -m 0644 "${CURRENT_LINK}/scripts/mail/webmail-login.html" /usr/local/share/pishkan/webmail-login.html
+  if bash "${CURRENT_LINK}/scripts/mail/install-helper.sh" "${CURRENT_LINK}"; then
+    ok "Restricted organizational mail helper installed."
   else
-    rm -f /etc/sudoers.d/pishkan-mail
-    warn "The mail sudoers rule was invalid; it was removed."
+    warn "Mail administration helper could not be started; SMTP and existing mail continue independently."
   fi
 fi
 if [ -f "${CURRENT_LINK}/scripts/pishkan-panel" ]; then

@@ -32,6 +32,9 @@ export default defineConfig({
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        // Nginx serves this only through an internal error redirect (external
+        // requests return 404). Precaching it makes Workbox installation fail.
+        globIgnores: ['**/maintenance.html'],
         runtimeCaching: [
           {
             urlPattern: /\/api\//,

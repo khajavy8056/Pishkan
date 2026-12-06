@@ -138,6 +138,7 @@ export async function createTicket(input: {
       );
       await notifyRole(['super_admin', 'manager'], {
         title: 'تیکت پشتیبانی جدید',
+        sms: { eventCode: 'staff_ticket_new', variables: { notice: 'دریافت شد' } },
         body: `${number} — ${subject} (${DEPARTMENT_LABELS[input.department] ?? input.department})`,
         kind: priority === 'urgent' || priority === 'high' ? 'warning' : 'info',
         link: `chat:${ticketId}`,
@@ -253,10 +254,11 @@ export async function replyToTicket(ticketId: string, input: { body: string; fil
   }
   await assertAttachableFile(input.fileId, actor.id);
   const ts = nowIso();
+  const messageId = id('tkm');
   await run(
     `INSERT INTO support_ticket_messages (id, ticket_id, sender_id, sender_role, body, file_id, is_internal, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [id('tkm'), ticketId, actor.id, isCustomer ? 'customer' : actor.kind === 'admin' ? 'admin' : 'staff', body, input.fileId ?? null, internal ? 1 : 0, ts],
+    [messageId, ticketId, actor.id, isCustomer ? 'customer' : actor.kind === 'admin' ? 'admin' : 'staff', body, input.fileId ?? null, internal ? 1 : 0, ts],
   );
   if (!internal) {
     // A customer reply reopens a resolved ticket; a staff reply moves it to
@@ -271,15 +273,17 @@ export async function replyToTicket(ticketId: string, input: { body: string; fil
       if (target) {
         await notifyUser(target, {
           title: 'پاسخ جدید در تیکت پشتیبانی',
+          sms: { eventCode: 'staff_ticket_reply', variables: { notice: 'دریافت شد' } },
           body: `${ticket.number} — ${ticket.subject}`,
-          kind: 'info', link: `chat:${ticketId}`, push: true,
+          kind: 'info', link: `chat:${ticketId}`, push: true, eventType: 'ticket_message',
           email: { template: 'ticket_reply', variables: { ticket_number: ticket.number, ticket_title: ticket.subject, preview: body.slice(0, 150), link: '/staff/support' } },
         }).catch(() => undefined);
       } else {
         await notifyRole(['super_admin', 'manager'], {
           title: 'پاسخ جدید در تیکت بدون مسئول',
+          sms: { eventCode: 'staff_ticket_reply', variables: { notice: 'دریافت شد' } },
           body: `${ticket.number} — ${ticket.subject}`,
-          kind: 'info', link: `chat:${ticketId}`, push: true,
+          kind: 'info', link: `chat:${ticketId}`, push: true, eventType: 'ticket_message',
           email: { template: 'ticket_reply', variables: { ticket_number: ticket.number, ticket_title: ticket.subject, preview: body.slice(0, 150), link: '/admin/support' } },
         }).catch(() => undefined);
       }
@@ -287,7 +291,9 @@ export async function replyToTicket(ticketId: string, input: { body: string; fil
       await notifyUser(ticket.customer_id, {
         title: 'پاسخ پشتیبانی دریافت شد',
         body: `تیکت ${ticket.number} پاسخ داده شد: ${ticket.subject}`,
-        kind: 'success', link: `chat:${ticketId}`, push: true,
+        kind: 'success', link: `chat:${ticketId}`, push: true, eventType: 'ticket_message',
+        idempotencyKey: `ticket-reply:${messageId}:${ticket.customer_id}`,
+        sms: { eventCode: 'ticket_reply', variables: { ticket_number: ticket.number } },
         email: { template: 'ticket_reply', variables: { ticket_number: ticket.number, ticket_title: ticket.subject, preview: body.slice(0, 150), link: '/app/support' } },
       }).catch(() => undefined);
     }
@@ -352,12 +358,14 @@ export async function updateTicket(ticketId: string, input: {
       body: `${ticket.number} — ${ticket.subject}`,
       kind: 'success', link: `chat:${ticketId}`, push: true,
       idempotencyKey: `support-${input.status}:${ticketId}:${ts}`,
+      sms: { eventCode: 'ticket_closed', variables: { ticket_number: ticket.number, status: input.status === 'resolved' ? 'حل شد' : 'بسته شد' } },
       email: { template: 'notification', category: 'tickets', variables: { link: '/app/support' } },
     }).catch(() => undefined);
   }
   if (input.assignedTo && input.assignedTo !== actor.id) {
     await notifyUser(input.assignedTo, {
       title: 'تیکت پشتیبانی به شما واگذار شد',
+      sms: { eventCode: 'staff_ticket_assign', variables: { notice: 'دریافت شد' } },
       body: `${ticket.number} — ${ticket.subject}`,
       kind: 'info', link: `chat:${ticketId}`, push: true,
       idempotencyKey: `support-assign:${ticketId}:${input.assignedTo}`,

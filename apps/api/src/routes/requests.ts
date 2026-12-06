@@ -268,18 +268,7 @@ requestsRouter.patch('/:id/status', requirePermission('requests.edit'), asyncRou
   if (['completed', 'ready'].includes(body.status) && (!officeScope(req.auth!) || !hasPermission(req.auth!.permissions, 'requests.approve'))) {
     throw forbidden('برای این تغییر وضعیت دسترسی تأیید لازم است.');
   }
-  const updated = await changeStatus(param(req, 'id'), body.status, { id: req.auth!.user.id, name: req.auth!.user.fullName, ip: req.ip }, body.note);
-  if (request.status !== body.status) {
-    await notifyUser(request.customerId, {
-      title: 'وضعیت درخواست شما تغییر کرد',
-      body: `${request.serviceTitle}: ${STATUS_LABELS[body.status]}`,
-      kind: 'info',
-      link: `/app/requests/${request.id}`,
-      idempotencyKey: `request:${request.id}:status:${updated?.updatedAt ?? body.status}`,
-      sms: { eventCode: 'request_status', variables: { tracking_code: request.trackingCode, status: STATUS_LABELS[body.status] } },
-      email: { template: 'notification', variables: { link: `/app/requests/${request.id}` } },
-    }).catch(() => undefined);
-  }
+  await changeStatus(param(req, 'id'), body.status, { id: req.auth!.user.id, name: req.auth!.user.fullName, ip: req.ip }, body.note);
   ok(res, await safeRequest(req, param(req, 'id')));
 }));
 
@@ -356,6 +345,7 @@ requestsRouter.patch('/:id/deadline', requirePermission('requests.edit'), asyncR
       title: deadlineAt ? 'برای درخواست شما مهلت قطعی تعیین شد' : 'مهلت قطعی درخواست برداشته شد',
       body: deadlineAt ? `${current.serviceTitle} — ${deadlineAt}` : current.serviceTitle,
       kind: 'info', link: `/app/requests/${current.id}`,
+      sms: { eventCode: 'request_deadline', variables: { tracking_code: current.trackingCode, deadline_status: deadlineAt ? 'تعیین شد' : 'برداشته شد' } },
     }).catch(() => undefined);
   }
   ok(res, await safeRequest(req, param(req, 'id')));
@@ -405,6 +395,7 @@ requestsRouter.post('/:id/notes', asyncRoute(async (req, res) => {
   if (!isCustomer && body.visibleToCustomer !== false) {
     await notifyUser(request.customerId, {
       title: 'یادداشت جدید روی پرونده',
+      sms: { eventCode: 'request_note', variables: { tracking_code: request.trackingCode } },
       body: body.message.slice(0, 120),
       kind: 'info',
       link: `/app/requests/${request.id}`,

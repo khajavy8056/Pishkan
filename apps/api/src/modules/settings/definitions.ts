@@ -71,6 +71,23 @@ export const SETTING_GROUPS: {
 const bool = (v: boolean) => v;
 
 
+// SMS fallback is selected by stable notification event, not severity. New
+// selections are opt-in because each escalation can incur a cost.
+export const SMS_FALLBACK_EVENTS = [
+  { code: 'request_created', title: 'ثبت درخواست' },
+  { code: 'request_status', title: 'تغییر وضعیت پرونده' },
+  { code: 'request_stage', title: 'تغییر مرحله پرونده' },
+  { code: 'request_assigned', title: 'ارجاع پرونده' },
+  { code: 'request', title: 'اعلان پرونده کارکنان' },
+  { code: 'document_approved', title: 'تأیید مدارک' },
+  { code: 'document_rejected', title: 'رد یا اصلاح مدرک' },
+  { code: 'document_submitted', title: 'دریافت مدرک مشتری' },
+  { code: 'invoice_created', title: 'صدور فاکتور و هزینه سازمانی' },
+  { code: 'payment_status', title: 'وضعیت پرداخت' },
+  { code: 'ticket_message', title: 'پاسخ تیکت' },
+  { code: 'message', title: 'پیام گفتگو' },
+] as const;
+
 export const SETTINGS: SettingDef[] = [
   /* ------------------------------- general -------------------------------- */
   { key: 'site.name', group: 'general', type: 'text', label: 'نام سامانه', hint: 'در هدر، عنوان صفحه‌ها و پیامک‌ها استفاده می‌شود.', default: 'تک پیشخوان', public: true },
@@ -205,8 +222,10 @@ export const SETTINGS: SettingDef[] = [
   { key: 'push.retry_enabled', group: 'notifications', type: 'boolean', label: 'تلاش دوباره تا رسیدن اعلان', hint: 'اگر هیچ دستگاهی رسیدن اعلان را تأیید نکرد، سرور چند بار دیگر (با فاصلهٔ فزاینده) تلاش می‌کند. وقتی دستگاهی تأیید بفرستد، تلاش‌های بقیهٔ مسیرها متوقف می‌شود تا اعلان تکراری ساخته نشود.', default: bool(true) },
   { key: 'push.sms_fallback_enabled', group: 'notifications', type: 'boolean', label: 'پیامک پشتیبان وقتی اعلان نرسید', hint: 'برای اعلان‌های مهم و فوری؛ تنها وقتی پیامک می‌رود که هیچ‌یک از مسیرهای اعلان تا مهلت تعیین‌شده تأیید نگرفته باشند. هزینهٔ پیامک را در نظر بگیرید.', default: bool(false) },
   { key: 'push.sms_fallback_after_min', group: 'notifications', type: 'number', label: 'مهلت پیامک پشتیبان (دقیقه)', hint: 'چند دقیقه پس از ارسال اعلان، اگر تأییدی به دست سرور نرسیده بود، پیامک می‌رود.', default: 45, min: 5, max: 720 },
-  { key: 'push.sms_fallback_template_id', group: 'notifications', type: 'text', label: 'کد الگوی پیامک پشتیبان', hint: 'برای ملی‌پیامک، الگوی تأییدشدهٔ تک‌متغیره با متن اعلان لازم است؛ با پیام‌رسان، ارسال متنی از خط مجاز انجام می‌شود. الگوی «کد ورود» برای اعلان مناسب نیست.', default: '' },
-  { key: 'push.sms_fallback_kinds', group: 'notifications', type: 'text', label: 'نوع اعلان‌هایی که پیامک پشتیبان دارند', hint: 'فقط فهرست‌شده‌ها. پیش‌فرض خطا و هشدار؛ چون پیامک هزینه دارد، اعلان معمولی هرگز پیامک نمی‌شود.', default: 'error,warning' },
+  { key: 'push.sms_fallback_template_id', group: 'notifications', type: 'text', label: 'کد الگوی پیامک پشتیبان', hint: 'برای ملی‌پیامک الگوی تأییدشدهٔ تک‌متغیره لازم است و متن اعلان در متغیر قرار می‌گیرد؛ از الگوی ورود استفاده نکنید. پیامک پشتیبان عمومی در پیام‌رسان فعلاً غیرفعال است.', default: '' },
+  // Legacy key retained for existing installations; event switches supersede it.
+  { key: 'push.sms_fallback_kinds', group: 'notifications', type: 'text', label: 'فیلتر شدت قدیمی (بدون اثر)', hint: 'به جای این گزینه، رویدادهای پیامک پشتیبان را انتخاب کنید.', default: 'error,warning' },
+  ...SMS_FALLBACK_EVENTS.map(({ code, title }): SettingDef => ({ key: `push.sms_fallback_event_${code}`, group: 'notifications', type: 'boolean', label: title, hint: 'فقط اگر رسید اعلان تا پایان مهلت ثبت نشود.', default: false })),
   { key: 'push.relay_enabled', group: 'notifications', type: 'boolean', label: 'ارسال هم‌زمان به درگاه اعلان دیگری (وب‌هوک)', hint: 'برای دفتری که سرویس اعلان ایرانی (پوشه، نجوا، چشمک) یا سرور نوتیفیکیشن خودش را خریده است: هر اعلان، یک‌بار، با یک POST به نشانی زیر هم به آن سرویس داده می‌شود تا آن سرویس به همان دستگاه برساند. SDK سمت گوشی را همان سرویس می‌دهد؛ سمت ما آماده است.', default: bool(false) },
   { key: 'push.relay_url', group: 'notifications', type: 'url', label: 'نشانی وب‌هوک سرویس اعلان', hint: 'مثال https://push.office.example/pishkan — سرور شما باید {"title","body","link","userIds"} را بپذیرد. توضیح کامل در docs/PUSH-NOTIFICATIONS-FA.md', default: '' },
   { key: 'push.relay_key', group: 'notifications', type: 'textarea', secret: true, label: 'کلید وب‌هوک (Bearer)', hint: 'اگر سرویس اعلان شما کلید می‌خواهد. رمزنگاری‌شده ذخیره می‌شود و به هیچ کلاینتی فرستاده نمی‌شود.', default: '' },

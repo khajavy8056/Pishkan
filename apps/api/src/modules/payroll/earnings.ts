@@ -290,7 +290,7 @@ async function notifyApprovers(title: string, body: string, link: string, idempo
        AND (r.permissions='*' OR r.permissions LIKE '%payroll.approve%' OR r.permissions LIKE '%payroll.settle%')`,
   );
   for (const row of rows) {
-    await notifyUser(row.id, { title, body, kind: 'info', link, idempotencyKey: `${idempotencyKey}:${row.id}` });
+    await notifyUser(row.id, { title, body, kind: 'info', link, idempotencyKey: `${idempotencyKey}:${row.id}`, sms: { eventCode: 'withdrawal_new', variables: { notice: 'ثبت شد' } } });
   }
 }
 
@@ -455,6 +455,7 @@ export async function advanceWithdrawal(
     if (action === 'approve' || action === 'reject') {
       await notifyUser(row.user_id, {
         title: action === 'approve' ? 'درخواست برداشت شما تأیید شد' : 'درخواست برداشت شما رد شد',
+        sms: { eventCode: 'withdrawal_decision', variables: { notice: 'بررسی شد' } },
         body: action === 'reject' ? `علت: ${input.note}` : `مبلغ ${Number(row.amount).toLocaleString('en-US')} ریال تأیید شد و در انتظار پرداخت است.`,
         kind: action === 'approve' ? 'success' : 'warning', link: '/staff/earnings',
         idempotencyKey: `withdrawal-${action}:${withdrawalId}`,
@@ -543,6 +544,7 @@ export async function payWithdrawal(
     });
     await notifyUser(row.user_id, {
       title: 'درخواست برداشت شما پرداخت شد',
+      sms: { eventCode: 'withdrawal_paid', variables: { notice: 'پرداخت شد' } },
       body: `مبلغ ${amount.toLocaleString('en-US')} ریال — پیگیری ${trackingCode}`,
       kind: 'success', link: '/staff/earnings', idempotencyKey: `withdrawal-paid:${withdrawalId}`,
     });
@@ -594,6 +596,7 @@ export async function recordSalaryPayment(input: {
     });
     await notifyUser(input.userId, {
       title: 'حقوق شما پرداخت شد',
+      sms: { eventCode: 'salary_paid', variables: { notice: 'پرداخت شد' } },
       body: `دوره ${input.periodMonth} — ${input.amount.toLocaleString('en-US')} ریال`,
       kind: 'success', link: '/staff/finance', idempotencyKey: `salary-paid:${paymentId}`,
     });

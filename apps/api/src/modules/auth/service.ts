@@ -483,7 +483,10 @@ export async function verifyOtpAndLogin(
       await writeAudit({ actorId: userId, actorName: mobile, action: 'customer.self_register', entityType: 'user', entityId: userId, ip: client.ip });
     }
   } else {
-    await run('UPDATE users SET mobile_verified = 1 WHERE id = ?', [user.id]);
+    const verified = purpose === 'verify'
+      ? await run('UPDATE users SET mobile_verified = 1 WHERE id = ? AND mobile = ?', [user.id, mobile])
+      : await run('UPDATE users SET mobile_verified = 1 WHERE id = ?', [user.id]);
+    if (!verified.changes) throw conflict('شماره حساب تغییر کرده است؛ دوباره کد درخواست کنید.');
   }
 
   if (!user) throw unauthorized('ورود ناموفق بود.');

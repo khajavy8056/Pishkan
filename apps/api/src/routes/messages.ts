@@ -211,6 +211,7 @@ messagesRouter.post('/threads', asyncRoute(async (req, res) => {
       link: threadLink('customer', threadId),
       eventType: 'message',
       idempotencyKey: `thread-open:${threadId}`,
+      sms: { eventCode: 'customer_message', variables: { notice: 'پیام جدید دفتر' } },
     }).catch(() => undefined);
   } else if (body.message) {
     const watchers = await threadWatchers({ assigned_to: assignedTo, request_id: body.requestId ?? null });
@@ -222,6 +223,7 @@ messagesRouter.post('/threads', asyncRoute(async (req, res) => {
         link: threadLink(watcher.kind, threadId),
         eventType: 'message',
         idempotencyKey: `thread-open:${threadId}:${watcher.id}`,
+      sms: { eventCode: 'staff_customer_message', variables: { notice: 'دریافت شد' } },
       }).catch(() => undefined);
     }
   }
@@ -430,10 +432,11 @@ messagesRouter.post('/threads/:id/messages', asyncRoute(async (req, res) => {
           link: threadLink(watcher.kind, thread.id),
           eventType: 'message',
           idempotencyKey: `message:${messageId}:${watcher.id}`,
+      sms: { eventCode: 'staff_customer_message', variables: { notice: 'دریافت شد' } },
         }).catch(() => undefined);
       }
     } else {
-      await notifyUser(req.auth!.user.id, { title: 'پیام ارسال شد', body: 'پیام شما ثبت شد و به‌زودی پاسخ داده می‌شود.', kind: 'success' }).catch(() => undefined);
+      await notifyUser(req.auth!.user.id, { title: 'پیام ارسال شد', body: 'پیام شما ثبت شد و به‌زودی پاسخ داده می‌شود.', kind: 'success', sms: { eventCode: 'customer_message_sent', variables: { notice: 'ثبت شد' } } }).catch(() => undefined);
     }
   } else {
     await notifyUser(thread.customer_id, {
@@ -443,6 +446,7 @@ messagesRouter.post('/threads/:id/messages', asyncRoute(async (req, res) => {
       link: threadLink('customer', thread.id),
       eventType: 'message',
       idempotencyKey: `message:${messageId}:${thread.customer_id}`,
+      sms: { eventCode: 'customer_message', variables: { notice: 'پیام جدید دفتر' } },
     }).catch(() => undefined);
   }
 

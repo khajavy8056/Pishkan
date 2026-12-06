@@ -192,7 +192,7 @@ async function notifyCustomersAboutBanner(row: any) {
     const body = row.subtitle
       || (row.kind === 'service' ? 'خدمت تازه‌ای در دسترس است؛ برای دیدن آن اپ را باز کنید.' : 'برای دیدن آن اپ را باز کنید.');
     for (const customer of customers) {
-      await notifyUser(customer.id, { title, body, kind: 'info', link: '/app/banners' }).catch(() => undefined);
+      await notifyUser(customer.id, { title, body, kind: 'info', link: '/app/banners', sms: { eventCode: 'customer_banner', variables: { notice: 'منتشر شد' } } }).catch(() => undefined);
     }
     await run('UPDATE app_banners SET notified_at = ? WHERE id = ?', [nowIso(), row.id]);
   } catch {

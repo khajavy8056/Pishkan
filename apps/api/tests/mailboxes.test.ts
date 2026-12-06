@@ -7,6 +7,7 @@ import { resetMailCli, setMailCli, type MailCliResult } from '../src/modules/mai
 
 const actor = { id: 'system', name: 'mailbox-test' };
 const calls: string[][] = [];
+const live = new Map<string,boolean>([['external@office.ir',true]]);
 
 /** Fake CLI: records every call, answers status as a running server. */
 const fakeCli = async (args: string[]): Promise<MailCliResult> => {
@@ -14,6 +15,11 @@ const fakeCli = async (args: string[]): Promise<MailCliResult> => {
   if (args[0] === 'status') {
     return { code: 0, stdout: JSON.stringify({ installed: true, running: true, domain: 'office.ir', hostname: 'mail' }), stderr: '' };
   }
+  if (args[0] === 'list') return {code:0,stdout:JSON.stringify([...live].map(([address,active])=>({address,active}))),stderr:''};
+  if (args[0] === 'add') live.set(args[1],true);
+  if (args[0] === 'disable') live.set(args[1],false);
+  if (args[0] === 'enable') live.set(args[1],true);
+  if (args[0] === 'del') live.delete(args[1]);
   return { code: 0, stdout: 'ok', stderr: '' };
 };
 
@@ -121,18 +127,26 @@ describe('organizational mailboxes (admin)', () => {
     expect(calls.some((c) => c[0] === 'del' && c[1] === 'todelete@office.ir')).toBe(true);
   });
 
-  it('returns a clear 503 when the mail server is not installed', async () => {
-    setMailCli(async (args) => {
-      if (args[0] === 'status') return { code: 1, stdout: '', stderr: 'sudo: /usr/local/bin/pishkan-mail: command not found' };
-      return { code: 1, stdout: '', stderr: 'sudo: /usr/local/bin/pishkan-mail: command not found' };
-    });
-    const server = await app();
-    const admin = await adminSession();
-    const res = await request(server).post('/api/mailboxes').set('Cookie', admin.cookie)
-      .send({ localPart: 'noinstall', password: 'StrongPass#123' });
-    expect(res.status).toBe(503);
-    expect(res.body.error.message).toContain('نصب نشده');
-    setMailCli(fakeCli);
+  it('reports an unavailable helper as unknown, not an uninstalled server', async () => {
+    setMailCli(async () => ({code:1,stdout:'',stderr:'helper unavailable'}));
+    try {
+      const server = await app(), admin = await adminSession();
+      const status = await request(server).get('/api/mailboxes/status').set('Cookie',admin.cookie).expect(200);
+      expect(status.body.data.status.installed).toBeNull();
+      const res = await request(server).post('/api/mailboxes').set('Cookie',admin.cookie)
+        .send({localPart:'noinstall',password:'StrongPass#123'}).expect(503);
+      expect(res.body.error.message).toContain('به‌معنای نصب نبودن');
+    } finally { setMailCli(fakeCli); }
+  });
+
+  it('shows and manages a pre-existing CLI mailbox without creating it again', async () => {
+    const server=await app(), admin=await adminSession();
+    const list = await request(server).get('/api/mailboxes').set('Cookie',admin.cookie).expect(200);
+    expect(list.body.data.find((b:any)=>b.address==='external@office.ir').active).toBe(1);
+    await request(server).post('/api/mailboxes').set('Cookie',admin.cookie).send({localPart:'external',password:'StrongPass#123'}).expect(409);
+    await request(server).put('/api/mailboxes/external@office.ir/active').set('Cookie',admin.cookie).send({active:false}).expect(200);
+    expect(live.get('external@office.ir')).toBe(false);
+    await request(server).put('/api/mailboxes/external@office.ir/active').set('Cookie',admin.cookie).send({active:true}).expect(200);
   });
 
   it('refuses a staff member without settings.edit', async () => {

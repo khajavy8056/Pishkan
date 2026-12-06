@@ -87,13 +87,14 @@ settingsRouter.post('/sms/campaigns/:id/:action', requireCampaignAdmin, rateLimi
 
 /* ---------------------------------- SMS ----------------------------------- */
 
-settingsRouter.get('/sms/templates', requirePermission('settings.view'), asyncRoute(async (_req, res) => {
-  ok(res, await listSmsTemplates());
+settingsRouter.get('/sms/templates', requirePermission('settings.view'), asyncRoute(async (req, res) => {
+  const provider = z.enum(['melipayamak', 'payam_resan']).default('melipayamak').parse(req.query.provider);
+  ok(res, await listSmsTemplates(provider));
 }));
 
 settingsRouter.put('/sms/templates/:eventCode', requirePermission('settings.edit'), asyncRoute(async (req, res) => {
   const body = z.object({
-    bodyId: z.string().max(20), patternText: z.string().max(500), enabled: z.boolean(),
+    bodyId: z.string().max(50), patternText: z.string().max(500), enabled: z.boolean(), provider: z.enum(['melipayamak', 'payam_resan']).optional(),
   }).parse(req.body);
   const template = await saveSmsTemplate({ eventCode: param(req, 'eventCode'), ...body }, { id: req.auth!.user.id });
   await writeAudit({

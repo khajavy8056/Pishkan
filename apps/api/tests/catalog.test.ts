@@ -3,6 +3,7 @@ import request from 'supertest';
 import { adminSession, app, customerSession, CUSTOMER } from './helpers.js';
 import { one } from '../src/db/index.js';
 import { updateSettings } from '../src/modules/settings/service.js';
+import { saveSmsTemplate } from '../src/modules/sms/templates.js';
 
 describe('service catalogue', () => {
   it('exposes the default services in their categories', async () => {
@@ -145,6 +146,9 @@ describe('service catalogue', () => {
     const customerRow = await one<{ id: string }>('SELECT id FROM users WHERE mobile=?', [CUSTOMER.mobile]);
     expect(customerRow).toBeTruthy();
 
+    await updateSettings({'sms.enabled': true, 'sms.notify_enabled': true, 'sms.provider': 'console'}, {id:'test',name:'test'});
+    await saveSmsTemplate({eventCode:'invoice_created',bodyId:'12345',patternText:'فاکتور {invoice_number} مبلغ {amount}',enabled:true}, {id:'test'});
+    await saveSmsTemplate({eventCode:'custom_offer',bodyId:'12346',patternText:'پیشنهاد {notice}',enabled:true}, {id:'test'});
     const offer = await request(server).post('/api/catalog/custom-services').set('Cookie', admin.cookie).send({
       customerId: customerRow!.id,
       title: 'خدمت اختصاصی با فاکتور پیوندخورده',
@@ -153,6 +157,11 @@ describe('service catalogue', () => {
       documents: [], form: [], workflow: [], createInvoice: true, expiryHours: 1,
     }).expect(201);
     expect(offer.body.data.invoiceId).toBeTruthy();
+    const smsLog = await one<any>('SELECT * FROM sms_logs WHERE idempotency_key=?', [`custom-offer:${offer.body.data.offerId}:sms`]);
+    expect(smsLog).toMatchObject({purpose:'invoice_created',status:'sent'});
+    expect(await one<any>('SELECT purpose,status FROM sms_logs WHERE idempotency_key=?', [`custom-offer:${offer.body.data.offerId}:sms:custom_offer`])).toMatchObject({purpose:'custom_offer',status:'sent'});
+    const notice = await one<any>('SELECT event_type FROM notifications WHERE dedupe_key=?', [`custom-offer:${offer.body.data.offerId}`]);
+    expect(notice?.event_type).toBe('invoice_created');
     expect(new Date(offer.body.data.expiresAt).getTime()).toBeGreaterThan(Date.now());
     expect(new Date(offer.body.data.expiresAt).getTime()).toBeLessThanOrEqual(Date.now() + 3_600_000);
 

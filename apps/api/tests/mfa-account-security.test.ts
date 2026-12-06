@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { adminSession, app, createStaff } from './helpers.js';
-import { one } from '../src/db/index.js';
+import { one, run } from '../src/db/index.js';
+import { updateSettings } from '../src/modules/settings/service.js';
 import { totp } from '../src/modules/auth/totp.js';
 import { resetSuperAdminMfaFromConsole } from '../src/modules/auth/console-recovery.js';
 import { ADMIN } from './helpers.js';
@@ -60,6 +61,31 @@ describe('personal MFA enrollment and profile security', () => {
     expect(row).toMatchObject({ mfa_enabled: 0, mfa_secret: null, mfa_deferrals: 5 });
   });
 
+});
+
+describe('initial staff mobile verification', () => {
+  it('requires the password and a scoped OTP even when staff OTP login is disabled', async () => {
+    const server = await app();
+    const password = 'MobileOwner#12345';
+    const staff = await createStaff('service_expert', {username:'mobile_owner_test', password, fullName:'کارمند شماره'});
+    const me = await request(server).get('/api/auth/me').set('Cookie', staff.cookie).expect(200);
+    await run('UPDATE users SET mobile=NULL, mobile_verified=0 WHERE id=?', [me.body.data.id]);
+    await updateSettings({ 'auth.staff_otp_enabled': false }, {id:'test',name:'test'}, { confirmCritical: true });
+    try {
+      await request(server).put('/api/auth/mobile').set('Cookie',staff.cookie).send({mobile:'09122223344',password:'incorrect'}).expect(400);
+      await request(server).put('/api/auth/mobile').set('Cookie',staff.cookie).send({mobile:'09122223344',password}).expect(200);
+      expect((await one<any>('SELECT mobile_verified FROM users WHERE id=?', [me.body.data.id])).mobile_verified).toBe(0);
+      const challenge = await request(server).post('/api/auth/mobile/verify/request').set('Cookie',staff.cookie).send({confirm:true}).expect(200);
+      const code = challenge.body.data.debugCode;
+      expect(code).toBeTruthy();
+      await request(server).post('/api/auth/mobile/verify/confirm').set('Cookie',staff.cookie).send({code: code === '00000' ? '11111' : '00000'}).expect(400);
+      expect((await one<any>('SELECT mobile_verified FROM users WHERE id=?', [me.body.data.id])).mobile_verified).toBe(0);
+      const result = await request(server).post('/api/auth/mobile/verify/confirm').set('Cookie',staff.cookie).send({code}).expect(200);
+      expect(result.headers['set-cookie']).toBeUndefined();
+      expect((await one<any>('SELECT mobile_verified FROM users WHERE id=?', [me.body.data.id])).mobile_verified).toBe(1);
+      await request(server).put('/api/auth/mobile').set('Cookie',staff.cookie).send({mobile:'09122223345',password}).expect(403);
+    } finally { await updateSettings({ 'auth.staff_otp_enabled': true }, {id:'test',name:'test'}, {confirmCritical:true}); }
+  });
 });
 
 describe('staff avatar', () => {

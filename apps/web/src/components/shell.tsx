@@ -593,7 +593,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
               <button
                 type="button"
                 onClick={() => { setAccountOpen((v) => !v); setNotificationsOpen(false); }}
-                className="flex min-w-0 max-w-[min(12rem,42vw)] shrink items-center gap-2 rounded-full border border-line bg-surface py-1.5 pr-1.5 pl-2.5 text-right shadow-xs transition hover:bg-surface-3"
+                className="flex min-w-0 max-w-[min(12rem,42vw)] shrink items-center gap-2 rounded-full border border-brand-300 bg-gradient-to-b from-surface to-surface-3 py-1.5 pr-1.5 pl-2.5 text-right shadow-md transition hover:-translate-y-0.5 hover:shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 active:translate-y-0 active:shadow-sm"
                 aria-label="حساب کاربری"
                 aria-expanded={accountOpen}
               >
@@ -688,7 +688,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
         </nav>
 
         <footer className="border-t border-line px-6 pt-4 pb-24 text-center text-xs text-navy-400 xl:pb-4">
-          {brand.name} — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1231'}
+          {brand.name} — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1232'}
         </footer>
 
         <ChatWidget />

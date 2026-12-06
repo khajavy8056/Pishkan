@@ -10,8 +10,94 @@ export const SMS_EVENT_DEFINITIONS = [
   { eventCode: 'request_stage', title: 'تغییر مرحله پرونده', recipientType: 'customer', variables: ['tracking_code', 'stage'], description: 'مرحله فعلی پرونده.' },
   { eventCode: 'staff_request_status', title: 'تغییر وضعیت پرونده کارشناسان و مدیران', recipientType: 'staff', variables: ['tracking_code', 'status'], description: 'تغییر وضعیت پرونده برای مسئول مربوطه.' },
   { eventCode: 'document_submitted', title: 'دریافت مدرک مشتری', recipientType: 'staff', variables: ['tracking_code'], description: 'اطلاع به مسئول پرونده یا مدیر بدون جزئیات مدرک.' },
+  { eventCode: 'ticket_reply', title: 'پاسخ تیکت پشتیبانی', recipientType: 'customer', variables: ['ticket_number'], description: 'پاسخ عمومی دفتر به تیکت؛ بدون متن خصوصی پاسخ.' },
+  { eventCode: 'request_deadline', title: 'مهلت پرونده', recipientType: 'customer', variables: ['tracking_code', 'deadline_status'], description: 'تغییر مهلت پرونده بدون جزئیات محرمانه.' },
+  { eventCode: 'request_note', title: 'یادداشت جدید پرونده', recipientType: 'customer', variables: ['tracking_code'], description: 'بدون ارسال متن یادداشت.' },
+  { eventCode: 'profile_document_review', title: 'نتیجه بررسی مدرک پروفایل', recipientType: 'customer', variables: ['document_status'], description: 'بدون نام یا جزئیات مدرک.' },
+  { eventCode: 'customer_message', title: 'پیام جدید دفتر', recipientType: 'customer', variables: ['notice'], description: 'بدون ارسال محتوای گفتگو.' },
+  { eventCode: 'custom_offer', title: 'پیشنهاد خدمت اختصاصی', recipientType: 'customer', variables: ['notice'], description: 'اطلاع از پیشنهاد بدون جزئیات.' },
+  { eventCode: 'custom_request_result', title: 'نتیجه درخواست اختصاصی', recipientType: 'customer', variables: ['notice'], description: 'بدون ارسال دلیل خصوصی.' },
+  { eventCode: 'ticket_closed', title: 'نتیجه تیکت', recipientType: 'customer', variables: ['ticket_number', 'status'], description: 'اعلام بسته یا حل‌شدن تیکت.' },
+  { eventCode: 'customer_followup', title: 'یادآوری اقدام مشتری', recipientType: 'customer', variables: ['tracking_code'], description: 'یادآوری اقدام مورد نیاز بدون جزئیات پرونده.' },
+  { eventCode: 'customer_message_sent', title: 'ثبت پیام مشتری', recipientType: 'customer', variables: ['notice'], description: 'پیام ارسالی مشتری ثبت شد.' },
+  { eventCode: 'customer_banner', title: 'اطلاعیه جدید', recipientType: 'customer', variables: ['notice'], description: 'اطلاعیه منتشرشده در سامانه.' },
+  { eventCode: 'staff_customer_message', title: 'پیام مشتری برای کارکنان', recipientType: 'staff', variables: ['notice'], description: 'بدون ارسال متن پیام.' },
+  { eventCode: 'staff_ticket_new', title: 'تیکت جدید', recipientType: 'staff', variables: ['notice'], description: 'بدون موضوع و متن تیکت.' },
+  { eventCode: 'staff_ticket_reply', title: 'پاسخ مشتری به تیکت', recipientType: 'staff', variables: ['notice'], description: 'بدون متن تیکت.' },
+  { eventCode: 'staff_ticket_assign', title: 'واگذاری تیکت', recipientType: 'staff', variables: ['notice'], description: 'بدون متن تیکت.' },
+  { eventCode: 'queue_unassigned', title: 'درخواست بدون مسئول', recipientType: 'staff', variables: ['notice'], description: 'اعلان صف بدون مسئول.' },
+  { eventCode: 'queue_available', title: 'پرونده در صف آزاد', recipientType: 'staff', variables: ['notice'], description: 'اعلان صف آزاد.' },
+  { eventCode: 'queue_overdue', title: 'پرونده بدون مسئول از موعد گذشته', recipientType: 'staff', variables: ['notice'], description: 'هشدار واگذاری پرونده.' },
+  { eventCode: 'staff_followup', title: 'یادآوری پیگیری پرونده', recipientType: 'staff', variables: ['notice'], description: 'بدون جزئیات پرونده.' },
+  { eventCode: 'custom_offer_declined', title: 'رد پیشنهاد اختصاصی', recipientType: 'staff', variables: ['notice'], description: 'بدون دلیل رد.' },
+  { eventCode: 'custom_request_new', title: 'درخواست اختصاصی مشتری', recipientType: 'staff', variables: ['notice'], description: 'بدون جزئیات درخواست.' },
+  { eventCode: 'custom_assigned', title: 'واگذاری پرونده اختصاصی', recipientType: 'staff', variables: ['notice'], description: 'بدون جزئیات درخواست.' },
+  { eventCode: 'shift_created', title: 'شیفت جدید', recipientType: 'staff', variables: ['notice'], description: 'اعلان ثبت شیفت.' },
+  { eventCode: 'shift_decision', title: 'نتیجه درخواست شیفت', recipientType: 'staff', variables: ['notice'], description: 'بدون یادداشت داخلی.' },
+  { eventCode: 'withdrawal_new', title: 'درخواست برداشت جدید', recipientType: 'staff', variables: ['notice'], description: 'بدون مشخصات مالی.' },
+  { eventCode: 'withdrawal_decision', title: 'نتیجه درخواست برداشت', recipientType: 'staff', variables: ['notice'], description: 'بدون مشخصات مالی.' },
+  { eventCode: 'withdrawal_paid', title: 'پرداخت برداشت', recipientType: 'staff', variables: ['notice'], description: 'بدون مشخصات مالی.' },
+  { eventCode: 'salary_paid', title: 'پرداخت حقوق', recipientType: 'staff', variables: ['notice'], description: 'بدون مشخصات مالی.' },
+  { eventCode: 'handoff_new', title: 'ارجاع برای بررسی', recipientType: 'staff', variables: ['notice'], description: 'بدون دلیل ارجاع.' },
+  { eventCode: 'handoff_decision', title: 'نتیجه بررسی ارجاع', recipientType: 'staff', variables: ['notice'], description: 'بدون یادداشت داخلی.' },
+  { eventCode: 'external_invoice_paid', title: 'پرداخت هزینه سازمانی', recipientType: 'staff', variables: ['notice'], description: 'اعلان پرداخت هزینه سازمانی.' },
+  { eventCode: 'backup_auto_failed', title: 'خطای پشتیبان خودکار', recipientType: 'staff', variables: ['notice'], description: 'بدون اطلاعات فنی یا نام فایل.' },
+  { eventCode: 'backup_transfer_failed', title: 'خطای انتقال پشتیبان', recipientType: 'staff', variables: ['notice'], description: 'بدون اطلاعات فنی یا نام فایل.' },
+  { eventCode: 'monitor_alert', title: 'هشدار پایش', recipientType: 'staff', variables: ['notice'], description: 'بدون جزئیات فنی.' },
+  { eventCode: 'guard_alert', title: 'هشدار گارد', recipientType: 'staff', variables: ['notice'], description: 'بدون جزئیات امنیتی.' },
+  { eventCode: 'maintenance_message', title: 'پیام تعمیرات', recipientType: 'staff', variables: ['notice'], description: 'بدون متن یا شماره فرستنده.' },
   { eventCode: 'payment_status', title: 'وضعیت پرداخت', recipientType: 'customer', variables: ['invoice_number', 'payment_status'], description: 'فقط پس از ثبت نتیجه مالی سمت سرور.' },
 ] as const;
+
+// Suggested texts for manual registration, not evidence of provider approval.
+const PAYAM_SUGGESTIONS: Record<string, string> = {
+  customer_message_sent: 'ثبت پیام مشتری: {1}.\nتک پیشخوان',
+  customer_banner: 'اطلاعیه جدید: {1}.\nتک پیشخوان',
+  staff_customer_message: 'پیام مشتری برای کارکنان: {1}.\nتک پیشخوان',
+  staff_ticket_new: 'تیکت جدید: {1}.\nتک پیشخوان',
+  staff_ticket_reply: 'پاسخ مشتری به تیکت: {1}.\nتک پیشخوان',
+  staff_ticket_assign: 'واگذاری تیکت: {1}.\nتک پیشخوان',
+  queue_unassigned: 'درخواست بدون مسئول: {1}.\nتک پیشخوان',
+  queue_available: 'پرونده در صف آزاد: {1}.\nتک پیشخوان',
+  queue_overdue: 'پرونده بدون مسئول از موعد گذشته: {1}.\nتک پیشخوان',
+  staff_followup: 'یادآوری پیگیری پرونده: {1}.\nتک پیشخوان',
+  custom_offer_declined: 'رد پیشنهاد اختصاصی: {1}.\nتک پیشخوان',
+  custom_request_new: 'درخواست اختصاصی مشتری: {1}.\nتک پیشخوان',
+  custom_assigned: 'واگذاری پرونده اختصاصی: {1}.\nتک پیشخوان',
+  shift_created: 'شیفت جدید: {1}.\nتک پیشخوان',
+  shift_decision: 'نتیجه درخواست شیفت: {1}.\nتک پیشخوان',
+  withdrawal_new: 'درخواست برداشت جدید: {1}.\nتک پیشخوان',
+  withdrawal_decision: 'نتیجه درخواست برداشت: {1}.\nتک پیشخوان',
+  withdrawal_paid: 'پرداخت برداشت: {1}.\nتک پیشخوان',
+  salary_paid: 'پرداخت حقوق: {1}.\nتک پیشخوان',
+  handoff_new: 'ارجاع برای بررسی: {1}.\nتک پیشخوان',
+  handoff_decision: 'نتیجه بررسی ارجاع: {1}.\nتک پیشخوان',
+  external_invoice_paid: 'پرداخت هزینه سازمانی: {1}.\nتک پیشخوان',
+  backup_auto_failed: 'خطای پشتیبان خودکار: {1}.\nتک پیشخوان',
+  backup_transfer_failed: 'خطای انتقال پشتیبان: {1}.\nتک پیشخوان',
+  monitor_alert: 'هشدار پایش: {1}.\nتک پیشخوان',
+  guard_alert: 'هشدار گارد: {1}.\nتک پیشخوان',
+  maintenance_message: 'پیام تعمیرات: {1}.\nتک پیشخوان',
+
+  request_created: 'درخواست {2} با کد پیگیری {1} ثبت شد.\nتک پیشخوان',
+  request_status: 'وضعیت پرونده {1}: {2}.\nتک پیشخوان',
+  request_assigned: 'پرونده {1} برای خدمت {2} به شما ارجاع شد.\nتک پیشخوان',
+  document_status: 'مدرک پرونده {1} {2}.\nتک پیشخوان',
+  invoice_created: 'فاکتور {1} به مبلغ {2} ریال صادر شد.\nتک پیشخوان',
+  request_stage: 'مرحله پرونده {1}: {2}.\nتک پیشخوان',
+  staff_request_status: 'وضعیت پرونده {1}: {2}.\nتک پیشخوان',
+  document_submitted: 'مدرک جدید برای پرونده {1} دریافت شد.\nتک پیشخوان',
+  ticket_reply: 'تیکت {1} پاسخ داده شد.\nتک پیشخوان',
+  payment_status: 'وضعیت پرداخت فاکتور {1}: {2}.\nتک پیشخوان',
+  request_deadline: 'مهلت پرونده {1} {2}.\nتک پیشخوان',
+  request_note: 'یادداشت جدیدی در پرونده {1} ثبت شد.\nتک پیشخوان',
+  profile_document_review: 'مدرک پروفایل شما {1}.\nتک پیشخوان',
+  customer_message: '{1} در سامانه ثبت شد.\nتک پیشخوان',
+  custom_offer: '{1} برای شما ثبت شد.\nتک پیشخوان',
+  custom_request_result: 'درخواست اختصاصی شما {1}.\nتک پیشخوان',
+  ticket_closed: 'تیکت {1} {2}.\nتک پیشخوان',
+  customer_followup: 'برای ادامه پرونده {1} اقدام شما لازم است.\nتک پیشخوان',
+};
 
 export type SmsEventCode = (typeof SMS_EVENT_DEFINITIONS)[number]['eventCode'];
 export type SmsEvent = { eventCode: SmsEventCode; variables: Record<string, string> };
@@ -20,13 +106,17 @@ export function getSmsEventDefinition(eventCode: string) {
   return SMS_EVENT_DEFINITIONS.find((event) => event.eventCode === eventCode);
 }
 
-export async function listSmsTemplates() {
-  const rows = await q<any>('SELECT * FROM sms_templates ORDER BY event_code');
+export type SmsTemplateProvider = 'melipayamak' | 'payam_resan';
+export async function listSmsTemplates(provider: SmsTemplateProvider = 'melipayamak') {
+  const rows = provider === 'payam_resan'
+    ? await q<any>('SELECT event_code, template_key AS body_id, pattern_text, enabled, validation_status, validation_error, created_at, updated_at FROM payam_event_templates ORDER BY event_code')
+    : await q<any>('SELECT * FROM sms_templates ORDER BY event_code');
   const byCode = new Map(rows.map((row) => [row.event_code, row]));
   return SMS_EVENT_DEFINITIONS.map((definition) => {
     const row = byCode.get(definition.eventCode);
     return {
       ...definition,
+      suggestedPattern: provider === 'payam_resan' ? (PAYAM_SUGGESTIONS[definition.eventCode] ?? '') : '',
       bodyId: row?.body_id ?? '',
       patternText: row?.pattern_text ?? '',
       parameters: definition.variables,
@@ -39,32 +129,44 @@ export async function listSmsTemplates() {
   });
 }
 
-export async function getEnabledSmsTemplate(eventCode: string) {
+export async function getEnabledSmsTemplate(eventCode: string, provider: SmsTemplateProvider = 'melipayamak') {
   const definition = getSmsEventDefinition(eventCode);
   if (!definition) return null;
-  const row = await one<any>('SELECT * FROM sms_templates WHERE event_code = ? AND enabled = 1', [eventCode]);
+  const row = provider === 'payam_resan'
+    ? await one<any>('SELECT template_key AS body_id, validation_status FROM payam_event_templates WHERE event_code = ? AND enabled = 1', [eventCode])
+    : await one<any>('SELECT * FROM sms_templates WHERE event_code = ? AND enabled = 1', [eventCode]);
   if (!row || row.validation_status !== 'configured' || !row.body_id) return null;
   return { ...definition, bodyId: row.body_id };
 }
 
 export async function saveSmsTemplate(input: {
-  eventCode: string; bodyId: string; patternText: string; enabled: boolean;
+  eventCode: string; bodyId: string; patternText: string; enabled: boolean; provider?: SmsTemplateProvider;
 }, actor: { id: string }) {
   const definition = getSmsEventDefinition(input.eventCode);
   if (!definition) throw badRequest('رویداد پیامکی ناشناخته است.');
   const bodyId = input.bodyId.trim().replace(/[۰-۹٠-٩]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'.indexOf(digit) % 10));
   const patternText = input.patternText.trim();
-  const hasValidId = /^\d{1,12}$/.test(bodyId);
-  const placeholderNames = [...patternText.matchAll(/\{([a-z][a-z0-9_]*)\}/g)].map((match) => match[1]);
-  const expected = [...definition.variables].sort();
+  const payam = input.provider === 'payam_resan';
+  const hasValidId = payam ? /^[A-Za-z][A-Za-z0-9_-]{0,49}$/.test(bodyId) : /^\d{1,12}$/.test(bodyId);
+  const placeholderNames = [...patternText.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1]);
+  const expected = (payam ? definition.variables.map((_, i) => String(i + 1)) : [...definition.variables]).sort();
   const actual = [...placeholderNames].sort();
   const hasExactParameters = actual.length === expected.length && actual.every((name, index) => name === expected[index]);
   const validationError = !hasValidId
-    ? 'شناسه الگوی ثبت‌شده باید عددی و ۱ تا ۱۲ رقم باشد.'
+    ? (payam ? 'کلید قالب پیام‌رسان باید انگلیسی و بدون فاصله باشد.' : 'شناسه الگوی ثبت‌شده باید عددی و ۱ تا ۱۲ رقم باشد.')
     : !hasExactParameters
       ? `متن الگو باید هر متغیر را دقیقاً یک بار و فقط با این نام‌ها داشته باشد: ${expected.map((name) => `{${name}}`).join('، ')}`
       : null;
   if (input.enabled && validationError) throw badRequest(validationError);
+
+  if (payam) {
+    const ts = nowIso();
+    await run(`INSERT INTO payam_event_templates (event_code, template_key, pattern_text, enabled, validation_status, validation_error, created_at, updated_at, updated_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(event_code) DO UPDATE SET template_key=excluded.template_key, pattern_text=excluded.pattern_text, enabled=excluded.enabled, validation_status=excluded.validation_status, validation_error=excluded.validation_error, updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
+      [input.eventCode, bodyId, patternText, input.enabled ? 1 : 0, validationError ? 'incomplete' : 'configured', validationError, ts, ts, actor.id]);
+    return (await listSmsTemplates('payam_resan')).find((template) => template.eventCode === input.eventCode)!;
+  }
 
   const current = await one('SELECT event_code FROM sms_templates WHERE event_code = ?', [input.eventCode]);
   const ts = nowIso();

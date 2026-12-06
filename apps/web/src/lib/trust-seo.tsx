@@ -66,14 +66,14 @@ export function EnamadBadge({ className }: { className?: string }) {
   const code = setting('site.enamad_code');
   if (!enabled) return null;
   if (!code.trim()) return (
-    <div className={clsx('inline-flex flex-col items-center justify-center rounded-xl bg-white/95 p-2 text-center text-xs text-slate-800 ring-1 ring-black/5', className)}>
-      <img src="/images/enamad-pending.webp" alt="نماد اعتماد الکترونیکی در حال دریافت" className="h-auto w-32" loading="lazy" />
+    <div className={clsx('inline-flex flex-col items-center justify-center p-1 text-center text-xs text-current', className)}>
+      <img src="/images/enamad-pending.webp" alt="نماد اعتماد الکترونیکی در حال دریافت" className="h-auto w-20" loading="lazy" />
       <span>در حال اقدام برای دریافت اینماد</span>
     </div>
   );
   return (
     <div
-      className={clsx('inline-flex items-center justify-center rounded-xl bg-white/95 p-2 ring-1 ring-black/5', className)}
+      className={clsx('inline-flex items-center justify-center p-1 [&_img]:h-auto [&_img]:max-w-20', className)}
       // Sanitized at write time by the server; see parseEnamadSnippet.
       dangerouslySetInnerHTML={{ __html: code }}
     />

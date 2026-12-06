@@ -16,6 +16,7 @@ import { getBool, getString } from '../modules/settings/service.js';
 import { writeAudit } from '../modules/audit/service.js';
 import { param } from '../http/params.js';
 import { cooperationType } from '../modules/payroll/compensation.js';
+import { normalizeMobile, isValidMobile } from '../modules/sms/provider.js';
 import { requestMfaRecovery, proveMfaRecovery, listMfaRecoveries, approveMfaRecovery } from '../modules/auth/mfa-recovery.js';
 import { ok } from '../http/respond.js';
 
@@ -281,14 +282,33 @@ authRouter.post('/logout-all', requireAuth, asyncRoute(async (req, res) => {
 
 authRouter.get('/sessions', requireAuth, asyncRoute(async (req, res) => {
   const sessions = await activeSessions(req.auth!.user.id);
-  res.json({ ok: true, data: sessions });
+  res.json({ ok: true, data: sessions.map((session) => ({ ...session, isCurrent: session.id === req.auth!.sessionId })) });
 }));
 
 authRouter.delete('/sessions/:id', requireAuth, asyncRoute(async (req, res) => {
   const session = await one<{ user_id: string }>('SELECT user_id FROM sessions WHERE id = ?', [param(req, 'id')]);
   if (!session || session.user_id !== req.auth!.user.id) throw forbidden();
   await revokeSession(param(req, 'id'));
+  if (param(req, 'id') === req.auth!.sessionId) clearSessionCookie(res);
   res.json({ ok: true, data: { message: 'نشست بسته شد.' } });
+}));
+
+// Staff may add or correct an unverified number. A verified number cannot be
+// replaced here: it is a recovery factor and needs an administrative process.
+authRouter.put('/mobile', requireAuth, rateLimit({ windowMs: 300_000, max: 10 }), asyncRoute(async (req, res) => {
+  const body = z.object({ mobile: z.string().min(1).max(30), password: z.string().min(1).max(200) }).parse(req.body);
+  const user = await findUserById(req.auth!.user.id);
+  if (!user || user.kind === 'customer') throw forbidden();
+  if (!user.password_hash || !(await verifyPassword(body.password, user.password_hash))) throw badRequest('رمز عبور صحیح نیست.');
+  if (user.mobile_verified) throw forbidden('برای تغییر شماره تأییدشده با مدیر سامانه تماس بگیرید.');
+  const mobile = normalizeMobile(body.mobile);
+  if (!isValidMobile(mobile)) throw badRequest('شماره موبایل را به شکل ۰۹۱۲۳۴۵۶۷۸۹ وارد کنید.');
+  const duplicate = await one("SELECT id FROM users WHERE mobile=? AND kind IN ('staff','admin') AND id<>?", [mobile, user.id]);
+  if (duplicate) throw badRequest('این شماره برای حساب دیگری از کارکنان ثبت شده است.');
+  const updated = await run('UPDATE users SET mobile=?, mobile_verified=0, updated_at=? WHERE id=? AND COALESCE(mobile_verified,0)=0', [mobile, nowIso(), user.id]);
+  if (!updated.changes) throw badRequest('وضعیت شماره تغییر کرده است؛ صفحه را تازه کنید.');
+  await writeAudit({ actorId: user.id, action: 'auth.mobile_register', entityType: 'user', entityId: user.id, ip: req.ip });
+  res.json({ ok: true, data: { mobile, verified: false } });
 }));
 
 authRouter.post('/mobile/verify/request',requireAuth,asyncRoute(async(req,res)=>{
