@@ -59,9 +59,11 @@ describe('EnamadBadge', () => {
     expect(container.querySelector('a')).toBeNull();
   });
 
-  it('renders nothing when enabled but the code is empty', () => {
+  it('shows a clearly pending image without a verification link when enabled and code is empty', () => {
     const { container } = renderWith({ 'site.enamad_enabled': 'true', 'site.enamad_code': '' }, <EnamadBadge />);
     expect(container.querySelector('a')).toBeNull();
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('/images/enamad-pending.webp');
+    expect(container.textContent).toContain('در حال اقدام برای دریافت اینماد');
   });
 });
 

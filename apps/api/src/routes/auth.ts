@@ -329,6 +329,14 @@ authRouter.delete('/avatar/photo', requireAuth, asyncRoute(async (req, res) => {
   res.json({ ok: true, data: { photoUrl: '' } });
 }));
 
+authRouter.put('/sms-marketing-preference', requireAuth, asyncRoute(async (req, res) => {
+  if (req.auth!.user.kind !== 'customer') throw forbidden();
+  const body = z.object({ optOut: z.boolean() }).parse(req.body);
+  await run("UPDATE users SET sms_marketing_opt_out=?, updated_at=? WHERE id=? AND kind='customer'", [body.optOut ? 1 : 0, nowIso(), req.auth!.user.id]);
+  await writeAudit({actorId:req.auth!.user.id, action:'customer.sms_marketing_preference', entityType:'user', entityId:req.auth!.user.id, after:{optOut:body.optOut}, ip:req.ip});
+  res.json({ok:true,data:{optOut:body.optOut}});
+}));
+
 /* --------------------------------- profile -------------------------------- */
 
 authRouter.patch('/profile', requireAuth, rateLimit({ windowMs: 300_000, max: 30, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
