@@ -11,7 +11,7 @@ import { CategoryArt } from '../../components/visual';
 import { api, ApiFailure } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { faDate, faNum, relative, rial } from '../../lib/format';
-import { currentPushState, disablePush, enablePush } from '../../lib/push';
+import { currentPushState, disablePush, enablePush, pushFailureMessage } from '../../lib/push';
 
 interface QueueItem {
   id: string;
@@ -76,7 +76,7 @@ function PushToggle() {
   const enable = async () => {
     setBusy(true);
     try {
-      const result = await enablePush();
+      const result = await enablePush(true);
       if (result === 'subscribed') {
         setState('on');
         notify('اعلان این دستگاه فعال شد؛ پروندهٔ تازه که به صف بیاید خبرتان می‌کنیم.', 'success');
@@ -87,7 +87,7 @@ function PushToggle() {
         notify('برای دریافت اعلان، اجازهٔ مرورگر لازم است.', 'error');
         setState('off');
       } else {
-        notify('فعال‌سازی اعلان ناموفق بود.', 'error');
+        notify(pushFailureMessage(result), 'error');
         setState('off');
       }
     } finally { setBusy(false); }

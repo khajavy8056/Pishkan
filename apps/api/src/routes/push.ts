@@ -24,14 +24,21 @@ pushRouter.get('/public-key', asyncRoute(async (req, res) => {
   ok(res, { ...state, subscriptions: await pushSubscriptionCount(req.auth!.user.id) });
 }));
 
-pushRouter.get('/subscription-status', asyncRoute(async (req, res) => {
-  const endpoint = z.string().url().max(1000).safeParse(req.query.endpoint);
-  if (!endpoint.success) throw badRequest('نقطهٔ اتصال اعلان نامعتبر است.');
+async function subscriptionStatus(userId: string, endpoint: unknown) {
+  const parsed = z.string().url().max(1000).safeParse(endpoint);
+  if (!parsed.success) throw badRequest('نقطهٔ اتصال اعلان نامعتبر است.');
   const state = await pushPublicKey();
-  ok(res, {
-    enabled: state.enabled,
-    registered: state.enabled && await hasPushSubscription(req.auth!.user.id, endpoint.data),
-  });
+  return { enabled: state.enabled, registered: state.enabled && await hasPushSubscription(userId, parsed.data), publicKey: state.publicKey };
+}
+
+// GET is retained for older clients. New clients use POST so the endpoint is
+// not exposed in proxy access logs, browser history or query strings.
+pushRouter.get('/subscription-status', asyncRoute(async (req, res) => {
+  const { publicKey: _publicKey, ...legacy } = await subscriptionStatus(req.auth!.user.id, req.query.endpoint);
+  ok(res, legacy);
+}));
+pushRouter.post('/subscription-status', asyncRoute(async (req, res) => {
+  ok(res, await subscriptionStatus(req.auth!.user.id, req.body?.endpoint));
 }));
 
 pushRouter.post('/subscribe', asyncRoute(async (req, res) => {
