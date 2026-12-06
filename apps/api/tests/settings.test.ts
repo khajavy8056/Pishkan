@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { updateSettings } from '../src/modules/settings/service.js';
+import crypto from 'node:crypto';
+import { ensureSettingDefaults, getBool, getSecret, updateSettings } from '../src/modules/settings/service.js';
+import { one, run } from '../src/db/index.js';
 import request from 'supertest';
 import { adminSession, app, createStaff, EXPERT } from './helpers.js';
-import { SETTING_GROUPS } from '../src/modules/settings/definitions.js';
+import { SETTINGS, SETTING_GROUPS } from '../src/modules/settings/definitions.js';
 
 describe('admin settings', () => {
   it('exposes every declared setting group and masks secrets', async () => {
@@ -24,6 +26,38 @@ describe('admin settings', () => {
     expect(secret.hasValue).toBe(true);
     expect(secret.masked).toMatch(/••••/);
     expect(JSON.stringify(res.body)).not.toContain('SuperSecretPassword123');
+  });
+
+  it('groups notification settings by purpose without changing existing values or encrypted secrets', async () => {
+    const server = await app();
+    const admin = await adminSession();
+    const actor = { id: 'system', name: 'test' };
+    await updateSettings({ 'sms.push_enabled': false, 'sms.notify_enabled': false, 'push.fcm_service_account': 'example-private-fcm-secret', 'push.live_enabled': false, 'email.notify_payment': false }, actor);
+    // Existing installations retain old group_name metadata; catalogue grouping
+    // must work without rewriting settings or their encrypted ciphertext.
+    await run("UPDATE settings SET group_name='sms' WHERE key IN ('sms.push_enabled', 'push.fcm_service_account', 'push.live_enabled')");
+    const before = await one<any>("SELECT value, group_name, is_secret, updated_at FROM settings WHERE key='push.fcm_service_account'");
+    await ensureSettingDefaults();
+    const response = await request(server).get('/api/settings/admin').set('Cookie', admin.cookie).expect(200);
+    const setting = (key: string) => response.body.data.settings.find((item: any) => item.key === key);
+    for (const key of ['sms.push_enabled', 'sms.notify_enabled', 'push.fcm_enabled', 'push.fcm_service_account', 'push.live_enabled', 'push.sms_fallback_enabled', 'email.notify_payment', 'services.notify_customer_status']) {
+      expect(setting(key).group).toBe('notifications');
+    }
+    expect(setting('sms.provider').group).toBe('sms');
+    expect(setting('email.host').group).toBe('email');
+    expect(setting('push.live_enabled').value).toBe(false);
+    expect(setting('email.notify_payment').value).toBe(false);
+    expect(setting('push.fcm_service_account')).toMatchObject({ isSecret: true, hasValue: true, value: '' });
+    expect(JSON.stringify(response.body)).not.toContain('example-private-fcm-secret');
+    const after = await one<any>("SELECT value, group_name, is_secret, updated_at FROM settings WHERE key='push.fcm_service_account'");
+    expect(after).toEqual(before);
+    expect(await getSecret('push.fcm_service_account')).toBe('example-private-fcm-secret');
+    expect(await getBool('sms.push_enabled')).toBe(false);
+    expect(await getBool('sms.notify_enabled')).toBe(false);
+    expect(new Set(SETTING_GROUPS.map((group) => group.order)).size).toBe(SETTING_GROUPS.length);
+    expect(new Set(SETTING_GROUPS.map((group) => group.code)).size).toBe(SETTING_GROUPS.length);
+    expect(SETTINGS.every((def) => SETTING_GROUPS.some((group) => group.code === def.group))).toBe(true);
+    await updateSettings({ 'sms.push_enabled': true, 'sms.notify_enabled': true, 'push.live_enabled': true, 'email.notify_payment': true }, actor);
   });
 
   it('validates types and ranges', async () => {
@@ -154,11 +188,73 @@ describe('admin settings', () => {
       expect(response.body.data.ok).toBe(true);
       expect(fetchMock).toHaveBeenCalledOnce();
       expect(String(fetchMock.mock.calls[0][0])).toBe('https://www.payam-resan.com/uapi/v4/SendVoiceOtp');
-      expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ apiKey: 'voice-secret-example', destination: 9120000000, code: '12345', repeat: false });
+      expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ apiKey: 'voice-secret-example', destination: 9120000000, code: expect.stringMatching(/^\d{5}$/), repeat: false });
       expect(JSON.stringify(response.body)).not.toContain('voice-secret-example');
     } finally {
       vi.unstubAllGlobals();
       await updateSettings({ 'sms.provider': 'console' }, actor);
+    }
+  });
+
+  it('generates a fresh configured-length code for each SMS and voice test without exposing it', async () => {
+    const server = await app();
+    const admin = await adminSession();
+    const actor = { id: 'system', name: 'test' };
+    await updateSettings({ 'sms.enabled': true, 'sms.provider': 'payam_resan', 'sms.payam_resan_api_key': 'test-key-example', 'sms.payam_resan_voice_fallback': false, 'sms.daily_limit': 100000, 'auth.otp_code_length': 6, 'sms.log_body': true }, actor);
+    // Fixed randomness makes this test deterministic and checks leading zeroes too.
+    const random = vi.spyOn(crypto, 'randomInt').mockReturnValueOnce(1234).mockReturnValueOnce(5678).mockReturnValueOnce(9012).mockReturnValueOnce(3456);
+    const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify({ success: true, result: [{ id: '1850000000000000001' }] })));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const sms1 = await request(server).post('/api/settings/sms/test-send').set('Cookie', admin.cookie).send({ mobile: '09120000000' }).expect(200);
+      const sms2 = await request(server).post('/api/settings/sms/test-send').set('Cookie', admin.cookie).send({ mobile: '09120000000' }).expect(200);
+      const voice = await request(server).post('/api/settings/sms/test-voice').set('Cookie', admin.cookie).send({ mobile: '09120000000', confirm: true }).expect(200);
+      expect([sms1.body.data.ok, sms2.body.data.ok, voice.body.data.ok]).toEqual([true, true, true]);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(fetchMock.mock.calls.map((call) => JSON.parse(String(call[1]?.body)).code)).toEqual(['001234', '005678', '009012']);
+      expect(random).toHaveBeenCalledTimes(3);
+      expect(random).toHaveBeenCalledWith(0, 1000000);
+      fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ success: false, errorCode: 7, error: 'provider echoed 003456' })));
+      const failedVoice = await request(server).post('/api/settings/sms/test-voice').set('Cookie', admin.cookie).send({ mobile: '09120000000', confirm: true }).expect(200);
+      expect(failedVoice.body.data.ok).toBe(false);
+      expect(failedVoice.body.data.message).toContain('[redacted]');
+      const logs = await request(server).get('/api/settings/sms/logs').set('Cookie', admin.cookie).expect(200);
+      for (const code of ['001234', '005678', '009012', '003456']) {
+        expect(JSON.stringify([sms1.body, sms2.body, voice.body, failedVoice.body, logs.body])).not.toContain(code);
+      }
+    } finally {
+      random.mockRestore();
+      vi.unstubAllGlobals();
+      await updateSettings({ 'sms.provider': 'console', 'auth.otp_code_length': 5, 'sms.log_body': false }, actor);
+    }
+  });
+
+  it('sends the login test with the same OTP request fields as a customer login', async () => {
+    const server = await app();
+    const admin = await adminSession();
+    const actor = { id: 'system', name: 'test' };
+    await updateSettings({ 'sms.enabled': true, 'sms.provider': 'payam_resan', 'sms.payam_resan_api_key': 'test-key-example', 'sms.payam_resan_voice_fallback': false, 'sms.daily_limit': 100000, 'auth.otp_code_length': 6, 'auth.customer_otp_enabled': true, 'auth.customer_registration_open': true, 'auth.customer_auto_register_otp': true }, actor);
+    const random = vi.spyOn(crypto, 'randomInt').mockReturnValueOnce(456789).mockReturnValueOnce(123456);
+    const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify({ success: true, result: [{ id: '1850000000000000001' }] })));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const mobile = '09121112233';
+      const login = await request(server).post('/api/auth/otp/request').send({ mobile, kind: 'customer' }).expect(200);
+      expect(login.body.data.sent).toBe(true);
+      const test = await request(server).post('/api/settings/sms/test-send').set('Cookie', admin.cookie).send({ mobile }).expect(200);
+      expect(test.body.data.ok).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock.mock.calls.map((call) => String(call[0]))).toEqual(['https://www.payam-resan.com/uapi/v4/SendOtp', 'https://www.payam-resan.com/uapi/v4/SendOtp']);
+      const customerPayload = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+      const testPayload = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
+      expect(customerPayload.code).toBe('456789');
+      expect(testPayload).toEqual({ ...customerPayload, code: '123456' });
+      await request(server).post('/api/auth/otp/verify').send({ mobile, code: testPayload.code, kind: 'customer' }).expect(400);
+      await request(server).post('/api/auth/otp/verify').send({ mobile, code: customerPayload.code, kind: 'customer' }).expect(200);
+    } finally {
+      random.mockRestore();
+      vi.unstubAllGlobals();
+      await updateSettings({ 'sms.provider': 'console', 'auth.otp_code_length': 5 }, actor);
     }
   });
 

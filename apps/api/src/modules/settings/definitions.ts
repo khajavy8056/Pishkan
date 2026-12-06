@@ -30,7 +30,7 @@ export interface SettingDef {
 }
 
 export type SettingGroupCode =
-  | 'general' | 'landing' | 'domain' | 'auth' | 'sms' | 'email' | 'security' | 'services'
+  | 'general' | 'landing' | 'domain' | 'auth' | 'sms' | 'notifications' | 'email' | 'security' | 'services'
   | 'accounting' | 'wallet' | 'workforce' | 'payroll' | 'assistant' | 'files' | 'backup'
   | 'maintenance' | 'monitoring' | 'multibranch' | 'support' | 'android_app' | 'tours'
   | 'guard' | 'seo';
@@ -44,27 +44,28 @@ export const SETTING_GROUPS: {
 }[] = [
   { code: 'general', title: 'تنظیمات عمومی سایت', description: 'نام، لوگو، اطلاعات تماس، ساعات کاری و متن‌های عمومی', icon: 'store', order: 1 },
   { code: 'landing', title: 'صفحهٔ فرود و هویت بصری', description: 'برند و لوگو، متن و تصویر صفحهٔ اصلی، بخش اپلیکیشن و پیوندهای نصب (دانلود مستقیم، کافه‌بازار، مایکت)، آمار نمایشی و HTML سفارشی — هر تغییری بلافاصله در صفحهٔ اصلی و پنل مشتری دیده می‌شود', icon: 'sparkles', order: 2 },
-  { code: 'domain', title: 'دامنه و نشانی‌ها', description: 'دامنه اصلی، زیردامنه API، HTTPS و اتصال Cloudflare', icon: 'globe', order: 2 },
-  { code: 'auth', title: 'ورود و ثبت‌نام', description: 'روش ورود مشتریان و کارکنان، ثبت‌نام و سیاست رمز عبور', icon: 'key', order: 3 },
-  { code: 'sms', title: 'پیامک و ملی پیامک', description: 'اتصال به ارائه‌دهنده پیامک، الگوهای تأییدشده و آزمایش ارسال', icon: 'message', order: 4 },
-  { code: 'email', title: 'ایمیل و اعلان‌ها', description: 'سرویس ایمیل و اعلان‌های خودکار رویدادها', icon: 'mail', order: 5 },
-  { code: 'security', title: 'امنیت', description: 'HTTPS، سیاست نشست‌ها، محدودیت تلاش ورود و نگهداری لاگ', icon: 'shield', order: 6 },
-  { code: 'services', title: 'خدمات و گردش کار', description: 'ارجاع خودکار، مدارک، خدمات اختصاصی و وضعیت پذیرش', icon: 'layers', order: 7 },
-  { code: 'accounting', title: 'حسابداری و پرداخت', description: 'درگاه پرداخت، مالیات، شماره‌گذاری فاکتور و قوانین بازپرداخت', icon: 'wallet', order: 8 },
-  { code: 'wallet', title: 'کیف پول مشتریان', description: 'سقف شارژ، محدودیت موجودی و سیاست بازگشت وجه به کیف پول', icon: 'wallet', order: 9 },
-  { code: 'workforce', title: 'کارکنان و شیفت‌ها', description: 'قوانین شیفت، حضور و غیاب و ظرفیت کاری', icon: 'calendar', order: 10 },
-  { code: 'assistant', title: 'دستیار هوشمند', description: 'رفتار دستیار، منابع پاسخ‌گویی و مدل زبانی', icon: 'sparkles', order: 11 },
-  { code: 'files', title: 'فایل‌ها و مدارک', description: 'محدودیت حجم و نوع فایل و نگهداری مدارک', icon: 'folder', order: 12 },
-  { code: 'backup', title: 'پشتیبان‌گیری', description: 'زمان‌بندی، مقصد ذخیره و نگهداری نسخه‌های پشتیبان', icon: 'database', order: 13 },
-  { code: 'maintenance', title: 'نگهداری و گزارش‌ها', description: 'لاگ‌ها، وضعیت سلامت، حالت تعمیر و گزارش‌های خودکار', icon: 'activity', order: 14 },
-  { code: 'monitoring', title: 'مانیتورینگ و لاگ', description: 'نمونه‌برداری شاخص‌ها، آستانه هشدارها و نگهداری لاگ فنی', icon: 'activity', order: 15 },
-  { code: 'payroll', title: 'درآمد و تسویه کارکنان', description: 'مبنای محاسبه سهم درصدی، دوره تسویه، حداقل برداشت و اجازه ثبت درخواست برداشت', icon: 'wallet', order: 17 },
-  { code: 'multibranch', title: 'چنددفتره', description: 'آماده‌سازی برای مدیریت چند دفتر مستقل (آزمایشی)', icon: 'building', order: 16 },
-  { code: 'support', title: 'پشتیبانی و تیکت‌ها', description: 'فعال‌سازی میز پشتیبانی مشتریان و متن راهنمای آن', icon: 'life-buoy', order: 18 },
-  { code: 'android_app', title: 'اپ اندروید مشتریان', description: 'نسخه‌بندی و سیاست به‌روزرسانی اپ، نوار اطلاعیه و روشن/خاموش بودن بنرها — مدیریت کامل بنرها در بخش «اپ اندروید» پنل مدیر کل است', icon: 'smartphone', order: 19 },
-  { code: 'tours', title: 'راهنمای تصویری سامانه', description: 'گام‌به‌گام آموزش پنل مشتری و کارکنان، و راهنمای‌های کوتاهِ موقعیتی که پس از تکرار یک اشتباه نشان داده می‌شوند', icon: 'compass', order: 20 },
-  { code: 'guard', title: 'گارد تک پیشخوان', description: 'تشخیص حمله، مسدودسازی موقت IP، اسکن یکپارچگی فایل‌ها و آپلودها، بررسی آسیب‌پذیری وابستگی‌ها و پیامک هشدار امنیتی', icon: 'shield', order: 21 },
-  { code: 'seo', title: 'سئو، اینماد و گوگل', description: 'عنوان و توضیحات متا، تصویر اشتراک‌گذاری، Canonical، اینماد، Search Console، Analytics و Tag Manager', icon: 'globe', order: 22 },
+  { code: 'domain', title: 'دامنه و نشانی‌ها', description: 'دامنه اصلی، زیردامنه API، HTTPS و اتصال Cloudflare', icon: 'globe', order: 3 },
+  { code: 'auth', title: 'ورود و ثبت‌نام', description: 'روش ورود مشتریان و کارکنان، ثبت‌نام و سیاست رمز عبور', icon: 'key', order: 4 },
+  { code: 'sms', title: 'پیامک', description: 'ارائه‌دهنده پیامک، خط، الگوها و آزمایش ارسال', icon: 'message', order: 5 },
+  { code: 'notifications', title: 'اعلان‌ها', description: 'اعلان لحظه‌ای، Firebase، وضعیت ارسال و اعلان‌های پیامکی و ایمیلی', icon: 'bell', order: 6 },
+  { code: 'email', title: 'ایمیل', description: 'اتصال سرویس ایمیل، صندوق‌ها و آزمایش ارسال', icon: 'mail', order: 7 },
+  { code: 'security', title: 'امنیت', description: 'HTTPS، سیاست نشست‌ها، محدودیت تلاش ورود و نگهداری لاگ', icon: 'shield', order: 8 },
+  { code: 'services', title: 'خدمات و گردش کار', description: 'ارجاع خودکار، مدارک، خدمات اختصاصی و وضعیت پذیرش', icon: 'layers', order: 9 },
+  { code: 'accounting', title: 'حسابداری و پرداخت', description: 'درگاه پرداخت، مالیات، شماره‌گذاری فاکتور و قوانین بازپرداخت', icon: 'wallet', order: 10 },
+  { code: 'wallet', title: 'کیف پول مشتریان', description: 'سقف شارژ، محدودیت موجودی و سیاست بازگشت وجه به کیف پول', icon: 'wallet', order: 11 },
+  { code: 'workforce', title: 'کارکنان و شیفت‌ها', description: 'قوانین شیفت، حضور و غیاب و ظرفیت کاری', icon: 'calendar', order: 12 },
+  { code: 'payroll', title: 'درآمد و تسویه کارکنان', description: 'مبنای محاسبه سهم درصدی، دوره تسویه، حداقل برداشت و اجازه ثبت درخواست برداشت', icon: 'wallet', order: 13 },
+  { code: 'assistant', title: 'دستیار هوشمند', description: 'رفتار دستیار، منابع پاسخ‌گویی و مدل زبانی', icon: 'sparkles', order: 14 },
+  { code: 'files', title: 'فایل‌ها و مدارک', description: 'محدودیت حجم و نوع فایل و نگهداری مدارک', icon: 'folder', order: 15 },
+  { code: 'backup', title: 'پشتیبان‌گیری', description: 'زمان‌بندی، مقصد ذخیره و نگهداری نسخه‌های پشتیبان', icon: 'database', order: 16 },
+  { code: 'maintenance', title: 'نگهداری و گزارش‌ها', description: 'لاگ‌ها، وضعیت سلامت، حالت تعمیر و گزارش‌های خودکار', icon: 'activity', order: 17 },
+  { code: 'monitoring', title: 'مانیتورینگ و لاگ', description: 'نمونه‌برداری شاخص‌ها، آستانه هشدارها و نگهداری لاگ فنی', icon: 'activity', order: 18 },
+  { code: 'multibranch', title: 'چنددفتره', description: 'آماده‌سازی برای مدیریت چند دفتر مستقل (آزمایشی)', icon: 'building', order: 19 },
+  { code: 'support', title: 'پشتیبانی و تیکت‌ها', description: 'فعال‌سازی میز پشتیبانی مشتریان و متن راهنمای آن', icon: 'life-buoy', order: 20 },
+  { code: 'android_app', title: 'اپ اندروید مشتریان', description: 'نسخه‌بندی و سیاست به‌روزرسانی اپ، نوار اطلاعیه و روشن/خاموش بودن بنرها — مدیریت کامل بنرها در بخش «اپ اندروید» پنل مدیر کل است', icon: 'smartphone', order: 21 },
+  { code: 'tours', title: 'راهنمای تصویری سامانه', description: 'گام‌به‌گام آموزش پنل مشتری و کارکنان، و راهنمای‌های کوتاهِ موقعیتی که پس از تکرار یک اشتباه نشان داده می‌شوند', icon: 'compass', order: 22 },
+  { code: 'guard', title: 'گارد تک پیشخوان', description: 'تشخیص حمله، مسدودسازی موقت IP، اسکن یکپارچگی فایل‌ها و آپلودها، بررسی آسیب‌پذیری وابستگی‌ها و پیامک هشدار امنیتی', icon: 'shield', order: 23 },
+  { code: 'seo', title: 'سئو، اینماد و گوگل', description: 'عنوان و توضیحات متا، تصویر اشتراک‌گذاری، Canonical، اینماد، Search Console، Analytics و Tag Manager', icon: 'globe', order: 24 },
 ];
 
 const bool = (v: boolean) => v;
@@ -164,7 +165,7 @@ export const SETTINGS: SettingDef[] = [
 
   /* ---------------------------------- sms --------------------------------- */
   { key: 'sms.enabled', group: 'sms', type: 'boolean', label: 'ارسال پیامک فعال باشد', default: bool(true) },
-  { key: 'sms.push_enabled', group: 'sms', type: 'boolean', label: 'اعلان لحظه‌ای (Push) روی گوشی/مرورگر کارکنان', hint: 'وقتی پروندهٔ تازه وارد صف آزاد می‌شود، کارشناسان واجد شرایط روی دستگاهشان اعلان می‌گیرند؛ هر کارمند از صفحهٔ صف آزاد آن را برای دستگاه خودش فعال می‌کند.', default: bool(true) },
+  { key: 'sms.push_enabled', group: 'notifications', type: 'boolean', label: 'اعلان لحظه‌ای (Push) روی گوشی/مرورگر کارکنان', hint: 'وقتی پروندهٔ تازه وارد صف آزاد می‌شود، کارشناسان واجد شرایط روی دستگاهشان اعلان می‌گیرند؛ هر کارمند از صفحهٔ صف آزاد آن را برای دستگاه خودش فعال می‌کند.', default: bool(true) },
   { key: 'sms.provider', group: 'sms', type: 'select', label: 'ارائه‌دهنده پیامک', options: [{ value: 'payam_resan', label: 'پیام‌رسان' }, { value: 'melipayamak', label: 'ملی پیامک (Melipayamak)' }, { value: 'console', label: 'شبیه‌ساز محیط توسعه' }], default: 'payam_resan' },
   { key: 'sms.payam_resan_api_key', group: 'sms', type: 'password', secret: true, label: 'کلید API پیام‌رسان', hint: 'فقط در سرور و به شکل رمزگذاری‌شده نگهداری می‌شود.', default: '' },
   { key: 'sms.payam_resan_sender', group: 'sms', type: 'text', label: 'خط ارسال پیام‌رسان', hint: 'برای اعلان متنی؛ در صورت خالی بودن، اگر حساب فقط یک خط داشته باشد خودکار انتخاب می‌شود.', default: '' },
@@ -179,7 +180,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'sms.otp_template_body', group: 'sms', type: 'text', label: 'متن الگوی کد ورود', hint: 'نام پارامتر کد را با همین متن مشخص کنید. مثال: کد ورود شما {0} است', default: 'کد ورود شما {0} است' },
   { key: 'sms.otp_param_name', group: 'sms', type: 'text', label: 'نام پارامتر کد در الگو', hint: 'مطابق الگوی ثبت‌شده در ملی پیامک.', default: '0' },
   { key: 'sms.notify_template_id', group: 'sms', type: 'text', label: 'شناسه الگوی پیامک عمومی', hint: 'برای هشدارهای امنیتی/عملیاتی گارد (۳ متغیر: نام سامانه، شدت، متن) و پیامک پشتیبان اعلان‌ها وقتی الگوی جدا ندارند. رویدادهای مشتریان و کارکنان در «الگوهای پیامک رویدادها» جداگانه تنظیم می‌شوند.', default: '' },
-  { key: 'sms.notify_enabled', group: 'sms', type: 'boolean', label: 'ارسال پیامک اعلان رویدادها', default: bool(true) },
+  { key: 'sms.notify_enabled', group: 'notifications', type: 'boolean', label: 'ارسال پیامک اعلان رویدادها', default: bool(true) },
   { key: 'sms.daily_limit', group: 'sms', type: 'number', label: 'سقف ارسال روزانه سامانه', hint: 'برای جلوگیری از مصرف ناخواسته اعتبار.', default: 500, min: 1, max: 100000 },
   { key: 'sms.log_body', group: 'sms', type: 'boolean', label: 'ثبت متن پیامک در لاگ داخلی', hint: 'برای حریم خصوصی مشتریان بهتر است خاموش باشد.', default: bool(false) },
   { key: 'sms.test_recipient', group: 'sms', type: 'tel', label: 'شماره مقصد پیامک آزمایشی', default: '' },
@@ -188,9 +189,9 @@ export const SETTINGS: SettingDef[] = [
   // The credentials live here rather than in .env so an operator can switch
   // them from the admin panel without restarting on the Windows install, where
   // editing an env file is the hardest step in the whole product.
-  { key: 'push.fcm_enabled', group: 'sms', type: 'boolean', label: 'ارسال اعلان لحظه‌ای به گوشی مشتریان (Firebase)', hint: 'وقتی خاموش باشد، اپ همچنان با بررسی دوره‌ای اعلان می‌گیرد ولی وقتی بسته یا در حالت خواب باشد ممکن است دیر برسد. برای «اعلان وقتی برنامه بسته است» این گزینه باید روشن و کلید حساب سرویس وارد شده باشد.', default: bool(false) },
-  { key: 'push.fcm_service_account', group: 'sms', type: 'textarea', secret: true, label: 'کلید حساب سرویس Firebase (فایل JSON)', hint: 'محتوای کامل فایل JSON حساب سرویس را اینجا بچسبانید. رمزنگاری‌شده ذخیره می‌شود و هرگز به گوشی یا مرورگر فرستاده نمی‌شود. در Firebase Console ← Project settings ← Service accounts ← Generate new private key. برای احراز هویت باید در پروژه‌ای باشد که اپ اندروید در آن ثبت شده است.', default: '' },
-  { key: 'push.fcm_endpoint', group: 'sms', type: 'url', label: 'نشانی سرویس ارسال (فقط برای آزمایش)', hint: 'خالی بگذارید تا از سرویس رسمی گوگل استفاده شود. فقط برای آزمون با سرور تقلبی یا واسط داخلی.', default: '' },
+  { key: 'push.fcm_enabled', group: 'notifications', type: 'boolean', label: 'ارسال اعلان لحظه‌ای به گوشی مشتریان (Firebase)', hint: 'وقتی خاموش باشد، اپ همچنان با بررسی دوره‌ای اعلان می‌گیرد ولی وقتی بسته یا در حالت خواب باشد ممکن است دیر برسد. برای «اعلان وقتی برنامه بسته است» این گزینه باید روشن و کلید حساب سرویس وارد شده باشد.', default: bool(false) },
+  { key: 'push.fcm_service_account', group: 'notifications', type: 'textarea', secret: true, label: 'کلید حساب سرویس Firebase (فایل JSON)', hint: 'محتوای کامل فایل JSON حساب سرویس را اینجا بچسبانید. رمزنگاری‌شده ذخیره می‌شود و هرگز به گوشی یا مرورگر فرستاده نمی‌شود. در Firebase Console ← Project settings ← Service accounts ← Generate new private key. برای احراز هویت باید در پروژه‌ای باشد که اپ اندروید در آن ثبت شده است.', default: '' },
+  { key: 'push.fcm_endpoint', group: 'notifications', type: 'url', label: 'نشانی سرویس ارسال (فقط برای آزمایش)', hint: 'خالی بگذارید تا از سرویس رسمی گوگل استفاده شود. فقط برای آزمون با سرور تقلبی یا واسط داخلی.', default: '' },
 
   /* --------------------- چندمسیره بودن ارسال (resilience) --------------------- */
   // One channel is never enough here: FCM is geo-restricted for some devices,
@@ -198,15 +199,15 @@ export const SETTINGS: SettingDef[] = [
   // internet at all. Each switch below is one independent path from the server to
   // the same person; the device decides which one it answers on, and the first
   // answer is the only one that shows (see notification_acks).
-  { key: 'push.live_enabled', group: 'sms', type: 'boolean', label: 'اتصال زنده به سرور (جایگزین داخلی فایربیس)', hint: 'اپ و پنل‌ها یک اتصال باز به همین سرور نگه می‌دارند و اعلان را بلافاصله از آن می‌گیرند — بدون گوگل، بدون فیلترشکن و بدون سرویس سوم. وقتی اعلان «کارشناسان آنلاین» در اپ روشن باشد (پیش‌فرض)، حتی با بسته‌بودن برنامه هم همین اتصال باز می‌ماند؛ اگر آن اعلان سواب شود یا فایربیس سالم باشد، فایربیس و بررسی دوره‌ای (~۳ دقیقه) کفِ اطمینان‌اند.', default: bool(true), public: true },
-  { key: 'push.retry_enabled', group: 'sms', type: 'boolean', label: 'تلاش دوباره تا رسیدن اعلان', hint: 'اگر هیچ دستگاهی رسیدن اعلان را تأیید نکرد، سرور چند بار دیگر (با فاصلهٔ فزاینده) تلاش می‌کند. وقتی دستگاهی تأیید بفرستد، تلاش‌های بقیهٔ مسیرها متوقف می‌شود تا اعلان تکراری ساخته نشود.', default: bool(true) },
-  { key: 'push.sms_fallback_enabled', group: 'sms', type: 'boolean', label: 'پیامک پشتیبان وقتی اعلان نرسید', hint: 'برای اعلان‌های مهم و فوری؛ تنها وقتی پیامک می‌رود که هیچ‌یک از مسیرهای اعلان تا مهلت تعیین‌شده تأیید نگرفته باشند. هزینهٔ پیامک را در نظر بگیرید.', default: bool(false) },
-  { key: 'push.sms_fallback_after_min', group: 'sms', type: 'number', label: 'مهلت پیامک پشتیبان (دقیقه)', hint: 'چند دقیقه پس از ارسال اعلان، اگر تأییدی به دست سرور نرسیده بود، پیامک می‌رود.', default: 45, min: 5, max: 720 },
-  { key: 'push.sms_fallback_template_id', group: 'sms', type: 'text', label: 'کد الگوی پیامک پشتیبان', hint: 'الگویی در kavenegar/ارائه‌دهنده که فقط یک متغیر دارد و همان متن اعلان است. خالی بگذارید تا پیامک پشتیبان روشن نشود — الگوی «کد ورود» برای این کار مناسب نیست.', default: '' },
-  { key: 'push.sms_fallback_kinds', group: 'sms', type: 'text', label: 'نوع اعلان‌هایی که پیامک پشتیبان دارند', hint: 'فقط فهرست‌شده‌ها. پیش‌فرض خطا و هشدار؛ چون پیامک هزینه دارد، اعلان معمولی هرگز پیامک نمی‌شود.', default: 'error,warning' },
-  { key: 'push.relay_enabled', group: 'sms', type: 'boolean', label: 'ارسال هم‌زمان به درگاه اعلان دیگری (وب‌هوک)', hint: 'برای دفتری که سرویس اعلان ایرانی (پوشه، نجوا، چشمک) یا سرور نوتیفیکیشن خودش را خریده است: هر اعلان، یک‌بار، با یک POST به نشانی زیر هم به آن سرویس داده می‌شود تا آن سرویس به همان دستگاه برساند. SDK سمت گوشی را همان سرویس می‌دهد؛ سمت ما آماده است.', default: bool(false) },
-  { key: 'push.relay_url', group: 'sms', type: 'url', label: 'نشانی وب‌هوک سرویس اعلان', hint: 'مثال https://push.office.example/pishkan — سرور شما باید {"title","body","link","userIds"} را بپذیرد. توضیح کامل در docs/PUSH-NOTIFICATIONS-FA.md', default: '' },
-  { key: 'push.relay_key', group: 'sms', type: 'textarea', secret: true, label: 'کلید وب‌هوک (Bearer)', hint: 'اگر سرویس اعلان شما کلید می‌خواهد. رمزنگاری‌شده ذخیره می‌شود و به هیچ کلاینتی فرستاده نمی‌شود.', default: '' },
+  { key: 'push.live_enabled', group: 'notifications', type: 'boolean', label: 'اتصال زنده به سرور (جایگزین داخلی فایربیس)', hint: 'اپ و پنل‌ها یک اتصال باز به همین سرور نگه می‌دارند و اعلان را بلافاصله از آن می‌گیرند — بدون گوگل، بدون فیلترشکن و بدون سرویس سوم. وقتی اعلان «کارشناسان آنلاین» در اپ روشن باشد (پیش‌فرض)، حتی با بسته‌بودن برنامه هم همین اتصال باز می‌ماند؛ اگر آن اعلان سواب شود یا فایربیس سالم باشد، فایربیس و بررسی دوره‌ای (~۳ دقیقه) کفِ اطمینان‌اند.', default: bool(true), public: true },
+  { key: 'push.retry_enabled', group: 'notifications', type: 'boolean', label: 'تلاش دوباره تا رسیدن اعلان', hint: 'اگر هیچ دستگاهی رسیدن اعلان را تأیید نکرد، سرور چند بار دیگر (با فاصلهٔ فزاینده) تلاش می‌کند. وقتی دستگاهی تأیید بفرستد، تلاش‌های بقیهٔ مسیرها متوقف می‌شود تا اعلان تکراری ساخته نشود.', default: bool(true) },
+  { key: 'push.sms_fallback_enabled', group: 'notifications', type: 'boolean', label: 'پیامک پشتیبان وقتی اعلان نرسید', hint: 'برای اعلان‌های مهم و فوری؛ تنها وقتی پیامک می‌رود که هیچ‌یک از مسیرهای اعلان تا مهلت تعیین‌شده تأیید نگرفته باشند. هزینهٔ پیامک را در نظر بگیرید.', default: bool(false) },
+  { key: 'push.sms_fallback_after_min', group: 'notifications', type: 'number', label: 'مهلت پیامک پشتیبان (دقیقه)', hint: 'چند دقیقه پس از ارسال اعلان، اگر تأییدی به دست سرور نرسیده بود، پیامک می‌رود.', default: 45, min: 5, max: 720 },
+  { key: 'push.sms_fallback_template_id', group: 'notifications', type: 'text', label: 'کد الگوی پیامک پشتیبان', hint: 'برای ملی‌پیامک، الگوی تأییدشدهٔ تک‌متغیره با متن اعلان لازم است؛ با پیام‌رسان، ارسال متنی از خط مجاز انجام می‌شود. الگوی «کد ورود» برای اعلان مناسب نیست.', default: '' },
+  { key: 'push.sms_fallback_kinds', group: 'notifications', type: 'text', label: 'نوع اعلان‌هایی که پیامک پشتیبان دارند', hint: 'فقط فهرست‌شده‌ها. پیش‌فرض خطا و هشدار؛ چون پیامک هزینه دارد، اعلان معمولی هرگز پیامک نمی‌شود.', default: 'error,warning' },
+  { key: 'push.relay_enabled', group: 'notifications', type: 'boolean', label: 'ارسال هم‌زمان به درگاه اعلان دیگری (وب‌هوک)', hint: 'برای دفتری که سرویس اعلان ایرانی (پوشه، نجوا، چشمک) یا سرور نوتیفیکیشن خودش را خریده است: هر اعلان، یک‌بار، با یک POST به نشانی زیر هم به آن سرویس داده می‌شود تا آن سرویس به همان دستگاه برساند. SDK سمت گوشی را همان سرویس می‌دهد؛ سمت ما آماده است.', default: bool(false) },
+  { key: 'push.relay_url', group: 'notifications', type: 'url', label: 'نشانی وب‌هوک سرویس اعلان', hint: 'مثال https://push.office.example/pishkan — سرور شما باید {"title","body","link","userIds"} را بپذیرد. توضیح کامل در docs/PUSH-NOTIFICATIONS-FA.md', default: '' },
+  { key: 'push.relay_key', group: 'notifications', type: 'textarea', secret: true, label: 'کلید وب‌هوک (Bearer)', hint: 'اگر سرویس اعلان شما کلید می‌خواهد. رمزنگاری‌شده ذخیره می‌شود و به هیچ کلاینتی فرستاده نمی‌شود.', default: '' },
 
   /* --------------------------------- email --------------------------------
    * WIRED: `modules/email/provider.ts` sends through SMTP (nodemailer) and every
@@ -229,11 +230,11 @@ export const SETTINGS: SettingDef[] = [
   { key: 'email.password_reset_enabled', group: 'email', type: 'boolean', label: 'بازیابی رمز عبور با لینک ایمیل', hint: 'برای کارکنان و مشتریان؛ لینک یک‌بارمصرف ۳۰ دقیقه‌ای.', default: bool(true) },
   { key: 'email.verification_enabled', group: 'email', type: 'boolean', label: 'تأیید ایمیل با کد/لینک', hint: 'کاربر از پروفایل خود درخواست تأیید می‌دهد.', default: bool(true) },
   { key: 'email.staff_welcome', group: 'email', type: 'boolean', label: 'ایمیل خوش‌آمد به کارمند تازه', hint: 'هنگام ساخت حساب کارمند دارای ایمیل، لینک تعیین رمز شخصی ارسال می‌شود.', default: bool(true) },
-  { key: 'email.notify_new_request', group: 'email', type: 'boolean', label: 'ایمیل هنگام ثبت درخواست جدید', default: bool(true) },
-  { key: 'email.notify_status_change', group: 'email', type: 'boolean', label: 'ایمیل هنگام تغییر وضعیت پرونده', default: bool(true) },
-  { key: 'email.notify_payment', group: 'email', type: 'boolean', label: 'ایمیل هنگام پرداخت', default: bool(true) },
-  { key: 'email.notify_tickets', group: 'email', type: 'boolean', label: 'ایمیل رویدادهای تیکت پشتیبانی', hint: 'ثبت تیکت و پاسخ تازه؛ هر کاربر می‌تواند دریافت را برای خودش خاموش کند.', default: bool(true) },
-  { key: 'email.notify_security', group: 'email', type: 'boolean', label: 'ایمیل هشدارهای امنیتی و پایش', hint: 'هشدارهای گارد و پایش برای مدیران.', default: bool(true) },
+  { key: 'email.notify_new_request', group: 'notifications', type: 'boolean', label: 'ایمیل هنگام ثبت درخواست جدید', default: bool(true) },
+  { key: 'email.notify_status_change', group: 'notifications', type: 'boolean', label: 'ایمیل هنگام تغییر وضعیت پرونده', default: bool(true) },
+  { key: 'email.notify_payment', group: 'notifications', type: 'boolean', label: 'ایمیل هنگام پرداخت', default: bool(true) },
+  { key: 'email.notify_tickets', group: 'notifications', type: 'boolean', label: 'ایمیل رویدادهای تیکت پشتیبانی', hint: 'ثبت تیکت و پاسخ تازه؛ هر کاربر می‌تواند دریافت را برای خودش خاموش کند.', default: bool(true) },
+  { key: 'email.notify_security', group: 'notifications', type: 'boolean', label: 'ایمیل هشدارهای امنیتی و پایش', hint: 'هشدارهای گارد و پایش برای مدیران.', default: bool(true) },
   { key: 'email.daily_limit', group: 'email', type: 'number', label: 'سقف ارسال ایمیل روزانه', hint: 'برای جلوگیری از ارسال ناخواستهٔ انبوه.', default: 500, min: 1, max: 100000 },
   /* Organizational mail server (docker-mailserver) — provisioned on the VPS in
    * the install phase by `pishkan-mail`. The domain is the suffix for every
@@ -264,7 +265,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'services.allow_custom_services', group: 'services', type: 'boolean', label: 'اجازه ایجاد خدمت اختصاصی توسط کارکنان مجاز', default: bool(true) },
   { key: 'services.custom_offer_expiry_hours', group: 'services', type: 'number', label: 'اعتبار پیشنهاد خدمت اختصاصی (ساعت)', default: 72, min: 1, max: 720 },
   { key: 'services.request_number_prefix', group: 'services', type: 'text', label: 'پیشوند شماره پیگیری', default: 'PK' },
-  { key: 'services.notify_customer_status', group: 'services', type: 'boolean', label: 'اطلاع‌رسانی تغییر وضعیت به مشتری', default: bool(true) },
+  { key: 'services.notify_customer_status', group: 'notifications', type: 'boolean', label: 'اطلاع‌رسانی تغییر وضعیت به مشتری', default: bool(true) },
   { key: 'services.auto_close_completed_days', group: 'services', type: 'number', label: 'بستن خودکار پرونده تکمیل‌شده پس از (روز)', hint: 'صفر یعنی غیرفعال.', default: 0, min: 0, max: 90 },
   { key: 'services.default_payment_methods', group: 'services', type: 'json', label: 'روش‌های پرداخت پیش‌فرض خدمات', hint: 'آرایه JSON از online, cash, pos, transfer', default: '["online","cash","pos"]' },
   { key: 'services.default_estimated_days', group: 'services', type: 'number', label: 'زمان تخمینی پیش‌فرض (روز کاری)', default: 3, min: 1, max: 90 },
@@ -414,7 +415,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'multibranch.allow_cross_branch_reports', group: 'multibranch', type: 'boolean', label: 'گزارش تلفیقی بین دفاتر', default: bool(false) },
 
   /* --------------------------- Android customer app --------------------------- */
-  { key: 'app.latest_version', group: 'android_app', type: 'text', label: 'آخرین نسخه منتشرشده اپ', hint: 'آخرین نسخه‌ای که منتشر کرده‌اید. اپ اگر قدیمی‌تر باشد پیام به‌روزرسانی نشان می‌دهد؛ پس این مقدار باید با نسخه‌ای که واقعاً منتشر شده برابر باشد، وگرنه همهٔ کاربران پیام «نسخهٔ تازه موجود است» می‌بینند. قاعدهٔ شماره‌گذاری سامانه ۱.۰.x است که x همان شمارهٔ ساخت است و با هر انتشار یکی اضافه می‌شود (docs/UPDATING-FOR-DEVELOPERS.md); ابزار tools/checks/version_consistency.py بررسی می‌کند این مقدار با نسخهٔ واقعی اپ یکی باشد.', default: '1.0.1228', public: true },
+  { key: 'app.latest_version', group: 'android_app', type: 'text', label: 'آخرین نسخه منتشرشده اپ', hint: 'آخرین نسخه‌ای که منتشر کرده‌اید. اپ اگر قدیمی‌تر باشد پیام به‌روزرسانی نشان می‌دهد؛ پس این مقدار باید با نسخه‌ای که واقعاً منتشر شده برابر باشد، وگرنه همهٔ کاربران پیام «نسخهٔ تازه موجود است» می‌بینند. قاعدهٔ شماره‌گذاری سامانه ۱.۰.x است که x همان شمارهٔ ساخت است و با هر انتشار یکی اضافه می‌شود (docs/UPDATING-FOR-DEVELOPERS.md); ابزار tools/checks/version_consistency.py بررسی می‌کند این مقدار با نسخهٔ واقعی اپ یکی باشد.', default: '1.0.1229', public: true },
   { key: 'app.min_version', group: 'android_app', type: 'text', label: 'حداقل نسخه مجاز', hint: 'نسخه‌های قدیمی‌تر از این نمی‌توانند ادامه دهند و باید به‌روزرسانی شوند. پایین نگه داشتنش یعنی هیچ کاربری به‌خاطر نسخه از اپ بیرون نمی‌ماند.', default: '1.0.0', public: true },
   { key: 'app.update_url', group: 'android_app', type: 'url', label: 'پیوند دریافت نسخه تازه', hint: 'لینک مستقیم APK یا صفحه فروشگاه؛ خالی یعنی از «پیوند دانلود اپلیکیشن اندروید» صفحه فرود استفاده شود.', default: '', public: true },
   { key: 'app.force_update', group: 'android_app', type: 'boolean', label: 'به‌روزرسانی اجباری', hint: 'وقتی روشن است، کاربر قدیمی بدون به‌روزرسانی نمی‌تواند وارد اپ شود.', default: bool(false), public: true },

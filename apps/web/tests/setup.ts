@@ -172,11 +172,18 @@ const adminServices = [
 const settingsView = {
   groups: [
     { code: 'general', title: 'تنظیمات عمومی سایت', description: 'نام و اطلاعات تماس', icon: 'store', order: 1 },
-    { code: 'sms', title: 'پیامک و ملی پیامک', description: 'اتصال پیامک', icon: 'message', order: 4 },
+    { code: 'sms', title: 'پیامک', description: 'اتصال پیامک', icon: 'message', order: 4 },
+    { code: 'notifications', title: 'اعلان‌ها', description: 'تنظیم و وضعیت اعلان', icon: 'bell', order: 5 },
+    { code: 'email', title: 'ایمیل', description: 'اتصال ایمیل', icon: 'mail', order: 6 },
   ],
   settings: [
     { key: 'site.name', group: 'general', type: 'text', label: 'نام سامانه', hint: 'در عنوان صفحه نمایش داده می‌شود.', value: 'دفتر پیشخوان', hasValue: true, isSecret: false },
+    { key: 'sms.provider', group: 'sms', type: 'select', label: 'ارائه‌دهنده پیامک', value: 'payam_resan', isSecret: false, options: [{ value: 'payam_resan', label: 'پیام‌رسان' }, { value: 'melipayamak', label: 'ملی پیامک' }] },
     { key: 'sms.password', group: 'sms', type: 'password', label: 'رمز پنل پیامک', value: '', hasValue: true, isSecret: true, masked: '12***45' },
+    { key: 'sms.push_enabled', group: 'notifications', type: 'boolean', label: 'اعلان مرورگر کارکنان', value: true, isSecret: false },
+    { key: 'push.fcm_enabled', group: 'notifications', type: 'boolean', label: 'ارسال Firebase', value: false, isSecret: false },
+    { key: 'email.notify_payment', group: 'notifications', type: 'boolean', label: 'ایمیل اعلان پرداخت', value: true, isSecret: false },
+    { key: 'email.host', group: 'email', type: 'text', label: 'هاست SMTP', value: 'mail.example.test', isSecret: false },
   ],
   lastUpdated: '2026-01-01T00:00:00.000Z',
   meta: { nodeEnv: 'test', version: '1.0.0-test', dbDriver: 'sqlite', encryptionConfigured: true },

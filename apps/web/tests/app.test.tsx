@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider, homeFor } from '../src/lib/auth';
 import { navFor } from '../src/components/shell';
@@ -49,7 +49,7 @@ const summary = {
 const settingsView = {
   groups: [
     { code: 'general', title: 'تنظیمات عمومی سایت', description: 'نام و اطلاعات تماس', icon: 'store', order: 1 },
-    { code: 'sms', title: 'پیامک و ملی پیامک', description: 'اتصال پیامک', icon: 'message', order: 4 },
+    { code: 'sms', title: 'پیامک', description: 'اتصال پیامک', icon: 'message', order: 4 },
   ],
   settings: [
     { key: 'site.name', group: 'general', type: 'text', label: 'نام سامانه', hint: 'در عنوان صفحه نمایش داده می‌شود.', value: 'دفتر پیشخوان', hasValue: true, isSecret: false },
@@ -116,6 +116,29 @@ describe('authenticated panels render', () => {
     renderAs(adminUser, <AdminServices />);
     await waitFor(() => expect(screen.getByText('خدمات و دسته‌ها')).toBeTruthy());
     await waitFor(() => expect(screen.getByText('سابقه بیمه تأمین اجتماعی')).toBeTruthy());
+  });
+
+  it('keeps SMS transport, notification diagnostics and email settings in separate categories', async () => {
+    renderAs(adminUser, <SettingsCenter />);
+    await screen.findByText('نام سامانه');
+    fireEvent.click(screen.getByText('پیامک').closest('button')!);
+    expect(screen.getByText('ارائه‌دهنده پیامک')).toBeTruthy();
+    expect(screen.getByText('آزمون سرویس پیامک')).toBeTruthy();
+    expect(screen.queryByText('ارسال Firebase')).toBeNull();
+    expect(screen.queryByText('اعلان لحظه‌ای گوشی (Firebase)')).toBeNull();
+    expect(screen.queryByText('رمز پنل پیامک')).toBeNull();
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'melipayamak' } });
+    expect(screen.getByText('رمز پنل پیامک')).toBeTruthy();
+    fireEvent.click(screen.getByText('اعلان‌ها').closest('button')!);
+    expect(screen.getByText('اعلان مرورگر کارکنان')).toBeTruthy();
+    expect(screen.getByText('ارسال Firebase')).toBeTruthy();
+    expect(screen.getByText('ایمیل اعلان پرداخت')).toBeTruthy();
+    expect(screen.getByText('اعلان لحظه‌ای گوشی (Firebase)')).toBeTruthy();
+    expect(screen.queryByText('آزمون سرویس پیامک')).toBeNull();
+    expect(screen.getByText(/تغییر ذخیره‌نشده/)).toBeTruthy();
+    fireEvent.click(screen.getByText('ایمیل').closest('button')!);
+    expect(screen.getByText('هاست SMTP')).toBeTruthy();
+    expect(screen.queryByText('ارسال Firebase')).toBeNull();
   });
 
   it('renders the settings centre from the server-defined catalogue', async () => {

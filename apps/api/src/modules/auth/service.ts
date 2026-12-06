@@ -1,6 +1,6 @@
 import { one, q, run, nowIso, addHours, tx } from '../../db/index.js';
 import {
-  encryptSecret, decryptSecret, hashPassword, id, numericCode, randomToken,
+  encryptSecret, decryptSecret, hashPassword, id, randomToken,
   sha256, verifyPassword,
 } from '../../lib/crypto.js';
 import { expandPermissions, hasPermission } from '../../lib/permissions.js';
@@ -13,6 +13,7 @@ import { logEvent } from '../logging/service.js';
 import type { AuthContext, AuthUser } from './types.js';
 import { env } from '../../env.js';
 import { verifyTotp } from './totp.js';
+import { createOtpCode } from './otp-code.js';
 import { recordAttribution, qualifyInvitation, validateReferral } from '../referrals/service.js';
 
 /* -------------------------------------------------------------------------- */
@@ -312,8 +313,7 @@ export async function requestOtp(mobileRaw: string, purpose: 'login' | 'register
     throw tooMany('تعداد درخواست کد برای این شماره امروز به سقف رسیده است. فردا تلاش کنید.');
   }
 
-  const digits = await getNumber('auth.otp_code_length');
-  const code = numericCode(Math.min(8, Math.max(4, digits)));
+  const { code, codeLength } = await createOtpCode();
   const ttl = await getNumber('auth.otp_ttl_seconds');
   const expiresAt = new Date(Date.now() + ttl * 1000).toISOString();
   const maxAttempts = await getNumber('auth.otp_max_attempts');
@@ -341,7 +341,7 @@ export async function requestOtp(mobileRaw: string, purpose: 'login' | 'register
     smsEnabled,
     expiresIn: ttl,
     resendIn: resendSeconds,
-    codeLength: Math.min(8, Math.max(4, digits)),
+    codeLength,
     maskedMobile: maskMobile(mobile),
     error: result.ok ? undefined : result.error,
     debugCode,

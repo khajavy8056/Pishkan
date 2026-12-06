@@ -23,7 +23,7 @@ interface SettingItem {
 }
 
 const GROUP_ICONS: Record<string, string> = {
-  general: '🏢', landing: '🎨', domain: '🌐', auth: '🔑', sms: '📩', email: '✉️', security: '🛡️', services: '🧾',
+  general: '🏢', landing: '🎨', domain: '🌐', auth: '🔑', sms: '📩', notifications: '🔔', email: '✉️', security: '🛡️', services: '🧾',
   accounting: '💳', wallet: '👛', workforce: '🗓️', payroll: '💰', assistant: '🤖', files: '📁', backup: '💾',
   maintenance: '📊', monitoring: '📈', multibranch: '🏬', support: '🎧', android_app: '📱',
   guard: '🛡️', seo: '🔎',
@@ -75,7 +75,7 @@ export function SettingsCenter() {
     api.get<{ data: any }>('/api/settings/sms/credentials').then((res) => setSmsState(res.data)).catch(() => undefined);
     api.list<any>('/api/settings/sms/logs', { limit: 10 }).then((res) => setSmsLogs(res.data)).catch(() => undefined);
     api.list<any>('/api/settings/email/logs', { limit: 10 }).then((res) => setEmailLogs(res.data)).catch(() => undefined);
-    // Push diagnostics share the SMS tab; loading them here means the card has
+    // Push diagnostics are in Notifications; loading them here means the card has
     // an answer the moment the operator opens it, instead of a "press to load".
     api.get<{ data: any }>('/api/push/diagnostics?limit=8').then((res) => setPushState(res.data)).catch(() => undefined);
   }, []);
@@ -89,10 +89,10 @@ export function SettingsCenter() {
     [settings, draft],
   );
 
-  const meliOnly = new Set(['sms.auth_mode', 'sms.username', 'sms.password', 'sms.api_key', 'sms.sender_line', 'sms.base_url', 'sms.otp_template_id', 'sms.otp_template_body', 'sms.otp_param_name', 'sms.notify_template_id']);
+  const meliOnly = new Set(['sms.auth_mode', 'sms.username', 'sms.password', 'sms.api_key', 'sms.sender_line', 'sms.base_url', 'sms.otp_template_id', 'sms.otp_template_body', 'sms.otp_param_name', 'sms.notify_template_id', 'push.sms_fallback_template_id']);
   const groupSettings = settings.filter((item) => item.group === activeGroup && (!meliOnly.has(item.key) || draft['sms.provider'] === 'melipayamak') && (!item.key.startsWith('sms.payam_resan_') || draft['sms.provider'] === 'payam_resan'));
-  const smsUnsaved = dirtyKeys.some((key) => key.startsWith('sms.'));
-  const criticalDirty = groupSettings.some((item) => item.critical && dirtyKeys.includes(item.key));
+  const smsUnsaved = dirtyKeys.some((key) => key.startsWith('sms.') || key === 'auth.otp_code_length' || key === 'site.name');
+  const criticalDirty = settings.some((item) => item.critical && dirtyKeys.includes(item.key));
 
   const save = async (confirmed = false) => {
     if (dirtyKeys.length === 0) {
@@ -318,7 +318,7 @@ export function SettingsCenter() {
 
           {activeGroup === 'sms' && draft['sms.provider'] === 'melipayamak' && <SmsTemplatesPanel notify={notify} />}
 
-          {activeGroup === 'sms' && (
+          {activeGroup === 'notifications' && (
             <Card>
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="flex items-center gap-2 font-bold text-navy-900">
@@ -394,7 +394,7 @@ export function SettingsCenter() {
             <Card>
               <h2 className="mb-1 flex items-center gap-2 font-bold text-navy-900"><MessageSquare className="size-4 text-accent" /> آزمون سرویس پیامک</h2>
               <p className="mb-3 text-[11px] leading-5 text-navy-500">
-                ارسال پیامک فقط با شماره مقصد مشخص انجام می‌شود. اعتبارنامه‌ها در سرور ذخیره و رمزنگاری می‌شوند و در مرورگر نمایش داده نمی‌شوند.
+                ارسال فقط با شماره مقصد مشخص و با هزینه احتمالی انجام می‌شود. کد آزمایشی قابل استفاده برای ورود نیست. اعتبارنامه‌ها در سرور ذخیره و رمزنگاری می‌شوند.
               </p>
 
               <div className="mb-3 flex flex-wrap gap-2 text-[11px]">
@@ -408,13 +408,13 @@ export function SettingsCenter() {
                 {smsState?.provider === 'melipayamak' && <Badge tone="default">کد الگو: {smsState?.otpTemplate || '—'}</Badge>}
               </div>
 
-              {smsUnsaved && <p className="mb-2 text-xs text-amber-700">ابتدا تغییرات تنظیمات پیامک را ذخیره کنید؛ آزمون از تنظیمات ذخیره‌شده استفاده می‌کند.</p>}
+              {smsUnsaved && <p className="mb-2 text-xs text-amber-700">ابتدا تغییرات تنظیمات مؤثر را ذخیره کنید؛ آزمون از تنظیمات ذخیره‌شده استفاده می‌کند.</p>}
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Button size="sm" variant="ghost" loading={testing === 'connection'} disabled={smsUnsaved || Boolean(testing)} onClick={testConnection}>
                   <TestTube2 className="size-4" /> بررسی اتصال
                 </Button>
                 <Input value={smsTestMobile} onChange={(e) => setSmsTestMobile(e.target.value)} placeholder="09123456789" dir="ltr" className="text-left sm:w-44" />
-                <Button size="sm" loading={testing === 'send'} onClick={sendTest} disabled={!smsTestMobile || smsUnsaved || Boolean(testing)}>ارسال پیامک آزمایشی</Button>
+                <Button size="sm" loading={testing === 'send'} onClick={sendTest} disabled={!smsTestMobile || smsUnsaved || Boolean(testing)}>آزمایش پیامک کد ورود</Button>
                 {draft['sms.provider'] === 'payam_resan' && <Button size="sm" variant="ghost" loading={testing === 'voice'} onClick={sendVoiceTest} disabled={!smsTestMobile || smsUnsaved || Boolean(testing)}>آزمایش تماس صوتی</Button>}
               </div>
 
@@ -534,7 +534,7 @@ export function SettingsCenter() {
             مقدار قبلی را می‌توانید از همین صفحه بازگردانید.
           </p>
           <ul className="space-y-1 text-[11px] text-navy-600">
-            {groupSettings.filter((item) => item.critical && dirtyKeys.includes(item.key)).map((item) => (
+            {settings.filter((item) => item.critical && dirtyKeys.includes(item.key)).map((item) => (
               <li key={item.key}>• <span className="font-medium">{item.label}</span> ({item.key})</li>
             ))}
           </ul>
