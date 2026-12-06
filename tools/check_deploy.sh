@@ -985,12 +985,32 @@ webmail_is_https_and_loopback_only() {
   grep -q 'roundcube/roundcubemail:1.6.x-apache' "$compose" \
     && grep -q '127.0.0.1:8081:80' "$compose" \
     && grep -q 'webmail-db:' "$compose" \
-    && grep -q 'ssl://mail' "$compose" \
+    && grep -Fq 'ROUNDCUBEMAIL_DEFAULT_HOST: ssl://${MAIL_HOSTNAME}.${MAIL_DOMAIN}' "$compose" \
+    && grep -Fq 'ROUNDCUBEMAIL_SMTP_SERVER: tls://${MAIL_HOSTNAME}.${MAIL_DOMAIN}' "$compose" \
+    && grep -Fq -- '- ${MAIL_HOSTNAME}.${MAIL_DOMAIN}' "$compose" \
     && grep -q 'webmail_vhost_apply()' "$mail_cli" \
     && grep -q 'certbot certonly --webroot' "$mail_cli" \
     && grep -q 'install -m 0755 "${CURRENT_LINK}/scripts/mail/pishkan-mail" /usr/local/bin/pishkan-mail' "$PISHKA_CLI"
 }
 check "organizational webmail has a TLS vhost, loopback-only Roundcube and update delivery" webmail_is_https_and_loopback_only
+
+mail_helper_is_restricted_and_delivered() {
+  local socket="$REPO_ROOT/deploy/systemd/pishkan-mail-helper.socket"
+  local helper="$REPO_ROOT/scripts/mail/pishkan-mail-helper.py"
+  grep -q '^NoNewPrivileges=true' "$REPO_ROOT/deploy/systemd/pishkan-api.service" \
+    && grep -q '^SocketGroup=pishkan' "$socket" \
+    && grep -q '^SocketMode=0660' "$socket" \
+    && grep -q 'SO_PEERCRED' "$helper" \
+    && grep -q 'mail/install-helper.sh' "$PISHKA_CLI" \
+    && grep -q 'mail/install-helper.sh' "$REPO_ROOT/scripts/install.sh"
+}
+check "mailbox helper is socket-restricted and delivered without relaxing API hardening" mail_helper_is_restricted_and_delivered
+
+worker_does_not_precache_internal_maintenance() {
+  grep -Fq "globIgnores: ['**/maintenance.html']" "$REPO_ROOT/apps/web/vite.config.ts" \
+    && grep -Fq 'scripts/check-worker-build.mjs' "$REPO_ROOT/apps/web/package.json"
+}
+check "generated service worker excludes the nginx internal maintenance page" worker_does_not_precache_internal_maintenance
 
 dkim_reuses_existing_public_key() {
   local mail_cli="$REPO_ROOT/scripts/mail/pishkan-mail"

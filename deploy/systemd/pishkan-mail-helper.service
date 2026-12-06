@@ -1,0 +1,20 @@
+[Unit]
+Description=Pishkan restricted mail administration helper
+Requires=pishkan-mail-helper.socket
+After=docker.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+ExecStart=/usr/bin/python3 /usr/local/lib/pishkan/pishkan-mail-helper.py
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=-/opt/pishkan/mail
+UMask=0077

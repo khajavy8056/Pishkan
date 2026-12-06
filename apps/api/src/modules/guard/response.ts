@@ -149,6 +149,7 @@ export async function notifyGuardEvent(event: GuardEventRow): Promise<void> {
     if (event.severity === 'critical') {
       await notifyRole(['super_admin', 'manager'], {
         title: `گارد امنیتی: ${event.kind}`,
+        sms: { eventCode: 'guard_alert', variables: { notice: 'ثبت شد' } },
         body: event.message.slice(0, 300),
         kind: 'error',
         link: '/admin/guard',

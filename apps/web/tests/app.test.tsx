@@ -127,7 +127,7 @@ describe('authenticated panels render', () => {
     expect(screen.queryByText('ارسال Firebase')).toBeNull();
     expect(screen.queryByText('اعلان لحظه‌ای گوشی (Firebase)')).toBeNull();
     expect(screen.queryByText('رمز پنل پیامک')).toBeNull();
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'melipayamak' } });
+    fireEvent.change(screen.getByDisplayValue('پیام‌رسان'), { target: { value: 'melipayamak' } });
     expect(screen.getByText('رمز پنل پیامک')).toBeTruthy();
     fireEvent.click(screen.getByText('اعلان‌ها').closest('button')!);
     expect(screen.getByText('اعلان مرورگر کارکنان')).toBeTruthy();

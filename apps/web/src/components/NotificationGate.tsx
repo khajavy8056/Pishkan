@@ -136,6 +136,9 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
     };
     window.addEventListener('focus', resume);
     document.addEventListener('visibilitychange', resume);
+    // Permission can change after the timed-out attempt but before this effect
+    // reattaches the listeners. Inspect it once so that event is not lost.
+    resume();
     return () => { window.removeEventListener('focus', resume); document.removeEventListener('visibilitychange', resume); };
   }, [state, busy]);
 

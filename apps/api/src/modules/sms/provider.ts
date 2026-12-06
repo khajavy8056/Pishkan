@@ -533,25 +533,6 @@ async function scrubSmsError(error: string | undefined): Promise<string | undefi
   return safe.slice(0, 400);
 }
 
-const PAYAM_EVENT_TEXT: Record<string, { variables: string[]; text: string }> = {
-  request_stage: { variables: ['tracking_code', 'stage'], text: 'مرحله پرونده {tracking_code}: {stage}' },
-  staff_request_status: { variables: ['tracking_code', 'status'], text: 'وضعیت پرونده {tracking_code}: {status}' },
-  document_submitted: { variables: ['tracking_code'], text: 'مدرک تازه برای پرونده {tracking_code} آماده بررسی است.' },
-  request_created: { variables: ['tracking_code', 'service_title'], text: 'درخواست {service_title} با کد پیگیری {tracking_code} ثبت شد.' },
-  request_status: { variables: ['tracking_code', 'status'], text: 'وضعیت پرونده {tracking_code}: {status}' },
-  request_assigned: { variables: ['tracking_code', 'service_title'], text: 'پرونده {service_title} با کد {tracking_code} به شما ارجاع شد.' },
-  document_status: { variables: ['tracking_code', 'document_status'], text: 'وضعیت مدرک پرونده {tracking_code}: {document_status}' },
-  invoice_created: { variables: ['invoice_number', 'amount'], text: 'فاکتور {invoice_number} به مبلغ {amount} صادر شد.' },
-  payment_status: { variables: ['invoice_number', 'payment_status'], text: 'وضعیت پرداخت فاکتور {invoice_number}: {payment_status}' },
-};
-function payamEventTemplate(event: SmsEvent) {
-  const entry = PAYAM_EVENT_TEXT[event.eventCode];
-  return entry ? { ...entry, bodyId: 'builtin' } : null;
-}
-function payamEventText(event: SmsEvent) {
-  return (PAYAM_EVENT_TEXT[event.eventCode]?.text ?? '').replace(/\{([a-z_]+)\}/g, (_, key: string) => String(event.variables[key] ?? '').slice(0, 120));
-}
-
 /** Send a configured approved pattern once for a durable event key. */
 export async function sendEventNotificationSms(mobile: string, event: SmsEvent, idempotencyKey: string): Promise<SmsResult> {
   if (!isValidMobile(mobile)) return { ok: false, error: 'شماره موبایل معتبر نیست.', errorCode: 'invalid_mobile', provider: 'none' };
@@ -559,7 +540,7 @@ export async function sendEventNotificationSms(mobile: string, event: SmsEvent, 
     return { ok: false, error: 'پیامک اعلان غیرفعال است.', errorCode: 'disabled', provider: 'none' };
   }
   const isPayamResan = (await getString('sms.provider')) === 'payam_resan';
-  const template = isPayamResan ? payamEventTemplate(event) : await getEnabledSmsTemplate(event.eventCode);
+  const template = await getEnabledSmsTemplate(event.eventCode, isPayamResan ? 'payam_resan' : 'melipayamak');
   if (!template) {
     await logSms({ mobile, purpose: event.eventCode, provider: 'none', status: 'skipped', error: 'الگوی فعال و معتبر برای این رویداد تعریف نشده است.' });
     return { ok: false, error: 'الگوی فعال و معتبر برای این رویداد تعریف نشده است.', errorCode: 'template_unavailable', provider: 'none' };
@@ -588,9 +569,18 @@ export async function sendEventNotificationSms(mobile: string, event: SmsEvent, 
   if (!claim.changes) return { ok: false, error: 'این رویداد قبلاً برای این گیرنده پردازش شده است.', errorCode: 'duplicate', provider: 'deduplicated' };
 
   const { provider, failure } = await readyProvider();
-  const result = provider
-    ? await attemptSend(provider, () => provider.sendPattern({ to: mobile, bodyId: template.bodyId, args, ...(isPayamResan ? { text: payamEventText(event) } : {}) }))
-    : failure!;
+  let result: SmsResult;
+  if (provider && isPayamResan) {
+    const service = new PayamResanService(await getSecret('sms.payam_resan_api_key'));
+    const response = await service.sendTokenSingle(template.bodyId, Number(normalizeMobile(mobile).slice(1)), args);
+    if (!response.ok) result = { ok: false, provider: 'payam_resan', error: response.error, errorCode: response.code };
+    else {
+      const receipt = Array.isArray(response.result) ? response.result[0] : undefined;
+      result = receipt && typeof receipt.id === 'string' && receipt.id
+        ? { ok: true, provider: 'payam_resan', messageId: receipt.id }
+        : { ok: false, provider: 'payam_resan', errorCode: 'bad_response', error: 'شناسه پذیرش پیامک در پاسخ وجود ندارد.' };
+    }
+  } else result = provider ? await attemptSend(provider, () => provider.sendPattern({ to: mobile, bodyId: template.bodyId, args })) : failure!;
   const safeError = await scrubSmsError(result.error);
   await run(
     'UPDATE sms_logs SET provider=?, status=?, provider_message_id=?, error=? WHERE id=? AND status=\'pending\'',

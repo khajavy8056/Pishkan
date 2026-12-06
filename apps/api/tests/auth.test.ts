@@ -72,8 +72,13 @@ describe('authentication', () => {
     const second = await createStaff('service_expert', { username: `session_two_${Date.now()}`, password: 'Session#12345', fullName: 'کارمند نشست دو' });
     const firstSessionId = (await request(server).get('/api/auth/me').set('Cookie', first.cookie)).body.data.sessionId;
     const secondSessionId = (await request(server).get('/api/auth/me').set('Cookie', second.cookie)).body.data.sessionId;
+    const list = await request(server).get('/api/auth/sessions').set('Cookie', first.cookie).expect(200);
+    expect(list.body.data).toEqual(expect.arrayContaining([expect.objectContaining({id:firstSessionId,isCurrent:true})]));
+    expect(list.body.data.some((s: any) => s.id === secondSessionId)).toBe(false);
     await request(server).delete(`/api/auth/sessions/${secondSessionId}`).set('Cookie', first.cookie).expect(403);
-    await request(server).delete(`/api/auth/sessions/${firstSessionId}`).set('Cookie', first.cookie).expect(200);
+    const closed = await request(server).delete(`/api/auth/sessions/${firstSessionId}`).set('Cookie', first.cookie).expect(200);
+    expect(closed.headers['set-cookie']?.[0]).toContain('Expires=Thu, 01 Jan 1970');
+    await request(server).get('/api/auth/me').set('Cookie', first.cookie).expect(401);
   });
 
   it('never exposes password hashes or MFA secrets', async () => {

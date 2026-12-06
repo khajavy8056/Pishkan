@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import ts from 'typescript';
+import fs from 'node:fs';
+import path from 'node:path';
+import request from 'supertest';
+import { app, customerSession } from './helpers.js';
+import { one } from '../src/db/index.js';
+import { notifyUser } from '../src/modules/notifications/service.js';
+import { updateSettings } from '../src/modules/settings/service.js';
+import { listSmsTemplates, saveSmsTemplate, SMS_EVENT_DEFINITIONS } from '../src/modules/sms/templates.js';
+
+function sourceFiles(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => entry.isDirectory()
+    ? sourceFiles(path.join(dir, entry.name))
+    : entry.name.endsWith('.ts') ? [path.join(dir, entry.name)] : []);
+}
+
+describe('event SMS coverage', () => {
+  it('requires a deliberate SMS policy at each application notification call site', () => {
+    const missing: string[] = [];
+    for (const file of sourceFiles(path.resolve('src'))) {
+      const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+      function visit(node: ts.Node) {
+        if (ts.isCallExpression(node) && ['notifyUser', 'notifyRole', 'notifyCreator'].includes(node.expression.getText(source))) {
+          const input = node.arguments[1];
+          if (input && ts.isObjectLiteralExpression(input)) {
+            const hasSms = input.properties.some((property) => ts.isSpreadAssignment(property) || ('name' in property && property.name?.getText(source) === 'sms'));
+            // This route is specifically a push-delivery diagnostic; triggering a paid SMS would be misleading.
+            const diagnostic = file.endsWith('/routes/notifications.ts') && input.getText(source).includes("eventType: 'notification.test'");
+            if (!hasSms && !diagnostic) missing.push(`${path.relative(process.cwd(), file)}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}`);
+          }
+        }
+        ts.forEachChild(node, visit);
+      }
+      visit(source);
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it('provides correctly ordered Payam suggestions for every registered event', async () => {
+    await app();
+    const templates = await listSmsTemplates('payam_resan');
+    expect(templates).toHaveLength(SMS_EVENT_DEFINITIONS.length);
+    for (const template of templates) {
+      const slots = [...template.suggestedPattern.matchAll(/\{(\d+)\}/g)].map((match) => Number(match[1])).sort((a, b) => a - b);
+      expect(slots, template.eventCode).toEqual(template.parameters.map((_, i) => i + 1));
+    }
+  });
+
+  it('independently enables events and never logs private notification content', async () => {
+    const server = await app();
+    const customer = await customerSession();
+    const me = await request(server).get('/api/auth/me').set('Cookie', customer.cookie).expect(200);
+    const actor = { id: 'test', name: 'test' };
+    await updateSettings({ 'sms.enabled': true, 'sms.notify_enabled': true, 'sms.provider': 'console', 'sms.log_body': true }, actor);
+    await saveSmsTemplate({ eventCode: 'customer_message', bodyId: '12345', patternText: 'پیام {notice}', enabled: true }, actor);
+    await saveSmsTemplate({ eventCode: 'customer_banner', bodyId: '12346', patternText: 'اطلاعیه {notice}', enabled: false }, actor);
+    const secret = 'متن خصوصی هرگز در پیامک درج نشود';
+    await notifyUser(me.body.data.id, {title:'message', body:secret, idempotencyKey:'test-sms-message', sms:{eventCode:'customer_message', variables:{notice:'پیام جدید دفتر'}}});
+    await notifyUser(me.body.data.id, {title:'banner', body:secret, idempotencyKey:'test-sms-banner', sms:{eventCode:'customer_banner', variables:{notice:'منتشر شد'}}});
+    const sent = await one<any>('SELECT * FROM sms_logs WHERE idempotency_key=?', ['test-sms-message:sms']);
+    expect(sent).toMatchObject({ purpose:'customer_message', status:'sent' });
+    expect(JSON.stringify(sent)).not.toContain(secret);
+    expect(await one('SELECT * FROM sms_logs WHERE idempotency_key=?', ['test-sms-banner:sms'])).toBeNull();
+    await saveSmsTemplate({ eventCode: 'customer_banner', bodyId: '12346', patternText: 'اطلاعیه {notice}', enabled: true }, actor);
+    await notifyUser(me.body.data.id, {title:'banner', body:secret, idempotencyKey:'test-sms-banner-2', sms:{eventCode:'customer_banner', variables:{notice:'منتشر شد'}}});
+    expect(await one<any>('SELECT status FROM sms_logs WHERE idempotency_key=?', ['test-sms-banner-2:sms'])).toMatchObject({ status:'sent' });
+  });
+});

@@ -17,7 +17,7 @@ export function EmailVerification() {
   const [busy, setBusy] = useState(false);
 
   if (!user?.email) {
-    return <p className="mb-4 text-xs text-navy-500">برای دریافت ایمیل‌های سامانه (بازیابی رمز، اعلان‌ها)، ایمیل خود را در فرم زیر ثبت و ذخیره کنید.</p>;
+    return <p className="mb-4 text-xs text-navy-500">برای دریافت ایمیل‌های سامانه (بازیابی رمز، اعلان‌ها)، ایمیل خود را در بخش اطلاعات شخصی ثبت و ذخیره کنید.</p>;
   }
   if (user.emailVerified) {
     return <p className="mb-4 flex items-center gap-1.5 text-xs text-accent"><ShieldCheck className="size-3.5" /> مالکیت ایمیل <b dir="ltr">{user.email}</b> تأیید شده است.</p>;
@@ -74,16 +74,19 @@ export function EmailAlarmPrefs() {
   const { notify } = useToast();
   const [prefs, setPrefs] = useState<EmailPrefs | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let alive = true;
+    setLoadError('');
     api.get<{ data: EmailPrefs }>('/api/notifications/email-prefs')
       .then((res) => { if (alive) setPrefs(res.data); })
-      .catch(() => undefined);
+      .catch((e) => { if (alive) setLoadError(e instanceof ApiFailure ? e.message : 'دریافت تنظیمات ایمیل ناموفق بود.'); });
     return () => { alive = false; };
-  }, []);
+  }, [retry]);
 
-  if (!prefs) return null;
+  if (!prefs) return loadError ? <div role="alert" className="text-sm text-red-700">{loadError} <Button variant="ghost" onClick={() => setRetry((n) => n + 1)}>تلاش دوباره</Button></div> : <p className="text-sm text-navy-500">در حال دریافت تنظیمات…</p>;
 
   const toggle = async (key: keyof EmailPrefs) => {
     const next = { ...prefs, [key]: !prefs[key] };

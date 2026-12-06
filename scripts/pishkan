@@ -669,6 +669,9 @@ cmd_update() {
       install -m 0755 "${CURRENT_LINK}/scripts/mail/pishkan-mail" /usr/local/bin/pishkan-mail
       install -d -m 0755 /usr/local/share/pishkan
       install -m 0644 "${CURRENT_LINK}/scripts/mail/docker-compose.mail.yml" /usr/local/share/pishkan/docker-compose.mail.yml
+      if ! bash "${CURRENT_LINK}/scripts/mail/install-helper.sh" "${CURRENT_LINK}"; then
+        warn "Mail administration helper setup failed; existing SMTP is unaffected."
+      fi
     fi
     install -m 0644 "${CURRENT_LINK}/deploy/systemd/pishkan-backup.service" /etc/systemd/system/ 2>/dev/null || true
 

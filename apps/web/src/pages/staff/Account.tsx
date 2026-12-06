@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import QRCode from 'qrcode';
+import { Laptop, LogOut, RefreshCw, ShieldCheck } from 'lucide-react';
+import { faDateTime } from '../../lib/format';
 import { AppShell, PageHeader } from '../../components/shell';
 import { Card, Button, Field, Input, useToast } from '../../components/ui';
 import { EmailVerification, EmailAlarmPrefs } from '../../components/email-card';
@@ -9,6 +11,7 @@ import { api, ApiFailure } from '../../lib/api';
 
 type MfaStatus = { enabled: boolean; policyRequired: boolean; method: 'totp' | 'sms'; smsAvailable: boolean };
 type Setup = { secret: string; otpauthUrl: string };
+type Session = { id: string; ip: string | null; userAgent: string | null; createdAt: string; lastSeenAt: string | null; expiresAt: string; isCurrent: boolean };
 type Recovery = { id: string; full_name: string; username: string; expires_at: string };
 
 export function StaffAccount() {
@@ -26,14 +29,20 @@ export function StaffAccount() {
   const [debugCode, setDebugCode] = useState('');
   const [mobileRequested, setMobileRequested] = useState(false);
   const [mobileCode, setMobileCode] = useState('');
+  const [mobileInput, setMobileInput] = useState('');
+  const [mobilePassword, setMobilePassword] = useState('');
   const [mobileDebugCode, setMobileDebugCode] = useState('');
   const [code, setCode] = useState('');
   const [authenticator, setAuthenticator] = useState('google');
   const [busy, setBusy] = useState(false);
+  const [sessions, setSessions] = useState<Session[] | null>(null);
+  const [sessionError, setSessionError] = useState('');
+  const [sessionBusy, setSessionBusy] = useState('');
   const [recoveries, setRecoveries] = useState<Recovery[]>([]);
   const error = (e: unknown) => notify(e instanceof ApiFailure ? e.message : 'خطا در انجام درخواست', 'error');
   const loadMfa = async () => { const res = await api.get<{data: MfaStatus}>('/api/auth/mfa/status'); setMfa(res.data); };
-  useEffect(() => { void loadMfa().catch(error); }, []);
+  const loadSessions = async () => { try { const res = await api.get<{data: Session[]}>('/api/auth/sessions'); setSessions(res.data); setSessionError(''); } catch (e) { setSessionError(e instanceof ApiFailure ? e.message : 'دریافت نشست‌ها ناموفق بود.'); } };
+  useEffect(() => { void loadMfa().catch(error); void loadSessions(); }, []);
   useEffect(() => { if (user?.roleCode === 'super_admin' && mfa?.enabled) void api.get<{data: Recovery[]}>('/api/auth/mfa/recovery/pending').then((r) => setRecoveries(r.data)).catch(error); }, [user?.roleCode, mfa?.enabled]);
   useEffect(() => { let active = true; setQr(''); if (setup) void QRCode.toDataURL(setup.otpauthUrl, { width: 220, margin: 1 }).then((url) => { if (active) setQr(url); }).catch(() => undefined); return () => { active = false; }; }, [setup]);
 
@@ -94,7 +103,12 @@ export function StaffAccount() {
   return (
     <AppShell variant={user?.kind === 'admin' ? 'admin' : 'staff'}>
       <PageHeader title="حساب کاربری من" description="اطلاعات شخصی، ایمیل، رمز عبور و امنیت حساب خود را مدیریت کنید." />
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="mb-6 flex flex-wrap items-center gap-4 rounded-2xl border border-brand-200 bg-gradient-to-l from-brand-50 to-surface p-5 shadow-sm">
+        <span className="grid size-12 place-items-center rounded-2xl bg-brand-700 text-white shadow-md"><ShieldCheck className="size-6" /></span>
+        <div className="min-w-0"><p className="font-bold text-navy-900">{user?.fullName || 'حساب من'}</p><p className="mt-1 text-xs text-navy-500">{user?.roleName || 'کارکنان'} · اطلاعات و امنیت حساب شما</p></div>
+        <a href="#account-sessions" className="mr-auto rounded-xl border border-brand-200 bg-surface px-4 py-2 text-sm font-semibold text-brand-700 shadow-sm hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600">نشست‌های فعال</a>
+      </div>
+      <div className="grid items-start gap-5 lg:grid-cols-2">
         <Card><h2 className="mb-4 font-bold text-navy-900">اطلاعات شخصی</h2>
           <div className="space-y-4">
             <p className="text-xs text-navy-500">نام کاربری: <b dir="ltr">{user?.username ?? '-'}</b></p>
@@ -108,15 +122,28 @@ export function StaffAccount() {
           {(user?.avatar?.photoUrl || user?.avatar?.preset) ? <img className="mb-3 size-20 rounded-full object-cover" alt="تصویر حساب من" src={user.avatar.photoUrl || `/images/avatars/preset-${String(user.avatar.preset).padStart(2, '0')}.webp`} /> : null}
           <label className="block text-sm">انتخاب تصویر<input className="block w-full py-2" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={(e) => { const file = e.target.files?.[0]; if (file) void uploadAvatar(file); e.target.value = ''; }} /></label>
           <p className="my-2 text-sm">یا یکی از تصویرهای آماده را انتخاب کنید:</p>
-          <div className="grid grid-cols-6 gap-2">{Array.from({ length: 24 }, (_, i) => <button type="button" key={i} disabled={busy} aria-label={`انتخاب تصویر آماده ${i + 1}`} onClick={() => void chooseAvatar(i + 1)}><img src={`/images/avatars/preset-${String(i + 1).padStart(2, '0')}.webp`} className="size-12 rounded-full" alt="" /></button>)}</div>
+          <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">{Array.from({ length: 24 }, (_, i) => <button type="button" key={i} disabled={busy} aria-label={`انتخاب تصویر آماده ${i + 1}`} onClick={() => void chooseAvatar(i + 1)}><img src={`/images/avatars/preset-${String(i + 1).padStart(2, '0')}.webp`} className="size-12 rounded-full" alt="" /></button>)}</div>
         </Card>
         <Card><h2 className="mb-4 font-bold text-navy-900">تأیید شماره موبایل</h2>
           <p className="mb-3 text-sm">شماره: <b dir="ltr">{user?.mobile ?? 'ثبت نشده'}</b> — {user?.mobileVerified ? 'تأیید شده' : 'تأیید نشده'}</p>
-          {!user?.mobile && <p className="text-sm">برای ثبت شماره با مدیر کل تماس بگیرید.</p>}
+          {!user?.mobileVerified && <div className="mb-4 space-y-3">
+            <p className="text-xs text-navy-500">شماره را ثبت کنید؛ تا وارد کردن کد پیامکی تأییدشده نیست. این تأیید مستقل از ورود دومرحله‌ای است.</p>
+            <Field label={user?.mobile ? 'اصلاح شماره تأییدنشده' : 'شماره موبایل'}><Input type="tel" dir="ltr" value={mobileInput} onChange={(e) => setMobileInput(e.target.value)} placeholder="09123456789" /></Field>
+            <Field label="رمز عبور فعلی"><Input type="password" autoComplete="current-password" value={mobilePassword} onChange={(e) => setMobilePassword(e.target.value)} /></Field>
+            <Button loading={busy} onClick={async () => { setBusy(true); try { await api.put('/api/auth/mobile', { mobile: mobileInput, password: mobilePassword }); setMobilePassword(''); setMobileInput(''); setMobileRequested(false); await refresh(); notify('شماره ثبت شد؛ برای تأیید، کد پیامکی دریافت کنید.', 'success'); } catch (e) { error(e); } finally { setBusy(false); } }}>ثبت شماره</Button>
+          </div>}
           {user?.mobile && !user.mobileVerified && (!mobileRequested ? <Button loading={busy} onClick={async () => { setBusy(true); try { const r = await api.post<{data:{sent:boolean;error?:string;debugCode?:string}}>('/api/auth/mobile/verify/request', {confirm:true}); if (!r.data.sent) throw new Error(r.data.error ?? 'ارسال کد ناموفق بود'); setMobileRequested(true); setMobileDebugCode(r.data.debugCode ?? ''); notify('درخواست ارسال کد پذیرفته شد.', 'success'); } catch (e) { notify(e instanceof Error ? e.message : 'خطا', 'error'); } finally { setBusy(false); } }}>ارسال کد تأیید</Button> : <div className="space-y-3">{mobileDebugCode && <p dir="ltr">Development only: {mobileDebugCode}</p>}<Field label="کد پیامک"><Input inputMode="numeric" dir="ltr" maxLength={8} value={mobileCode} onChange={(e) => setMobileCode(e.target.value)} /></Field><Button loading={busy} onClick={async () => { setBusy(true); try { await api.post('/api/auth/mobile/verify/confirm', {code:mobileCode}); await refresh(); setMobileCode(''); notify('شماره تأیید شد.', 'success'); } catch (e) { error(e); } finally { setBusy(false); } }}>تأیید شماره</Button></div>)}
         </Card>
         <Card><h2 className="mb-4 font-bold text-navy-900">ایمیل و تأیید مالکیت</h2><EmailVerification /></Card>
         <Card><h2 className="mb-2 font-bold text-navy-900">اعلان‌های ایمیلی من</h2><EmailAlarmPrefs /></Card>
+        <Card><section id="account-sessions" aria-labelledby="sessions-title">
+          <div className="mb-3 flex flex-wrap items-start justify-between gap-3"><div><h2 id="sessions-title" className="flex items-center gap-2 font-bold text-navy-900"><Laptop className="size-5 text-brand-600" /> نشست‌های فعال</h2><p className="mt-1 text-xs leading-5 text-navy-500">دستگاه‌های واردشده به حساب خود را بررسی و نشست‌های ناشناس را ببندید.</p></div><Button size="sm" variant="ghost" onClick={() => void loadSessions()}><RefreshCw className="size-4" /> تازه‌سازی</Button></div>
+          {sessionError ? <div role="alert" className="text-sm text-rose-700">{sessionError} <Button size="sm" variant="ghost" onClick={() => void loadSessions()}>تلاش دوباره</Button></div> : sessions === null ? <p className="text-sm text-navy-500">در حال دریافت نشست‌ها…</p> : sessions.length === 0 ? <p className="text-sm text-navy-500">نشست فعالی یافت نشد.</p> : <ul className="space-y-3">{sessions.map((session) => <li key={session.id} className="rounded-xl border border-line bg-surface-2 p-3">
+            <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0 flex-1"><p className="text-sm font-semibold text-navy-900">{session.isCurrent ? 'این دستگاه · نشست فعلی' : 'دستگاه دیگر'}</p><p dir="ltr" className="mt-1 break-all text-left text-xs text-navy-500">{session.userAgent || 'دستگاه نامشخص'}</p><p className="mt-2 text-xs leading-6 text-navy-500">آخرین فعالیت: {faDateTime(session.lastSeenAt || session.createdAt)}<br />انقضا: {faDateTime(session.expiresAt)}{session.ip && <> · IP: <b dir="ltr">{session.ip}</b></>}</p></div>
+            <Button size="sm" variant="ghost" loading={sessionBusy === session.id} disabled={Boolean(sessionBusy)} onClick={async () => { if (!window.confirm(session.isCurrent ? 'از نشست فعلی خارج شوید؟' : 'این نشست بسته شود؟')) return; setSessionBusy(session.id); try { await api.delete(`/api/auth/sessions/${encodeURIComponent(session.id)}`); if (session.isCurrent) { await logout(); navigate('/login-admin'); } else { await loadSessions(); notify('نشست بسته شد.', 'success'); } } catch (e) { error(e); } finally { setSessionBusy(''); } }}><LogOut className="size-4" /> خروج</Button></div>
+          </li>)}</ul>}
+          {sessions && sessions.length > 0 && <Button className="mt-4" variant="ghost" loading={sessionBusy === 'all'} disabled={Boolean(sessionBusy)} onClick={async () => { if (!window.confirm('همهٔ نشست‌ها از جمله این دستگاه بسته شوند؟')) return; setSessionBusy('all'); try { await api.post('/api/auth/logout-all'); await logout(); navigate('/login-admin'); } catch (e) { error(e); } finally { setSessionBusy(''); } }}>خروج از همه نشست‌ها</Button>}
+        </section></Card>
         <Card><h2 className="mb-4 font-bold text-navy-900">تغییر رمز عبور</h2>
           <div className="space-y-4">
             <Field label="رمز عبور فعلی" required><Input type="password" value={passwords.currentPassword} onChange={(e) => setPasswords({ ...passwords, currentPassword: e.target.value })} dir="ltr" autoComplete="current-password" /></Field>

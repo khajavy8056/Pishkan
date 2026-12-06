@@ -1,0 +1,12 @@
+[Unit]
+Description=Pishkan restricted mail administration socket
+
+[Socket]
+ListenStream=/run/pishkan-mail-helper.sock
+SocketUser=root
+SocketGroup=pishkan
+SocketMode=0660
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

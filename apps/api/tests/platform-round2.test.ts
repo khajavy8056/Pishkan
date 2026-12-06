@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { adminSession, app, createStaff, customerSession } from './helpers.js';
 import { updateSettings } from '../src/modules/settings/service.js';
+import { saveSmsTemplate } from '../src/modules/sms/templates.js';
 import { one, q, run } from '../src/db/index.js';
 import { createPayment } from '../src/modules/accounting/service.js';
 import { createContract } from '../src/modules/payroll/service.js';
@@ -140,14 +141,19 @@ describe('organization-fee invoices', () => {
       .set('Cookie', customer.cookie).send({ title: 'حق بیمه آزمون', amount: 777000 });
     expect(byCustomer.status).toBe(403);
 
+    await updateSettings({'sms.enabled': true, 'sms.notify_enabled': true, 'sms.provider': 'console'}, {id:'test',name:'test'});
+    await saveSmsTemplate({eventCode:'invoice_created',bodyId:'12345',patternText:'فاکتور {invoice_number} مبلغ {amount}',enabled:true}, {id:'test'});
+    await saveSmsTemplate({eventCode:'request_status',bodyId:'12346',patternText:'پرونده {tracking_code} وضعیت {status}',enabled:true}, {id:'test'});
     const issued = await request(server).post(`/api/requests/${created.id}/external-invoices`)
       .set('Cookie', expert.cookie).send({ title: 'حق بیمه تأمین اجتماعی — آزمون', amount: 777000, note: 'مبلغ اعلامی سامانه' });
     expect(issued.status).toBe(201);
     expect(issued.body.data.status).toBe('waiting_customer');
+    expect((await q<any>("SELECT purpose FROM sms_logs WHERE purpose='request_status' AND status='sent' AND idempotency_key LIKE ?", [`request:${created.id}:status:%`])).length).toBe(1);
 
     const external = (issued.body.data.invoices as any[]).find((invoice) => invoice.purpose === 'external_cost');
     expect(external).toBeTruthy();
     expect(external.total).toBe(777000);
+    expect(await one<any>('SELECT purpose, status FROM sms_logs WHERE idempotency_key=?', [`external-invoice:${external.id}:sms`])).toMatchObject({purpose:'invoice_created',status:'sent'});
     expect(external.status).not.toBe('paid');
 
     // Customer was told (in-app notification with the invoice key).
@@ -176,6 +182,7 @@ describe('organization-fee invoices', () => {
 
     const after = await detail(created.id, expert);
     expect(after.status).toBe('in_progress');
+    expect((await q<any>("SELECT purpose FROM sms_logs WHERE purpose='request_status' AND status='sent' AND idempotency_key LIKE ?", [`request:${created.id}:status:%`])).length).toBe(2);
     expect(after.paymentStatus).toBe('unpaid'); // service invoice still open
     const paidNotices = await q<any>(
       'SELECT id FROM notifications WHERE user_id = ? AND dedupe_key = ?', [expertId, `external-invoice-paid:${external.id}`],

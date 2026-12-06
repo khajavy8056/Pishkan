@@ -9,7 +9,7 @@ interface Mailbox {
   display_name: string | null; active: number; created_at: string;
 }
 interface MailStatus {
-  status: { installed: boolean; running: boolean; domain: string; hostname: string; detail?: string };
+  status: { installed: boolean | null; running: boolean | null; domain: string; hostname: string; detail?: string };
   gmail: { domain: string; incoming: { host: string; port: number; security: string }; outgoing: { host: string; port: number; security: string }; username: string };
 }
 
@@ -22,7 +22,7 @@ interface MailStatus {
 export function MailboxesCard() {
   const { notify } = useToast();
   const [state, setState] = useState<MailStatus | null>(null);
-  const [boxes, setBoxes] = useState<Mailbox[]>([]);
+  const [boxes, setBoxes] = useState<Mailbox[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -35,18 +35,17 @@ export function MailboxesCard() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    try {
-      const [s, b] = await Promise.all([
-        api.get<{ data: MailStatus }>('/api/mailboxes/status'),
-        api.get<{ data: Mailbox[] }>('/api/mailboxes'),
-      ]);
-      setState(s.data);
-      setBoxes(b.data);
-    } catch (err) {
-      notify(err instanceof ApiFailure ? err.message : 'بارگذاری اطلاعات ایمیل ناموفق بود.', 'error');
-    } finally {
-      setLoading(false);
+    const [s, b] = await Promise.allSettled([
+      api.get<{ data: MailStatus }>('/api/mailboxes/status'),
+      api.get<{ data: Mailbox[] }>('/api/mailboxes'),
+    ]);
+    setState(s.status === 'fulfilled' ? s.value.data : null);
+    setBoxes(b.status === 'fulfilled' ? b.value.data : null);
+    if (s.status === 'rejected' || b.status === 'rejected') {
+      // Unknown is not the same as an uninstalled server or an empty inbox.
+      notify('دسترسی به وضعیت یا فهرست صندوق‌ها برقرار نیست.', 'error');
     }
+    setLoading(false);
   }, [notify]);
 
   useEffect(() => { void load(); }, [load]);
@@ -122,9 +121,11 @@ export function MailboxesCard() {
 
       {!ready && (
         <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-5 text-amber-800">
-          {status?.installed
-            ? 'سرور ایمیل نصب شده اما در حال اجرا نیست. در پنل سرور (منوی ۱۴) یا با دستور pishkan-mail بررسی کنید.'
-            : 'سرور ایمیل سازمانی هنوز روی سرور نصب نشده است. پس از تهیهٔ سرور و تنظیم DNS، در فاز نصب با دستور «pishkan-mail install --domain دامنه» راه‌اندازی می‌شود و این بخش فعال خواهد شد.'}
+          {status?.installed === null || !status
+            ? 'وضعیت سرور ایمیل مشخص نیست؛ اتصال امن مدیریت صندوق‌ها را در سرور بررسی کنید. این پیام به معنی نصب نبودن ایمیل نیست.'
+            : status.installed
+              ? 'سرور ایمیل نصب شده اما در حال اجرا نیست. در پنل سرور (منوی ۱۴) یا با دستور pishkan-mail بررسی کنید.'
+              : 'سرور ایمیل سازمانی نصب نشده است؛ ابتدا وضعیت سرور و تنظیمات را بررسی کنید.'}
           {status?.detail ? <span className="block text-amber-600">{status.detail}</span> : null}
         </div>
       )}
@@ -141,7 +142,9 @@ export function MailboxesCard() {
         </div>
       )}
 
-      {boxes.length === 0 ? (
+      {boxes === null ? (
+        <p className="mt-3 text-xs text-navy-500">فهرست صندوق‌ها در حال حاضر در دسترس نیست.</p>
+      ) : boxes.length === 0 ? (
         <EmptyState icon={<Mail className="size-6" />} title="صندوقی ساخته نشده" description={ready ? 'اولین صندوق سازمانی را بسازید.' : 'پس از راه‌اندازی سرور ایمیل، اینجا مدیریت می‌شوند.'} />
       ) : (
         <div className="table-wrap">
@@ -153,7 +156,7 @@ export function MailboxesCard() {
                   <td dir="ltr" className="text-left text-[12px] font-medium">{box.address}</td>
                   <td className="text-[11px]">{box.display_name || '—'}</td>
                   <td>{box.active === 1 ? <Badge tone="success">فعال</Badge> : <Badge tone="warning">معلق</Badge>}</td>
-                  <td className="text-[11px]">{faDateTime(box.created_at)}</td>
+                  <td className="text-[11px]">{box.created_at ? faDateTime(box.created_at) : '—'}</td>
                   <td>
                     <div className="flex items-center gap-1">
                       <button type="button" title={box.active === 1 ? 'تعلیق' : 'فعال‌سازی'} onClick={() => toggle(box)} className="grid size-7 place-items-center rounded-lg text-navy-500 transition hover:bg-surface-3 hover:text-navy-800">
@@ -174,7 +177,7 @@ export function MailboxesCard() {
         </div>
       )}
 
-      {gmail && (
+      {ready && gmail && (
         <div className="mt-4 rounded-xl border border-line bg-surface-2 p-3">
           <p className="mb-2 flex items-center gap-2 text-xs font-bold text-navy-800"><Smartphone className="size-4 text-accent" /> اتصال اپ Gmail اندروید</p>
           <p className="mb-2 text-[11px] leading-5 text-navy-500">

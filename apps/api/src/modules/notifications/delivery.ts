@@ -33,6 +33,7 @@ import type { Response } from 'express';
 import { nowIso, one, q, run } from '../../db/index.js';
 import { id } from '../../lib/crypto.js';
 import { getBool, getNumber, getString } from '../settings/service.js';
+import { SMS_FALLBACK_EVENTS } from '../settings/definitions.js';
 
 /** Every channel a notice can travel on. Written to `notification_acks.channel`. */
 export const CHANNELS = ['fcm', 'web', 'live', 'poll', 'sms', 'relay', 'email'] as const;
@@ -216,22 +217,23 @@ export async function noteAttempt(notificationIds: string[]): Promise<void> {
  */
 export async function escalationCandidates(): Promise<{ userId: string; notificationId: string; title: string; body: string; templateId: string }[]> {
   if (!(await getBool('push.sms_fallback_enabled'))) return [];
-  // MeliPayamak requires its own pattern. Payam-Resan sends free text and
-  // does not use an approved template for the escalation.
+  // Generic fallback embeds notification text. Never send it via Payam's free-text line.
+  // Per-event fallback must first persist safe template parameters.
+  if ((await getString('sms.provider')) === 'payam_resan') return [];
   const templateId = (await getString('push.sms_fallback_template_id').catch(() => '')).trim();
-  if (!templateId && (await getString('sms.provider')) !== 'payam_resan') return [];
+  if (!templateId) return [];
   const afterMinutes = Math.max(5, await getNumber('push.sms_fallback_after_min').catch(() => 45));
   const before = new Date(Date.now() - afterMinutes * 60_000).toISOString();
-  const kinds = (await getString('push.sms_fallback_kinds').catch(() => 'error,warning'))
-    .split(',').map((k) => k.trim()).filter(Boolean);
-  if (!kinds.length) return [];
+  const enabled = await Promise.all(SMS_FALLBACK_EVENTS.map(async ({ code }) => ({ code, enabled: await getBool(`push.sms_fallback_event_${code}`) })));
+  const events = enabled.filter((item) => item.enabled).map((item) => item.code);
+  if (!events.length) return [];
   const rows = await q<any>(
     `SELECT n.id, n.user_id, n.title, n.body FROM notifications n
      WHERE n.delivered_at IS NULL AND n.read_at IS NULL AND n.created_at < ? AND n.created_at > ?
-       AND n.kind IN (${kinds.map(() => '?').join(',')})
+       AND n.event_type IN (${events.map(() => '?').join(',')})
        AND NOT EXISTS (SELECT 1 FROM notification_acks a WHERE a.notification_id = n.id AND a.channel = 'sms')
      ORDER BY n.created_at ASC LIMIT 10`,
-    [before, new Date(Date.now() - 24 * 3600_000).toISOString(), ...kinds],
+    [before, new Date(Date.now() - 24 * 3600_000).toISOString(), ...events],
   );
   return rows.map((row: any) => ({
     userId: String(row.user_id),
@@ -252,9 +254,10 @@ export async function escalationCandidates(): Promise<{ userId: string; notifica
 export async function claimEscalation(notificationId: string): Promise<boolean> {
   const inserted = await run(
     `INSERT INTO notification_acks (id, notification_id, user_id, channel, device_ref, acked_at)
-     VALUES (?, ?, (SELECT user_id FROM notifications WHERE id = ?), 'sms', 'escalated', ?)
+     SELECT ?, n.id, n.user_id, 'sms', 'escalated', ? FROM notifications n
+     WHERE n.id = ? AND n.delivered_at IS NULL AND n.read_at IS NULL
      ON CONFLICT (notification_id, channel, device_ref) DO NOTHING`,
-    [id('ack'), notificationId, notificationId, nowIso()],
+    [id('ack'), nowIso(), notificationId],
   );
   return inserted.changes > 0;
 }

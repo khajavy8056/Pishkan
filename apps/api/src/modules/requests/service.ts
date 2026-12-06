@@ -851,6 +851,7 @@ export async function createRequest(input: CreateRequestInput, actor?: { id: str
   if (!assignedTo) {
     await notifyRole(['super_admin', 'manager'], {
       title: 'درخواست جدید در صف بررسی',
+      sms: { eventCode: 'queue_unassigned', variables: { notice: 'ثبت شد' } },
       body: `درخواست «${service.title}» (کد پیگیری ${toPersianDigits(trackingCode)}) ثبت شده و هنوز مسئولی ندارد.`,
       kind: 'info', link: '/admin/requests',
       idempotencyKey: `request-unassigned:${requestId}`,
@@ -861,6 +862,7 @@ export async function createRequest(input: CreateRequestInput, actor?: { id: str
     for (const candidate of candidates) {
       await notifyUser(candidate.id, {
         title: 'پروندهٔ تازه در صف آزاد',
+        sms: { eventCode: 'queue_available', variables: { notice: 'ثبت شد' } },
         body: `«${service.title}» — کد پیگیری ${toPersianDigits(trackingCode)}`,
         kind: 'info', link: '/staff/requests?tab=available', push: true,
         idempotencyKey: `queue:${requestId}:${candidate.id}`,
@@ -1189,6 +1191,15 @@ export async function changeStatus(
   // office that a case had just become its problem — «پرونده‌ای که منتظر تأیید
   // است به من اطلاع داده نمی‌شود» — and the actor is excluded, because nobody
   // needs to be notified of what they just did.
+  await notifyUser(request.customer_id, {
+    title: 'وضعیت درخواست شما تغییر کرد',
+    body: `${serviceTitleOf(request)}: ${STATUS_LABELS[toStatus]}`,
+    kind: 'info', link: `/app/requests/${requestId}`,
+    idempotencyKey: `request:${requestId}:status:${ts}`,
+    sms: { eventCode: 'request_status', variables: { tracking_code: request.tracking_code, status: STATUS_LABELS[toStatus] } },
+    email: { template: 'notification', variables: { link: `/app/requests/${requestId}` } },
+  }).catch(() => undefined);
+
   const body = `${serviceTitleOf(request)} (کد پیگیری ${toPersianDigits(request.tracking_code)})`;
   const notified: (string | null)[] = [actor.id];
   // The person who holds the case learns about a move they did not make: the
@@ -1357,6 +1368,7 @@ export async function announceOpenCase(requestId: string, reason: 'released' | '
   for (const candidate of candidates) {
     await notifyUser(candidate.id, {
       title: reason === 'created' ? 'پروندهٔ تازه در صف آزاد' : 'پرونده‌ای دوباره در صف آزاد است',
+      sms: { eventCode: 'queue_available', variables: { notice: 'به‌روز شد' } },
       body: `«${row.service_title}» — کد پیگیری ${toPersianDigits(row.tracking_code)}`,
       kind: 'info',
       link: '/staff/requests?tab=available',
@@ -1370,6 +1382,7 @@ export async function announceOpenCase(requestId: string, reason: 'released' | '
     // simply invisible until a customer complains.
     await notifyRole(['super_admin', 'manager'], {
       title: 'پرونده‌ای بدون مسئول مانده است',
+      sms: { eventCode: 'queue_unassigned', variables: { notice: 'بدون مسئول است' } },
       body: `«${row.service_title}» (کد پیگیری ${toPersianDigits(row.tracking_code)}) کارشناس واجد شرایطی برای پذیرش ندارد.`,
       kind: 'warning',
       link: '/admin/requests',
@@ -1870,6 +1883,7 @@ export async function followUpReminderSweep() {
       : row.work_bucket === 'waiting_organization' ? 'منتظر پاسخ سازمان' : 'نیازمند پیگیری';
     await notifyUser(row.assigned_to, {
       title: 'یادآوری پیگیری پرونده',
+      sms: { eventCode: 'staff_followup', variables: { notice: 'اقدام لازم است' } },
       body: `پروندهٔ «${row.service_title}» (${toPersianDigits(row.tracking_code)}) بیش از ${toPersianDigits(String(hours))} ساعت است که ${waitingLabel} مانده و تغییری نکرده است.`,
       kind: 'warning',
       link: `/staff/requests/${row.id}`,
@@ -1882,6 +1896,7 @@ export async function followUpReminderSweep() {
         kind: 'info',
         link: `/app/requests/${row.id}`,
         idempotencyKey: `followup-customer:${row.id}:${day}`,
+        sms: { eventCode: 'customer_followup', variables: { tracking_code: row.tracking_code } },
       }).catch(() => undefined);
     }
     reminded += 1;
@@ -2084,6 +2099,7 @@ export async function forceAssignSweep(options: { now?: Date; limit?: number } =
       // once per Tehran day per case) so a human can place it manually.
       await notifyRole(['super_admin', 'manager'], {
         title: 'پروندهٔ بدون کارشناس از موعد واگذاری گذشته است',
+        sms: { eventCode: 'queue_overdue', variables: { notice: 'از موعد گذشت' } },
         body: `درخواست «${service.title}» (کد پیگیری ${toPersianDigits(request.tracking_code)}) کارشناس واجد شرایط و آزاد ندارد و در صف مانده است.`,
         kind: 'warning', link: '/admin/requests?unassigned=true',
         idempotencyKey: `unassigned-overdue:${request.id}:${tehranNow().date}`,
@@ -2124,6 +2140,7 @@ export async function forceAssignSweep(options: { now?: Date; limit?: number } =
     });
     await notifyUser(chosen.id, {
       title: 'پروندهٔ واگذارشدهٔ خودکار',
+      sms: { eventCode: 'request_assigned', variables: { tracking_code: request.tracking_code, service_title: service.title } },
       body: `پروندهٔ «${service.title}» چون در زمان مقرر پذیرفته نشد به شما واگذار شد.`,
       kind: 'warning', link: '/staff/requests', idempotencyKey: `force-assign:${request.id}`,
     });

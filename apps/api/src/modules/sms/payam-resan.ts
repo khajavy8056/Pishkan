@@ -34,6 +34,11 @@ export class PayamResanService {
   sendVoiceOtp(destination: number, code: string) { return this.post<PayamSendReceipt[]>('SendVoiceOtp', { destination, code, repeat: false }); }
   /** Free text notification using a sender available to this account. */
   sendSms(sender: number, destination: number, text: string) { return this.post<PayamSendReceipt[]>('Send', { sender, text, recipients: [{ destination }] }); }
+  /** Approved event template. Parameters map to {1}..{10}; no sender is supplied. */
+  sendTokenSingle(templateKey: string, destination: number, args: string[]) {
+    const params = Object.fromEntries(args.map((value, i) => [`p${i + 1}`, value]));
+    return this.post<PayamSendReceipt[]>('SendTokenSingle', { templateKey, destination, ...params });
+  }
   /** Account credit and available sender numbers. */
   getAccountInfo() { return this.post<PayamAccountInfo>('GetAccountInfo', {}); }
 }

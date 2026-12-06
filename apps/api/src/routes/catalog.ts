@@ -388,6 +388,7 @@ catalogRouter.post('/custom-services', requirePermission('services.create'), asy
 
   const amount = Math.round(body.baseFee - (body.baseFee * (body.discountPercent ?? 0)) / 100);
   let invoiceId: string | null = null;
+  let offerInvoice: { number: string; total: number } | null = null;
   if (body.createInvoice !== false && amount > 0) {
     const invoice = await createInvoice({
       customerId: body.customerId,
@@ -399,6 +400,7 @@ catalogRouter.post('/custom-services', requirePermission('services.create'), asy
       notes: 'این فاکتور برای خدمت اختصاصی صادر شده است و پس از تأیید مشتری قابل پرداخت است.',
     }, { id: req.auth!.user.id, name: req.auth!.user.fullName, ip: req.ip });
     invoiceId = invoice!.id;
+    offerInvoice = { number: invoice!.number, total: invoice!.total };
   }
 
   const offerId = id('off');
@@ -420,6 +422,12 @@ catalogRouter.post('/custom-services', requirePermission('services.create'), asy
     body: `${body.title} — مبلغ ${amount.toLocaleString('fa-IR')} ریال`,
     kind: 'info',
     link: '/app/custom-offers',
+    eventType: offerInvoice ? 'invoice_created' : 'request',
+    idempotencyKey: `custom-offer:${offerId}`,
+    sms: offerInvoice
+      ? { eventCode: 'invoice_created', variables: { invoice_number: offerInvoice.number, amount: String(offerInvoice.total) } }
+      : { eventCode: 'custom_offer', variables: { notice: 'پیشنهاد جدید' } },
+    smsAdditional: offerInvoice ? [{ eventCode: 'custom_offer', variables: { notice: 'پیشنهاد جدید' } }] : [],
   }).catch(() => undefined);
 
   await writeAudit({
@@ -501,6 +509,7 @@ catalogRouter.post('/offers/:id/accept', asyncRoute(async (req, res) => {
         const { notifyUser: notifyCreator } = await import('../modules/notifications/service.js');
         await notifyCreator(offer.created_by, {
           title: 'پروندهٔ اختصاصی به شما واگذار شد',
+          sms: { eventCode: 'custom_assigned', variables: { notice: 'ثبت شد' } },
           body: `${service.title} — مشتری پیشنهاد شما را تأیید کرد و انجام آن با شماست.`,
           kind: 'success',
           link: `/staff/requests/${request.id}`,
@@ -537,6 +546,7 @@ catalogRouter.post('/offers/:id/decline', asyncRoute(async (req, res) => {
   const notifyId = result.declinedByCustomer ? (offer.created_by ?? offer.customer_id) : offer.customer_id;
   await notifyUser(notifyId, {
     title: 'پیشنهاد خدمت اختصاصی رد شد',
+    sms: { eventCode: 'custom_offer_declined', variables: { notice: 'ثبت شد' } },
     body: body.reason ?? '',
     kind: 'warning',
     link: '/admin/custom-services',
@@ -585,6 +595,7 @@ catalogRouter.post('/custom-requests', asyncRoute(async (req, res) => {
   );
   await notifyRole(['super_admin', 'manager', 'service_expert'], {
     title: 'درخواست اختصاصی تازه از مشتری',
+    sms: { eventCode: 'custom_request_new', variables: { notice: 'ثبت شد' } },
     body: `${req.auth!.user.fullName}: «${body.title}» — در بخش خدمت اختصاصی آن را قیمت‌گذاری کنید.`,
     kind: 'info',
     link: '/staff/custom-services',
@@ -628,6 +639,7 @@ catalogRouter.post('/custom-requests/:id/reject', requirePermission('services.cr
     body: `«${row.title}»: ${body.note}`,
     kind: 'warning', link: '/app/offers',
     idempotencyKey: `custom-request-rejected:${row.id}`,
+    sms: { eventCode: 'custom_request_result', variables: { notice: 'بررسی شد' } },
   }).catch(() => undefined);
   ok(res, mapCustomRequest({ ...row, status: 'rejected', staff_note: body.note }));
 }));

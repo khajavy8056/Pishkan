@@ -87,7 +87,7 @@ export const env = {
   pgRestoreBin: str('PG_RESTORE_BIN', 'pg_restore'),
   logLevel: str('LOG_LEVEL', nodeEnv === 'production' ? 'info' : 'debug'),
   demoMode: str('DEMO_MODE', 'false') === 'true',
-  version: str('APP_VERSION', '1.0.1231'),
+  version: str('APP_VERSION', '1.0.1232'),
 } as const;
 
 /** Fail fast on obviously unsafe production configuration. */

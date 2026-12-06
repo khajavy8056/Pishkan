@@ -374,6 +374,7 @@ export async function transferBackup(backupId: string): Promise<TransferSummary>
   if (summary.failed > 0) {
     await notifyRole(['super_admin'], {
       title: 'انتقال پشتیبان به مقصد خارجی ناموفق بود',
+      sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'ثبت شد' } },
       body: `نسخهٔ ${backup.filename} به ${target} منتقل نشد: ${summary.errors[0] ?? ''} — نسخهٔ محلی سالم است؛ تنظیمات مقصد خارجی را بررسی کنید.`,
       kind: 'error', link: '/admin/operations?tab=backup',
       idempotencyKey: `backup-external-failed:${backupId}`,

@@ -117,15 +117,15 @@ describe('retry sweeper rules', () => {
     expect((await dueForRetry(100)).some((row) => row.notificationId === id)).toBe(false);
   });
 
-  it('allows Payam Resan fallback without a pattern while MeliPayamak still requires one', async () => {
+  it('does not send arbitrary fallback text through Payam Resan and requires a MeliPayamak pattern', async () => {
     const id = await notice(adminId, 'بدون الگو', { kind: 'warning' });
     await run('UPDATE notifications SET created_at = ? WHERE id = ?', [new Date(Date.now() - 60 * 60_000).toISOString(), id]);
     const actor = { id: 'test', name: 'delivery' };
-    await updateSettings({ 'push.sms_fallback_enabled': true, 'push.sms_fallback_template_id': '', 'sms.provider': 'payam_resan' }, actor);
-    expect((await escalationCandidates()).some((row) => row.notificationId === id)).toBe(true);
+    await updateSettings({ 'push.sms_fallback_enabled': true, 'push.sms_fallback_template_id': '', 'push.sms_fallback_event_request': true, 'sms.provider': 'payam_resan' }, actor);
+    expect((await escalationCandidates()).some((row) => row.notificationId === id)).toBe(false);
     await updateSettings({ 'sms.provider': 'melipayamak' }, actor);
     expect((await escalationCandidates()).some((row) => row.notificationId === id)).toBe(false);
-    await updateSettings({ 'push.sms_fallback_enabled': false, 'sms.provider': 'console' }, actor);
+    await updateSettings({ 'push.sms_fallback_enabled': false, 'push.sms_fallback_event_request': false, 'sms.provider': 'console' }, actor);
   });
 
   it('escalates to SMS at most once, whether the gateway answered or not', async () => {

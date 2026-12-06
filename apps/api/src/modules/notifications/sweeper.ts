@@ -121,8 +121,8 @@ async function escalateToSms(): Promise<number> {
   const { sendNotificationSms } = await import('../sms/provider.js');
   let sent = 0;
   for (const row of rows) {
-    const user = await one<{ mobile: string | null }>('SELECT mobile FROM users WHERE id = ?', [row.userId]).catch(() => null);
-    if (!user?.mobile) continue;
+    const user = await one<{ mobile: string | null; kind: string; mobile_verified: number }>('SELECT mobile, kind, mobile_verified FROM users WHERE id = ?', [row.userId]).catch(() => null);
+    if (!user?.mobile || (user.kind !== 'customer' && !user.mobile_verified)) continue;
     if (!(await claimEscalation(row.notificationId))) continue;
     const text = `${row.title}${row.body ? ` — ${row.body}` : ''}`.slice(0, 480);
     const result = await sendNotificationSms(user.mobile, [text], 'push-fallback', row.templateId).catch(() => null);

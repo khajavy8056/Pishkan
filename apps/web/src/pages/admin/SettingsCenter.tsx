@@ -296,7 +296,7 @@ export function SettingsCenter() {
             </div>
 
             <div className="space-y-5">
-              {groupSettings.map((item) => (
+              {groupSettings.filter((item) => !item.key.startsWith('push.sms_fallback_event_') && !item.key.startsWith('sms.payam_event_') && item.key !== 'push.sms_fallback_kinds').map((item) => (
                 <SettingRow
                   key={item.key}
                   item={item}
@@ -312,6 +312,12 @@ export function SettingsCenter() {
             </div>
           </Card>
 
+          {activeGroup === 'notifications' && <Card>
+            <h2 className="mb-2 font-bold text-navy-900">رویدادهای پیامک پشتیبان اعلان</h2>
+            <p className="mb-4 text-xs text-navy-500">مستقل از پیامک مستقیم؛ فقط پس از گذشت مهلت و ثبت‌نشدن رسید اعلان. برای پیام‌رسان فعلاً غیرفعال است. در ملی‌پیامک متن اعلان به الگوی پشتیبان فرستاده می‌شود؛ از نبود اطلاعات محرمانه اطمینان حاصل کنید. فعال‌سازی ممکن است هزینه داشته باشد. انتخاب‌ها را با دکمه ذخیره تنظیمات ذخیره کنید.</p>
+            <div className="space-y-4">{groupSettings.filter((item) => item.key.startsWith('push.sms_fallback_event_')).map((item) => <SettingRow key={item.key} item={item} value={draft[item.key]} revealed={false} onToggleReveal={() => undefined} onChange={(value) => setDraft((prev) => ({ ...prev, [item.key]: value }))} onReset={() => reset(item)} dirty={dirtyKeys.includes(item.key)} />)}</div>
+          </Card>}
+
           {activeGroup === 'assistant' && (
             <AssistantPolicyPanel
               values={draft}
@@ -320,7 +326,7 @@ export function SettingsCenter() {
           )}
 
           {activeGroup === 'sms' && user?.roleCode === 'super_admin' && <SmsCampaigns />}
-          {activeGroup === 'sms' && draft['sms.provider'] === 'melipayamak' && <SmsTemplatesPanel notify={notify} />}
+          {activeGroup === 'sms' && (draft['sms.provider'] === 'melipayamak' || draft['sms.provider'] === 'payam_resan') && <SmsTemplatesPanel key={String(draft['sms.provider'])} provider={draft['sms.provider'] as 'melipayamak' | 'payam_resan'} notify={notify} />}
 
           {activeGroup === 'notifications' && (
             <Card>
@@ -548,14 +554,16 @@ export function SettingsCenter() {
   );
 }
 
-function SmsTemplatesPanel({ notify }: { notify: (message: string, type: 'success' | 'error' | 'info') => void }) {
+export function SmsTemplatesPanel({ notify, provider }: { provider: 'melipayamak' | 'payam_resan'; notify: (message: string, type: 'success' | 'error' | 'info') => void }) {
   const [templates, setTemplates] = useState<any[]>([]);
   const [drafts, setDrafts] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [audience, setAudience] = useState('all');
 
-  const load = () => api.get<{ data: any[] }>('/api/settings/sms/templates')
+  const load = () => api.get<{ data: any[] }>('/api/settings/sms/templates', {provider})
     .then((res) => {
       setTemplates(res.data);
       setDrafts(Object.fromEntries(res.data.map((item) => [item.eventCode, {
@@ -572,9 +580,9 @@ function SmsTemplatesPanel({ notify }: { notify: (message: string, type: 'succes
     if (!draft) return;
     setSaving(eventCode);
     try {
-      await api.put(`/api/settings/sms/templates/${encodeURIComponent(eventCode)}`, draft);
+      const result = await api.put<{ data: any }>(`/api/settings/sms/templates/${encodeURIComponent(eventCode)}`, { ...draft, provider });
+      setTemplates((items) => items.map((item) => item.eventCode === eventCode ? result.data : item));
       notify('الگوی این رویداد ذخیره شد. برای ارسال واقعی باید شناسه و متن را با پنل ارائه‌دهنده تطبیق دهید.', 'success');
-      await load();
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'ذخیره الگوی پیامک ناموفق بود.', 'error');
     } finally { setSaving(null); }
@@ -584,11 +592,12 @@ function SmsTemplatesPanel({ notify }: { notify: (message: string, type: 'succes
     <Card>
       <h2 className="mb-1 flex items-center gap-2 font-bold text-navy-900"><MessageSquare className="size-4 text-accent" /> الگوهای پیامک رویدادها</h2>
       <p className="mb-4 text-[11px] leading-5 text-navy-500">
-        برای هر رویداد، شناسه پترن و متن تأییدشده را از پنل ارائه‌دهنده وارد کنید. فقط نام متغیرهای ثابت زیر به ترتیب مشخص‌شده به پترن فرستاده می‌شود؛ متن آزاد و یادداشت داخلی ارسال نمی‌شود. وضعیت «ساختار کامل» تأیید ارائه‌دهنده یا تحویل واقعی پیامک نیست.
+        برای هر رویداد، شناسه پترن و متن تأییدشده را از پنل ارائه‌دهنده وارد کنید. در پیام‌رسان، متغیرهای شماره‌دار پنل به ترتیب نمایش‌داده‌شده در اینجا هستند و قالب باید در پنل ثبت و تأیید شود. فقط نام متغیرهای ثابت زیر به ترتیب مشخص‌شده به پترن فرستاده می‌شود؛ متن آزاد و یادداشت داخلی ارسال نمی‌شود. وضعیت «ساختار کامل» تأیید ارائه‌دهنده یا تحویل واقعی پیامک نیست.
       </p>
+      <div className="mb-4 flex flex-wrap gap-3"><Input aria-label="جستجوی رویداد پیامکی" placeholder="جستجوی رویداد" value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-xs" /><select aria-label="گیرنده رویداد پیامکی" className="rounded-xl border border-line bg-surface px-3 text-sm text-navy-900" value={audience} onChange={(e) => setAudience(e.target.value)}><option value="all">همه گیرندگان</option><option value="customer">مشتریان</option><option value="staff">کارکنان و مدیران</option></select></div>
       {loading ? <Loading rows={2} /> : error ? <ErrorState message={error} onRetry={load} /> : (
         <div className="space-y-4">
-          {templates.map((template) => {
+          {templates.filter((item) => (audience === 'all' || item.recipientType === audience) && `${item.title} ${item.eventCode}`.toLowerCase().includes(search.trim().toLowerCase())).map((template) => {
             const draft = drafts[template.eventCode] ?? {};
             return (
               <div key={template.eventCode} className="rounded-xl border border-navy-100 p-3 sm:p-4">
@@ -602,18 +611,23 @@ function SmsTemplatesPanel({ notify }: { notify: (message: string, type: 'succes
                   </Badge>
                 </div>
                 <div className="mb-3 rounded-lg bg-surface-3 px-3 py-2 text-[11px] text-navy-600">
-                  متغیرها، به همین ترتیب: <span dir="ltr" className="font-mono">{template.parameters.map((name: string) => `{${name}}`).join('، ')}</span>
+                  متغیرها، به همین ترتیب: <span dir="ltr" className="font-mono">{template.parameters.map((name: string, index: number) => provider === 'payam_resan' ? `{${index + 1}} = {${name}}` : `{${name}}`).join('، ')}</span>
                 </div>
+                {provider === 'payam_resan' && template.suggestedPattern && <div className="mb-3 rounded-lg border border-brand-100 bg-brand-50 p-3 text-xs leading-6 text-navy-700">
+                  <p className="font-semibold">متن پیشنهادی برای ثبت در پنل پیام‌رسان</p><p className="whitespace-pre-wrap">{template.suggestedPattern}</p>
+                  <p className="text-navy-500">نام مجموعه را متناسب با پنل خود تغییر دهید. پس از تأیید، متن و کلید دقیق را اینجا ثبت کنید.</p>
+                  <Button size="sm" variant="ghost" onClick={() => setDrafts((prev) => ({...prev, [template.eventCode]: {...draft, patternText: template.suggestedPattern}}))}>استفاده از متن پیشنهادی</Button>
+                </div>}
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="شناسه پترن ارائه‌دهنده">
-                    <Input dir="ltr" inputMode="numeric" value={draft.bodyId ?? ''} onChange={(e) => setDrafts((prev) => ({ ...prev, [template.eventCode]: { ...draft, bodyId: e.target.value } }))} placeholder="شناسه عددی" />
+                  <Field label={provider === 'payam_resan' ? 'کلید انگلیسی قالب پیام‌رسان' : 'شناسه پترن ارائه‌دهنده'}>
+                    <Input dir="ltr" inputMode={provider === 'payam_resan' ? 'text' : 'numeric'} value={draft.bodyId ?? ''} onChange={(e) => setDrafts((prev) => ({ ...prev, [template.eventCode]: { ...draft, bodyId: e.target.value } }))} placeholder={provider === 'payam_resan' ? 'کلید قالب' : 'شناسه عددی'} />
                   </Field>
                   <Field label="متن پترن (فقط برای تطبیق مدیریتی)">
-                    <Textarea dir="rtl" value={draft.patternText ?? ''} onChange={(e) => setDrafts((prev) => ({ ...prev, [template.eventCode]: { ...draft, patternText: e.target.value } }))} className="min-h-20" placeholder={template.parameters.map((name: string) => `{${name}}`).join(' ')} />
+                    <Textarea dir="rtl" value={draft.patternText ?? ''} onChange={(e) => setDrafts((prev) => ({ ...prev, [template.eventCode]: { ...draft, patternText: e.target.value } }))} className="min-h-20" placeholder={template.parameters.map((name: string, index: number) => provider === 'payam_resan' ? `{${index + 1}}` : `{${name}}`).join(' ')} />
                   </Field>
                 </div>
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                  <Switch checked={Boolean(draft.enabled)} onChange={(enabled) => setDrafts((prev) => ({ ...prev, [template.eventCode]: { ...draft, enabled } }))} label={draft.enabled ? 'ارسال این رویداد فعال' : 'غیرفعال'} />
+                  <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-navy-900"><input type="checkbox" className="size-4 accent-brand-700" checked={Boolean(draft.enabled)} onChange={(e) => setDrafts((prev) => ({ ...prev, [template.eventCode]: { ...draft, enabled: e.target.checked } }))} /> ارسال پیامک این رویداد</label>
                   <Button size="sm" loading={saving === template.eventCode} onClick={() => saveTemplate(template.eventCode)}><Save className="size-4" /> ذخیره الگو</Button>
                 </div>
               </div>

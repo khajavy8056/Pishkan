@@ -1,0 +1,42 @@
+<!-- Roundcube Elastic login template, Copyright the Roundcube Dev Team; CC BY-SA 3.0. Adapted for Pishkan. -->
+<roundcube:include file="includes/layout.html" />
+
+<h1 class="voice"><roundcube:object name="productname" /> <roundcube:label name="login" /></h1>
+
+<style>
+/* Login-only styling: Roundcube still renders the form, CSRF token and messages. */
+body.task-login { background: radial-gradient(circle at 15% 15%, #d9eff1, transparent 32%), linear-gradient(145deg, #0b2740 0%, #124c59 55%, #d4e6e4 160%); min-height: 100vh; }
+.task-login #layout { min-height: 100vh; }
+.task-login #layout-content { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 2rem 1rem; min-height: 100vh; overflow: auto; background: transparent; }
+.task-login #logo { position: static; max-height: 64px; max-width: 180px; margin: 0 auto 1.25rem; }
+.pishkan-login-heading { color: #fff; text-align: center; margin: 0 0 1.5rem; }
+.pishkan-login-heading h2 { font-size: 1.55rem; font-weight: 700; margin: 0 0 .5rem; }
+.pishkan-login-heading p { color: #d7e8e8; margin: 0; font-size: .9rem; }
+.task-login #login-form { position: static; top: auto; width: min(100%, 440px); max-width: 440px; margin: 0 auto; padding: 2rem; border-radius: 1.4rem; background: #fff; box-shadow: 0 24px 70px rgba(0, 17, 29, .32); text-align: start; }
+.task-login #login-form input.form-control { min-height: 46px; border-radius: .65rem; border: 1px solid #bacdd2; }
+.task-login #login-form input.form-control:focus { border-color: #177a82; box-shadow: 0 0 0 .2rem rgba(23,122,130,.18); }
+.task-login #login-form button { border-radius: .65rem; min-height: 46px; }
+.task-login #login-footer { color: #62767c; margin-top: 1.5rem; text-align: center; }
+@media (max-width: 480px) { .task-login #layout-content { justify-content: flex-start; padding-top: 10vh; } .task-login #login-form { padding: 1.35rem; } }
+</style>
+<div id="layout-content" class="selected no-navbar" role="main">
+	<roundcube:object name="logo" src="/images/logo.svg" id="logo" alt="Logo" />
+	<div class="pishkan-login-heading" dir="rtl"><h2>ایمیل سازمانی</h2><p>ورود امن به صندوق ایمیل</p></div>
+	<roundcube:form id="login-form" name="login-form" method="post" class="propform">
+	<roundcube:object name="loginform" form="login-form" size="40" submit=true class="form-control" />
+		<div id="login-footer" role="contentinfo">
+			<roundcube:object name="productname" condition="config:display_product_info &gt; 0" />
+			<roundcube:object name="version" condition="config:display_product_info == 2" />
+			<roundcube:if condition="config:support_url" />
+				&nbsp;&bull;&nbsp; <a href="<roundcube:var name='config:support_url' />" target="_blank" class="support-link"><roundcube:label name="support" /></a>
+			<roundcube:endif />
+			<roundcube:container name="loginfooter" id="login-footer" />
+		</div>
+	</form>
+</div>
+
+<noscript>
+	<p class="noscriptwarning"><roundcube:label name="noscriptwarning" /></p>
+</noscript>
+
+<roundcube:include file="includes/footer.html" />

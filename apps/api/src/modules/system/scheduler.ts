@@ -180,6 +180,7 @@ async function tick() {
     const today = tehranNow().date;
     await notifyRole(['super_admin'], {
       title: 'پشتیبان‌گیری خودکار ناموفق بود',
+      sms: { eventCode: 'backup_auto_failed', variables: { notice: 'ثبت شد' } },
       body: `نسخه پشتیبان زمان‌بندی‌شده ساخته نشد: ${lastError}`,
       kind: 'error', link: '/admin/system',
       idempotencyKey: `backup-auto-failed:${today}`,

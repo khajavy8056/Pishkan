@@ -12,6 +12,8 @@ export interface NotifyInput {
   kind?: 'info' | 'success' | 'warning' | 'error';
   link?: string;
   sms?: SmsEvent;
+  /** Distinct SMS events associated with the same in-app notification. */
+  smsAdditional?: SmsEvent[];
   idempotencyKey?: string;
   /** Also ring the user's subscribed devices (Web Push). */
   push?: boolean;
@@ -63,7 +65,8 @@ export async function publishLive(userId: string, notificationId: string): Promi
 /** Persist the in-app notice first; an SMS failure never drops the notice. */
 export async function notifyUser(userId: string, input: NotifyInput): Promise<void> {
   const notificationId = id('ntf');
-  const params = [notificationId, userId, input.title, input.body ?? null, input.kind ?? 'info', input.link ?? null, nowIso(), input.idempotencyKey ?? null, input.eventType ?? null];
+  const eventType = input.eventType ?? input.sms?.eventCode ?? null;
+  const params = [notificationId, userId, input.title, input.body ?? null, input.kind ?? 'info', input.link ?? null, nowIso(), input.idempotencyKey ?? null, eventType];
   const inserted = input.idempotencyKey
     ? await run(
       `INSERT INTO notifications (id, user_id, title, body, kind, link, created_at, dedupe_key, event_type)
@@ -71,7 +74,7 @@ export async function notifyUser(userId: string, input: NotifyInput): Promise<vo
     )
     : await run(
       `INSERT INTO notifications (id, user_id, title, body, kind, link, created_at, dedupe_key, event_type)
-       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)`, [...params.slice(0, 7), input.eventType ?? null],
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)`, [...params.slice(0, 7), eventType],
     );
   if (!inserted.changes) return;
 
@@ -81,11 +84,15 @@ export async function notifyUser(userId: string, input: NotifyInput): Promise<vo
   // below for everyone who is not connected.
   await publishLive(userId, notificationId);
 
-  if (input.sms && (await getBool('sms.notify_enabled'))) {
-    const user = await one<{ mobile: string | null }>('SELECT mobile FROM users WHERE id = ?', [userId]);
-    if (user?.mobile) {
-      const smsKey = `${input.idempotencyKey ?? notificationId}:sms`;
-      await sendEventNotificationSms(user.mobile, input.sms, smsKey).catch(() => undefined);
+  const smsEvents = [...(input.sms ? [input.sms] : []), ...(input.smsAdditional ?? [])];
+  if (smsEvents.length && (await getBool('sms.notify_enabled'))) {
+    const user = await one<{ mobile: string | null; kind: string; mobile_verified: number }>('SELECT mobile, kind, mobile_verified FROM users WHERE id = ?', [userId]);
+    if (user?.mobile && (user.kind === 'customer' || user.mobile_verified)) {
+      for (const [index, event] of smsEvents.entries()) {
+        const suffix = index === 0 ? 'sms' : `sms:${event.eventCode}`;
+        const smsKey = `${input.idempotencyKey ?? notificationId}:${suffix}`;
+        await sendEventNotificationSms(user.mobile, event, smsKey).catch(() => undefined);
+      }
     }
   }
 
@@ -217,9 +224,9 @@ const PANEL_SECTIONS: Record<string, { customer: string; staff: string; admin: s
 const EVENT_SECTION: Record<string, string> = {
   message: 'message',
   support: 'support', ticket: 'support', ticket_message: 'support',
-  request: 'request', request_stage: 'request', document_requested: 'request', assignment: 'request',
-  document_approved: 'document', document_submitted: 'document', document_review: 'document',
-  invoice: 'invoice', payment: 'invoice', settlement: 'invoice', refund: 'invoice',
+  request: 'request', request_created: 'request', request_status: 'request', request_assigned: 'request', staff_request_status: 'request', request_stage: 'request', document_requested: 'request', assignment: 'request',
+  document_status: 'document', document_rejected: 'document', document_approved: 'document', document_submitted: 'document', document_review: 'document',
+  invoice_created: 'invoice', payment_status: 'invoice', invoice: 'invoice', payment: 'invoice', settlement: 'invoice', refund: 'invoice',
   wallet: 'wallet', topup: 'wallet',
   monthly: 'payroll', payroll: 'payroll',
   referral: 'referral', discount: 'referral',
@@ -235,18 +242,22 @@ function panelHomeFor(eventType: string | undefined, audience: 'customer' | 'sta
 /** Atomic, idempotent approval aggregation per customer and request. */
 export async function notifyDocumentApproval(userId: string, requestId: string, trackingCode: string, eventId: string): Promise<void> {
   const key = `document-approvals:${userId}:${requestId}`;
-  await tx(async (db) => {
+  const isNew = await tx(async (db) => {
     const now = nowIso();
     const recorded = await db.run(`INSERT INTO notification_aggregation_events (event_id, notification_key, created_at)
       VALUES (?, ?, ?) ON CONFLICT(event_id) DO NOTHING`, [eventId, key, now]);
-    if (!recorded.changes) return;
+    if (!recorded.changes) return false;
     await db.run(`INSERT INTO notifications (id, user_id, title, body, kind, link, created_at, dedupe_key, event_type, revision)
       VALUES (?, ?, ?, ?, 'success', ?, ?, ?, 'document_approved', 1)
       ON CONFLICT(dedupe_key) DO UPDATE SET
         body = CAST(notifications.revision + 1 AS TEXT) || ' مدرک از پرونده ' || ? || ' تأیید شد.',
         revision = notifications.revision + 1, created_at = excluded.created_at, read_at = NULL`,
     [id('ntf'), userId, 'مدارک پرونده تأیید شد', `۱ مدرک از پرونده ${trackingCode} تأیید شد.`, `/app/requests/${requestId}`, now, key, trackingCode]);
+    return true;
   });
+  if (!isNew) return;
+  const user = await one<{ mobile: string | null }>('SELECT mobile FROM users WHERE id = ?', [userId]);
+  if (user?.mobile) await sendEventNotificationSms(user.mobile, { eventCode: 'document_status', variables: { tracking_code: trackingCode, document_status: 'تأیید شد' } }, `document-review:${eventId}:sms`).catch(() => undefined);
   // The aggregate rewrites one row instead of inserting a new one, so the live
   // publish has to look the row up by its dedupe key.
   const row = await one<{ id: string }>('SELECT id FROM notifications WHERE dedupe_key = ?', [key]);

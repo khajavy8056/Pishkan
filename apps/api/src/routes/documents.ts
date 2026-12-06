@@ -117,6 +117,7 @@ documentsRouter.post('/:docId/review', requirePermission('documents.view', 'docu
   });
   await notifyUser(existing.customer_id, {
     title: 'وضعیت مدرک پروفایل بررسی شد',
+    sms: { eventCode: 'profile_document_review', variables: { document_status: body.decision === 'approved' ? 'تأیید شد' : 'نیازمند اصلاح است' } },
     body: `${documentTypeLabel(existing.doc_type)}: ${body.decision === 'approved' ? 'تأیید شد' : `نیازمند اصلاح است${document.reviewNote ? ` — ${document.reviewNote}` : ''}`}`,
     kind: body.decision === 'approved' ? 'success' : 'warning',
     link: '/app/documents',

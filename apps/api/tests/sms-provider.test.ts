@@ -204,20 +204,35 @@ describe('Payam Resan v4', () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
-  it('uses built-in event text and discovers the single available line without requiring an approved template', async () => {
+  it('sends an enabled Payam event with its approved template key and ordered parameters', async () => {
     await configure();
-    const fetchMock = vi.fn(async (url: string | URL | Request, _init?: RequestInit) => String(url).endsWith('/GetAccountInfo')
-      ? response({ credit: 500000, availableSenders: [3000505] }) : response(receipt));
+    const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => response(receipt));
     vi.stubGlobal('fetch', fetchMock);
     const { sendEventNotificationSms } = await import('../src/modules/sms/provider.js');
+    const disabled = await sendEventNotificationSms('09121234567', { eventCode: 'request_created', variables: { tracking_code: 'A123', service_title: 'درخواست' } }, 'payam-event-disabled');
+    expect(disabled.ok).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+    const { saveSmsTemplate } = await import('../src/modules/sms/templates.js');
+    await saveSmsTemplate({provider:'payam_resan', eventCode:'request_created', bodyId:'requestCreated', patternText:'درخواست {2} با کد {1} ثبت شد. تک پیشخوان', enabled:true}, actor);
     const result = await sendEventNotificationSms('09121234567', { eventCode: 'request_created', variables: { tracking_code: 'A123', service_title: 'درخواست' } }, 'payam-event-contract-test');
     expect(result.ok).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(String(fetchMock.mock.calls[1][0]).endsWith('/Send')).toBe(true);
-    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({ apiKey: 'test-payam-key', sender: 3000505, text: 'درخواست درخواست با کد پیگیری A123 ثبت شد.', recipients: [{ destination: 9121234567 }] });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0]).endsWith('/SendTokenSingle')).toBe(true);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ apiKey: 'test-payam-key', templateKey:'requestCreated', destination:9121234567, p1:'A123', p2:'درخواست' });
     const duplicate = await sendEventNotificationSms('09121234567', { eventCode: 'request_created', variables: { tracking_code: 'A123', service_title: 'درخواست' } }, 'payam-event-contract-test');
     expect(duplicate.errorCode).toBe('duplicate');
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps provider templates independent and rejects invalid Payam placeholders', async () => {
+    await app();
+    const { saveSmsTemplate, getEnabledSmsTemplate } = await import('../src/modules/sms/templates.js');
+    await expect(saveSmsTemplate({provider:'payam_resan', eventCode:'ticket_closed', bodyId:'ticketClose', patternText:'تیکت {1} {3}', enabled:true}, actor)).rejects.toThrow();
+    await saveSmsTemplate({provider:'payam_resan', eventCode:'ticket_closed', bodyId:'ticketClose', patternText:'تیکت {1} {2}', enabled:true}, actor);
+    expect((await getEnabledSmsTemplate('ticket_closed','payam_resan'))?.bodyId).toBe('ticketClose');
+    expect(await getEnabledSmsTemplate('ticket_closed','melipayamak')).toBeNull();
+    await saveSmsTemplate({provider:'payam_resan', eventCode:'ticket_closed', bodyId:'ticketClose', patternText:'تیکت {1} {2}', enabled:false}, actor);
+    expect(await getEnabledSmsTemplate('ticket_closed','payam_resan')).toBeNull();
   });
 
   it('refuses to choose between multiple sender lines automatically', async () => {
