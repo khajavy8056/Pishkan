@@ -46,7 +46,7 @@ export function SettingsCenter() {
   const [emailLogs, setEmailLogs] = useState<any[]>([]);
   const [emailTestTo, setEmailTestTo] = useState('');
   const [emailTesting, setEmailTesting] = useState<'connection' | 'send' | null>(null);
-  const [testing, setTesting] = useState<'connection' | 'send' | null>(null);
+  const [testing, setTesting] = useState<'connection' | 'send' | 'voice' | null>(null);
   const [domainCheck, setDomainCheck] = useState<any>(null);
   // Native push (FCM). Kept separate from the SMS test above because they fail
   // for completely different reasons, and telling an operator "the message
@@ -91,6 +91,7 @@ export function SettingsCenter() {
 
   const meliOnly = new Set(['sms.auth_mode', 'sms.username', 'sms.password', 'sms.api_key', 'sms.sender_line', 'sms.base_url', 'sms.otp_template_id', 'sms.otp_template_body', 'sms.otp_param_name', 'sms.notify_template_id']);
   const groupSettings = settings.filter((item) => item.group === activeGroup && (!meliOnly.has(item.key) || draft['sms.provider'] === 'melipayamak') && (!item.key.startsWith('sms.payam_resan_') || draft['sms.provider'] === 'payam_resan'));
+  const smsUnsaved = dirtyKeys.some((key) => key.startsWith('sms.'));
   const criticalDirty = groupSettings.some((item) => item.critical && dirtyKeys.includes(item.key));
 
   const save = async (confirmed = false) => {
@@ -110,6 +111,7 @@ export function SettingsCenter() {
       notify(res.data.message ?? 'تنظیمات ذخیره شد.', 'success');
       setCriticalModal(false);
       load();
+      api.get<{ data: any }>('/api/settings/sms/credentials').then((r) => setSmsState(r.data)).catch(() => undefined);
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'خطا در ذخیره تنظیمات', 'error');
     } finally {
@@ -165,7 +167,7 @@ export function SettingsCenter() {
       notify('شماره مقصد را وارد کنید. پیامک بدون شماره مشخص ارسال نمی‌شود.', 'error');
       return;
     }
-    if (!window.confirm(`پیامک آزمایشی به ${smsTestMobile} ارسال شود؟`)) return;
+    if (!window.confirm(`پیامک آزمایشی به ${smsTestMobile} ارسال شود؟ در صورت رد قطعی ممکن است تماس صوتی جایگزین شود. این آزمون می‌تواند هزینه داشته باشد.`)) return;
     setTesting('send');
     try {
       const res = await api.post<{ data: any }>('/api/settings/sms/test-send', { mobile: smsTestMobile });
@@ -173,6 +175,19 @@ export function SettingsCenter() {
       api.list<any>('/api/settings/sms/logs', { limit: 10 }).then((r) => setSmsLogs(r.data)).catch(() => undefined);
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'خطا در ارسال پیامک', 'error');
+    } finally { setTesting(null); }
+  };
+
+  const sendVoiceTest = async () => {
+    if (!smsTestMobile) { notify('شماره مقصد را وارد کنید.', 'error'); return; }
+    if (!window.confirm(`تماس صوتی آزمایشی به ${smsTestMobile} برقرار شود؟ این آزمون می‌تواند هزینه داشته باشد.`)) return;
+    setTesting('voice');
+    try {
+      const res = await api.post<{ data: any }>('/api/settings/sms/test-voice', { mobile: smsTestMobile, confirm: true });
+      notify(res.data.message ?? (res.data.ok ? 'درخواست تماس پذیرفته شد.' : 'تماس ناموفق بود.'), res.data.ok ? 'success' : 'error');
+      api.list<any>('/api/settings/sms/logs', { limit: 10 }).then((r) => setSmsLogs(r.data)).catch(() => undefined);
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'خطا در تماس آزمایشی', 'error');
     } finally { setTesting(null); }
   };
 
@@ -393,12 +408,14 @@ export function SettingsCenter() {
                 {smsState?.provider === 'melipayamak' && <Badge tone="default">کد الگو: {smsState?.otpTemplate || '—'}</Badge>}
               </div>
 
+              {smsUnsaved && <p className="mb-2 text-xs text-amber-700">ابتدا تغییرات تنظیمات پیامک را ذخیره کنید؛ آزمون از تنظیمات ذخیره‌شده استفاده می‌کند.</p>}
               <div className="flex flex-col gap-2 sm:flex-row">
-                <Button size="sm" variant="ghost" loading={testing === 'connection'} onClick={testConnection}>
+                <Button size="sm" variant="ghost" loading={testing === 'connection'} disabled={smsUnsaved || Boolean(testing)} onClick={testConnection}>
                   <TestTube2 className="size-4" /> بررسی اتصال
                 </Button>
                 <Input value={smsTestMobile} onChange={(e) => setSmsTestMobile(e.target.value)} placeholder="09123456789" dir="ltr" className="text-left sm:w-44" />
-                <Button size="sm" loading={testing === 'send'} onClick={sendTest} disabled={!smsTestMobile}>ارسال پیامک آزمایشی</Button>
+                <Button size="sm" loading={testing === 'send'} onClick={sendTest} disabled={!smsTestMobile || smsUnsaved || Boolean(testing)}>ارسال پیامک آزمایشی</Button>
+                {draft['sms.provider'] === 'payam_resan' && <Button size="sm" variant="ghost" loading={testing === 'voice'} onClick={sendVoiceTest} disabled={!smsTestMobile || smsUnsaved || Boolean(testing)}>آزمایش تماس صوتی</Button>}
               </div>
 
               {smsLogs.length > 0 && (
@@ -809,6 +826,7 @@ const SMS_PROVIDER_LABELS: Record<string, string> = {
   console: 'شبیه‌ساز محیط توسعه',
 };
 const SMS_PURPOSE_LABELS: Record<string, string> = {
+  'voice-test': 'تماس صوتی آزمایشی',
   login: 'کد ورود', register: 'کد ثبت‌نام', reset: 'بازیابی رمز', verify: 'تأیید شماره', test: 'پیامک آزمایشی',
   notification: 'اعلان', 'guard-alert': 'هشدار گارد', 'guard-alert-test': 'آزمون گارد', 'push-fallback': 'پشتیبان اعلان',
   request_created: 'ثبت پرونده', request_status: 'تغییر وضعیت پرونده', request_assigned: 'ارجاع به کارشناس',

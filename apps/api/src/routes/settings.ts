@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { asyncRoute, requireAuth, requirePermission } from '../http/middleware.js';
+import { asyncRoute, rateLimit, requireAuth, requirePermission } from '../http/middleware.js';
 import { badRequest, forbidden } from '../http/errors.js';
 import { ok } from '../http/respond.js';
 import { param } from '../http/params.js';
@@ -9,7 +9,7 @@ import {
   adminSettingsView, getBool, getNumber, getSecret, getString, invalidateSettingsCache,
   resetSetting, updateSettings,
 } from '../modules/settings/service.js';
-import { sendTestSms, smsConfig, smsLogs, smsReady, testConnection } from '../modules/sms/provider.js';
+import { sendTestSms, sendTestVoiceSms, smsConfig, smsLogs, smsReady, testConnection } from '../modules/sms/provider.js';
 import { writeAudit } from '../modules/audit/service.js';
 import { one, q } from '../db/index.js';
 import { listSmsTemplates, saveSmsTemplate } from '../modules/sms/templates.js';
@@ -83,7 +83,7 @@ settingsRouter.post('/sms/test-connection', requirePermission('settings.edit'), 
   ok(res, result);
 }));
 
-settingsRouter.post('/sms/test-send', requirePermission('settings.edit'), asyncRoute(async (req, res) => {
+settingsRouter.post('/sms/test-send', requirePermission('settings.edit'), rateLimit({ windowMs: 60_000, max: 5 }), asyncRoute(async (req, res) => {
   const body = z.object({ mobile: z.string().min(10).max(20) }).parse(req.body);
   // Explicit destination is required; the panel never sends without user action.
   const result = await sendTestSms(body.mobile);
@@ -93,9 +93,24 @@ settingsRouter.post('/sms/test-send', requirePermission('settings.edit'), asyncR
   });
   ok(res, {
     ok: result.ok,
-    message: result.ok ? 'درخواست آزمایشی توسط سرویس پذیرفته شد؛ تحویل قطعی جداگانه بررسی می‌شود.' : result.error,
+    message: result.ok ? (result.channel === 'voice' ? 'پیامک رد شد و درخواست تماس صوتی جایگزین پذیرفته شد؛ دریافت تماس را بررسی کنید.' : 'درخواست پیامک آزمایشی پذیرفته شد؛ دریافت پیامک را بررسی کنید.') : result.error,
+    channel: result.channel ?? 'sms',
     checkedAt: result.checkedAt,
     messageId: result.messageId,
+  });
+}));
+
+settingsRouter.post('/sms/test-voice', requirePermission('settings.edit'), rateLimit({ windowMs: 60_000, max: 5 }), asyncRoute(async (req, res) => {
+  const body = z.object({ mobile: z.string().min(10).max(20), confirm: z.literal(true) }).parse(req.body);
+  const result = await sendTestVoiceSms(body.mobile);
+  await writeAudit({
+    actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'sms.test_voice',
+    entityType: 'settings', entityId: 'sms', after: { ok: result.ok, error: result.error }, ip: req.ip,
+  });
+  ok(res, {
+    ok: result.ok,
+    message: result.ok ? 'درخواست تماس صوتی پذیرفته شد؛ دریافت تماس را بررسی کنید.' : result.error,
+    checkedAt: result.checkedAt, messageId: result.messageId,
   });
 }));
 
