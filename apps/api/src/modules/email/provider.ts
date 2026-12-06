@@ -160,7 +160,7 @@ export async function sendTemplateEmail(opts: SendTemplateOptions): Promise<Emai
   // events with the same key produce one send, not two.
   const logId = id('eml');
   const timestamp = nowIso();
-  const logBody = (await getBool('email.log_body')) ? rendered.text.slice(0, 4000) : null;
+  const logBody = opts.template !== 'mfa_recovery' && (await getBool('email.log_body')) ? rendered.text.slice(0, 4000) : null;
   const claim = await run(
     `INSERT INTO email_logs (id, user_id, to_email, purpose, subject, body, provider, status, idempotency_key, created_at)
      VALUES (?, ?, ?, ?, ?, ?, 'pending', 'pending', ?, ?) ON CONFLICT(idempotency_key) DO NOTHING`,

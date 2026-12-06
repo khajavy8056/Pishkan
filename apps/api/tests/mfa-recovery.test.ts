@@ -1,0 +1,72 @@
+import { describe, it, expect } from 'vitest';
+import request from 'supertest';
+import { ADMIN, app, adminSession, createStaff } from './helpers.js';
+import { one, run } from '../src/db/index.js';
+import { totp } from '../src/modules/auth/totp.js';
+import { updateSettings } from '../src/modules/settings/service.js';
+
+describe('MFA recovery', () => {
+  it('requires verified contacts, password, both proofs and an enrolled super-admin approval', async () => {
+    const server = await app();
+    const admin = await adminSession();
+    const staff = await createStaff('service_expert', { username: 'recovery_test', password: 'Recovery#12345', fullName: 'کارمند بازیابی' });
+    const me = await request(server).get('/api/auth/me').set('Cookie', staff.cookie).expect(200);
+    const uid = me.body.data.id;
+    const setup = await request(server).post('/api/auth/mfa/setup').set('Cookie', staff.cookie).send({ password: 'Recovery#12345' }).expect(200);
+    await request(server).post('/api/auth/mfa/enable').set('Cookie', staff.cookie).send({ code: totp(setup.body.data.secret) }).expect(200);
+    await updateSettings({ 'email.enabled': true }, { id: 'system', name: 'test' }, { confirmCritical: true });
+    await request(server).post('/api/auth/mfa/recovery/request').send({ identifier: 'recovery_test', password: 'wrong' }).expect(401);
+    await request(server).post('/api/auth/mfa/recovery/request').send({ identifier: 'recovery_test', password: 'Recovery#12345' }).expect(403);
+    await run("UPDATE users SET email='recovery@example.com', email_verified=1 WHERE id=?", [uid]);
+    const issued = await request(server).post('/api/auth/mfa/recovery/request').send({ identifier: 'recovery_test', password: 'Recovery#12345' }).expect(200);
+    const { token, debugSmsCode, debugEmailCode } = issued.body.data;
+    expect(debugSmsCode).toMatch(/^\d{6}$/); expect(debugEmailCode).toMatch(/^\d{6}$/);
+    await request(server).get('/api/auth/mfa/recovery/pending').set('Cookie', admin.cookie).expect(403);
+    await request(server).post('/api/auth/mfa/recovery/prove').send({ token, smsCode: debugSmsCode, emailCode: debugEmailCode === '000000' ? '111111' : '000000' }).expect(400);
+    await request(server).post('/api/auth/mfa/recovery/prove').send({ token, smsCode: debugSmsCode, emailCode: debugEmailCode }).expect(200);
+    await request(server).post('/api/auth/mfa/recovery/prove').send({ token, smsCode: debugSmsCode, emailCode: debugEmailCode }).expect(400);
+    expect((await one<{mfa_enabled: number}>('SELECT mfa_enabled FROM users WHERE id=?', [uid]))?.mfa_enabled).toBe(1);
+    const adminSetup = await request(server).post('/api/auth/mfa/setup').set('Cookie', admin.cookie).send({ password: ADMIN.password }).expect(200);
+    await request(server).post('/api/auth/mfa/enable').set('Cookie', admin.cookie).send({ code: totp(adminSetup.body.data.secret) }).expect(200);
+    const pending = await request(server).get('/api/auth/mfa/recovery/pending').set('Cookie', admin.cookie).expect(200);
+    const recoveryId = pending.body.data[0].id;
+    await request(server).post(`/api/auth/mfa/recovery/${recoveryId}/approve`).set('Cookie', staff.cookie).send({ confirm:true }).expect(403);
+    await request(server).post(`/api/auth/mfa/recovery/${recoveryId}/approve`).set('Cookie', admin.cookie).send({ confirm:true }).expect(200);
+    await request(server).post(`/api/auth/mfa/recovery/${recoveryId}/approve`).set('Cookie', admin.cookie).send({ confirm:true }).expect(400);
+    await request(server).get('/api/auth/me').set('Cookie', staff.cookie).expect(401);
+    expect(await one('SELECT mfa_enabled,mfa_secret,mfa_deferrals FROM users WHERE id=?', [uid])).toMatchObject({ mfa_enabled:0,mfa_secret:null,mfa_deferrals:5 });
+    await request(server).post('/api/auth/mfa/disable').set('Cookie', admin.cookie).send({ password: ADMIN.password, code: totp(adminSetup.body.data.secret) }).expect(200);
+  }, 30000);
+});
+
+describe('MFA recovery proof lifetime and changed account', () => {
+  it('rejects expired or exhausted proofs and a factor replaced after proof', async () => {
+    const server = await app();
+    const admin = await adminSession();
+    const staff = await createStaff('service_expert', {username:'recovery_edge',password:'Recovery#12345',fullName:'بازیابی دوم'});
+    const setupAdmin = await request(server).post('/api/auth/mfa/setup').set('Cookie', admin.cookie).send({ password: ADMIN.password }).expect(200);
+    await request(server).post('/api/auth/mfa/enable').set('Cookie', admin.cookie).send({ code: totp(setupAdmin.body.data.secret) }).expect(200);
+    const uid = (await request(server).get('/api/auth/me').set('Cookie',staff.cookie).expect(200)).body.data.id;
+    const setup = await request(server).post('/api/auth/mfa/setup').set('Cookie',staff.cookie).send({password:'Recovery#12345'}).expect(200);
+    await request(server).post('/api/auth/mfa/enable').set('Cookie',staff.cookie).send({code:totp(setup.body.data.secret)}).expect(200);
+    await run("UPDATE users SET email='edge@example.com',email_verified=1 WHERE id=?", [uid]);
+    await updateSettings({'email.enabled':true}, {id:'system',name:'test'}, {confirmCritical:true});
+    const issue = async () => (await request(server).post('/api/auth/mfa/recovery/request').send({identifier:'recovery_edge',password:'Recovery#12345'}).expect(200)).body.data;
+    const proof = (v: any) => ({token:v.token,smsCode:v.debugSmsCode,emailCode:v.debugEmailCode});
+    const expired = await issue();
+    await run("UPDATE mfa_recoveries SET expires_at='2000-01-01T00:00:00.000Z' WHERE user_id=? AND status='issued'", [uid]);
+    await request(server).post('/api/auth/mfa/recovery/prove').send(proof(expired)).expect(400);
+    const exhausted = await issue();
+    for (let i=0; i<5; i++) await request(server).post('/api/auth/mfa/recovery/prove').send({...proof(exhausted), emailCode:exhausted.debugEmailCode === '000000' ? '111111' : '000000'}).expect(400);
+    await request(server).post('/api/auth/mfa/recovery/prove').send(proof(exhausted)).expect(400);
+    const stale = await issue();
+    await request(server).post('/api/auth/mfa/recovery/prove').send(proof(stale)).expect(200);
+    const pending = await request(server).get('/api/auth/mfa/recovery/pending').set('Cookie',admin.cookie).expect(200);
+    const recovery = pending.body.data.find((v:any) => v.username === 'recovery_edge');
+    expect(recovery).toBeTruthy();
+    await run("UPDATE users SET mfa_generation=mfa_generation+1 WHERE id=?", [uid]);
+    await request(server).post(`/api/auth/mfa/recovery/${recovery.id}/approve`).set('Cookie',admin.cookie).send({confirm:true}).expect(400);
+    expect(await one('SELECT mfa_enabled,mfa_secret FROM users WHERE id=?',[uid])).toMatchObject({mfa_enabled:1});
+    await request(server).post('/api/auth/mfa/disable').set('Cookie',admin.cookie).send({password:ADMIN.password,code:totp(setupAdmin.body.data.secret)}).expect(200);
+  }, 30000);
+});

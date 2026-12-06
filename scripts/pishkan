@@ -63,11 +63,13 @@ Pishkan — install lifecycle management
   pishkan provision [--tls]      re-apply deploy.conf to nginx, TLS and settings
   pishkan rollback [--to ID]     roll back to the previous version
   pishkan check-update [--json]  check the repository for a newer version (no changes, no root)
+  pishkan system-upgrade         interactively review and upgrade safe-looking apt packages
   pishkan backup [--dest DIR]    back up the database and uploaded files
   pishkan restore FILE [--yes]   restore (requires explicit confirmation)
   pishkan migrate                run versioned migrations
   pishkan seed [--catalog-only]  load/refresh the sample catalogue
   pishkan reset-admin            new password for the super-admin (shown once)
+  pishkan reset-admin-mfa        interactive super-admin MFA recovery (root only)
   pishkan provision [--tls]      re-apply deploy.conf to nginx, TLS and settings
   pishkan maintenance on [CODE] [--minutes N]  hold the site behind the holding page (owner bypass code)
   pishkan maintenance off        reopen the site to everyone now
@@ -1340,6 +1342,64 @@ cmd_seed() {
   ok "Seed data / catalogue refreshed."
 }
 
+# OS changes cannot be rolled back by the application updater. This command is
+# deliberately interactive, independent of the web updater and its JSON API.
+cmd_system_upgrade() (
+  require_root
+  [ -t 0 ] && [ -t 1 ] || die "System upgrade requires an interactive terminal."
+  require_commands apt-get python3 flock
+  [ -f "${CURRENT_LINK}/scripts/lib/check-apt-plan.py" ] || die "APT plan checker is missing from the current release."
+  local first second confirmation
+  first="$(mktemp)"; second="$(mktemp)"
+  trap 'rm -f "$first" "$second"' EXIT
+  exec 9>/run/lock/pishkan-system-upgrade.lock
+  flock -n 9 || die "Another Pishkan system upgrade is running."
+  log "Refreshing package indexes; any failed repository stops the upgrade."
+  if ! LC_ALL=C apt-get -o APT::Update::Error-Mode=any update; then
+    err "Package index refresh failed. The app update, if already applied, was not rolled back."
+    return 1
+  fi
+  log "Simulating apt upgrade (no removals or newly installed packages)."
+  if ! LC_ALL=C apt-get -s --no-remove upgrade > "$first"; then
+    err "APT simulation failed. No OS packages were upgraded."
+    return 1
+  fi
+  cat "$first"
+  python3 "${CURRENT_LINK}/scripts/lib/check-apt-plan.py" < "$first" || return 1
+  warn "Review held packages, service restarts, changelogs and backups. APT compatibility cannot be guaranteed and OS changes have no automatic rollback."
+  read -r -p "Type UPGRADE to proceed, or Enter to cancel: " confirmation
+  [ "$confirmation" = UPGRADE ] || { warn "OS upgrade cancelled."; return 1; }
+  if ! LC_ALL=C apt-get -s --no-remove upgrade > "$second"; then
+    err "Repeated simulation failed; no OS upgrade was started."
+    return 1
+  fi
+  if ! cmp -s "$first" "$second"; then
+    err "APT plan changed after review. No OS upgrade was started; rerun and review the new plan."
+    return 1
+  fi
+  # apt presents its own final confirmation. No -y, no dist-upgrade and no
+  # automatic configuration-file replacement. Failures may leave partial OS
+  # upgrades and require operator repair, not an application rollback claim.
+  if ! LC_ALL=C apt-get --no-remove upgrade; then
+    err "APT upgrade failed or was cancelled. OS changes may be partial; inspect apt/dpkg. The application update was not rolled back."
+    return 1
+  fi
+  ok "APT upgrade completed. Check service health and reboot requirements."
+)
+
+cmd_reset_admin_mfa() {
+  require_root
+  [ -t 0 ] && [ -t 1 ] || die "MFA recovery requires an interactive server console."
+  local username confirmation release
+  read -r -p "Active super-admin username: " username
+  [[ "$username" =~ ^[A-Za-z][A-Za-z0-9._-]{2,59}$ ]] || die "Invalid username."
+  warn "This clears the MFA factor for ${username}, revokes sessions, and is recorded in the audit log."
+  read -r -p "Type RESET ${username} to confirm: " confirmation
+  [ "$confirmation" = "RESET ${username}" ] || die "MFA recovery cancelled."
+  release="$(current_release)"
+  run_cli_script "$release" reset-admin-mfa "$username"
+}
+
 cmd_reset_admin() {
   require_root
   local release
@@ -1910,6 +1970,7 @@ case "$CMD" in
   logs)     require_root; cmd_logs "$@" ;;
   restart)  cmd_restart ;;
   update)   cmd_update "$@" ;;
+  system-upgrade) cmd_system_upgrade "$@" ;;
   nginx-preflight) cmd_nginx_preflight "$@" ;;
   check-update) cmd_check_update "$@" ;;
   upgrade)  cmd_update "$@" ;;
@@ -1919,6 +1980,7 @@ case "$CMD" in
   migrate)  cmd_migrate ;;
   seed)     cmd_seed "$@" ;;
   reset-admin) cmd_reset_admin "$@" ;;
+  reset-admin-mfa) cmd_reset_admin_mfa "$@" ;;
   provision) require_root; cmd_provision "$@" ;;
   maintenance) cmd_maintenance "$@" ;;
   doctor)   require_root; cmd_doctor ;;

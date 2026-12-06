@@ -1,31 +1,10 @@
 #!/usr/bin/env python3
-"""Keep every published version number on one value, and on the 1.0.x rule.
+"""Check server version agreement and the independent published mobile line.
 
-Two failures this exists to prevent, both of which actually happened here:
-
-1. `app.latest_version` defaulted to 1.0.0 while the app shipped 1.4.0, so every
-   customer on the newest build was told a newer one existed — on a fresh
-   install, before the office had configured anything. Nothing crashes; the app
-   just nags forever.
-2. Different components grew their own counters (system 1.4.0, app 1.21.7 + a
-   separate build number 80, installer 1.0.1). Three clocks for one release means
-   nobody can tell from a number what is installed where, which is exactly what
-   an in-app updater has to be able to answer.
-
-So the scheme is fixed, by the office's rule:
-
-    version = 1.0.<build>            # e.g. 1.0.1217
-    <build> is the ONLY counter,     # next release: 1.0.1218
-    major/minor never move without an explicit order from the owner,
-    and a pre-existing number is folded into <build> by concatenating its parts
-    (Android 1.21.7 -> 1217, system 1.4.0 -> 140; the release therefore takes the
-    highest, 1217, so every component carries the same value).
-
-This script is the enforcement. It reads each place a version is written and
-requires the identical `1.0.<build>` string everywhere, plus the two pubspec
-halves (versionName and versionCode) to agree.
-
-Usage: python3 tools/checks/version_consistency.py
+A server-only release increments the shared 1.0.x release counter without
+changing pubspec, triggering an Android build, or advertising a nonexistent
+APK. Android's versionName/versionCode must agree, app.latest_version must
+match that mobile version, and mobile cannot be ahead of the server release.
 """
 from __future__ import annotations
 
@@ -46,10 +25,6 @@ TEXT_SITES = {
     'windows appVersion': ('windows/manifest/windows.manifest.json', r'"appVersion":\s*"([^"]+)"'),
     'windows installerVersion': ('windows/manifest/windows.manifest.json', r'"installerVersion":\s*"([^"]+)"'),
     'windows UI fallback': ('windows/lib/ui.ps1', r"return '([0-9][^']*)'"),
-    'app.latest_version default': (
-        'apps/api/src/modules/settings/definitions.ts',
-        r"key: 'app\.latest_version'.*?default: '([0-9][^']*)'",
-    ),
 }
 
 
@@ -67,7 +42,6 @@ def main() -> int:
         print('pubspec.yaml: expected `version: 1.0.<build>+<build>`')
         return 1
     app_name, app_code = m.group(1), int(m.group(2))
-    found['mobile versionName'] = app_name
     if app_code != int(app_name.rsplit('.', 1)[1]):
         problems.append(
             f'pubspec versionCode is {app_code} but versionName says {app_name} — the two '
@@ -87,6 +61,15 @@ def main() -> int:
                 f'{label} is "{value}" — the scheme is 1.0.<build> and only the owner may '
                 'change the 1.0 part')
 
+    mobile_setting = re.search(r"key: 'app\.latest_version'.*?default: '([0-9][^']*)'", read('apps/api/src/modules/settings/definitions.ts'), re.S)
+    if not re.fullmatch(r'1\.0\.\d+', app_name):
+        problems.append(f'mobile version is "{app_name}" — expected 1.0.<build>')
+    if not mobile_setting or mobile_setting.group(1) != app_name:
+        problems.append('app.latest_version default must match the mobile pubspec, not a server-only release')
+    server_version = found.get('root package.json', '')
+    if re.fullmatch(r'1\.0\.\d+', server_version) and re.fullmatch(r'1\.0\.\d+', app_name) and int(app_name.rsplit('.', 1)[1]) > int(server_version.rsplit('.', 1)[1]):
+        problems.append('mobile version cannot be ahead of the server release counter')
+
     distinct = set(found.values())
     if len(distinct) > 1:
         listing = '\n'.join(f'    {k}: {v}' for k, v in sorted(found.items()))
@@ -97,10 +80,9 @@ def main() -> int:
             print(line)
         return 1
 
-    version = app_name
+    version = server_version
     tag = f'android-v{version}'
-    print(f'--- one version for the whole system: {version} (build {version.rsplit(".", 1)[1]}), '
-          f'{len(found)} sites in agreement; release tag {tag}')
+    print(f'--- server: {version}, {len(found)} sites in agreement; mobile metadata: {app_name}; mobile tag if built: android-v{app_name}')
     print('    note: a tag is only correct once it is pushed — see docs/UPDATING-FOR-DEVELOPERS.md')
     return 0
 

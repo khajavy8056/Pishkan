@@ -13,7 +13,10 @@ export interface CurrentUser {
   mobileVerified: boolean;
   emailVerified?: boolean;
   status: string;
+  avatar?: { preset: number; photoUrl: string };
   mfaEnabled: boolean;
+  mfaEnrollmentPending?: boolean;
+  mfaDeferralsRemaining?: number;
   mustChangePassword: boolean;
   roleCode: string | null;
   roleName: string | null;

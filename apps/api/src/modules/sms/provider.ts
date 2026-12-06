@@ -214,7 +214,7 @@ export interface SmsProvider {
   sendPattern(input: SendPatternInput): Promise<SmsResult>;
   sendSimple(input: SendSimpleInput): Promise<SmsResult>;
   ping(): Promise<{ ok: boolean; message: string; detail?: string }>;
-  sendOtp?(to: string, code: string): Promise<SmsResult>;
+  sendOtp?(to: string, code: string, allowVoiceFallback?: boolean): Promise<SmsResult>;
   sendVoiceOtp?(to: string, code: string): Promise<SmsResult>;
 }
 
@@ -352,10 +352,10 @@ function payamResanProvider(key: string, senderSetting: string, voiceFallback: b
   };
   return {
     name: 'payam_resan', configured: () => Boolean(key.trim()),
-    async sendOtp(to, code) {
+    async sendOtp(to, code, allowVoiceFallback = true) {
       if (!/^\d{4,8}$/.test(code)) return { ok: false, provider: 'payam_resan', errorCode: 'invalid_code', error: 'کد تأیید معتبر نیست.' };
       const sms = await service.sendOtp(destination(to), code);
-      if (!sms.ok && sms.definitive && voiceFallback) return { ...convert(await service.sendVoiceOtp(destination(to), code)), channel: 'voice' };
+      if (!sms.ok && sms.definitive && voiceFallback && allowVoiceFallback) return { ...convert(await service.sendVoiceOtp(destination(to), code)), channel: 'voice' };
       if (sms.ok) return { ...convert(sms), channel: 'sms' };
       return convert(sms);
     },
@@ -476,7 +476,7 @@ export async function smsReady(): Promise<boolean> {
 
 /* --------------------------------- facade --------------------------------- */
 
-export async function sendOtpSms(mobile: string, code: string, purpose = 'login'): Promise<SmsResult> {
+export async function sendOtpSms(mobile: string, code: string, purpose = 'login', options: { allowVoiceFallback?: boolean } = {}): Promise<SmsResult> {
   const enabled = await getBool('sms.enabled');
   if (!enabled) {
     await logSms({ mobile, purpose, provider: 'disabled', status: 'skipped', error: 'ارسال پیامک غیرفعال است.' });
@@ -499,7 +499,7 @@ export async function sendOtpSms(mobile: string, code: string, purpose = 'login'
   if (!provider) {
     result = failure!;
   } else if (provider.sendOtp) {
-    result = await attemptSend(provider, () => provider.sendOtp!(mobile, code));
+    result = await attemptSend(provider, () => provider.sendOtp!(mobile, code, options.allowVoiceFallback));
   } else if (templateId) {
     // Approved pattern (پترن). Only the parameter values are sent.
     result = await attemptSend(provider, () => provider.sendPattern({ to: mobile, bodyId: templateId, args: [code] }));

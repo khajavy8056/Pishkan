@@ -19,7 +19,7 @@ import { homeFor, useAuth } from '../../lib/auth';
 import { useBrand } from '../../lib/brand';
 import { useSite } from '../../lib/site';
 import { useToast } from '../ui';
-import { clearReferral, getReferral } from '../../pages/customer/Referrals';
+import { clearReferral, getReferral } from '../../lib/referral';
 
 export function LandingAuthModal({
   open,

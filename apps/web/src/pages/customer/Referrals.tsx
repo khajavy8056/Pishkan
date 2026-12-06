@@ -5,16 +5,12 @@ import { Button, Card, useToast } from '../../components/ui';
 import { PublicLayout } from '../../components/public-layout';
 import { api, ApiFailure } from '../../lib/api';
 import { faNum, rial } from '../../lib/format';
-
-const valid = (v:string) => /^[A-Za-z0-9_-]{16,128}$/.test(v);
-export function saveReferral(token:string) { if (valid(token)) sessionStorage.setItem('pishkan.referral',token); else sessionStorage.removeItem('pishkan.referral'); }
-export function getReferral() { const s=sessionStorage.getItem('pishkan.referral') ?? ''; return valid(s) ? s : ''; }
-export function clearReferral() { sessionStorage.removeItem('pishkan.referral'); }
+import { isValidReferral, saveReferral } from '../../lib/referral';
 
 export function InviteLanding() {
   const { token = '' }=useParams();
   useEffect(() => { saveReferral(token); },[token]);
-  return <PublicLayout><div className="mx-auto max-w-lg px-4 py-12"><Card><h1 className="text-xl font-bold">دعوت به پیشخوان</h1>{!valid(token) ? <p>لینک دعوت معتبر نیست.</p> : <><p className="my-4 text-sm leading-7">برای ثبت دعوت، با همین مرورگر حساب جدید بسازید و شماره موبایل خود را تأیید کنید. برای اپ نصب‌شده می‌توانید دکمهٔ زیر را بزنید.</p><div className="flex flex-wrap gap-3"><Link to="/register" className="btn-primary">ثبت‌نام در وب</Link><Link to="/login" className="btn-ghost">ورود یا ثبت‌نام پیامکی</Link><a className="btn-ghost" href={`pishkan://invite?ref=${encodeURIComponent(token)}&origin=${encodeURIComponent(window.location.origin)}`}>باز کردن اپ اندروید</a></div><p className="mt-4 text-sm">اگر اپ را بعداً نصب می‌کنید، کد زیر را کپی و در فرم ثبت‌نام اپ وارد کنید؛ انتقال خودکار پس از نصب در همه فروشگاه‌ها تضمین نمی‌شود.</p><code dir="ltr" className="mt-2 block break-all">{token}</code><Button size="sm" onClick={() => void navigator.clipboard.writeText(token)}>کپی کد دعوت</Button></>}</Card></div></PublicLayout>;
+  return <PublicLayout><div className="mx-auto max-w-lg px-4 py-12"><Card><h1 className="text-xl font-bold">دعوت به پیشخوان</h1>{!isValidReferral(token) ? <p>لینک دعوت معتبر نیست.</p> : <><p className="my-4 text-sm leading-7">برای ثبت دعوت، با همین مرورگر حساب جدید بسازید و شماره موبایل خود را تأیید کنید. برای اپ نصب‌شده می‌توانید دکمهٔ زیر را بزنید.</p><div className="flex flex-wrap gap-3"><Link to="/register" className="btn-primary">ثبت‌نام در وب</Link><Link to="/login" className="btn-ghost">ورود یا ثبت‌نام پیامکی</Link><a className="btn-ghost" href={`pishkan://invite?ref=${encodeURIComponent(token)}&origin=${encodeURIComponent(window.location.origin)}`}>باز کردن اپ اندروید</a></div><p className="mt-4 text-sm">اگر اپ را بعداً نصب می‌کنید، کد زیر را کپی و در فرم ثبت‌نام اپ وارد کنید؛ انتقال خودکار پس از نصب در همه فروشگاه‌ها تضمین نمی‌شود.</p><code dir="ltr" className="mt-2 block break-all">{token}</code><Button size="sm" onClick={() => void navigator.clipboard.writeText(token)}>کپی کد دعوت</Button></>}</Card></div></PublicLayout>;
 }
 export function CustomerReferrals() {
   const [items,setItems]=useState<any[]|null>(null); const [error,setError]=useState(''); const {notify}=useToast();

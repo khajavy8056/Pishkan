@@ -9,12 +9,14 @@ import {
   revokeAllSessions, revokeSession, validatePasswordAgainstPolicy, verifyOtpAndLogin,
 } from '../modules/auth/service.js';
 import { generateSecret, otpauthUrl, verifyTotp } from '../modules/auth/totp.js';
-import { encryptSecret, decryptSecret } from '../lib/crypto.js';
-import { run, nowIso, one } from '../db/index.js';
+import { sendMfaSms, consumeMfaSms } from '../modules/auth/mfa-sms.js';
+import { encryptSecret, decryptSecret, verifyPassword } from '../lib/crypto.js';
+import { run, nowIso, one, tx } from '../db/index.js';
 import { getBool, getString } from '../modules/settings/service.js';
 import { writeAudit } from '../modules/audit/service.js';
 import { param } from '../http/params.js';
 import { cooperationType } from '../modules/payroll/compensation.js';
+import { requestMfaRecovery, proveMfaRecovery, listMfaRecoveries, approveMfaRecovery } from '../modules/auth/mfa-recovery.js';
 import { ok } from '../http/respond.js';
 
 import { profileState, validNationalId } from '../modules/profiles/service.js';
@@ -100,6 +102,7 @@ async function runPasswordLogin(req: any, res: any, audience: 'customer' | 'staf
       data: {
         mfaRequired: true,
         mfaToken: result.mfaToken,
+        ...(result.mfaDebugCode ? { debugCode: result.mfaDebugCode } : {}),
         mode: result.mfaMode ?? 'totp',
         message: result.mfaMode === 'otp'
           ? 'کد تأیید به شماره موبایل شما ارسال شد.'
@@ -135,6 +138,28 @@ authRouter.post('/mfa/verify',
     setSessionCookie(res, result.token, result.expiresAt);
     res.json({ ok: true, data: await sessionPayload(result.context, result.token, result.expiresAt) });
   }));
+
+/* Password + two independently delivered proofs, then super-admin approval. */
+authRouter.post('/mfa/recovery/request', rateLimit({ windowMs: 300_000, max: 10 }), asyncRoute(async (req, res) => {
+  const body = z.object({ identifier: z.string().min(3).max(120), password: z.string().min(1).max(200) }).parse(req.body);
+  res.json({ ok: true, data: await requestMfaRecovery(body.identifier, body.password, req.ip) });
+}));
+authRouter.post('/mfa/recovery/prove', rateLimit({ windowMs: 300_000, max: 20 }), asyncRoute(async (req, res) => {
+  const body = z.object({ token: z.string().min(20).max(100), smsCode: z.string().regex(/^\d{6}$/), emailCode: z.string().regex(/^\d{6}$/) }).parse(req.body);
+  res.json({ ok: true, data: await proveMfaRecovery(body.token, body.smsCode, body.emailCode, req.ip) });
+}));
+authRouter.get('/mfa/recovery/pending', requireAuth, asyncRoute(async (req, res) => {
+  if (req.auth!.user.roleCode !== 'super_admin') throw forbidden();
+  const user = await findUserById(req.auth!.user.id);
+  if (!user?.mfa_enabled) throw forbidden('برای تأیید درخواست‌ها ابتدا ورود دومرحله‌ای خود را فعال کنید.');
+  res.json({ ok: true, data: await listMfaRecoveries() });
+}));
+authRouter.post('/mfa/recovery/:id/approve', requireAuth, asyncRoute(async (req, res) => {
+  if (req.auth!.user.roleCode !== 'super_admin') throw forbidden();
+  const body = z.object({ confirm: z.literal(true) }).parse(req.body);
+  void body;
+  res.json({ ok: true, data: await approveMfaRecovery(param(req, 'id'), req.auth!.user.id, req.ip) });
+}));
 
 /* ------------------------------- registration ------------------------------ */
 
@@ -235,6 +260,8 @@ authRouter.get('/me', requireAuth, asyncRoute(async (req, res) => {
       roleName: req.auth!.user.roleName,
       permissions,
       sessionId: req.auth!.sessionId,
+      mfaEnrollmentPending: Boolean(req.auth!.mfaEnrollmentPending),
+      mfaDeferralsRemaining: Math.max(0, 5 - Number(user.mfa_deferrals ?? 0)),
       profileState: user.kind === 'customer' ? await profileState(user.id) : null,
     },
   });
@@ -273,20 +300,45 @@ authRouter.post('/mobile/verify/request',requireAuth,asyncRoute(async(req,res)=>
 }));
 authRouter.post('/mobile/verify/confirm',requireAuth,asyncRoute(async(req,res)=>{
  const b=z.object({code:z.string().min(4).max(8)}).parse(req.body);
- const result=await verifyOtpAndLogin(req.auth!.user.mobile ?? '',b.code,{ip:req.ip,userAgent:req.header('user-agent')},{purpose:'verify',kind:req.auth!.user.kind==='customer'?'customer':'staff'});
- setSessionCookie(res,result.token,result.expiresAt);
+ await verifyOtpAndLogin(req.auth!.user.mobile ?? '',b.code,{ip:req.ip,userAgent:req.header('user-agent')},{purpose:'verify',kind:req.auth!.user.kind==='customer'?'customer':'staff',existingSession:{userId:req.auth!.user.id,sessionId:req.auth!.sessionId}});
  res.json({ok:true,data:{verified:true}});
+}));
+
+/* ------------------------- personal staff avatar --------------------------- */
+authRouter.put('/avatar/preset', requireAuth, asyncRoute(async (req, res) => {
+  if (req.auth!.user.kind === 'customer') throw forbidden();
+  const body = z.object({ preset: z.number().int().min(1).max(24) }).parse(req.body);
+  await run('UPDATE users SET avatar_preset = ?, avatar_file_id = NULL, updated_at = ? WHERE id = ?', [body.preset, nowIso(), req.auth!.user.id]);
+  await writeAudit({ actorId: req.auth!.user.id, action: 'auth.avatar_preset', entityType: 'user', entityId: req.auth!.user.id, after: { preset: body.preset } });
+  res.json({ ok: true, data: { preset: body.preset, photoUrl: '' } });
+}));
+
+authRouter.put('/avatar/photo', requireAuth, asyncRoute(async (req, res) => {
+  if (req.auth!.user.kind === 'customer') throw forbidden();
+  const body = z.object({ fileId: z.string().min(4).max(80) }).parse(req.body);
+  const file = await one<{ owner_id: string | null; mime: string; purpose: string | null }>('SELECT owner_id, mime, purpose FROM files WHERE id = ?', [body.fileId]);
+  if (!file || file.owner_id !== req.auth!.user.id || file.purpose !== 'avatar' || !file.mime.startsWith('image/')) throw forbidden('فقط تصویر پروفایل بارگذاری‌شده توسط خودتان قابل انتخاب است.');
+  await run('UPDATE users SET avatar_file_id = ?, updated_at = ? WHERE id = ?', [body.fileId, nowIso(), req.auth!.user.id]);
+  await writeAudit({ actorId: req.auth!.user.id, action: 'auth.avatar_photo', entityType: 'user', entityId: req.auth!.user.id, after: { fileId: body.fileId } });
+  res.json({ ok: true, data: { photoUrl: `/api/files/${body.fileId}` } });
+}));
+
+authRouter.delete('/avatar/photo', requireAuth, asyncRoute(async (req, res) => {
+  if (req.auth!.user.kind === 'customer') throw forbidden();
+  await run('UPDATE users SET avatar_file_id = NULL, updated_at = ? WHERE id = ?', [nowIso(), req.auth!.user.id]);
+  res.json({ ok: true, data: { photoUrl: '' } });
 }));
 
 /* --------------------------------- profile -------------------------------- */
 
-authRouter.patch('/profile', requireAuth, asyncRoute(async (req, res) => {
+authRouter.patch('/profile', requireAuth, rateLimit({ windowMs: 300_000, max: 30, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
   const body = z.object({
     firstName: z.string().min(1).max(60).optional(),
     lastName: z.string().min(1).max(60).optional(),
     cityId: z.string().max(80).optional(),
     fullName: z.string().min(2).max(120).optional(),
     email: z.string().email().optional().or(z.literal('')),
+    currentPassword: z.string().max(200).optional(),
     nationalId: z.string().length(10).optional().or(z.literal('')),
     address: z.string().max(500).optional(),
     postalCode: z.string().max(10).optional(),
@@ -313,6 +365,9 @@ authRouter.patch('/profile', requireAuth, asyncRoute(async (req, res) => {
 
   const nextEmail = body.email !== undefined ? (body.email || null) : user.email;
   const emailChanged = String(nextEmail ?? '').toLowerCase() !== String(user.email ?? '').toLowerCase();
+  if (emailChanged && user.kind !== 'customer') {
+    if (!await verifyPassword(body.currentPassword ?? '', user.password_hash)) throw badRequest('برای تغییر ایمیل، رمز عبور فعلی را وارد کنید.');
+  }
   if (nextEmail && emailChanged) {
     const dupe = await one('SELECT id FROM users WHERE LOWER(email) = ? AND id <> ?', [String(nextEmail).toLowerCase(), user.id]);
     if (dupe) throw badRequest('این ایمیل قبلاً برای کاربر دیگری ثبت شده است.');
@@ -320,16 +375,17 @@ authRouter.patch('/profile', requireAuth, asyncRoute(async (req, res) => {
 
   // A changed address is unverified until proven again; computed in JS so the
   // statement stays identical on SQLite and PostgreSQL.
-  await run(
-    `UPDATE users SET full_name = ?, email = ?, national_id = ?, email_verified = ?, updated_at = ? WHERE id = ?`,
+  const updatedProfile = await run(
+    `UPDATE users SET full_name = ?, email = ?, national_id = ?, email_verified = ?, updated_at = ? WHERE id = ? AND COALESCE(password_hash, '') = ? AND COALESCE(email, '') = ? AND COALESCE(email_verified, 0) = ?`,
     [
       body.fullName ?? user.full_name,
       nextEmail,
       body.nationalId !== undefined ? (body.nationalId || null) : user.national_id,
       emailChanged ? 0 : Number((user as any).email_verified ?? 0),
-      nowIso(), user.id,
+      nowIso(), user.id, user.password_hash ?? '', user.email ?? '', Number(user.email_verified ?? 0),
     ],
   );
+  if (!updatedProfile.changes) throw badRequest('اطلاعات حساب همزمان تغییر کرده است؛ دوباره تلاش کنید.');
 
   if (user.kind === 'customer') {
     const profile = await one('SELECT user_id FROM customer_profiles WHERE user_id = ?', [user.id]);
@@ -392,17 +448,37 @@ authRouter.post('/password/change', requireAuth, asyncRoute(async (req, res) => 
 
 authRouter.get('/mfa/status', requireAuth, asyncRoute(async (req, res) => {
   const user = await findUserById(req.auth!.user.id);
-  const policyRequired = user?.kind !== 'customer' && (await getBool('auth.staff_mfa_required'));
-  res.json({ ok: true, data: { enabled: Boolean(user?.mfa_enabled), policyRequired, kind: user?.kind } });
+  const policyRequired = user?.kind !== 'customer' && ((await getBool('auth.staff_mfa_required')) || ((await getBool('security.require_mfa_finance')) && ['super_admin', 'manager', 'accountant'].includes(req.auth!.user.roleCode ?? '')));
+  res.json({ ok: true, data: { enabled: Boolean(user?.mfa_enabled), method: user?.mfa_method ?? 'totp', smsAvailable: await getBool('auth.staff_sms_mfa_enabled'), policyRequired, kind: user?.kind } });
 }));
 
-authRouter.post('/mfa/setup', requireAuth, asyncRoute(async (req, res) => {
+// One deferral is charged exactly once per session; concurrent retries cannot
+// consume extra opportunities or let a sixth session through.
+authRouter.post('/mfa/defer', requireAuth, asyncRoute(async (req, res) => {
+  if (!req.auth!.mfaEnrollmentPending) throw badRequest('این نشست نیازی به رد کردن ندارد.');
+  const userId = req.auth!.user.id;
+  await tx(async () => {
+    const session = await run('UPDATE sessions SET mfa_enrollment_state = 2 WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND mfa_enrollment_state <> 2', [req.auth!.sessionId, userId]);
+    if (!session.changes) throw badRequest('این فرصت قبلاً استفاده شده است.');
+    const updated = await run('UPDATE users SET mfa_deferrals = mfa_deferrals + 1 WHERE id = ? AND mfa_enabled = 0 AND mfa_deferrals < 5', [userId]);
+    if (!updated.changes) throw forbidden('فرصت رد تمام شده است؛ فعال‌سازی ورود دومرحله‌ای الزامی است.');
+  });
+  await writeAudit({ actorId: userId, action: 'auth.mfa_deferred', entityType: 'user', entityId: userId, ip: req.ip });
+  res.json({ ok: true, data: { message: 'این بار رد شد.' } });
+}));
+
+authRouter.post('/mfa/setup', requireAuth, rateLimit({ windowMs: 300_000, max: 8, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
+  const body = z.object({ password: z.string().min(1).max(200) }).parse(req.body);
   const user = await findUserById(req.auth!.user.id);
   if (!user) throw unauthorized();
   if (user.kind === 'customer') throw forbidden('ورود دومرحله‌ای برای مشتریان از طریق کد پیامک انجام می‌شود.');
+  if (user.mfa_enabled) throw badRequest('ورود دومرحله‌ای از قبل فعال است. برای تغییر آن ابتدا باید با روش امن غیرفعال شود.');
+  if (!await verifyPassword(body.password, user.password_hash)) throw badRequest('رمز عبور صحیح نیست.');
   const secret = generateSecret();
-  await run('UPDATE users SET mfa_secret = ?, updated_at = ? WHERE id = ?', [encryptSecret(secret), nowIso(), user.id]);
+  const updated = await run('UPDATE users SET mfa_secret = ?, updated_at = ? WHERE id = ? AND mfa_enabled = 0', [encryptSecret(secret), nowIso(), user.id]);
+  if (!updated.changes) throw badRequest('وضعیت ورود دومرحله‌ای تغییر کرده است.');
   const issuer = await getString('site.name');
+  res.setHeader('Cache-Control', 'no-store');
   res.json({
     ok: true,
     data: {
@@ -413,29 +489,66 @@ authRouter.post('/mfa/setup', requireAuth, asyncRoute(async (req, res) => {
   });
 }));
 
-authRouter.post('/mfa/enable', requireAuth, asyncRoute(async (req, res) => {
+authRouter.post('/mfa/enable', requireAuth, rateLimit({ windowMs: 300_000, max: 8, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
   const body = z.object({ code: z.string().min(6).max(6) }).parse(req.body);
   const user = await findUserById(req.auth!.user.id);
-  if (!user?.mfa_secret) throw badRequest('ابتدا مرحله راه‌اندازی را انجام دهید.');
+  if (!user || user.kind === 'customer' || !user.mfa_secret || user.mfa_enabled) throw badRequest('ابتدا مرحله راه‌اندازی را انجام دهید.');
   const secret = decryptSecret(user.mfa_secret);
   if (!verifyTotp(secret, body.code)) throw badRequest('کد واردشده صحیح نیست.');
-  await run('UPDATE users SET mfa_enabled = 1, updated_at = ? WHERE id = ?', [nowIso(), user.id]);
+  await tx(async () => {
+    const enabled = await run("UPDATE users SET mfa_enabled = 1, mfa_method = 'totp', mfa_generation = mfa_generation + 1, updated_at = ? WHERE id = ? AND mfa_secret = ? AND mfa_enabled = 0", [nowIso(), user.id, user.mfa_secret]);
+    if (!enabled.changes) throw badRequest('اطلاعات راه‌اندازی تغییر کرده است؛ دوباره تلاش کنید.');
+    // Old sessions were issued without this second factor. Keep only the session
+    // which completed enrollment, atomically with enabling the factor.
+    await run('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND id <> ? AND revoked_at IS NULL', [nowIso(), user.id, req.auth!.sessionId]);
+  });
   await writeAudit({ actorId: user.id, actorName: user.full_name, action: 'auth.mfa_enabled', entityType: 'user', entityId: user.id, ip: req.ip });
   res.json({ ok: true, data: { message: 'ورود دومرحله‌ای فعال شد.' } });
 }));
 
-authRouter.post('/mfa/disable', requireAuth, asyncRoute(async (req, res) => {
-  const body = z.object({ password: z.string().min(1), code: z.string().min(6).max(6) }).parse(req.body);
+// Enrollment and disable challenges both require the current password and a
+// verified phone; an SMS login itself always uses password as first factor.
+authRouter.post('/mfa/sms/challenge', requireAuth, rateLimit({ windowMs: 300_000, max: 8, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
+  const body = z.object({ password: z.string().min(1).max(200) }).parse(req.body);
   const user = await findUserById(req.auth!.user.id);
-  if (!user?.mfa_secret) throw badRequest('ورود دومرحله‌ای فعال نیست.');
-  if (await getBool('auth.staff_mfa_required')) {
+  if (!user || user.kind === 'customer') throw forbidden();
+  if (!await verifyPassword(body.password, user.password_hash)) throw badRequest('رمز عبور صحیح نیست.');
+  if (user.mfa_enabled && user.mfa_method !== 'sms') throw badRequest('ابتدا روش فعلی را غیرفعال کنید.');
+  if (!user.mfa_enabled && req.auth!.user.roleCode !== 'super_admin' && !(await getBool('auth.staff_password_login'))) throw forbidden('برای انتخاب این روش، ورود کارکنان با رمز عبور باید فعال باشد.');
+  const result = await sendMfaSms(user, user.mfa_enabled ? 'disable' : 'enroll');
+  res.json({ ok: true, data: result });
+}));
+
+authRouter.post('/mfa/sms/enable', requireAuth, rateLimit({ windowMs: 300_000, max: 8, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
+  const body = z.object({ ticket: z.string().min(20).max(100), code: z.string().regex(/^\d{6}$/) }).parse(req.body);
+  const user = await findUserById(req.auth!.user.id);
+  if (!user || user.kind === 'customer' || user.mfa_enabled || !(await getBool('auth.staff_sms_mfa_enabled'))) throw forbidden('فعال‌سازی پیامکی مجاز نیست.');
+  await consumeMfaSms(body.ticket, body.code, user.id, 'enroll');
+  await tx(async () => {
+    const enabled = await run("UPDATE users SET mfa_enabled=1, mfa_method='sms', mfa_secret=NULL, mfa_generation=mfa_generation+1, updated_at=? WHERE id=? AND mfa_enabled=0 AND mobile=? AND mobile_verified=1 AND status='active'", [nowIso(), user.id, user.mobile]);
+    if (!enabled.changes) throw badRequest('وضعیت حساب تغییر کرده است؛ دوباره تلاش کنید.');
+    await run('UPDATE sessions SET revoked_at=? WHERE user_id=? AND id<>? AND revoked_at IS NULL', [nowIso(), user.id, req.auth!.sessionId]);
+    await writeAudit({ actorId: user.id, action: 'auth.mfa_sms_enabled', entityType: 'user', entityId: user.id, ip: req.ip });
+  });
+  res.json({ ok: true, data: { message: 'ورود دومرحله‌ای پیامکی فعال شد.' } });
+}));
+
+authRouter.post('/mfa/disable', requireAuth, rateLimit({ windowMs: 300_000, max: 8, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
+  const body = z.object({ password: z.string().min(1).max(200), code: z.string().min(6).max(6), ticket: z.string().min(20).max(100).optional() }).parse(req.body);
+  const user = await findUserById(req.auth!.user.id);
+  if (!user?.mfa_enabled) throw badRequest('ورود دومرحله‌ای فعال نیست.');
+  if (await getBool('auth.staff_mfa_required') || (await getBool('security.require_mfa_finance') && ['super_admin', 'manager', 'accountant'].includes(req.auth!.user.roleCode ?? ''))) {
     throw forbidden('ورود دومرحله‌ای برای کارکنان توسط مدیر سامانه الزامی شده است.');
   }
-  if (!user.password_hash || !(await (await import('../lib/crypto.js')).verifyPassword(body.password, user.password_hash))) {
+  if (!user.password_hash || !(await verifyPassword(body.password, user.password_hash))) {
     throw badRequest('رمز عبور صحیح نیست.');
   }
-  if (!verifyTotp(decryptSecret(user.mfa_secret), body.code)) throw badRequest('کد تأیید صحیح نیست.');
-  await run('UPDATE users SET mfa_enabled = 0, mfa_secret = NULL, updated_at = ? WHERE id = ?', [nowIso(), user.id]);
+  if (user.mfa_method === 'sms') {
+    if (!body.ticket) throw badRequest('ابتدا کد پیامک را درخواست کنید.');
+    await consumeMfaSms(body.ticket, body.code, user.id, 'disable');
+  } else if (!user.mfa_secret || !verifyTotp(decryptSecret(user.mfa_secret), body.code)) throw badRequest('کد تأیید صحیح نیست.');
+  const disabled = await run("UPDATE users SET mfa_enabled = 0, mfa_secret = NULL, mfa_generation = mfa_generation + 1, updated_at = ? WHERE id = ? AND mfa_enabled = 1 AND mfa_method = ? AND mfa_generation = ? AND COALESCE(password_hash, '') = ?", [nowIso(), user.id, user.mfa_method, user.mfa_generation, user.password_hash ?? '']);
+  if (!disabled.changes) throw badRequest('وضعیت ورود دومرحله‌ای تغییر کرده است.');
   await writeAudit({ actorId: user.id, actorName: user.full_name, action: 'auth.mfa_disabled', entityType: 'user', entityId: user.id, ip: req.ip });
   res.json({ ok: true, data: { message: 'ورود دومرحله‌ای غیرفعال شد.' } });
 }));

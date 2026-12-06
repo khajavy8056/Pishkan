@@ -14,6 +14,7 @@ import type { AuthContext, AuthUser } from './types.js';
 import { env } from '../../env.js';
 import { verifyTotp } from './totp.js';
 import { createOtpCode } from './otp-code.js';
+import { sendMfaSms, consumeMfaSms } from './mfa-sms.js';
 import { recordAttribution, qualifyInvitation, validateReferral } from '../referrals/service.js';
 
 /* -------------------------------------------------------------------------- */
@@ -37,6 +38,9 @@ export interface UserRow {
   avatar_preset: number | null;
   mfa_secret: string | null;
   mfa_enabled: number;
+  mfa_deferrals: number;
+  mfa_method: 'totp' | 'sms';
+  mfa_generation: number;
   must_change_password: number;
   last_login_at: string | null;
   failed_attempts: number;
@@ -166,9 +170,23 @@ export async function createSession(userId: string, client: ClientInfo): Promise
   return { token, sessionId, expiresAt };
 }
 
+/** Serialize first-factor-only staff login against MFA enrollment. */
+async function createStaffFirstFactorSession(user: UserRow, client: ClientInfo, firstFactor: 'password' | 'otp') {
+  return tx(async () => {
+    // This conditional write takes the same row lock as enrollment on Postgres;
+    // SQLite serializes writers. A login that observed stale MFA state cannot
+    // create a new unrestricted session after enrollment revokes old ones.
+    const eligible = firstFactor === 'password'
+      ? await run("UPDATE users SET mfa_enabled=mfa_enabled WHERE id=? AND mfa_enabled=0 AND status='active' AND COALESCE(password_hash, '')=?", [user.id, user.password_hash ?? ''])
+      : await run("UPDATE users SET mfa_enabled=mfa_enabled WHERE id=? AND mfa_enabled=0 AND status='active' AND mobile=? AND mobile_verified=1", [user.id, user.mobile]);
+    if (!eligible.changes) throw unauthorized('وضعیت امنیتی حساب تغییر کرده است؛ دوباره وارد شوید.');
+    return createSession(user.id, client);
+  });
+}
+
 export async function resolveSession(token: string, client: ClientInfo = {}): Promise<AuthContext | null> {
   if (!token) return null;
-  const session = await one<{ id: string; user_id: string; expires_at: string; revoked_at: string | null; ip: string | null }>(
+  const session = await one<{ id: string; user_id: string; expires_at: string; revoked_at: string | null; ip: string | null; mfa_enrollment_state: number }>(
     'SELECT * FROM sessions WHERE token_hash = ?', [sha256(token)],
   );
   if (!session || session.revoked_at) return null;
@@ -187,7 +205,10 @@ export async function resolveSession(token: string, client: ClientInfo = {}): Pr
     await run('UPDATE sessions SET last_seen_at = ? WHERE id = ?', [nowIso(), session.id]);
   }
 
-  return authContextFor(user, session.id);
+  const context = await authContextFor(user, session.id);
+  const policy = user.kind !== 'customer' && ((await getBool('auth.staff_mfa_required')) || ((await getBool('security.require_mfa_finance')) && ['super_admin', 'manager', 'accountant'].includes(context.user.roleCode ?? '')));
+  context.mfaEnrollmentPending = Boolean(policy && !user.mfa_enabled && Number(session.mfa_enrollment_state) !== 2);
+  return context;
 }
 
 export async function revokeSession(sessionId: string): Promise<void> {
@@ -268,6 +289,21 @@ function assertActive(user: UserRow) {
   if (user.status === 'pending') throw forbidden('حساب شما در انتظار تأیید توسط دفتر است.');
 }
 
+/** First factor for recovery, with the same account lockout as normal login. */
+export async function verifyRecoveryPassword(identifier: string, password: string, client: ClientInfo): Promise<UserRow> {
+  const user = await findUserByUsername(identifier, ['staff', 'admin']);
+  if (!user) throw unauthorized('نام کاربری یا رمز عبور صحیح نیست.');
+  assertNotLocked(user);
+  assertActive(user);
+  if (!await verifyPassword(password, user.password_hash)) {
+    await registerFailure(user);
+    await logLogin({ userId: user.id, identifier, method: 'mfa-recovery-password', success: false, reason: 'bad_password', client });
+    throw unauthorized('نام کاربری یا رمز عبور صحیح نیست.');
+  }
+  await run('UPDATE users SET failed_attempts=0, locked_until=NULL WHERE id=?', [user.id]);
+  return user;
+}
+
 /* --------------------------------- OTP ------------------------------------ */
 
 export async function requestOtp(mobileRaw: string, purpose: 'login' | 'register' | 'reset' | 'verify', client: ClientInfo, requestedKind?: 'customer' | 'staff') {
@@ -278,6 +314,7 @@ export async function requestOtp(mobileRaw: string, purpose: 'login' | 'register
   // Audience separation: the entrance (customer vs staff door) decides which
   // account family an OTP may ever touch. We never "helpfully" switch doors.
   const kind = requestedKind ?? 'customer';
+  if (kind === 'staff' && purpose !== 'login' && purpose !== 'verify') throw forbidden('برای کارکنان این روش ورود در دسترس نیست.');
   if (kind === 'staff' && (!staffAccount || (purpose !== 'verify' && !staffAccount.mobile_verified))) throw forbidden('ورود پیامکی کارکنان نیازمند حساب و شماره تأییدشده است.');
   const otpEnabled = await getBool(kind === 'staff' ? 'auth.staff_otp_enabled' : 'auth.customer_otp_enabled');
   if (!otpEnabled && purpose !== 'verify' && purpose !== 'reset') throw forbidden('ورود با رمز یک‌بارمصرف در حال حاضر فعال نیست.');
@@ -352,7 +389,7 @@ export async function verifyOtpAndLogin(
   mobileRaw: string,
   codeRaw: string,
   client: ClientInfo,
-  options: { purpose?: 'login' | 'register' | 'reset' | 'verify'; kind?: 'customer' | 'staff'; staffKinds?: ('staff' | 'admin')[]; referralCode?: string } = {},
+  options: { purpose?: 'login' | 'register' | 'reset' | 'verify'; kind?: 'customer' | 'staff'; staffKinds?: ('staff' | 'admin')[]; referralCode?: string; existingSession?: { userId: string; sessionId: string } } = {},
 ): Promise<{ context: AuthContext; token: string; expiresAt: string; isNewUser: boolean; mfaRequired?:boolean;mfaToken?:string;mfaMode?:'totp' }> {
   const mobile = normalizeMobile(mobileRaw);
   const purpose = options.purpose ?? 'login';
@@ -363,6 +400,9 @@ export async function verifyOtpAndLogin(
   const staffAccount = await one<UserRow>("SELECT * FROM users WHERE mobile=? AND kind IN ('staff','admin')", [mobile]);
   const customerAccount = await findUserByMobile(mobile, 'customer');
   const kind = options.kind ?? 'customer';
+  // Register/reset codes are never staff login credentials. Otherwise an OTP
+  // issued for a different purpose could create a session without MFA.
+  if (kind === 'staff' && purpose !== 'login' && purpose !== 'verify') throw forbidden('برای کارکنان این روش ورود در دسترس نیست.');
   if (purpose !== 'verify' && !(await getBool(kind === 'staff' ? 'auth.staff_otp_enabled' : 'auth.customer_otp_enabled'))) throw forbidden('ورود با رمز یک‌بارمصرف غیرفعال است.');
 
   const record = await one<{
@@ -380,6 +420,10 @@ export async function verifyOtpAndLogin(
     await run('UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?', [record.id]);
     await logLogin({ identifier: mobile, method: 'otp-verify', success: false, reason: 'wrong_code', client });
     throw badRequest('کد واردشده صحیح نیست.');
+  }
+
+  if (purpose === 'verify' && (!options.existingSession || (kind === 'staff' ? staffAccount : customerAccount)?.id !== options.existingSession.userId)) {
+    throw forbidden('شماره متعلق به حساب جاری نیست.');
   }
 
   if (kind === 'customer' && !customerAccount && options.referralCode) await validateReferral(options.referralCode, mobile);
@@ -428,18 +472,25 @@ export async function verifyOtpAndLogin(
   }
 
   if (!user) throw unauthorized('ورود ناموفق بود.');
+  if (purpose === 'verify' && (!options.existingSession || options.existingSession.userId !== user.id)) throw forbidden('شماره متعلق به حساب جاری نیست.');
   if (user.kind === 'customer') {
     try { await qualifyInvitation(user.id); } catch (error) { console.error('Referral qualification/payment needs retry', error); }
   }
   assertNotLocked(user);
   assertActive(user);
+  // A mobile ownership proof is not a login credential. Never mint another
+  // session from a previously authenticated (possibly concurrently revoked) one.
+  if (purpose === 'verify' && options.existingSession) {
+    return { context: await authContextFor(user, options.existingSession.sessionId), token: '', expiresAt: '', isNewUser: false };
+  }
 
-  if(user.kind!=='customer' && purpose==='login' && (user.mfa_enabled || await getBool('auth.staff_mfa_required') || (await getBool('security.require_mfa_finance') && ['super_admin','manager','accountant'].includes((await one<any>('SELECT code FROM roles WHERE id=?',[user.role_id]))?.code)))){
+  if(user.kind!=='customer' && purpose==='login' && user.mfa_enabled){
+    if (user.mfa_method === 'sms') throw forbidden('برای ورود با تأیید دومرحله‌ای پیامکی، از نام کاربری و رمز عبور استفاده کنید.');
     if(!user.mfa_secret)throw forbidden('ثبت‌نام تأیید دومرحله‌ای لازم است.');
-    return {context:null as any,token:'',expiresAt:'',isNewUser:false,mfaRequired:true,mfaToken:mfaTicket(user.id),mfaMode:'totp'};
+    return {context:null as any,token:'',expiresAt:'',isNewUser:false,mfaRequired:true,mfaToken:mfaTicket(user, 'totp'),mfaMode:'totp'};
   }
   await run('UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?', [user.id]);
-  const session = await createSession(user.id, client);
+  const session = user.kind === 'customer' ? await createSession(user.id, client) : await createStaffFirstFactorSession(user, client, 'otp');
   await logLogin({ userId: user.id, identifier: mobile, method: 'otp', success: true, client });
   const fresh = await findUserById(user.id);
   return { context: await authContextFor(fresh!, session.sessionId), token: session.token, expiresAt: session.expiresAt, isNewUser };
@@ -456,7 +507,7 @@ export async function passwordLogin(
   password: string,
   client: ClientInfo,
   audience: 'customer' | 'staff',
-): Promise<{ context: AuthContext; token: string; expiresAt: string; mfaRequired?: boolean; mfaToken?: string; mfaMode?: 'totp' | 'otp' }> {
+): Promise<{ context: AuthContext; token: string; expiresAt: string; mfaRequired?: boolean; mfaToken?: string; mfaMode?: 'totp' | 'otp'; mfaDebugCode?: string }> {
   const ident = String(identifier ?? '').trim();
   if (!ident || !password) throw badRequest('نام کاربری و رمز عبور الزامی است.');
 
@@ -508,35 +559,36 @@ export async function passwordLogin(
   }
 
   // MFA for staff/admin when enabled by policy or per-account.
-  const policyMfa = user.kind !== 'customer' && ((await getBool('auth.staff_mfa_required')) || (await getBool('security.require_mfa_finance') && ['super_admin','manager','accountant'].includes(recoveryRole?.code)));
-  if ((user.mfa_enabled || policyMfa) && user.kind !== 'customer') {
-    if (!user.mfa_secret) {
-      throw forbidden('پیش از الزام MFA باید حساب‌ها ثبت‌نام دومرحله‌ای را تکمیل کنند. با مدیر کل تماس بگیرید.');
-    } else {
-      return { context: null as any, token: '', expiresAt: '', mfaRequired: true, mfaToken: mfaTicket(user.id), mfaMode: 'totp' };
+  if (user.mfa_enabled && user.kind !== 'customer') {
+    if (user.mfa_method === 'sms') {
+      const challenge = await sendMfaSms(user, 'login');
+      mfaTicket(user, 'otp', challenge.token);
+      return { context: null as any, token: '', expiresAt: '', mfaRequired: true, mfaToken: challenge.token, mfaMode: 'otp', mfaDebugCode: challenge.debugCode };
     }
+    if (!user.mfa_secret) throw forbidden('ورود دومرحله‌ای حساب قابل استفاده نیست؛ با مدیر کل تماس بگیرید.');
+    return { context: null as any, token: '', expiresAt: '', mfaRequired: true, mfaToken: mfaTicket(user, 'totp'), mfaMode: 'totp' };
   }
 
   if (user.kind === 'customer' && (await getBool('auth.customer_combined_required')) && (await getBool('auth.customer_otp_enabled'))) {
     // combined mode: password verified, a fresh OTP is required next
     await requestOtp(user.mobile ?? '', 'login', client, 'customer');
-    return { context: null as any, token: '', expiresAt: '', mfaRequired: true, mfaToken: mfaTicket(user.id), mfaMode: 'otp' };
+    return { context: null as any, token: '', expiresAt: '', mfaRequired: true, mfaToken: mfaTicket(user, 'otp'), mfaMode: 'otp' };
   }
 
   await run('UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?', [user.id]);
-  const session = await createSession(user.id, client);
+  const session = user.kind === 'customer' ? await createSession(user.id, client) : await createStaffFirstFactorSession(user, client, 'password');
   await logLogin({ userId: user.id, identifier: ident, method: 'password', success: true, client });
   return { context: await authContextFor(user, session.sessionId), token: session.token, expiresAt: session.expiresAt };
 }
 
 /* ------------------------------- MFA tickets ------------------------------- */
 
-const ticketStore = new Map<string, { userId: string; expiresAt: number }>();
+interface MfaTicketEntry { userId: string; expiresAt: number; mode: 'totp' | 'otp'; passwordHash: string | null; secret: string | null; method: string; mobile: string | null; generation: number }
+const ticketStore = new Map<string, MfaTicketEntry>();
 
-function mfaTicket(userId: string): string {
-  const ticket = randomToken(24);
-  ticketStore.set(ticket, { userId, expiresAt: Date.now() + 5 * 60_000 });
-  // opportunistic cleanup
+function mfaTicket(user: UserRow, mode: 'totp' | 'otp', suppliedToken?: string): string {
+  const ticket = suppliedToken ?? randomToken(24);
+  ticketStore.set(ticket, { userId: user.id, expiresAt: Date.now() + 5 * 60_000, mode, passwordHash: user.password_hash, secret: user.mfa_secret, method: user.mfa_method, mobile: user.mobile, generation: user.mfa_generation });
   if (ticketStore.size > 1000) {
     for (const [k, v] of ticketStore) if (v.expiresAt < Date.now()) ticketStore.delete(k);
   }
@@ -557,7 +609,7 @@ export async function completeMfaLogin(
   assertNotLocked(user);
 
   assertActive(user);
-  if (mode !== (user.kind === 'customer' ? 'otp' : 'totp')) throw forbidden('روش تأیید با حساب سازگار نیست.');
+  if (mode !== entry.mode || user.password_hash !== entry.passwordHash || user.mobile !== entry.mobile || (user.kind !== 'customer' && (!user.mfa_enabled || user.mfa_method !== entry.method || user.mfa_generation !== entry.generation || user.mfa_secret !== entry.secret))) throw forbidden('وضعیت امنیتی حساب تغییر کرده است؛ دوباره وارد شوید.');
   if (mode === 'totp') {
     const secret = decryptSecret(user.mfa_secret);
     if (!secret || !verifyTotp(secret, code)) {
@@ -565,14 +617,23 @@ export async function completeMfaLogin(
       await logLogin({ userId: user.id, identifier: user.username ?? '', method: 'mfa', success: false, reason: 'bad_totp', client });
       throw unauthorized('کد تأیید دومرحله‌ای صحیح نیست.');
     }
-  } else {
+  } else if (user.kind !== 'customer' && user.mfa_method === 'sms') {
+    await consumeMfaSms(ticket, code, user.id, 'login');
+  } else if (user.kind === 'customer') {
     const result = await verifyOtpAndLogin(user.mobile ?? '', code, client, { purpose: 'login' });
     ticketStore.delete(ticket);
     return { context: result.context, token: result.token, expiresAt: result.expiresAt };
-  }
+  } else { throw forbidden('روش تأیید با حساب سازگار نیست.'); }
 
   ticketStore.delete(ticket);
-  const session = await createSession(user.id, client);
+  const session = await tx(async () => {
+    // Serialize against factor reset/password change and refuse stale tickets.
+    const locked = await run('UPDATE users SET updated_at=updated_at WHERE id=? AND mfa_enabled=1 AND mfa_method=? AND password_hash=?', [user.id, entry.method, entry.passwordHash]);
+    if (!locked.changes) throw unauthorized('وضعیت امنیتی حساب تغییر کرده است؛ دوباره وارد شوید.');
+    const fresh = await findUserById(user.id);
+    if (!fresh || fresh.status !== 'active' || fresh.mfa_secret !== entry.secret || fresh.mfa_generation !== entry.generation || fresh.mobile !== entry.mobile) throw unauthorized('وضعیت امنیتی حساب تغییر کرده است؛ دوباره وارد شوید.');
+    return createSession(user.id, client);
+  });
   await logLogin({ userId: user.id, identifier: user.username ?? '', method: 'mfa', success: true, client });
   return { context: await authContextFor(user, session.sessionId), token: session.token, expiresAt: session.expiresAt };
 }

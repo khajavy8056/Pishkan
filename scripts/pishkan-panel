@@ -216,6 +216,22 @@ domain_menu() {
   pause
 }
 
+admin_settings_menu() {
+  while true; do
+    clear
+    printf '%s=== Super-admin settings ===%s\n\n' "$B" "$R"
+    printf '  1) Reset password (generated once)\n  2) Reset MFA (interactive, audited)\n  0) Back\n\n'
+    local ch username
+    read -r -p "Select [0-2]: " ch
+    case "$ch" in
+      1) read -r -p "Username [admin]: " username; run_cmd "$PISHKAN_BIN" reset-admin "${username:-admin}" ;;
+      2) run_cmd "$PISHKAN_BIN" reset-admin-mfa ;;
+      0|'') return ;;
+      *) printf '%sInvalid choice.%s\n' "$Y" "$R"; sleep 1 ;;
+    esac
+  done
+}
+
 menu() {
   while true; do
     clear
@@ -234,7 +250,7 @@ menu() {
     printf '  %s2)%s  Full Diagnostics (pishkan doctor)\n' "$B" "$R"
     printf '  %s3)%s  Live Logs (pishkan logs -n 60)\n' "$B" "$R"
     printf '  %s4)%s  Restart API (systemctl restart pishkan-api)\n' "$B" "$R"
-    printf '  %s5)%s  Update from GitHub (pishkan update)\n' "$B" "$R"
+    printf '  %s5)%s  Update application, then review server packages\n' "$B" "$R"
     printf '  %s6)%s  Apply deploy.conf / TLS (pishkan provision)\n' "$B" "$R"
     printf '  %s7)%s  Manual Backup (pishkan backup)\n' "$B" "$R"
     printf '  %s8)%s  Rollback Release (pishkan rollback)\n' "$B" "$R"
@@ -246,15 +262,25 @@ menu() {
     printf '  %s14)%s Organizational Mail (mailboxes / DNS / Gmail)\n' "$B" "$R"
     printf '  %s15)%s Change / Manage Domain (+ alias domain)\n' "$B" "$R"
     printf '  %s16)%s Site Maintenance Mode (holding page on/off + owner bypass)\n' "$B" "$R"
+    printf '  %s17)%s Super-admin settings (password / MFA)\n' "$B" "$R"
     printf '  %s0)%s  Exit to shell\n\n' "$B" "$R"
     local choice
-    read -r -p "Select [0-16]: " choice
+    read -r -p "Select [0-17]: " choice
     case "$choice" in
       1) run_cmd "$PISHKAN_BIN" status ;;
       2) run_cmd "$PISHKAN_BIN" doctor ;;
       3) run_cmd "$PISHKAN_BIN" logs -n 60 ;;
       4) run_cmd systemctl restart pishkan-api ;;
-      5) run_cmd "$PISHKAN_BIN" update ;;
+      5)
+        printf '\nUpdating application from GitHub first…\n'
+        if $SUDO "$PISHKAN_BIN" update; then
+          printf '\nApplication update succeeded or was already current. Reviewing server packages…\n'
+          $SUDO "$PISHKAN_BIN" system-upgrade || printf '%sServer package upgrade did not complete. See details above; the application update is not rolled back.%s\n' "$Y" "$R"
+        else
+          printf '%sApplication update failed; server package upgrade was not started.%s\n' "$RED" "$R"
+        fi
+        pause ;;
+
       6) run_cmd "$PISHKAN_BIN" provision ;;
       7) run_cmd "$PISHKAN_BIN" backup ;;
       8) run_cmd "$PISHKAN_BIN" rollback ;;
@@ -266,6 +292,7 @@ menu() {
       14) mail_menu ;;
       15) domain_menu ;;
       16) maintenance_menu ;;
+      17) admin_settings_menu ;;
       0) printf '%sExited to shell. Run "pishkan-panel" to reopen.%s\n' "$G" "$R"; return 0 ;;
       *) printf '%sInvalid choice.%s\n' "$Y" "$R"; sleep 1 ;;
     esac

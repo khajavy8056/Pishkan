@@ -18,6 +18,7 @@ import { Button, Spinner, useToast } from './ui';
 import { ChatWidget } from './ChatWidget';
 import { SmartTour } from './tour/SmartTour';
 import { loadTours, replayTour, tourSnapshot } from '../lib/tours';
+import { MfaEnrollment } from './MfaEnrollment';
 
 export interface NavItem {
   to: string;
@@ -597,7 +598,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
                 aria-expanded={accountOpen}
               >
                 <span className="grid size-8 place-items-center rounded-full bg-gradient-to-br from-brand-500 via-brand-700 to-[#0b2b4a] text-xs font-bold text-white shadow-md shadow-brand-600/25">
-                  {user?.fullName?.slice(0, 1) ?? '؟'}
+                  {user?.avatar?.photoUrl || user?.avatar?.preset ? <img className="size-8 rounded-full object-cover" alt="" src={user.avatar.photoUrl || `/images/avatars/preset-${String(user.avatar.preset).padStart(2, '0')}.webp`} /> : (user?.fullName?.slice(0, 1) ?? '؟')}
                 </span>
                 <span className="min-w-0 leading-tight">
                   <span className="block max-w-20 truncate text-xs font-bold text-navy-900 sm:max-w-32">{user?.fullName}</span>
@@ -615,7 +616,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
                   <p className="px-2 pt-3 pb-1 text-[10px] font-semibold tracking-wide text-navy-400">حالت نمایش</p>
                   <ThemeMenu />
                   <div className="mt-2 border-t border-line pt-2">
-                    <Link to={variant === 'customer' ? '/app/profile' : '/staff/account'} className="block rounded-lg px-3 py-2 text-sm text-navy-700 hover:bg-surface-3">
+                    <Link to={variant === 'customer' ? '/app/profile' : variant === 'admin' ? '/admin/account' : '/staff/account'} className="block rounded-lg px-3 py-2 text-sm text-navy-700 hover:bg-surface-3">
                       حساب کاربری
                     </Link>
                     <TourMenuItem variant={variant} />
@@ -687,7 +688,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
         </nav>
 
         <footer className="border-t border-line px-6 pt-4 pb-24 text-center text-xs text-navy-400 xl:pb-4">
-          {brand.name} — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1229'}
+          {brand.name} — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1230'}
         </footer>
 
         <ChatWidget />
@@ -806,6 +807,7 @@ export function RequireRole({ kinds, children, permission, office = false }: { k
     );
   }
   if (!user || !kinds.includes(user.kind)) return null;
+  if (user.mfaEnrollmentPending) return <MfaEnrollment />;
   if ((permission && !can(permission)) || (office && !(['super_admin', 'manager', 'accountant'].includes(user.roleCode ?? '')))) {
     return (
       <div className="mx-auto max-w-lg p-8 text-center">

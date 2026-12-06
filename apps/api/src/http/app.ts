@@ -259,6 +259,20 @@ export async function createApp(): Promise<Express> {
     }
   });
 
+  // Enrollment-gated sessions can only inspect their own status, enroll, defer
+  // or log out. This gate precedes every router, including /api/v1 aliases.
+  app.use((req, _res, next) => {
+    if (!req.auth?.mfaEnrollmentPending || !req.path.startsWith('/api/')) return next();
+    const safePath = req.path.replace(/^\/api\/v1\//, '/api/');
+    const allowed = new Set([
+      'GET /api/auth/me', 'GET /api/auth/mfa/status',
+      'POST /api/auth/mfa/setup', 'POST /api/auth/mfa/enable',
+      'POST /api/auth/mfa/defer', 'POST /api/auth/mfa/sms/challenge', 'POST /api/auth/mfa/sms/enable', 'POST /api/auth/logout', 'POST /api/auth/logout-all',
+    ]);
+    if (allowed.has(`${req.method} ${safePath}`)) return next();
+    return next(new HttpError(403, 'ابتدا ورود دومرحله‌ای را تنظیم کنید یا در صورت داشتن فرصت، این بار رد کنید.', 'mfa_enrollment_required'));
+  });
+
   /* ------------------------- Takh Pishkhan Guard --------------------------- */
   // Known exploit-path probes are reported even when the path 404s outside /api.
   // Active IP blocks are enforced here; loopback/trusted IPs and (by default)

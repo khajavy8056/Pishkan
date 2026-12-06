@@ -103,7 +103,7 @@ describe('corrected workflows',()=>{
   await run('UPDATE users SET mobile_verified=0 WHERE id=?',[staffId]);
   const unverified=await request(server).post('/api/auth/otp/request').send({mobile:me.body.data.mobile,kind:'staff'});expect(unverified.status).toBe(403);
   const challenge=await request(server).post('/api/auth/mobile/verify/request').set('Cookie',staff.cookie).send({confirm:true});expect(challenge.status).toBe(200);expect(challenge.body.data.debugCode).toBeTruthy();
-  const verified=await request(server).post('/api/auth/mobile/verify/confirm').set('Cookie',staff.cookie).send({code:challenge.body.data.debugCode});expect(verified.status).toBe(200);expect((await one<any>('SELECT mobile_verified FROM users WHERE id=?',[staffId])).mobile_verified).toBe(1);
+  const verified=await request(server).post('/api/auth/mobile/verify/confirm').set('Cookie',staff.cookie).send({code:challenge.body.data.debugCode});expect(verified.status).toBe(200);expect(verified.headers['set-cookie']).toBeUndefined();expect((await one<any>('SELECT mobile_verified FROM users WHERE id=?',[staffId])).mobile_verified).toBe(1);
  });
 
 });
