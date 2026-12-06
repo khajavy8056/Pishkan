@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BellRing, ShieldAlert, X } from 'lucide-react';
 import { Button, Modal, useToast } from './ui';
 import { currentPushState, enablePush, pushFailureMessage, type EnablePushResult } from '../lib/push';
@@ -7,7 +7,6 @@ import { markPushGateSettled } from '../lib/pushGate';
 const STAFF_DISMISS_KEY = 'pishkan.notifGate.sessionDismissed';
 const CUSTOMER_DISMISS_KEY = 'pishkan.notifGate.customerDismissedAt';
 const CUSTOMER_RETRY_MS = 7 * 24 * 60 * 60 * 1000;
-const RELOAD_ONCE_KEY = 'pishkan.notifGate.reloaded';
 
 function readSession(key: string): string | null {
   try { return sessionStorage.getItem(key); } catch { return null; }
@@ -22,14 +21,6 @@ function writeLocal(key: string, value: string): void {
   try { localStorage.setItem(key, value); } catch { /* storage can be disabled */ }
 }
 
-/** After first-time activation, reload once if the current page is not controlled by the PWA worker. */
-function reloadOnceIfUncontrolled() {
-  if (typeof navigator === 'undefined' || navigator.serviceWorker?.controller) return;
-  if (readSession(RELOAD_ONCE_KEY) === '1') return;
-  writeSession(RELOAD_ONCE_KEY, '1');
-  window.setTimeout(() => window.location.reload(), 1200);
-}
-
 type GateState = 'checking' | 'ok' | 'prompt' | 'repair' | 'denied' | 'insecure' | 'server-off';
 
 /**
@@ -42,6 +33,8 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
   const { notify } = useToast();
   const [state, setState] = useState<GateState>('checking');
   const [busy, setBusy] = useState(false);
+  const attempt = useRef(0);
+  useEffect(() => () => { attempt.current += 1; }, []);
   const [failure, setFailure] = useState<EnablePushResult>('error');
   const [guideOpen, setGuideOpen] = useState(false);
   const isStaffSide = kind !== 'customer';
@@ -67,7 +60,6 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
         if (!active) return;
         if (result === 'subscribed') {
           setState('ok');
-          reloadOnceIfUncontrolled();
           return;
         }
         if (result === 'server-off') { setState('server-off'); return; }
@@ -93,14 +85,15 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
   }, [isStaffSide]);
 
   const activate = async () => {
+    const id = ++attempt.current;
     setBusy(true);
     try {
       const result = await enablePush(true);
+      if (id !== attempt.current) return;
       if (result === 'subscribed') {
         setState('ok');
         setGuideOpen(false);
         notify('اعلان‌های این دستگاه فعال شد.', 'success');
-        reloadOnceIfUncontrolled();
         return;
       }
       if (result === 'denied') { setState('denied'); return; }
@@ -112,22 +105,39 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
       // existing subscription wins over a transient subscribe/API error.
       if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
         const actual = await currentPushState();
+        if (id !== attempt.current) return;
         if (actual === 'subscribed' || actual === 'unsupported') { setState('ok'); return; }
       }
       setFailure(result);
       setState(typeof Notification !== 'undefined' && Notification.permission === 'granted' ? 'repair' : 'prompt');
     } catch {
+      if (id !== attempt.current) return;
       // No toast: the persistent inline hint is enough, and it doesn't block work.
       setState(typeof Notification !== 'undefined' && Notification.permission === 'granted' ? 'repair' : 'prompt');
-    } finally { setBusy(false); }
+    } finally { if (id === attempt.current) setBusy(false); }
   };
 
   const dismiss = () => {
+    attempt.current += 1;
+    setBusy(false);
     if (isStaffSide) writeSession(STAFF_DISMISS_KEY, '1');
     else writeLocal(CUSTOMER_DISMISS_KEY, String(Date.now()));
     setGuideOpen(false);
     setState('ok');
   };
+
+  // The browser's permission dialog can finish after the bounded wait, or the
+  // user can grant permission in site settings. On return, resume registration
+  // without requiring a reload or another permission prompt.
+  useEffect(() => {
+    if (state !== 'prompt' || busy) return;
+    const resume = () => {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') void activate();
+    };
+    window.addEventListener('focus', resume);
+    document.addEventListener('visibilitychange', resume);
+    return () => { window.removeEventListener('focus', resume); document.removeEventListener('visibilitychange', resume); };
+  }, [state, busy]);
 
   // The tour can proceed as soon as the non-blocking hint has been decided.
   useEffect(() => {
@@ -163,7 +173,11 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
               {prompt ? 'اعلان‌های این دستگاه هنوز فعال نشده' : state === 'repair' ? 'اتصال اعلان نیاز به ترمیم دارد' : state === 'server-off' ? 'ارسال اعلان در تنظیمات سامانه خاموش است' : state === 'denied' ? 'اعلان در تنظیمات مرورگر مسدود است' : state === 'insecure' ? 'این نشانی امن نیست' : 'اعلان‌های این دستگاه فعال نیست'}
             </p>
             <p className="mt-0.5 text-[11px] leading-5 text-amber-900/80">
-              {prompt
+              {busy
+                ? 'در حال فعال‌سازی؛ اگر مرورگر اجازهٔ اعلان خواست، آن را تأیید کنید.'
+                : prompt && failure === 'permission-timeout'
+                ? pushFailureMessage(failure)
+                : prompt
                 ? isStaffSide
                   ? 'برای دریافت اعلان فوری پرونده و پیام، هر زمان خواستید فعال‌سازی را بزنید. می‌توانید هم‌زمان با کار در سامانه ادامه دهید.'
                   : 'اگر مایلید، اعلان تغییر وضعیت پرونده و پاسخ پیام را روی این دستگاه دریافت کنید.'

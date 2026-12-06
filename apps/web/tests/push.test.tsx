@@ -82,6 +82,44 @@ describe('web push activation and repair', () => {
     expect(await pending).toBe('subscribed');
   });
 
+  it('stops waiting when the browser never answers the permission request', async () => {
+    installBrowser(null);
+    vi.stubGlobal('Notification', { permission: 'default', requestPermission: vi.fn(() => new Promise(() => {})) });
+    vi.useFakeTimers();
+    try {
+      const pending = enablePush(true);
+      await vi.advanceTimersByTimeAsync(60001);
+      expect(await pending).toBe('permission-timeout');
+      expect(api.get).not.toHaveBeenCalled();
+      expect(await enablePush()).toBe('permission-required');
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('continues when a silent permission change is observed, without polling after completion', async () => {
+    const { registration } = installBrowser(null);
+    const notification = { permission: 'default', requestPermission: vi.fn(() => new Promise(() => {})) };
+    vi.stubGlobal('Notification', notification);
+    vi.useFakeTimers();
+    try {
+      const pending = enablePush(true);
+      notification.permission = 'granted';
+      await vi.advanceTimersByTimeAsync(501);
+      expect(await pending).toBe('subscribed');
+      expect(registration.pushManager.subscribe).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('never subscribes when the browser permission is denied or dismissed', async () => {
+    const { registration } = installBrowser(null);
+    vi.stubGlobal('Notification', { permission: 'default', requestPermission: vi.fn(async () => 'denied') });
+    expect(await enablePush(true)).toBe('denied');
+    vi.stubGlobal('Notification', { permission: 'default', requestPermission: vi.fn(async () => 'default') });
+    expect(await enablePush(true)).toBe('permission-required');
+    expect(registration.pushManager.subscribe).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
   it('coalesces concurrent activation attempts on the same page', async () => {
     const { registration } = installBrowser(null);
     const first = enablePush();

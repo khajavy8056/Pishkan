@@ -13,7 +13,7 @@ export function pushSupport(): PushSupport {
 
 export type PushState = 'subscribed' | 'unsubscribed' | 'denied' | 'default' | 'unsupported' | 'insecure' | 'unknown';
 export type EnablePushResult = 'subscribed' | 'denied' | 'permission-required' | 'unsupported' | 'insecure' | 'server-off'
-  | 'sw-unavailable' | 'subscription-unavailable' | 'push-service-unavailable' | 'session-expired' | 'server-unreachable' | 'registration-failed' | 'error';
+  | 'permission-timeout' | 'sw-unavailable' | 'subscription-unavailable' | 'push-service-unavailable' | 'session-expired' | 'server-unreachable' | 'registration-failed' | 'error';
 
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -25,6 +25,47 @@ const SW_PROBE_MS = 3000;
 const SW_READY_MS = 15000;
 const SW_CALL_MS = 8000;
 const HTTP_CALL_MS = 8000;
+
+const PERMISSION_WAIT_MS = 60000;
+
+/** Some mobile browsers change the permission but leave the request promise
+ * pending after their UI closes. Observe the authoritative permission too,
+ * while keeping the request itself synchronous with the user's click. */
+function requestNotificationPermission(): Promise<NotificationPermission | 'timeout'> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: NotificationPermission | 'timeout') => {
+      if (settled) return;
+      settled = true;
+      clearInterval(poll);
+      clearTimeout(deadline);
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+      resolve(value);
+    };
+    const check = () => {
+      const permission = Notification.permission;
+      if (permission === 'granted' || permission === 'denied') finish(permission);
+    };
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    const poll = setInterval(check, 500);
+    const deadline = setTimeout(() => {
+      check();
+      finish('timeout');
+    }, PERMISSION_WAIT_MS);
+    try {
+      // No await before this call: browsers may require a fresh user gesture.
+      const request = Notification.requestPermission();
+      Promise.resolve(request).then((value) => {
+        // A callback-only implementation may return undefined. Keep observing.
+        check();
+        if (value === 'granted' || value === 'denied' || value === 'default') finish(value);
+      }, () => { check(); finish('default'); });
+      check();
+    } catch { check(); finish('default'); }
+  });
+}
 
 /** A newly registered worker can still be installing. PushManager.subscribe
  * requires an ACTIVE worker; never fall back to an installing registration. */
@@ -110,10 +151,8 @@ async function doEnablePush(promptPermission: boolean): Promise<EnablePushResult
   if (support !== 'ready') return support;
   if (Notification.permission === 'denied') return 'denied';
   if (Notification.permission === 'default' && !promptPermission) return 'permission-required';
-  let permission: NotificationPermission;
-  try {
-    permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
-  } catch { return 'permission-required'; }
+  const permission = Notification.permission === 'default' ? await requestNotificationPermission() : Notification.permission;
+  if (permission === 'timeout') return 'permission-timeout';
   if (permission === 'denied') return 'denied';
   if (permission !== 'granted') return 'permission-required';
 
@@ -178,6 +217,7 @@ export function pushFailureMessage(result: EnablePushResult): string {
     case 'session-expired': return 'نشست یا دسترسی حساب برای ثبت دستگاه تأیید نشد. دوباره وارد حساب شوید و تلاش کنید.';
     case 'server-unreachable': return 'بررسی یا ثبت اعلان در سرور انجام نشد. اتصال اینترنت، ورود به حساب و وضعیت سرور را بررسی کنید و دوباره تلاش کنید.';
     case 'registration-failed': return 'سرور اشتراک این دستگاه را نپذیرفت. مدیر سامانه باید وضعیت سرویس اعلان را بررسی کند.';
+    case 'permission-timeout': return 'مرورگر به درخواست اجازه پاسخ نداد. وضعیت اعلان را در تنظیمات مرورگر بررسی کنید و دوباره تلاش کنید.';
     case 'permission-required': return 'مرورگر هنوز اجازهٔ اعلان را تأیید نکرده است. برای فعال‌سازی دوباره دکمه را بزنید.';
     default: return 'اجازهٔ مرورگر برقرار است، اما ثبت اعلان این دستگاه تکمیل نشد. برای تلاش دوباره دکمه را بزنید.';
   }
