@@ -76,9 +76,8 @@ export function LandingTopNav({
       const progress = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
       const bar = progressRef.current;
       if (!bar) return;
-      const visibleProgress = Math.max(0.035, progress);
-      bar.style.transform = `scaleX(${visibleProgress.toFixed(4)})`;
-      bar.style.opacity = '1';
+      bar.style.transform = `scaleX(${progress.toFixed(4)})`;
+      bar.style.opacity = progress > 0.01 ? '1' : '0';
     };
     const scheduleUpdate = () => {
       if (!frame) frame = window.requestAnimationFrame(updateProgress);
@@ -95,20 +94,15 @@ export function LandingTopNav({
   }, []);
 
   const supportNotice = setting('site.support_notice');
-  const tagline = brand.tagline || setting('site.tagline') || 'خدمات اداری، با پیگیری شفاف';
+  const tagline = brand.tagline || setting('site.tagline') || 'دفتر خدمات دولتی دیجیتال';
 
   return (
     <>
-      <a
-        href="#top"
-        className="fixed inset-x-2 top-0 z-[75] h-[3px] sm:inset-x-4 sm:h-1"
-        style={{ top: 'env(safe-area-inset-top, 0px)' }}
-        aria-hidden="true"
-      >
+      <a href="#top" className="fixed inset-x-4 top-0 z-[75] h-[3px]" aria-hidden="true">
         <div
           ref={progressRef}
-          className="scroll-hairline !relative !inset-auto !h-full"
-          style={{ width: '100%', transform: 'scaleX(0.035)', transformOrigin: 'right center', opacity: 1 }}
+          className="scroll-hairline !relative !inset-auto !h-[3px]"
+          style={{ width: '100%', transform: 'scaleX(0)', transformOrigin: 'right center', opacity: 0 }}
         />
       </a>
 

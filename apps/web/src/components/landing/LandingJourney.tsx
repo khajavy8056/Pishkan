@@ -134,32 +134,32 @@ const DEFAULT_STEPS = [
   {
     id: 'step-1',
     title: 'خدمت را انتخاب و درخواست را ثبت کنید',
-    body: 'فرم همان خدمت را تکمیل کنید و مدارک لازم را بارگذاری کنید.',
-    tag: 'شروع آنلاین',
+    body: 'خدمت را پیدا کنید، فرم ساده را پر کنید و تصویر مدارک را بارگذاری نمایید.',
+    tag: 'کمتر از ۲ دقیقه',
   },
   {
     id: 'step-2',
     title: 'پرونده‌تان تشکیل می‌شود',
-    body: 'پس از ثبت، کد پیگیری دریافت می‌کنید و درخواست برای بررسی ارسال می‌شود.',
-    tag: 'کد پیگیری',
+    body: 'بلافاصله کد رهگیری یکتا صادر می‌شود و پرونده در صف بررسی قرار می‌گیرد.',
+    tag: 'کد رهگیری آنی',
   },
   {
     id: 'step-3',
     title: 'مدارک شما بررسی می‌شود',
-    body: 'کامل بودن مدارک بررسی می‌شود و اگر موردی کم باشد، به شما اطلاع می‌دهیم.',
-    tag: 'بررسی مدارک',
+    body: 'کیفیت و کامل بودن مدارک شما کنترل می‌شود تا بدون نقص ارسال شوند.',
+    tag: 'کنترل کیفیت',
   },
   {
     id: 'step-4',
     title: 'کارشناس درخواست را پیگیری می‌کند',
-    body: 'پس از بررسی مدارک، کارشناس مسئول مراحل بعدی را دنبال می‌کند.',
-    tag: 'پیگیری کارشناسی',
+    body: 'کارشناس متخصص پرونده را برعهده می‌گیرد و وضعیت را لحظه‌ای به‌روزرسانی می‌کند.',
+    tag: 'پاسخ‌گویی مستقیم',
   },
   {
     id: 'step-5',
     title: 'نتیجه را آنلاین دریافت کنید',
-    body: 'پس از تکمیل درخواست، نتیجه در حساب کاربری‌تان قرار می‌گیرد و اطلاع‌رسانی می‌شود.',
-    tag: 'دریافت نتیجه',
+    body: 'نتیجه، قبض یا سند نهایی در پنل و پیامک برای شما ارسال و آرشیو می‌شود.',
+    tag: 'آرشیو دائمی',
   },
 ];
 
@@ -168,26 +168,24 @@ const DEFAULT_STEPS = [
 export function LandingJourney() {
   const { setting } = useSite();
   const trackRef = useRef<HTMLElement>(null);
-  const stickyRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
   const arenaRef = useRef<HTMLDivElement>(null);
   const paperRefs = useRef<(HTMLDivElement | null)[]>([]);
   const railRef = useRef<HTMLDivElement>(null);
   const railMobileRef = useRef<HTMLDivElement>(null);
+  const stepRefs = useRef<(HTMLLIElement | null)[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const reduced = usePrefersReducedMotion();
 
   const journeyTitle = setting('landing.journey_title') || 'درخواست شما، قدم‌به‌قدم تا نتیجه';
   const journeySubtitle =
     setting('landing.journey_subtitle') ||
-    'مراحل روشن و قابل پیگیری؛ از ثبت درخواست و بررسی مدارک تا دریافت نتیجه.';
+    'با اسکرول به پایین ببینید پروندهٔ شما چطور در پیشخوان شکل می‌گیرد و تحویل داده می‌شود.';
 
   const steps = DEFAULT_STEPS.map((fallback, idx) => ({
     ...fallback,
     title: setting(`landing.step${idx + 1}_title`) || fallback.title,
     body: setting(`landing.step${idx + 1}_body`) || fallback.body,
   }));
-  const stepContentKey = steps.map(({ title, body }) => `${title}|${body}`).join('¦');
 
   const isDesktop = () => window.matchMedia('(min-width: 1024px)').matches;
 
@@ -196,71 +194,31 @@ export function LandingJourney() {
     if (!track) return;
 
     let frame = 0;
-    let mounted = true;
     let nearViewport = typeof IntersectionObserver !== 'function';
-    const fitContent = () => {
-      const sticky = stickyRef.current;
-      const content = contentRef.current;
-      if (!sticky || !content) return;
-
-      // Re-read responsive CSS padding on every resize rather than compounding
-      // the previous inline values as the viewport crosses breakpoints.
-      sticky.style.paddingTop = '';
-      sticky.style.paddingBottom = '';
-      const desktop = isDesktop();
-      const stickyStyle = window.getComputedStyle(sticky);
-      const configuredTopPadding = Number.parseFloat(stickyStyle.paddingTop || '0');
-      const configuredBottomPadding = Number.parseFloat(stickyStyle.paddingBottom || '0');
-      const headerBottom = document.querySelector<HTMLElement>('.landing-shell .lp-nav')?.getBoundingClientRect().bottom ?? 0;
-      const topPadding = Math.max(configuredTopPadding, headerBottom > 0 ? headerBottom + 12 : 0);
-
-      let dockInset = 0;
-      if (!desktop) {
-        const dock = document.querySelector<HTMLElement>('.mobile-dock');
-        if (dock && window.getComputedStyle(dock).display !== 'none') {
-          const dockTop = dock.getBoundingClientRect().top;
-          if (dockTop < window.innerHeight) dockInset = Math.max(0, window.innerHeight - dockTop) + 8;
-        }
-      }
-      const bottomPadding = Math.max(configuredBottomPadding, dockInset);
-      sticky.style.paddingTop = `${topPadding}px`;
-      sticky.style.paddingBottom = `${bottomPadding}px`;
-
-      const availableHeight = Math.max(1, sticky.clientHeight - topPadding - bottomPadding - 4);
-      content.style.zoom = '1';
-      content.style.width = '100%';
-      const naturalHeight = content.getBoundingClientRect().height;
-      if (naturalHeight <= 0) {
-        content.style.zoom = '';
-        content.style.width = '';
-        return;
-      }
-      if (naturalHeight <= availableHeight) return;
-
-      let scale = Math.min(1, (availableHeight / naturalHeight) * 0.985);
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        content.style.width = `${(100 / scale).toFixed(3)}%`;
-        content.style.zoom = scale.toFixed(3);
-        const renderedHeight = content.getBoundingClientRect().height;
-        if (renderedHeight <= availableHeight || renderedHeight <= 0) break;
-        scale = Math.min(1, scale * (availableHeight / renderedHeight) * 0.99);
-      }
-      content.style.width = `${(100 / scale).toFixed(3)}%`;
-      content.style.zoom = scale.toFixed(3);
-    };
     const read = () => {
       frame = 0;
       if (!nearViewport) return;
       const desktop = isDesktop();
 
-      const total = Math.max(1, track.offsetHeight - window.innerHeight);
-      const start = track.getBoundingClientRect().top + window.scrollY;
-      const p = Math.min(1, Math.max(0, (window.scrollY - start) / total));
-      const index = Math.min(steps.length - 1, Math.max(0, Math.floor(p * steps.length)));
+      if (!desktop) {
+        const total = track.offsetHeight - window.innerHeight * 0.45;
+        const start = track.getBoundingClientRect().top + window.scrollY;
+        const p = total <= 0 ? 0 : Math.min(1, Math.max(0, (window.scrollY - start) / total));
+        if (railMobileRef.current) railMobileRef.current.style.width = `${(p * 100).toFixed(1)}%`;
 
-      if (railMobileRef.current) railMobileRef.current.style.width = `${(p * 100).toFixed(1)}%`;
-      setActiveIndex((prev) => (prev === index ? prev : index));
-      if (!desktop) return;
+        let idx = 0;
+        stepRefs.current.forEach((el, i) => {
+          if (!el) return;
+          const r = el.getBoundingClientRect();
+          if (r.top < window.innerHeight * 0.48) idx = i;
+        });
+        setActiveIndex((prev) => (prev === idx ? prev : idx));
+        return;
+      }
+
+      const total = track.offsetHeight - window.innerHeight;
+      const start = track.getBoundingClientRect().top + window.scrollY;
+      const p = total <= 0 ? 0 : Math.min(1, Math.max(0, (window.scrollY - start) / total));
 
       paperRefs.current.forEach((paper, i) => {
         if (!paper) return;
@@ -274,6 +232,9 @@ export function LandingJourney() {
       });
 
       if (railRef.current) railRef.current.style.width = `${p * 100}%`;
+
+      const index = Math.min(steps.length - 1, Math.max(0, Math.floor(p * steps.length)));
+      setActiveIndex((prev) => (prev === index ? prev : index));
     };
 
     const schedule = () => {
@@ -291,37 +252,32 @@ export function LandingJourney() {
         : null;
     observer?.observe(track);
 
-    const onResize = () => {
-      fitContent();
-      schedule();
-    };
     window.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', onResize, { passive: true });
-    fitContent();
-    document.fonts?.ready.then(() => {
-      if (mounted) {
-        fitContent();
-        schedule();
-      }
-    });
+    window.addEventListener('resize', schedule, { passive: true });
     if (nearViewport) read();
     return () => {
-      mounted = false;
       window.removeEventListener('scroll', schedule);
-      window.removeEventListener('resize', onResize);
+      window.removeEventListener('resize', schedule);
       observer?.disconnect();
       track.removeAttribute('data-scene-active');
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [steps.length, stepContentKey, journeyTitle, journeySubtitle, reduced]);
+  }, [steps.length, reduced]);
 
   const jumpToStep = (index: number) => {
     const track = trackRef.current;
     if (!track) return;
-    const total = Math.max(1, track.offsetHeight - window.innerHeight);
-    const start = track.getBoundingClientRect().top + window.scrollY;
-    const targetP = Math.min(0.98, Math.max(0, (index + 0.5) / steps.length));
-    window.scrollTo({ top: start + total * targetP, behavior: 'smooth' });
+    if (isDesktop()) {
+      const total = track.offsetHeight - window.innerHeight;
+      const start = track.getBoundingClientRect().top + window.scrollY;
+      const targetP = Math.min(0.95, Math.max(0, (index + 0.35) / steps.length));
+      window.scrollTo({ top: start + total * targetP, behavior: 'smooth' });
+    } else {
+      const el = stepRefs.current[index];
+      if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY - 165;
+      window.scrollTo({ top, behavior: 'smooth' });
+    }
   };
 
   return (
@@ -331,82 +287,83 @@ export function LandingJourney() {
       className="journey-track relative border-y border-line/40 bg-canvas-2/60"
       aria-label="مسیر ثبت یک درخواست"
     >
-      <div ref={stickyRef} className="journey-sticky lp-container">
-        <div ref={contentRef} className="journey-content">
-          <header className="max-w-2xl">
-            <span className="journey-eyebrow">
-              <Sparkles className="size-3.5 text-[#d97706] dark:text-gold" />
-              مراحل انجام درخواست
-            </span>
-            <h2 className="journey-heading">{journeyTitle}</h2>
-            <p className="mt-2 text-sm leading-7 text-muted">{journeySubtitle}</p>
-          </header>
+      <div className="journey-sticky lp-container">
+        <header className="max-w-2xl">
+          <span className="journey-eyebrow">
+            <Sparkles className="size-3.5 text-[#d97706] dark:text-gold" />
+            مسیر ثبت یک درخواست
+          </span>
+          <h2 className="journey-heading">{journeyTitle}</h2>
+          <p className="mt-2 text-sm leading-7 text-muted">{journeySubtitle}</p>
+        </header>
 
-          {/* desktop: inline rail inside the pinned viewport */}
-          <div className="progress-rail mt-5 hidden lg:block" aria-hidden="true">
-            <div ref={railRef} />
+        {/* desktop: inline rail inside the pinned viewport */}
+        <div className="progress-rail mt-5 hidden lg:block" aria-hidden="true">
+          <div ref={railRef} />
+        </div>
+
+        <div className="journey-body py-4 lg:py-6">
+          {/* ---------------- the layered dossier (desktop) ---------------- */}
+          <div className="relative order-first hidden self-stretch lg:order-last lg:block" aria-hidden="true">
+            <div ref={arenaRef} className="stack-arena">
+              <div className="stack-desk" />
+              <div className="stack-orbit" />
+              {PAPER_CONTENT.map((Paper, index) => (
+                <div
+                  key={index}
+                  ref={(el) => {
+                    paperRefs.current[index] = el;
+                  }}
+                  className="paper-layer"
+                  style={{ zIndex: index + 1 }}
+                >
+                  <Paper />
+                </div>
+              ))}
+            </div>
           </div>
 
-          <div className="journey-body py-4 lg:py-6">
-            {/* ---------------- the layered dossier (desktop) ---------------- */}
-            <div className="relative order-first hidden self-stretch lg:order-last lg:block" aria-hidden="true">
-              <div ref={arenaRef} className="stack-arena">
-                <div className="stack-desk" />
-                <div className="stack-orbit" />
-                {PAPER_CONTENT.map((Paper, index) => (
-                  <div
-                    key={index}
+          {/* ---------------- the stepper ---------------- */}
+          <div className="order-last min-w-0 lg:order-first">
+            {/* mobile: sticky rail above the steps */}
+            <div className="journey-mobile-rail" aria-hidden="true">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-[0.72rem] font-extrabold text-brand-text">
+                  مرحله {faNum(activeIndex + 1)} از {faNum(steps.length)}
+                </span>
+                <span className="truncate text-[0.68rem] font-semibold text-muted">
+                  {steps[activeIndex]?.title}
+                </span>
+              </div>
+              <div className="progress-rail mt-2">
+                <div ref={railMobileRef} style={{ width: '0%' }} />
+              </div>
+            </div>
+
+            <ol className="step-list mt-1 lg:mt-0">
+              {steps.map((step, index) => {
+                const state = index < activeIndex ? 'done' : index === activeIndex ? 'active' : 'next';
+                return (
+                  <li
+                    key={step.id}
                     ref={(el) => {
-                      paperRefs.current[index] = el;
+                      stepRefs.current[index] = el;
                     }}
-                    className="paper-layer"
-                    style={{ zIndex: index + 1 }}
+                    onClick={() => jumpToStep(index)}
+                    className={`step-item cursor-pointer is-${state}`}
                   >
-                    <Paper />
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* ---------------- the stepper ---------------- */}
-            <div className="order-last min-w-0 lg:order-first">
-              {/* mobile: sticky rail above the steps */}
-              <div className="journey-mobile-rail" aria-hidden="true">
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="text-[0.72rem] font-extrabold text-brand-text">
-                    مرحله {faNum(activeIndex + 1)} از {faNum(steps.length)}
-                  </span>
-                  <span className="truncate text-[0.68rem] font-semibold text-muted">
-                    {steps[activeIndex]?.title}
-                  </span>
-                </div>
-                <div className="progress-rail mt-2">
-                  <div ref={railMobileRef} style={{ width: '0%' }} />
-                </div>
-              </div>
-
-              <ol className="step-list mt-1 lg:mt-0">
-                {steps.map((step, index) => {
-                  const state = index < activeIndex ? 'done' : index === activeIndex ? 'active' : 'next';
-                  return (
-                    <li
-                      key={step.id}
-                      onClick={() => jumpToStep(index)}
-                      className={`step-item cursor-pointer is-${state}`}
-                    >
-                      <span className="step-num">
-                        {state === 'done' ? <Check className="size-4" strokeWidth={3.5} /> : faNum(index + 1)}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="step-title">{step.title}</p>
-                        <p className="step-body">{step.body}</p>
-                        <span className="step-tag">{step.tag}</span>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
+                    <span className="step-num">
+                      {state === 'done' ? <Check className="size-4" strokeWidth={3.5} /> : faNum(index + 1)}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="step-title">{step.title}</p>
+                      <p className="step-body">{step.body}</p>
+                      <span className="step-tag">{step.tag}</span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
           </div>
         </div>
       </div>

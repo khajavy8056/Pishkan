@@ -292,7 +292,7 @@ export function LandingAppSection() {
   ];
 
   return (
-    <section ref={reveal} id="app" className="py-16 sm:py-20" aria-label="اپلیکیشن اندروید">
+    <section ref={reveal} id="app" className="scroll-mt-24 py-16 sm:py-20" aria-label="اپلیکیشن اندروید">
       <div className="lp-container">
         <div className="app-panel relative overflow-hidden rounded-[2.2rem] border border-line">
           <div className="app-panel-glow" aria-hidden="true" />

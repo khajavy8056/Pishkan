@@ -688,46 +688,31 @@ html {
   margin-bottom: 0.85rem;
 }
 @media (max-width: 1023px) { .landing-shell .journey-mobile-rail { display: block; } }
+.landing-shell .journey-track { position: relative; }
 
-/* The Journey is one pinned scene at every width: document scrolling drives
-   its five stages while the complete composition stays inside one viewport. */
-.landing-shell .journey-track { position: relative; height: 300vh; height: 300svh; }
-.landing-shell .journey-sticky {
-  position: sticky;
-  top: 0;
-  box-sizing: border-box;
-  height: 100vh;
-  height: 100svh;
-  min-height: 100vh;
-  min-height: 100svh;
-  display: flex;
-  justify-content: center;
-  flex-direction: column;
-  gap: 0.9rem;
-  padding-top: 4.8rem;
-  padding-bottom: 1.2rem;
+@media (min-width: 1024px) {
+  .landing-shell .journey-track { height: 280vh; }
+  .landing-shell .journey-sticky {
+    position: sticky;
+    top: 0;
+    min-height: 100svh;
+    display: flex;
+    justify-content: center;
+    flex-direction: column;
+    gap: 0.9rem;
+    padding-top: 4.8rem;
+    padding-bottom: 1.2rem;
+  }
 }
-.landing-shell .journey-content { display: flex; flex-direction: column; gap: 0.9rem; width: 100%; min-width: 0; align-self: unsafe center; }
-
-/* Scale the whole content unit, not isolated cards or gaps, on short screens.
-   CSS zoom preserves the sticky viewport while reducing its complete layout. */
 @media (max-width: 1023px) {
-  /* lp-container already owns the shared horizontal gutter. */
-  .landing-shell .journey-sticky { gap: 0.35rem; padding: 4.9rem 0 0.8rem; }
-  .landing-shell .journey-content .journey-body { gap: 0.65rem; }
-  .landing-shell .journey-content .journey-mobile-rail { position: relative; top: auto; margin-bottom: 0.45rem; padding: 0.45rem 0.6rem; }
-  .landing-shell .journey-content .step-list { gap: 0.32rem; }
-  .landing-shell .journey-content .step-item { padding: 0.55rem 0.7rem; gap: 0.55rem; }
-  .landing-shell .journey-content .step-num { width: 1.9rem; height: 1.9rem; font-size: 0.7rem; }
-  .landing-shell .journey-content .journey-heading { font-size: clamp(1.05rem, 4.2vw, 1.45rem); white-space: nowrap; }
-  .landing-shell .journey-content .step-title { font-size: clamp(0.62rem, 2.5vw, 0.82rem); white-space: nowrap; }
-  .landing-shell .journey-content .step-body { margin-top: 0.12rem; font-size: 0.68rem; line-height: 1.45; }
+  .landing-shell .journey-track { height: auto; }
+  /* Inline padding comes from .lp-container, which also carries the shared
+     gutter; repeating it here would double the inset on phones. */
+  .landing-shell .journey-sticky { position: relative; padding: 2.8rem 0 3rem; display: flex; flex-direction: column; gap: 1.15rem; }
 }
-/* The Journey hook measures the complete pinned scene at every viewport size,
-   reserving the fixed header and mobile dock before scaling the content once. */
 
 .landing-shell .journey-eyebrow { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.72rem; font-weight: 800; color: var(--brand-text); }
-.landing-shell .journey-heading { font-size: clamp(1.25rem, 3vw, 2.1rem); font-weight: 900; line-height: 1.32; letter-spacing: -0.02em; margin-top: 0.35rem; white-space: nowrap; color: var(--text); }
+.landing-shell .journey-heading { font-size: clamp(1.55rem, 3.4vw, 2.5rem); font-weight: 900; line-height: 1.32; letter-spacing: -0.02em; margin-top: 0.35rem; text-wrap: balance; color: var(--text); }
 
 .landing-shell .progress-rail { position: relative; height: 7px; border-radius: 999px; background: var(--track-bg); overflow: hidden; }
 .landing-shell .journey-mobile-rail .progress-rail { height: 5px; }
