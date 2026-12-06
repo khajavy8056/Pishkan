@@ -69,6 +69,17 @@ export const CUSTOM_VALIDATORS: Record<string, Validator> = {
     if (v.length > 8000) fail('JSON-LD بیش از حد طولانی است.');
     return v;
   },
+  'sms.provider': (value) => {
+    const v = value.trim();
+    if (!['payam_resan', 'melipayamak', 'console'].includes(v)) fail('ارائه‌دهنده پیامک معتبر نیست.');
+    // The simulator "sends" by writing to the server log; in production that
+    // would silently swallow every login code. The provider itself refuses to
+    // load there, this stops it from being selected in the first place.
+    if (v === 'console' && process.env.NODE_ENV === 'production') {
+      fail('شبیه‌ساز پیامک فقط برای محیط توسعه است؛ در تولید یک ارائه‌دهندهٔ واقعی انتخاب کنید.');
+    }
+    return v;
+  },
   'guard.sms_events': (value) => {
     const v = value.trim();
     if (!v) return '[]';

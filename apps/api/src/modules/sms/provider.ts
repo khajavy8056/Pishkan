@@ -24,9 +24,12 @@
  * from the admin panel without a code change.
  */
 import { getBool, getNumber, getSecret, getString } from '../settings/service.js';
-import { one, run, nowIso } from '../../db/index.js';
+import { one, q, run, nowIso } from '../../db/index.js';
 import { id } from '../../lib/crypto.js';
+import { tehranNow } from '../../lib/tehran-time.js';
+import { toAsciiDigits } from '../../lib/text.js';
 import { getEnabledSmsTemplate, type SmsEvent } from './templates.js';
+import { PayamResanService, type PayamResult, type PayamSendReceipt } from './payam-resan.js';
 
 export interface SmsResult {
   ok: boolean;
@@ -34,6 +37,7 @@ export interface SmsResult {
   error?: string;
   errorCode?: string;
   provider: string;
+  channel?: 'sms' | 'voice';
 }
 
 export interface SmsConfig {
@@ -58,11 +62,9 @@ export async function smsConfig(): Promise<SmsConfig> {
   };
 }
 
-/** Persian/Arabic digits (the panel displays keys with Persian digits) → ASCII. */
+/** Persian/Arabic digits (the panel displays keys with Persian digits) → ASCII. Same map as `lib/text.ts`. */
 export function normalizeDigits(value: string): string {
-  const fa = '۰۱۲۳۴۵۶۷۸۹';
-  const ar = '٠١٢٣٤٥٦٧٨٩';
-  return value.replace(/[۰-۹٠-٩]/g, (d) => String(fa.indexOf(d) >= 0 ? fa.indexOf(d) : ar.indexOf(d)));
+  return toAsciiDigits(value);
 }
 
 export function normalizeMobile(input: string): string {
@@ -211,6 +213,7 @@ export interface SmsProvider {
   sendPattern(input: SendPatternInput): Promise<SmsResult>;
   sendSimple(input: SendSimpleInput): Promise<SmsResult>;
   ping(): Promise<{ ok: boolean; message: string; detail?: string }>;
+  sendOtp?(to: string, code: string): Promise<SmsResult>;
 }
 
 function melipayamakPanel(cfg: SmsConfig): SmsProvider {
@@ -324,14 +327,69 @@ function consoleProvider(): SmsProvider {
   };
 }
 
+function payamResanProvider(key: string, senderSetting: string, voiceFallback: boolean): SmsProvider {
+  const service = new PayamResanService(key);
+  const destination = (to: string) => Number(normalizeMobile(to).slice(1));
+  const convert = (result: PayamResult<PayamSendReceipt[]>): SmsResult => {
+    if (!result.ok) return { ok: false, provider: 'payam_resan', error: result.error, errorCode: result.code };
+    const receipt = Array.isArray(result.result) ? result.result[0] : undefined;
+    if (!receipt || typeof receipt.id !== 'string' || !receipt.id) return { ok: false, provider: 'payam_resan', errorCode: 'bad_response', error: 'شناسه پذیرش پیامک در پاسخ وجود ندارد.' };
+    return { ok: true, provider: 'payam_resan', messageId: receipt.id };
+  };
+  const sendText = async (to: string, text: string): Promise<SmsResult> => {
+    let sender = normalizeDigits(senderSetting.trim());
+    if (!sender) {
+      const info = await service.getAccountInfo();
+      if (!info.ok) return { ok: false, provider: 'payam_resan', error: info.error, errorCode: info.code };
+      const lines = info.result?.availableSenders;
+      if (!Array.isArray(lines) || lines.length !== 1) return { ok: false, provider: 'payam_resan', errorCode: 'sender_required', error: 'برای ارسال اعلان، یک خط مجاز پیام‌رسان در تنظیمات انتخاب کنید.' };
+      sender = String(lines[0]);
+    }
+    if (!/^\d+$/.test(sender) || !Number.isSafeInteger(Number(sender))) return { ok: false, provider: 'payam_resan', errorCode: 'invalid_sender', error: 'شماره خط پیام‌رسان معتبر نیست.' };
+    return convert(await service.sendSms(Number(sender), destination(to), text));
+  };
+  return {
+    name: 'payam_resan', configured: () => Boolean(key.trim()),
+    async sendOtp(to, code) {
+      if (!/^\d{4,8}$/.test(code)) return { ok: false, provider: 'payam_resan', errorCode: 'invalid_code', error: 'کد تأیید معتبر نیست.' };
+      const sms = await service.sendOtp(destination(to), code);
+      if (!sms.ok && sms.definitive && voiceFallback) return { ...convert(await service.sendVoiceOtp(destination(to), code)), channel: 'voice' };
+      if (sms.ok) return { ...convert(sms), channel: 'sms' };
+      return convert(sms);
+    },
+    async sendSimple({ to, text }) { return sendText(to, text); },
+    async sendPattern({ to, args, text }) { return sendText(to, text ?? args.join(' — ')); },
+    async ping() {
+      const result = await service.getAccountInfo();
+      if (!result.ok) return { ok: false, message: result.error };
+      return { ok: true, message: 'اتصال پیام‌رسان برقرار است.', detail: `تعداد خطوط مجاز: ${Array.isArray(result.result.availableSenders) ? result.result.availableSenders.length : 0}` };
+    },
+  };
+}
+
 export async function getProvider(): Promise<SmsProvider> {
   const cfg = await smsConfig();
   if (cfg.provider === 'console') return consoleProvider();
+  if (cfg.provider === 'payam_resan') return payamResanProvider(await getSecret('sms.payam_resan_api_key'), await getString('sms.payam_resan_sender'), await getBool('sms.payam_resan_voice_fallback'));
+  if (cfg.provider !== 'melipayamak') throw new Error('Unknown SMS provider');
   if (cfg.authMode === 'console') return melipayamakConsole(cfg);
   return melipayamakPanel(cfg);
 }
 
 /* ------------------------------ logging helper ---------------------------- */
+
+/**
+ * Start of the office's current calendar day (Asia/Tehran), as a UTC instant.
+ *
+ * The daily ceiling is an operator-facing number ("۵۰۰ پیامک در روز"), so
+ * "day" must mean the office's day. A UTC boundary would reset the counter at
+ * 03:30 in Tehran, which is nobody's idea of a new day. Iran has had no DST
+ * since 2022, so the +03:30 offset is fixed.
+ */
+export function tehranDayStart(now = new Date()): string {
+  const { date } = tehranNow(now);
+  return new Date(`${date}T00:00:00+03:30`).toISOString();
+}
 
 async function logSms(input: {
   mobile: string; purpose?: string; provider: string; templateCode?: string;
@@ -344,20 +402,70 @@ async function logSms(input: {
     [
       id('sms'), normalizeMobile(input.mobile), input.purpose ?? null, input.provider,
       input.templateCode ?? null, keepBody ? input.body ?? null : null, input.status,
-      input.messageId ?? null, input.error ?? null, nowIso(), input.idempotencyKey ?? null,
+      input.messageId ?? null, await scrubSmsError(input.error) ?? null, nowIso(), input.idempotencyKey ?? null,
     ],
   );
 }
 
 /** Today's outbound SMS count — guards the platform-wide daily ceiling. */
 async function sentToday(): Promise<number> {
-  const start = new Date();
-  start.setUTCHours(0, 0, 0, 0);
   const row = await one<{ c: number }>(
     'SELECT COUNT(*) AS c FROM sms_logs WHERE status = ? AND created_at >= ?',
-    ['sent', start.toISOString()],
+    ['sent', tehranDayStart()],
   );
   return Number(row?.c ?? 0);
+}
+
+/** True once the office has used up `sms.daily_limit` for the current day. */
+async function dailyLimitReached(): Promise<boolean> {
+  return (await sentToday()) >= (await getNumber('sms.daily_limit'));
+}
+
+const DAILY_LIMIT_ERROR = 'سقف ارسال پیامک روزانه سامانه تکمیل شده است.';
+const NOT_CONFIGURED_ERROR = 'اعتبارنامه سرویس پیامک تنظیم نشده است.';
+const PROVIDER_ERROR = 'پیکربندی یا اتصال ارائه‌دهنده پیامک نامعتبر است.';
+
+/**
+ * Resolve the configured provider without throwing.
+ *
+ * `getProvider()` throws for the development simulator under production; a
+ * request for a login code must then become a clean "sending failed" answer,
+ * never a 500 from the auth route.
+ */
+async function resolveProvider(): Promise<SmsProvider | null> {
+  try { return await getProvider(); } catch { return null; }
+}
+
+/**
+ * The two checks every outbound message shares, in the order an operator would
+ * want them diagnosed: is there a usable provider, and does it hold credentials.
+ * `failure` is set when the message must not go out.
+ */
+async function readyProvider(): Promise<{ provider: SmsProvider | null; failure?: SmsResult }> {
+  const provider = await resolveProvider();
+  if (!provider) return { provider: null, failure: { ok: false, error: PROVIDER_ERROR, errorCode: 'provider_error', provider: 'none' } };
+  if (!provider.configured()) return { provider: null, failure: { ok: false, error: NOT_CONFIGURED_ERROR, errorCode: 'not_configured', provider: provider.name } };
+  return { provider };
+}
+
+/** One provider call; a thrown transport error becomes a result row, never an exception in the business flow. */
+async function attemptSend(provider: SmsProvider, send: () => Promise<SmsResult>): Promise<SmsResult> {
+  try {
+    return await send();
+  } catch {
+    return { ok: false, error: 'ارتباط با سرویس پیامک برقرار نشد.', errorCode: 'network', provider: provider.name };
+  }
+}
+
+/**
+ * The one definition of "SMS is connected" for dashboards and health views:
+ * the master switch is on AND a real provider holds credentials. A panel that
+ * is switched on with no API key is not "connected" — that is exactly the
+ * state an operator most needs to see flagged, not a green «متصل».
+ */
+export async function smsReady(): Promise<boolean> {
+  if (!(await getBool('sms.enabled'))) return false;
+  return Boolean((await readyProvider()).provider);
 }
 
 /* --------------------------------- facade --------------------------------- */
@@ -371,25 +479,29 @@ export async function sendOtpSms(mobile: string, code: string, purpose = 'login'
   if (!isValidMobile(mobile)) {
     return { ok: false, error: 'شماره موبایل معتبر نیست.', errorCode: 'invalid_mobile', provider: 'none' };
   }
-  const dailyLimit = await getNumber('sms.daily_limit');
-  if ((await sentToday()) >= dailyLimit) {
+  if (await dailyLimitReached()) {
     await logSms({ mobile, purpose, provider: 'limit', status: 'skipped', error: 'سقف ارسال روزانه' });
-    return { ok: false, error: 'سقف ارسال پیامک روزانه سامانه تکمیل شده است.', errorCode: 'daily_limit', provider: 'none' };
+    return { ok: false, error: DAILY_LIMIT_ERROR, errorCode: 'daily_limit', provider: 'none' };
   }
 
-  const provider = await getProvider();
   const templateId = await getString('sms.otp_template_id');
   const paramName = await getString('sms.otp_param_name') || '0';
   const templateBody = await getString('sms.otp_template_body');
 
   let result: SmsResult;
-  if (templateId) {
+  const { provider, failure } = await readyProvider();
+  if (!provider) {
+    result = failure!;
+  } else if (provider.sendOtp) {
+    result = await attemptSend(provider, () => provider.sendOtp!(mobile, code));
+  } else if (templateId) {
     // Approved pattern (پترن). Only the parameter values are sent.
-    result = await provider.sendPattern({ to: mobile, bodyId: templateId, args: [code] });
+    result = await attemptSend(provider, () => provider.sendPattern({ to: mobile, bodyId: templateId, args: [code] }));
   } else {
     const text = (templateBody || 'کد ورود شما {0} است').replace(/\{0\}|\{code\}/g, code);
-    result = await provider.sendSimple({ to: mobile, text });
+    result = await attemptSend(provider, () => provider.sendSimple({ to: mobile, text }));
   }
+  result.error = (await scrubSmsError(result.error))?.split(code).join('[redacted]');
 
   await logSms({
     mobile, purpose, provider: result.provider, templateCode: templateId || undefined,
@@ -399,13 +511,39 @@ export async function sendOtpSms(mobile: string, code: string, purpose = 'login'
   return result;
 }
 
-function scrubSmsError(error: string | undefined): string | undefined {
+/**
+ * Strip every credential this integration could echo before an error text is
+ * stored in `sms_logs` or handed to a client. Providers do repeat the rejected
+ * key in their error bodies; a leaked key in a log table outlives the rotation
+ * that fixes it. Covers the legacy env vars and the settings-store secrets.
+ */
+async function scrubSmsError(error: string | undefined): Promise<string | undefined> {
   if (!error) return undefined;
-  let safe = error.slice(0, 400);
-  for (const value of [process.env.APP_ENCRYPTION_KEY, process.env.SMS_API_KEY, process.env.SMS_PASSWORD]) {
+  let safe = error;
+  const cfg = await smsConfig().catch(() => null);
+  for (const value of [process.env.APP_ENCRYPTION_KEY, process.env.SMS_API_KEY, process.env.SMS_PASSWORD, cfg?.password, cfg?.apiKey, await getSecret('sms.payam_resan_api_key').catch(() => '')]) {
     if (value && value.length >= 4) safe = safe.split(value).join('[redacted]');
   }
-  return safe;
+  return safe.slice(0, 400);
+}
+
+const PAYAM_EVENT_TEXT: Record<string, { variables: string[]; text: string }> = {
+  request_stage: { variables: ['tracking_code', 'stage'], text: 'مرحله پرونده {tracking_code}: {stage}' },
+  staff_request_status: { variables: ['tracking_code', 'status'], text: 'وضعیت پرونده {tracking_code}: {status}' },
+  document_submitted: { variables: ['tracking_code'], text: 'مدرک تازه برای پرونده {tracking_code} آماده بررسی است.' },
+  request_created: { variables: ['tracking_code', 'service_title'], text: 'درخواست {service_title} با کد پیگیری {tracking_code} ثبت شد.' },
+  request_status: { variables: ['tracking_code', 'status'], text: 'وضعیت پرونده {tracking_code}: {status}' },
+  request_assigned: { variables: ['tracking_code', 'service_title'], text: 'پرونده {service_title} با کد {tracking_code} به شما ارجاع شد.' },
+  document_status: { variables: ['tracking_code', 'document_status'], text: 'وضعیت مدرک پرونده {tracking_code}: {document_status}' },
+  invoice_created: { variables: ['invoice_number', 'amount'], text: 'فاکتور {invoice_number} به مبلغ {amount} صادر شد.' },
+  payment_status: { variables: ['invoice_number', 'payment_status'], text: 'وضعیت پرداخت فاکتور {invoice_number}: {payment_status}' },
+};
+function payamEventTemplate(event: SmsEvent) {
+  const entry = PAYAM_EVENT_TEXT[event.eventCode];
+  return entry ? { ...entry, bodyId: 'builtin' } : null;
+}
+function payamEventText(event: SmsEvent) {
+  return (PAYAM_EVENT_TEXT[event.eventCode]?.text ?? '').replace(/\{([a-z_]+)\}/g, (_, key: string) => String(event.variables[key] ?? '').slice(0, 120));
 }
 
 /** Send a configured approved pattern once for a durable event key. */
@@ -414,7 +552,8 @@ export async function sendEventNotificationSms(mobile: string, event: SmsEvent, 
   if (!(await getBool('sms.enabled')) || !(await getBool('sms.notify_enabled'))) {
     return { ok: false, error: 'پیامک اعلان غیرفعال است.', errorCode: 'disabled', provider: 'none' };
   }
-  const template = await getEnabledSmsTemplate(event.eventCode);
+  const isPayamResan = (await getString('sms.provider')) === 'payam_resan';
+  const template = isPayamResan ? payamEventTemplate(event) : await getEnabledSmsTemplate(event.eventCode);
   if (!template) {
     await logSms({ mobile, purpose: event.eventCode, provider: 'none', status: 'skipped', error: 'الگوی فعال و معتبر برای این رویداد تعریف نشده است.' });
     return { ok: false, error: 'الگوی فعال و معتبر برای این رویداد تعریف نشده است.', errorCode: 'template_unavailable', provider: 'none' };
@@ -428,9 +567,9 @@ export async function sendEventNotificationSms(mobile: string, event: SmsEvent, 
   if (!idempotencyKey || idempotencyKey.length > 180) {
     return { ok: false, error: 'کلید یکتای ارسال معتبر نیست.', errorCode: 'invalid_idempotency_key', provider: 'none' };
   }
-  if ((await sentToday()) >= await getNumber('sms.daily_limit')) {
+  if (await dailyLimitReached()) {
     await logSms({ mobile, purpose: event.eventCode, provider: 'limit', status: 'skipped', error: 'سقف ارسال روزانه' });
-    return { ok: false, error: 'سقف ارسال پیامک روزانه سامانه تکمیل شده است.', errorCode: 'daily_limit', provider: 'none' };
+    return { ok: false, error: DAILY_LIMIT_ERROR, errorCode: 'daily_limit', provider: 'none' };
   }
 
   const logId = id('sms');
@@ -442,15 +581,11 @@ export async function sendEventNotificationSms(mobile: string, event: SmsEvent, 
   );
   if (!claim.changes) return { ok: false, error: 'این رویداد قبلاً برای این گیرنده پردازش شده است.', errorCode: 'duplicate', provider: 'deduplicated' };
 
-  let result: SmsResult;
-  try {
-    const provider = await getProvider();
-    if (!provider.configured()) throw new Error('اعتبارنامه پیامک تنظیم نشده است.');
-    result = await provider.sendPattern({ to: mobile, bodyId: template.bodyId, args });
-  } catch (error) {
-    result = { ok: false, error: 'پیکربندی یا اتصال ارائه‌دهنده پیامک نامعتبر است.', errorCode: 'provider_error', provider: 'none' };
-  }
-  const safeError = scrubSmsError(result.error);
+  const { provider, failure } = await readyProvider();
+  const result = provider
+    ? await attemptSend(provider, () => provider.sendPattern({ to: mobile, bodyId: template.bodyId, args, ...(isPayamResan ? { text: payamEventText(event) } : {}) }))
+    : failure!;
+  const safeError = await scrubSmsError(result.error);
   await run(
     'UPDATE sms_logs SET provider=?, status=?, provider_message_id=?, error=? WHERE id=? AND status=\'pending\'',
     [result.provider, result.ok ? 'sent' : 'failed', result.messageId ?? null, safeError ?? null, logId],
@@ -460,6 +595,11 @@ export async function sendEventNotificationSms(mobile: string, event: SmsEvent, 
 
 /**
  * Send one notification SMS from a pattern.
+ *
+ * Carries the same gates as the other two paths — valid recipient, the two
+ * master switches, the platform-wide daily ceiling, credentials present — so
+ * "the office sends at most N texts a day" holds for the Guard alerts and the
+ * push-fallback sweeper too, not only for OTPs and customer events.
  *
  * `templateIdOverride` lets a *different* pattern carry a different kind of
  * message. The push-fallback escalation uses it: the notice is arbitrary office
@@ -473,15 +613,25 @@ export async function sendNotificationSms(
   purpose = 'notification',
   templateIdOverride = '',
 ): Promise<SmsResult> {
+  if (!isValidMobile(mobile)) {
+    return { ok: false, error: 'شماره موبایل معتبر نیست.', errorCode: 'invalid_mobile', provider: 'none' };
+  }
   if (!(await getBool('sms.enabled')) || !(await getBool('sms.notify_enabled'))) {
     return { ok: false, error: 'پیامک اعلان غیرفعال است.', errorCode: 'disabled', provider: 'none' };
   }
   const templateId = templateIdOverride.trim() || await getString('sms.notify_template_id');
-  if (!templateId) {
+  if (!templateId && (await getString('sms.provider')) !== 'payam_resan') {
     return { ok: false, error: 'الگوی اعلان در تنظیمات تعریف نشده است.', errorCode: 'no_template_pin', provider: 'none' };
   }
-  const provider = await getProvider();
-  const result = await provider.sendPattern({ to: mobile, bodyId: templateId, args: params });
+  if (await dailyLimitReached()) {
+    await logSms({ mobile, purpose, provider: 'limit', status: 'skipped', error: 'سقف ارسال روزانه' });
+    return { ok: false, error: DAILY_LIMIT_ERROR, errorCode: 'daily_limit', provider: 'none' };
+  }
+  const { provider, failure } = await readyProvider();
+  const result = provider
+    ? await attemptSend(provider, () => provider.sendPattern({ to: mobile, bodyId: templateId, args: params }))
+    : failure!;
+  result.error = await scrubSmsError(result.error);
   await logSms({
     mobile, purpose, provider: result.provider, templateCode: templateId,
     status: result.ok ? 'sent' : 'failed', messageId: result.messageId, error: result.error,
@@ -489,11 +639,23 @@ export async function sendNotificationSms(
   return result;
 }
 
-/** Settings-panel actions: connection test and real test message. */
+/**
+ * Settings-panel actions: connection test and real test message.
+ *
+ * The test message rides the OTP path on purpose — the login code is the one
+ * text the office cannot work without, so that is the path worth proving. It
+ * therefore honours the same switches and the daily ceiling as a real login.
+ */
 export async function testConnection(): Promise<{ ok: boolean; message: string; detail?: string; checkedAt: string }> {
-  const provider = await getProvider();
-  const result = await provider.ping();
-  return { ...result, checkedAt: nowIso() };
+  const provider = await resolveProvider();
+  if (!provider) {
+    return { ok: false, message: PROVIDER_ERROR, detail: 'ارائه‌دهندهٔ انتخاب‌شده در این محیط در دسترس نیست.', checkedAt: nowIso() };
+  }
+  if (!provider.configured()) {
+    return { ok: false, message: NOT_CONFIGURED_ERROR, checkedAt: nowIso() };
+  }
+  const result = await provider.ping().catch(() => ({ ok: false, message: 'بررسی اتصال ناموفق بود.' }));
+  return { ...result, message: (await scrubSmsError(result.message)) ?? 'خطا', detail: await scrubSmsError('detail' in result ? result.detail : undefined), checkedAt: nowIso() };
 }
 
 export async function sendTestSms(mobile: string): Promise<SmsResult & { checkedAt: string }> {
@@ -501,11 +663,16 @@ export async function sendTestSms(mobile: string): Promise<SmsResult & { checked
   return { ...result, checkedAt: nowIso() };
 }
 
+/** Recent sends for the admin panel. Recipients are masked; the full number stays in the database. */
 export async function smsLogs(limit = 100) {
+  const safeLimit = Math.min(500, Math.max(1, Math.floor(Number(limit)) || 100));
   const rows = await one<{ c: number }>('SELECT COUNT(*) AS c FROM sms_logs');
-  const items = await (await import('../../db/index.js')).q(
+  const items = await q<any>(
     'SELECT id, mobile, purpose, provider, template_code, status, provider_message_id, error, created_at FROM sms_logs ORDER BY created_at DESC LIMIT ?',
-    [limit],
+    [safeLimit],
   );
-  return { total: Number(rows?.c ?? 0), items };
+  return {
+    total: Number(rows?.c ?? 0),
+    items: items.map((item) => ({ ...item, mobile: maskMobile(String(item.mobile ?? '')) })),
+  };
 }

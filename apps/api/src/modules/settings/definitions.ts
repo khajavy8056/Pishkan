@@ -163,10 +163,13 @@ export const SETTINGS: SettingDef[] = [
   { key: 'auth.otp_code_length', group: 'auth', type: 'number', label: 'طول کد یک‌بارمصرف', default: 5, min: 4, max: 8 },
 
   /* ---------------------------------- sms --------------------------------- */
-  { key: 'sms.enabled', group: 'sms', type: 'boolean', label: 'ارسال پیامک فعال باشد', default: bool(false) },
+  { key: 'sms.enabled', group: 'sms', type: 'boolean', label: 'ارسال پیامک فعال باشد', default: bool(true) },
   { key: 'sms.push_enabled', group: 'sms', type: 'boolean', label: 'اعلان لحظه‌ای (Push) روی گوشی/مرورگر کارکنان', hint: 'وقتی پروندهٔ تازه وارد صف آزاد می‌شود، کارشناسان واجد شرایط روی دستگاهشان اعلان می‌گیرند؛ هر کارمند از صفحهٔ صف آزاد آن را برای دستگاه خودش فعال می‌کند.', default: bool(true) },
-  { key: 'sms.provider', group: 'sms', type: 'select', label: 'ارائه‌دهنده پیامک', options: [{ value: 'melipayamak', label: 'ملی پیامک (Melipayamak)' }, { value: 'console', label: 'شبیه‌ساز محیط توسعه' }], default: 'melipayamak' },
-  { key: 'sms.auth_mode', group: 'sms', type: 'select', label: 'روش احراز هویت', hint: 'مطابق مستندات رسمی ملی پیامک انتخاب کنید.', options: [{ value: 'credentials', label: 'نام کاربری و رمز عبور' }, { value: 'apikey', label: 'کلید API' }], default: 'credentials' },
+  { key: 'sms.provider', group: 'sms', type: 'select', label: 'ارائه‌دهنده پیامک', options: [{ value: 'payam_resan', label: 'پیام‌رسان' }, { value: 'melipayamak', label: 'ملی پیامک (Melipayamak)' }, { value: 'console', label: 'شبیه‌ساز محیط توسعه' }], default: 'payam_resan' },
+  { key: 'sms.payam_resan_api_key', group: 'sms', type: 'password', secret: true, label: 'کلید API پیام‌رسان', hint: 'فقط در سرور و به شکل رمزگذاری‌شده نگهداری می‌شود.', default: '' },
+  { key: 'sms.payam_resan_sender', group: 'sms', type: 'text', label: 'خط ارسال پیام‌رسان', hint: 'برای اعلان متنی؛ در صورت خالی بودن، اگر حساب فقط یک خط داشته باشد خودکار انتخاب می‌شود.', default: '' },
+  { key: 'sms.payam_resan_voice_fallback', group: 'sms', type: 'boolean', label: 'تماس صوتی جایگزین کد تأیید', hint: 'فقط پس از رد قطعی درخواست پیامک؛ خطاهای شبکه وضعیت نامشخص دارند و تکرار خودکار نمی‌شوند.', default: bool(true) },
+  { key: 'sms.auth_mode', group: 'sms', type: 'select', label: 'روش احراز هویت', hint: '«نام کاربری و رمز» یا «کلید API» برای وب‌سرویس rest.payamak-panel.com؛ «کنسول» برای کنسول جدید ملی پیامک که توکن در نشانی درخواست می‌آید.', options: [{ value: 'credentials', label: 'نام کاربری و رمز عبور' }, { value: 'apikey', label: 'کلید API' }, { value: 'console', label: 'کنسول ملی پیامک (توکن API)' }], default: 'credentials' },
   { key: 'sms.username', group: 'sms', type: 'password', secret:true, label: 'نام کاربری ملی پیامک', default: '' },
   { key: 'sms.password', group: 'sms', type: 'password', secret: true, label: 'رمز عبور ملی پیامک', default: '' },
   { key: 'sms.api_key', group: 'sms', type: 'password', secret: true, label: 'کلید API ملی پیامک', default: '' },
@@ -175,8 +178,8 @@ export const SETTINGS: SettingDef[] = [
   { key: 'sms.otp_template_id', group: 'sms', type: 'text', label: 'شناسه الگوی تأییدشده کد ورود', hint: 'الگو باید در پنل ملی پیامک تأیید شده باشد.', default: '' },
   { key: 'sms.otp_template_body', group: 'sms', type: 'text', label: 'متن الگوی کد ورود', hint: 'نام پارامتر کد را با همین متن مشخص کنید. مثال: کد ورود شما {0} است', default: 'کد ورود شما {0} است' },
   { key: 'sms.otp_param_name', group: 'sms', type: 'text', label: 'نام پارامتر کد در الگو', hint: 'مطابق الگوی ثبت‌شده در ملی پیامک.', default: '0' },
-  { key: 'sms.notify_template_id', group: 'sms', type: 'text', label: 'شناسه الگوی اعلان‌ها', default: '' },
-  { key: 'sms.notify_enabled', group: 'sms', type: 'boolean', label: 'ارسال پیامک اعلان رویدادها', default: bool(false) },
+  { key: 'sms.notify_template_id', group: 'sms', type: 'text', label: 'شناسه الگوی پیامک عمومی', hint: 'برای هشدارهای امنیتی/عملیاتی گارد (۳ متغیر: نام سامانه، شدت، متن) و پیامک پشتیبان اعلان‌ها وقتی الگوی جدا ندارند. رویدادهای مشتریان و کارکنان در «الگوهای پیامک رویدادها» جداگانه تنظیم می‌شوند.', default: '' },
+  { key: 'sms.notify_enabled', group: 'sms', type: 'boolean', label: 'ارسال پیامک اعلان رویدادها', default: bool(true) },
   { key: 'sms.daily_limit', group: 'sms', type: 'number', label: 'سقف ارسال روزانه سامانه', hint: 'برای جلوگیری از مصرف ناخواسته اعتبار.', default: 500, min: 1, max: 100000 },
   { key: 'sms.log_body', group: 'sms', type: 'boolean', label: 'ثبت متن پیامک در لاگ داخلی', hint: 'برای حریم خصوصی مشتریان بهتر است خاموش باشد.', default: bool(false) },
   { key: 'sms.test_recipient', group: 'sms', type: 'tel', label: 'شماره مقصد پیامک آزمایشی', default: '' },
@@ -411,7 +414,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'multibranch.allow_cross_branch_reports', group: 'multibranch', type: 'boolean', label: 'گزارش تلفیقی بین دفاتر', default: bool(false) },
 
   /* --------------------------- Android customer app --------------------------- */
-  { key: 'app.latest_version', group: 'android_app', type: 'text', label: 'آخرین نسخه منتشرشده اپ', hint: 'آخرین نسخه‌ای که منتشر کرده‌اید. اپ اگر قدیمی‌تر باشد پیام به‌روزرسانی نشان می‌دهد؛ پس این مقدار باید با نسخه‌ای که واقعاً منتشر شده برابر باشد، وگرنه همهٔ کاربران پیام «نسخهٔ تازه موجود است» می‌بینند. قاعدهٔ شماره‌گذاری سامانه ۱.۰.x است که x همان شمارهٔ ساخت است و با هر انتشار یکی اضافه می‌شود (docs/UPDATING-FOR-DEVELOPERS.md); ابزار tools/checks/version_consistency.py بررسی می‌کند این مقدار با نسخهٔ واقعی اپ یکی باشد.', default: '1.0.1226', public: true },
+  { key: 'app.latest_version', group: 'android_app', type: 'text', label: 'آخرین نسخه منتشرشده اپ', hint: 'آخرین نسخه‌ای که منتشر کرده‌اید. اپ اگر قدیمی‌تر باشد پیام به‌روزرسانی نشان می‌دهد؛ پس این مقدار باید با نسخه‌ای که واقعاً منتشر شده برابر باشد، وگرنه همهٔ کاربران پیام «نسخهٔ تازه موجود است» می‌بینند. قاعدهٔ شماره‌گذاری سامانه ۱.۰.x است که x همان شمارهٔ ساخت است و با هر انتشار یکی اضافه می‌شود (docs/UPDATING-FOR-DEVELOPERS.md); ابزار tools/checks/version_consistency.py بررسی می‌کند این مقدار با نسخهٔ واقعی اپ یکی باشد.', default: '1.0.1227', public: true },
   { key: 'app.min_version', group: 'android_app', type: 'text', label: 'حداقل نسخه مجاز', hint: 'نسخه‌های قدیمی‌تر از این نمی‌توانند ادامه دهند و باید به‌روزرسانی شوند. پایین نگه داشتنش یعنی هیچ کاربری به‌خاطر نسخه از اپ بیرون نمی‌ماند.', default: '1.0.0', public: true },
   { key: 'app.update_url', group: 'android_app', type: 'url', label: 'پیوند دریافت نسخه تازه', hint: 'لینک مستقیم APK یا صفحه فروشگاه؛ خالی یعنی از «پیوند دانلود اپلیکیشن اندروید» صفحه فرود استفاده شود.', default: '', public: true },
   { key: 'app.force_update', group: 'android_app', type: 'boolean', label: 'به‌روزرسانی اجباری', hint: 'وقتی روشن است، کاربر قدیمی بدون به‌روزرسانی نمی‌تواند وارد اپ شود.', default: bool(false), public: true },

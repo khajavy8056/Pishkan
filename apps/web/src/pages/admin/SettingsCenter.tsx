@@ -89,7 +89,8 @@ export function SettingsCenter() {
     [settings, draft],
   );
 
-  const groupSettings = settings.filter((item) => item.group === activeGroup);
+  const meliOnly = new Set(['sms.auth_mode', 'sms.username', 'sms.password', 'sms.api_key', 'sms.sender_line', 'sms.base_url', 'sms.otp_template_id', 'sms.otp_template_body', 'sms.otp_param_name', 'sms.notify_template_id']);
+  const groupSettings = settings.filter((item) => item.group === activeGroup && (!meliOnly.has(item.key) || draft['sms.provider'] === 'melipayamak') && (!item.key.startsWith('sms.payam_resan_') || draft['sms.provider'] === 'payam_resan'));
   const criticalDirty = groupSettings.some((item) => item.critical && dirtyKeys.includes(item.key));
 
   const save = async (confirmed = false) => {
@@ -300,7 +301,7 @@ export function SettingsCenter() {
             />
           )}
 
-          {activeGroup === 'sms' && <SmsTemplatesPanel notify={notify} />}
+          {activeGroup === 'sms' && draft['sms.provider'] === 'melipayamak' && <SmsTemplatesPanel notify={notify} />}
 
           {activeGroup === 'sms' && (
             <Card>
@@ -383,13 +384,13 @@ export function SettingsCenter() {
 
               <div className="mb-3 flex flex-wrap gap-2 text-[11px]">
                 <Badge tone={smsState?.enabled ? 'success' : 'default'}>ارسال: {smsState?.enabled ? 'فعال' : 'غیرفعال'}</Badge>
-                <Badge tone="info">ارائه‌دهنده: {smsState?.provider ?? '—'}</Badge>
-                <Badge tone="info">روش احراز: {smsState?.authMode ?? '—'}</Badge>
+                <Badge tone="info">ارائه‌دهنده: {SMS_PROVIDER_LABELS[smsState?.provider] ?? smsState?.provider ?? '—'}</Badge>
+                {smsState?.provider === 'melipayamak' && <Badge tone="info">روش احراز: {smsState?.authMode ?? '—'}</Badge>}
                 <Badge tone={smsState?.hasPassword || smsState?.hasApiKey ? 'success' : 'warning'}>
                   اعتبارنامه: {smsState?.hasPassword || smsState?.hasApiKey ? 'ثبت شده' : 'ثبت نشده'}
                 </Badge>
                 <Badge tone="default">خط ارسال: {smsState?.senderLine ?? '—'}</Badge>
-                <Badge tone="default">کد الگو: {smsState?.otpTemplate || '—'}</Badge>
+                {smsState?.provider === 'melipayamak' && <Badge tone="default">کد الگو: {smsState?.otpTemplate || '—'}</Badge>}
               </div>
 
               <div className="flex flex-col gap-2 sm:flex-row">
@@ -407,14 +408,19 @@ export function SettingsCenter() {
                     <table className="table">
                       <thead><tr><th>زمان</th><th>مقصد</th><th>نوع</th><th>وضعیت</th></tr></thead>
                       <tbody>
+                        {/* Columns come from `GET /api/settings/sms/logs`: `mobile` is already
+                            server-masked and `purpose` is the OTP kind or event the row was written for. */}
                         {smsLogs.map((log) => (
                           <tr key={log.id}>
                             <td className="text-[11px]">{faDateTime(log.createdAt ?? log.created_at)}</td>
-                            <td dir="ltr" className="text-left text-[11px]">{mask(log.to ?? log.recipient ?? '')}</td>
-                            <td className="text-[11px]">{log.kind ?? log.template ?? '—'}</td>
+                            <td dir="ltr" className="text-left text-[11px]">{log.mobile || '—'}</td>
+                            <td className="text-[11px]">{SMS_PURPOSE_LABELS[log.purpose] ?? log.purpose ?? '—'}</td>
                             <td className="text-[11px]">
-                              {log.status === 'sent' || log.success ? <span className="text-emerald-700">ارسال شد</span>
-                                : <span className="text-rose-700">{log.error ?? 'ناموفق'}</span>}
+                              {log.status === 'sent' || log.success
+                                ? <span className="text-emerald-700">پذیرفته شد</span>
+                                : log.status === 'skipped'
+                                  ? <span className="text-amber-700">بدون ارسال — {log.error ?? 'رد شد'}</span>
+                                  : <span className="text-rose-700">{log.error ?? 'ناموفق'}</span>}
                             </td>
                           </tr>
                         ))}
@@ -453,7 +459,7 @@ export function SettingsCenter() {
                             <td dir="ltr" className="text-left text-[11px]">{log.to}</td>
                             <td className="text-[11px]">{log.purpose}</td>
                             <td className="text-[11px]">
-                              {log.status === 'sent' ? <span className="text-emerald-700">ارسال شد</span>
+                              {log.status === 'sent' ? <span className="text-emerald-700">پذیرفته شد</span>
                                 : log.status === 'skipped' ? <span className="text-amber-700">{log.error ?? 'رد شد'}</span>
                                 : <span className="text-rose-700">{log.error ?? 'ناموفق'}</span>}
                             </td>
@@ -796,4 +802,15 @@ function SettingRow({ item, value, onChange, onReset, dirty, revealed, onToggleR
   );
 }
 
-const mask = (value: string) => (value.length > 6 ? `${value.slice(0, 4)}***${value.slice(-2)}` : '***');
+/** `sms.provider` / `sms_logs.purpose` codes → the words an operator reads. */
+const SMS_PROVIDER_LABELS: Record<string, string> = {
+  payam_resan: 'پیام‌رسان',
+  melipayamak: 'ملی پیامک',
+  console: 'شبیه‌ساز محیط توسعه',
+};
+const SMS_PURPOSE_LABELS: Record<string, string> = {
+  login: 'کد ورود', register: 'کد ثبت‌نام', reset: 'بازیابی رمز', verify: 'تأیید شماره', test: 'پیامک آزمایشی',
+  notification: 'اعلان', 'guard-alert': 'هشدار گارد', 'guard-alert-test': 'آزمون گارد', 'push-fallback': 'پشتیبان اعلان',
+  request_created: 'ثبت پرونده', request_status: 'تغییر وضعیت پرونده', request_assigned: 'ارجاع به کارشناس',
+  document_status: 'نتیجه بررسی مدرک', invoice_created: 'صدور فاکتور', payment_status: 'وضعیت پرداخت',
+};

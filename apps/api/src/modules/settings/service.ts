@@ -303,7 +303,7 @@ export async function updateSettings(
     const smsEnabled = await getBool('sms.enabled');
     if (!(booleanPatch.get('auth.staff_otp_enabled') ?? await getBool('auth.staff_otp_enabled'))) throw badRequest('پیش از حذف ورود رمزی، ورود پیامکی کارکنان را فعال کنید.');
     const provider = await getString('sms.provider');
-    const hasCredential = Boolean((await getSecret('sms.api_key')) || (await getSecret('sms.password')));
+    const hasCredential = provider === 'payam_resan' ? Boolean(await getSecret('sms.payam_resan_api_key')) : Boolean((await getSecret('sms.api_key')) || (await getSecret('sms.password')));
     const adminWithMobile = await one<{ id: string }>(
       `SELECT id FROM users WHERE kind = 'admin' AND status = 'active' AND mobile IS NOT NULL AND mobile <> '' LIMIT 1`,
     );

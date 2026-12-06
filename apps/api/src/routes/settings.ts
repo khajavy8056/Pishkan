@@ -9,7 +9,7 @@ import {
   adminSettingsView, getBool, getNumber, getSecret, getString, invalidateSettingsCache,
   resetSetting, updateSettings,
 } from '../modules/settings/service.js';
-import { sendTestSms, smsConfig, smsLogs, testConnection } from '../modules/sms/provider.js';
+import { sendTestSms, smsConfig, smsLogs, smsReady, testConnection } from '../modules/sms/provider.js';
 import { writeAudit } from '../modules/audit/service.js';
 import { one, q } from '../db/index.js';
 import { listSmsTemplates, saveSmsTemplate } from '../modules/sms/templates.js';
@@ -20,7 +20,6 @@ settingsRouter.use(requireAuth);
 /** Full admin settings view, grouped for the UI. Secrets never leave the server. */
 settingsRouter.get('/admin', requirePermission('settings.view'), asyncRoute(async (_req, res) => {
   const view = await adminSettingsView();
-  const smsState = await smsConfig();
   ok(res, {
     ...view,
     meta: {
@@ -28,7 +27,7 @@ settingsRouter.get('/admin', requirePermission('settings.view'), asyncRoute(asyn
       version: env.version,
       dbDriver: env.dbDriver,
       encryptionConfigured: Boolean(env.encryptionKey),
-      smsConfigured: Boolean((smsState.username && (smsState.password || smsState.apiKey)) || smsState.apiKey),
+      smsConfigured: await smsReady(),
       gatewayConfigured: Boolean(await getString('accounting.gateway_merchant_id')),
     },
   });
@@ -94,7 +93,7 @@ settingsRouter.post('/sms/test-send', requirePermission('settings.edit'), asyncR
   });
   ok(res, {
     ok: result.ok,
-    message: result.ok ? 'پیامک آزمایشی ارسال شد.' : result.error,
+    message: result.ok ? 'درخواست آزمایشی توسط سرویس پذیرفته شد؛ تحویل قطعی جداگانه بررسی می‌شود.' : result.error,
     checkedAt: result.checkedAt,
     messageId: result.messageId,
   });
@@ -110,13 +109,13 @@ settingsRouter.get('/sms/credentials', requirePermission('settings.view'), async
   const cfg = await smsConfig();
   ok(res, {
     provider: cfg.provider,
-    authMode: cfg.authMode,
-    username: cfg.username ? `${cfg.username.slice(0, 2)}•••` : '',
-    senderLine: cfg.senderLine,
-    hasPassword: Boolean(await getSecret('sms.password')),
-    hasApiKey: Boolean(await getSecret('sms.api_key')),
+    authMode: cfg.provider === 'melipayamak' ? cfg.authMode : null,
+    username: cfg.provider === 'melipayamak' && cfg.username ? `${cfg.username.slice(0, 2)}•••` : '',
+    senderLine: cfg.provider === 'payam_resan' ? await getString('sms.payam_resan_sender') : cfg.senderLine,
+    hasPassword: cfg.provider === 'melipayamak' && Boolean(await getSecret('sms.password')),
+    hasApiKey: Boolean(await getSecret(cfg.provider === 'payam_resan' ? 'sms.payam_resan_api_key' : 'sms.api_key')),
     enabled: await getBool('sms.enabled'),
-    otpTemplate: await getString('sms.otp_template_id'),
+    otpTemplate: cfg.provider === 'melipayamak' ? await getString('sms.otp_template_id') : '',
     dailyLimit: await getNumber('sms.daily_limit'),
   });
 }));

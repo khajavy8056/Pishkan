@@ -390,6 +390,7 @@ export async function autoAssign(requestId: string): Promise<string | null> {
     body: `درخواست «${service.title}» (کد پیگیری ${toPersianDigits(request.tracking_code)}) به شما ارجاع شد.`,
     kind: 'info', link: `/staff/requests/${requestId}`,
     idempotencyKey: `auto-assign:${requestId}:${chosen.id}`,
+    sms: { eventCode: 'request_assigned', variables: { tracking_code: request.tracking_code, service_title: service.title } },
   }).catch(() => undefined);
   await refreshWorkBucket(requestId);
   return chosen.id;
@@ -1201,6 +1202,7 @@ export async function changeStatus(
       link: `/staff/requests/${requestId}`,
       eventType: 'request',
       idempotencyKey: `request-status-assignee:${requestId}:${toStatus}`,
+      sms: { eventCode: 'staff_request_status', variables: { tracking_code: request.tracking_code, status: STATUS_LABELS[toStatus] } },
     }).catch(() => undefined);
   }
   const staffNotice = STAFF_STATUS_NOTICE[toStatus];
@@ -1212,6 +1214,7 @@ export async function changeStatus(
       link: `/staff/requests/${requestId}`,
       eventType: 'request',
       idempotencyKey: `request-status:${requestId}:${toStatus}`,
+      sms: { eventCode: 'staff_request_status', variables: { tracking_code: request.tracking_code, status: STATUS_LABELS[toStatus] } },
     }, { exceptUserIds: notified }).catch(() => undefined);
   }
   return getRequest(requestId);
@@ -1302,6 +1305,7 @@ export async function moveStep(
       // Stable per case, so two consecutive stage changes overwrite instead of
       // both staying in the tray.
       idempotencyKey: `request-stage:${requestId}:${next}`,
+      sms: { eventCode: 'request_stage', variables: { tracking_code: request.tracking_code, stage: steps[next].title } },
     }).catch(() => undefined);
     return getRequest(requestId);
   });
@@ -1534,6 +1538,7 @@ export async function attachDocument(
         body: `${caseRow?.customer_name ?? 'مشتری'} مدرک «${title}» را به پرونده ${toPersianDigits(caseRow?.tracking_code ?? '')} افزود.`,
         kind: 'info' as const,
         eventType: 'document_submitted',
+        sms: { eventCode: 'document_submitted' as const, variables: { tracking_code: String(caseRow?.tracking_code ?? '') } },
       };
       if (caseRow?.assigned_to) {
         await notifyUser(caseRow.assigned_to, {
