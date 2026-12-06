@@ -8,7 +8,7 @@ const push = vi.hoisted(() => ({
   enablePush: vi.fn(),
 }));
 
-vi.mock('../src/lib/push', () => push);
+vi.mock('../src/lib/push', async (importOriginal) => ({ ...await importOriginal<typeof import('../src/lib/push')>(), ...push }));
 vi.mock('../src/lib/pushGate', () => ({ markPushGateSettled: vi.fn() }));
 
 function renderGate() {
@@ -75,6 +75,18 @@ describe('notification gate with browser permission already granted', () => {
     expect(await screen.findByText('ارسال اعلان در تنظیمات سامانه خاموش است')).toBeTruthy();
     expect(screen.getByText(/مدیر سامانه باید آن را فعال کند/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'تلاش دوباره' })).toBeNull();
+  });
+
+  it('explains an actual browser push-service failure and keeps the retry above floating widgets', async () => {
+    vi.stubGlobal('Notification', { permission: 'granted' });
+    push.currentPushState.mockResolvedValue('unsubscribed');
+    push.enablePush.mockResolvedValue('push-service-unavailable');
+    renderGate();
+    expect(await screen.findByText(/مرورگر نتوانست به سرویس اعلان دستگاه متصل شود/)).toBeTruthy();
+    const alert = screen.getByRole('alert');
+    expect(alert.className).toContain('z-[45]');
+    fireEvent.click(screen.getByRole('button', { name: 'تلاش دوباره' }));
+    await waitFor(() => expect(push.enablePush).toHaveBeenLastCalledWith(true));
   });
 
   it('retries registration without asking for browser permission again', async () => {

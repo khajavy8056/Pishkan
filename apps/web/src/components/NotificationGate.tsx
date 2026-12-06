@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BellRing, ShieldAlert, X } from 'lucide-react';
 import { Button, Modal, useToast } from './ui';
-import { currentPushState, enablePush } from '../lib/push';
+import { currentPushState, enablePush, pushFailureMessage, type EnablePushResult } from '../lib/push';
 import { markPushGateSettled } from '../lib/pushGate';
 
 const STAFF_DISMISS_KEY = 'pishkan.notifGate.sessionDismissed';
@@ -42,6 +42,7 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
   const { notify } = useToast();
   const [state, setState] = useState<GateState>('checking');
   const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<EnablePushResult>('error');
   const [guideOpen, setGuideOpen] = useState(false);
   const isStaffSide = kind !== 'customer';
 
@@ -54,7 +55,8 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
       // If the user already dismissed a staff reminder in this tab, don't
       // resurrect it while moving between panel routes or after a refresh.
       if (isStaffSide && readSession(STAFF_DISMISS_KEY)) { setState('ok'); return; }
-      if (push === 'subscribed' || push === 'unsupported' || push === 'unknown') { setState('ok'); return; }
+      if (push === 'subscribed' || push === 'unsupported') { setState('ok'); return; }
+      if (push === 'unknown') { setFailure('server-unreachable'); setState('repair'); return; }
       if (push === 'insecure') { setState(isStaffSide ? 'insecure' : 'ok'); return; }
       if (push === 'denied') { setState(isStaffSide ? 'denied' : 'ok'); return; }
       if (push === 'unsubscribed') {
@@ -72,6 +74,7 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
         if (result === 'unsupported') { setState('ok'); return; }
         if (result === 'insecure') { setState(isStaffSide ? 'insecure' : 'ok'); return; }
         if (result === 'denied') { setState(isStaffSide ? 'denied' : 'ok'); return; }
+        setFailure(result);
         setState(typeof Notification !== 'undefined' && Notification.permission === 'granted' ? 'repair' : 'prompt');
         return;
       }
@@ -92,7 +95,7 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
   const activate = async () => {
     setBusy(true);
     try {
-      const result = await enablePush();
+      const result = await enablePush(true);
       if (result === 'subscribed') {
         setState('ok');
         setGuideOpen(false);
@@ -111,6 +114,7 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
         const actual = await currentPushState();
         if (actual === 'subscribed' || actual === 'unsupported') { setState('ok'); return; }
       }
+      setFailure(result);
       setState(typeof Notification !== 'undefined' && Notification.permission === 'granted' ? 'repair' : 'prompt');
     } catch {
       // No toast: the persistent inline hint is enough, and it doesn't block work.
@@ -151,7 +155,7 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
   return (
     <>
       {deniedGuide}
-      <div className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+5.25rem)] z-30 sm:inset-x-auto sm:right-4 sm:w-[22rem] sm:bottom-5" role={prompt ? 'status' : 'alert'} aria-label="وضعیت اعلان‌های این دستگاه">
+      <div className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+5.25rem)] z-[45] sm:inset-x-auto sm:right-4 sm:w-[22rem] sm:bottom-5" role={prompt ? 'status' : 'alert'} aria-label="وضعیت اعلان‌های این دستگاه">
         <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50/95 p-3 shadow-lg backdrop-blur-md">
           <ShieldAlert className="mt-0.5 size-5 shrink-0 text-amber-700" />
           <div className="min-w-0 flex-1">
@@ -164,7 +168,7 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
                   ? 'برای دریافت اعلان فوری پرونده و پیام، هر زمان خواستید فعال‌سازی را بزنید. می‌توانید هم‌زمان با کار در سامانه ادامه دهید.'
                   : 'اگر مایلید، اعلان تغییر وضعیت پرونده و پاسخ پیام را روی این دستگاه دریافت کنید.'
                 : state === 'repair'
-                  ? 'اجازهٔ مرورگر برقرار است، اما اتصال این دستگاه تکمیل نشده. درخواست اجازه تکرار نمی‌شود؛ برای تلاش دوباره دکمه را بزنید.'
+                  ? pushFailureMessage(failure)
                   : state === 'server-off'
                   ? 'اجازه و اشتراک این دستگاه بررسی شد، اما ارسال سراسری اعلان در تنظیمات مدیر خاموش است. مدیر سامانه باید آن را فعال کند؛ زدن دوبارهٔ دکمه در این دستگاه مشکل را برطرف نمی‌کند.'
                 : state === 'denied'

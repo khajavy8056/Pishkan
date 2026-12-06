@@ -71,6 +71,15 @@ describe('notification delivery', () => {
     expect(response.body.data).toEqual({ enabled: true, registered: true });
   });
 
+  it('accepts the browser status probe in the body while retaining the public VAPID key', async () => {
+    const response = await request(server).post('/api/push/subscription-status')
+      .send({ endpoint: 'https://push.example.test/endpoint/abc' })
+      .set('Cookie', (await adminSession()).cookie).expect(200);
+    expect(response.body.data).toEqual({ enabled: true, registered: true, publicKey: 'test' });
+    await request(server).post('/api/push/subscription-status').send({ endpoint: 'bad' }).set('Cookie', (await adminSession()).cookie).expect(400);
+    await request(server).post('/api/push/subscription-status').send({ endpoint: 'https://push.example.test/endpoint/abc' }).expect(401);
+  });
+
   it('sends the browser notification for a notice that never asked for one', async () => {
     const { push } = await notifyPlain({
       title: 'پیام جدید مشتری', body: 'یک پیام تازه دارید.', kind: 'info',

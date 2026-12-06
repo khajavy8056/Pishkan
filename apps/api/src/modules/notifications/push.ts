@@ -1,6 +1,7 @@
 import { one, q, run, nowIso } from '../../db/index.js';
 import { id } from '../../lib/crypto.js';
 import { getBool } from '../settings/service.js';
+import { logEvent } from '../logging/service.js';
 
 /**
  * Web Push for staff devices ("a new case just landed in the free queue").
@@ -105,6 +106,7 @@ export async function sendPushToUsers(
       userIds,
     );
     let sent = 0;
+    const failures = { expired: 0, rejected: 0, upstream: 0, networkOrOther: 0 };
     for (const row of rows) {
       try {
         await wp.sendNotification(
@@ -114,13 +116,26 @@ export async function sendPushToUsers(
         );
         sent += 1;
       } catch (error: any) {
-        if (error?.statusCode === 404 || error?.statusCode === 410) {
+        const status = Number(error?.statusCode);
+        if (status === 404 || status === 410) {
+          failures.expired += 1;
           await run('DELETE FROM push_subscriptions WHERE id = ?', [row.id]).catch(() => undefined);
-        }
+        } else if (status >= 400 && status < 500) failures.rejected += 1;
+        else if (status >= 500 && status < 600) failures.upstream += 1;
+        else failures.networkOrOther += 1;
       }
+    }
+    if (Object.values(failures).some(Boolean)) {
+      // Never log the raw error, endpoint, keys or payload: web-push errors can
+      // contain device URLs. Counts help distinguish stale, rejected and
+      // unreachable services without leaking subscription credentials.
+      await logEvent({ level: 'WARNING', category: 'network', action: 'web_push.delivery_failed', result: 'failure',
+        message: 'ارسال Web Push به بعضی دستگاه‌ها ناموفق بود.', details: failures });
     }
     return { sent };
   } catch {
+    await logEvent({ level: 'WARNING', category: 'network', action: 'web_push.unavailable', result: 'failure',
+      message: 'سرویس ارسال Web Push آماده نشد.' });
     return { sent: 0 };
   }
 }
