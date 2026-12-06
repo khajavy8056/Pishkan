@@ -311,6 +311,35 @@ check "the shared snippet defines each rate-limit zone exactly once" \
 check "the shared snippet defines real_ip_header exactly once" \
   bash -c "test \"\$(grep -c '^real_ip_header' '$SHARED_OUT')\" -eq 1"
 
+# Each location with its own add_header must explicitly restore the headers,
+# including on old nginx versions that do not support add_header_inherit.
+check_static_security_locations() {
+  python3 - "$TEMPLATE" <<'PYTEST'
+import re, sys
+text = open(sys.argv[1]).read()
+for loc in ['/downloads/', '/assets/', '= /sw.js', '= /manifest.webmanifest', '= /maintenance.html', '= /maintenance-mode', '/']:
+    block = re.search(r'location ' + re.escape(loc) + r' \{([^}]+)\}', text)
+    assert block and 'pishkan-static-security.conf' in block.group(1), loc
+PYTEST
+}
+check "all static cache locations include security headers" check_static_security_locations
+check_auth_rate_routes() {
+  python3 - "$TEMPLATE" <<'PYTEST'
+import re, sys
+text = open(sys.argv[1]).read()
+pattern = re.search(r'location ~ (\^/api/auth/[^ ]+) \{', text).group(1)
+for route in ['/api/auth/login', '/api/auth/customer/login', '/api/auth/staff/login', '/api/auth/register', '/api/auth/otp/request', '/api/auth/password/reset', '/api/auth/password/reset-email/request', '/api/auth/mfa/verify', '/api/auth/mfa/recovery/prove']:
+    assert re.search(pattern, route), route
+for route in ['/api/auth/me', '/api/auth/sessions', '/api/auth/password/change']:
+    assert not re.search(pattern, route), route
+PYTEST
+}
+check "edge auth rate limit covers actual login, registration and recovery routes" check_auth_rate_routes
+
+check "static HSTS is conditional on HTTPS" grep -q 'map $scheme $pishkan_static_hsts' "$SHARED_TEMPLATE"
+check "static header snippet is installed on update" grep -q 'deploy/nginx/snippets/pishkan-static-security.conf' "$REPO_ROOT/scripts/pishkan"
+check "static header snippet is installed on fresh install" grep -q 'deploy/nginx/snippets/pishkan-static-security.conf' "$REPO_ROOT/scripts/install.sh"
+
 check "no placeholder survives the render" \
   bash -c "! grep -q '__[A-Z_]*__' '$HTTP_OUT'"
 check "server_name carries every host" \
@@ -393,7 +422,7 @@ for needle in 'ssl_certificate ' 'ssl_certificate_key ' 'ssl_protocols' \
   fi
 done
 
-if nginx_fragment_listen_tls | grep -q 'listen 443 ssl'; then
+if grep -q 'listen 443 ssl' <<<"$(nginx_fragment_listen_tls)"; then
   pass "listen tls mentions 443 ssl"
 else
   fail "listen tls mentions 443 ssl"

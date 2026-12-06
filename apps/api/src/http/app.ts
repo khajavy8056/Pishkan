@@ -58,14 +58,19 @@ function originGuard(req: Request, _res: Response, next: NextFunction) {
   const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
   if (!mutating) return next();
   const origin = req.header('origin');
-  if (!origin) return next(); // native apps / server-to-server
+  if (!origin) {
+    // Fetch Metadata is supplied by browsers but not by native/server clients.
+    if (req.header('sec-fetch-site') === 'cross-site') return next(forbidden('درخواست از مبدأ نامعتبر رد شد.'));
+    return next();
+  }
   try {
-    const host = new URL(origin).host;
-    const allowed = new Set([
-      ...env.corsOrigins.map((o) => { try { return new URL(o).host; } catch { return ''; } }),
-      req.header('host') ?? '',
-    ]);
-    if (allowed.has(host)) return next();
+    const parsed = new URL(origin);
+    // An Origin is a serialized origin, never a URL with a path or credentials.
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.origin !== origin) throw new Error('invalid origin');
+    const requestOrigin = new URL(`${req.protocol}://${req.get('host')}`).origin;
+    const allowed = new Set(env.corsOrigins.map((o) => { try { return new URL(o).origin; } catch { return ''; } }));
+    allowed.add(requestOrigin);
+    if (allowed.has(parsed.origin)) return next();
   } catch { /* invalid origin header */ }
   return next(forbidden('درخواست از مبدأ نامعتبر رد شد.'));
 }

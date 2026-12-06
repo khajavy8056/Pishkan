@@ -8,7 +8,7 @@
  * - Never touches customer, invoice or settings data.
  */
 import { closeDb, one, run, nowIso } from '../db/index.js';
-import { hashPassword } from '../lib/crypto.js';
+import { generateResetPassword, hashPassword } from '../lib/crypto.js';
 import { validatePasswordAgainstPolicy } from '../modules/auth/service.js';
 import { writeAudit } from '../modules/audit/service.js';
 import { env } from '../env.js';
@@ -23,13 +23,6 @@ const username = readFlag('username') ?? process.env.BOOTSTRAP_ADMIN_USERNAME ??
 const provided = readFlag('password');
 const generate = args.includes('--generate') || !provided;
 const unlock = args.includes('--unlock');
-
-function generatePassword(): string {
-  const alphabet = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const bytes = Array.from({ length: 20 }, () => Math.floor(Math.random() * alphabet.length));
-  const core = bytes.map((b) => alphabet[b]).join('');
-  return `${core.slice(0, 6)}#${core.slice(6, 14)}${core.slice(14)}9`;
-}
 
 const user = await one<any>(
   `SELECT u.id, u.username, u.full_name, u.kind, u.must_change_password
@@ -48,7 +41,7 @@ if (user.kind === 'customer') {
   process.exit(1);
 }
 
-const password = provided ?? generatePassword();
+const password = provided ?? generateResetPassword();
 if (!provided) await validatePasswordAgainstPolicy(password);
 
 await run(

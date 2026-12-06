@@ -1,3 +1,4 @@
+import { csvCell } from '../lib/csv.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncRoute, requireAnyPermission, requireAuth, requirePermission } from '../http/middleware.js';
@@ -112,15 +113,14 @@ monitoringRouter.get('/logs/export', requirePermission('logs.export'), asyncRout
     actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'logs.export',
     entityType: 'system_log', entityId: 'export', after: { rows: result.items.length, filter }, ip: req.ip,
   });
-  const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
   const header = ['زمان', 'سطح', 'دسته', 'عملیات', 'کاربر', 'نقش', 'IP', 'شناسه درخواست', 'نتیجه', 'پیام', 'کد خطا'];
   const lines = result.items.map((row) => [
     row.createdAt, row.level, row.category, row.action, row.actorName ?? '', row.actorRole ?? '',
     row.ip ?? '', row.requestId ?? '', row.result, row.message ?? '', row.errorCode ?? '',
-  ].map(escape).join(','));
+  ].map(csvCell).join(','));
   res.setHeader('content-type', 'text/csv; charset=utf-8');
   res.setHeader('content-disposition', `attachment; filename="pishkan-logs-${new Date().toISOString().slice(0, 10)}.csv"`);
-  res.send(`\uFEFF${[header.map(escape).join(','), ...lines].join('\r\n')}`);
+  res.send(`\uFEFF${[header.map(csvCell).join(','), ...lines].join('\r\n')}`);
 }));
 
 monitoringRouter.delete('/logs/prune', requirePermission('logs.delete'), asyncRoute(async (req, res) => {

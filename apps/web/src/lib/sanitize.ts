@@ -17,7 +17,17 @@ const DROP_SUBTREE = new Set([
   'TEXTAREA', 'LINK', 'META', 'BASE', 'TITLE', 'NOSCRIPT', 'SVG', 'MATH', 'VIDEO', 'AUDIO', 'SOURCE',
 ]);
 
-const SAFE_URL = /^(https?:\/\/|\/|#|mailto:|tel:)/i;
+export function isSafeArticleUrl(value: string, image = false): boolean {
+  // Backslashes and control characters can be normalized into a different URL
+  // by browsers; protocol-relative URLs escape the site's origin.
+  if (!value || /[\\\u0000-\u0020\u007f]/.test(value)) return false;
+  if (value.startsWith('/') && !value.startsWith('//')) return true;
+  if (!image && (value.startsWith('#') || /^(mailto:|tel:)/i.test(value))) return true;
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password;
+  } catch { return false; }
+}
 
 function cleanNode(node: Node, doc: Document): Node | null {
   if (node.nodeType === Node.TEXT_NODE) return doc.createTextNode(node.textContent ?? '');
@@ -42,7 +52,7 @@ function cleanNode(node: Node, doc: Document): Node | null {
   const out = doc.createElement(tag.toLowerCase());
   if (tag === 'A') {
     const href = el.getAttribute('href') ?? '';
-    if (SAFE_URL.test(href)) {
+    if (isSafeArticleUrl(href)) {
       out.setAttribute('href', href);
       if (/^https?:\/\//i.test(href)) {
         out.setAttribute('target', '_blank');
@@ -52,7 +62,7 @@ function cleanNode(node: Node, doc: Document): Node | null {
   }
   if (tag === 'IMG') {
     const src = el.getAttribute('src') ?? '';
-    if (!SAFE_URL.test(src) || /^data:/i.test(src)) return null;
+    if (!isSafeArticleUrl(src, true)) return null;
     out.setAttribute('src', src);
     out.setAttribute('alt', el.getAttribute('alt') ?? '');
     out.setAttribute('loading', 'lazy');

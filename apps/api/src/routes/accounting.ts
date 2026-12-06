@@ -1,3 +1,4 @@
+import { csvCell } from '../lib/csv.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncRoute, requireAuth, requirePermission } from '../http/middleware.js';
@@ -281,8 +282,7 @@ accountingRouter.get('/reports/export', requirePermission('reports.export', 'inv
     entityType: 'report', entityId: type, after: { from, to, rows: rows.length }, ip: req.ip,
   });
 
-  const escape = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const csv = [header.map(escape).join(','), ...rows.map((r) => Object.values(r).map(escape).join(','))].join('\r\n');
+  const csv = [header.map(csvCell).join(','), ...rows.map((r) => Object.values(r).map(csvCell).join(','))].join('\r\n');
   res.setHeader('content-type', 'text/csv; charset=utf-8');
   res.setHeader('content-disposition', `attachment; filename="pishkan-${type}-${new Date().toISOString().slice(0, 10)}.csv"`);
   res.send(`\uFEFF${csv}`);
