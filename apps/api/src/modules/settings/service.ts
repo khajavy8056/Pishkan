@@ -300,6 +300,8 @@ export async function updateSettings(
    * no self-service recovery path.
    */
   if (booleanPatch.get('auth.staff_password_login') === false) {
+    const smsUsers = await one<{id:string}>("SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE u.kind IN ('staff','admin') AND u.status='active' AND u.mfa_enabled=1 AND u.mfa_method='sms' AND r.code <> 'super_admin' LIMIT 1");
+    if (smsUsers) throw badRequest('حساب دارای MFA پیامکی به ورود با رمز عبور نیاز دارد؛ ابتدا روش آن را تغییر دهید.');
     const smsEnabled = await getBool('sms.enabled');
     if (!(booleanPatch.get('auth.staff_otp_enabled') ?? await getBool('auth.staff_otp_enabled'))) throw badRequest('پیش از حذف ورود رمزی، ورود پیامکی کارکنان را فعال کنید.');
     const provider = await getString('sms.provider');
@@ -321,9 +323,24 @@ export async function updateSettings(
     }
   }
 
-  if(booleanPatch.get('auth.staff_mfa_required')===true || booleanPatch.get('security.require_mfa_finance')===true){
-    const missing=await one<any>("SELECT id FROM users WHERE kind IN ('admin','staff') AND status='active' AND mfa_enabled=0 LIMIT 1");
-    if(missing)throw badRequest('پیش از الزام تأیید دومرحله‌ای، حساب‌های فعال باید آن را فعال کنند.');
+  if (booleanPatch.has('auth.staff_sms_mfa_enabled') && booleanPatch.get('auth.staff_sms_mfa_enabled') !== await getBool('auth.staff_sms_mfa_enabled')) {
+    const admin = await one<{ id: string }>("SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND u.kind='admin' AND u.status='active' AND r.code='super_admin' AND u.mfa_enabled=1", [actor.id]);
+    if (!admin) throw badRequest('تنظیم MFA پیامکی فقط توسط مدیر کل با ورود دومرحله‌ای فعال مجاز است.');
+  }
+  for (const key of ['auth.staff_mfa_required', 'security.require_mfa_finance']) {
+    if (booleanPatch.has(key) && booleanPatch.get(key) !== await getBool(key)) {
+      const admin = await one<{ id: string }>("SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND u.kind='admin' AND u.status='active' AND r.code='super_admin' AND u.mfa_enabled=1", [actor.id]);
+      if (!admin) throw badRequest('تغییر سیاست MFA فقط توسط مدیر کل با ورود دومرحله‌ای فعال مجاز است.');
+    }
+  }
+  const enablingStaffMfa = booleanPatch.get('auth.staff_mfa_required') === true && !(await getBool('auth.staff_mfa_required'));
+  const enablingFinanceMfa = booleanPatch.get('security.require_mfa_finance') === true && !(await getBool('security.require_mfa_finance'));
+  if (enablingStaffMfa || enablingFinanceMfa) {
+    const admin = await one<{ id: string }>("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? AND u.status = 'active' AND r.code = 'super_admin' AND u.mfa_enabled = 1", [actor.id]);
+    if (!admin) throw badRequest('فقط مدیر کل پس از فعال‌سازی ورود دومرحله‌ای حساب خود می‌تواند این سیاست را الزامی کند.');
+    // Old deferrals do not bypass a newly enabled policy. Unenrolled sessions
+    // are dynamically gated by resolveSession, including sessions racing this write.
+    await run("UPDATE sessions SET mfa_enrollment_state = 0 WHERE user_id IN (SELECT id FROM users WHERE kind IN ('staff','admin') AND mfa_enabled = 0) AND revoked_at IS NULL");
   }
   const ts = nowIso();
   const before = await adminSettingsView();
@@ -360,6 +377,10 @@ export async function updateSettings(
 export async function resetSetting(key: string, actor: { id: string; name: string }): Promise<void> {
   const def = settingDef(key);
   if (!def) throw new HttpError(404, 'تنظیم یافت نشد.');
+  if (['auth.staff_mfa_required', 'auth.staff_sms_mfa_enabled', 'security.require_mfa_finance'].includes(key) && await getBool(key) !== (def.default === true || def.default === 'true')) {
+    const admin = await one<{ id: string }>("SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND u.kind='admin' AND u.status='active' AND r.code='super_admin' AND u.mfa_enabled=1", [actor.id]);
+    if (!admin) throw badRequest('تغییر سیاست MFA فقط توسط مدیر کل با ورود دومرحله‌ای فعال مجاز است.');
+  }
   await run('UPDATE settings SET value = ?, updated_at = ? WHERE key = ?', [String(def.default), nowIso(), key]);
   cache = null;
   await writeAudit({

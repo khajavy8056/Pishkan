@@ -12,5 +12,6 @@ export interface AuthUser {
 export interface AuthContext {
   user: AuthUser;
   sessionId: string;
+  mfaEnrollmentPending?: boolean;
   permissions: string[] | '*';
 }

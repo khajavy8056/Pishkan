@@ -17,6 +17,7 @@ export const EMAIL_TEMPLATE_CODES = [
   'password_reset',
   'password_changed',
   'email_verify',
+  'mfa_recovery',
   'staff_welcome',
   'notification',
   'ticket_created',
@@ -32,6 +33,7 @@ export const TEMPLATE_CATEGORY: Record<EmailTemplateCode, 'tickets' | 'cases' | 
   password_reset: 'account',
   password_changed: 'account',
   email_verify: 'account',
+  mfa_recovery: 'account',
   staff_welcome: 'account',
   notification: 'cases',
   ticket_created: 'tickets',
@@ -165,6 +167,14 @@ export function renderEmailTemplate(code: EmailTemplateCode, input: TemplateInpu
         ],
       });
       return { subject: `تغییر رمز عبور — ${office}`, ...body };
+    }
+    case 'mfa_recovery': {
+      const body = base({ officeName: office, title: 'کد بازیابی ورود دومرحله‌ای', paragraphs: [
+        `${name} عزیز، برای درخواست بازیابی ورود دومرحله‌ای کد زیر را وارد کنید.`,
+        'این کد ده دقیقه معتبر است و بازیابی علاوه بر رمز، پیامک و تأیید مدیر کل را نیز نیاز دارد.',
+        'اگر شما این درخواست را نداده‌اید، کد را به کسی نگویید و به مدیر کل اطلاع دهید.',
+      ], code: v.code });
+      return { subject: `کد بازیابی ورود دومرحله‌ای — ${office}`, ...body };
     }
     case 'email_verify': {
       const url = v.token ? link(input.publicUrl, `/verify-email?token=${encodeURIComponent(v.token)}`) : '';

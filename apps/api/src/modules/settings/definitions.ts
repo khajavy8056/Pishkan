@@ -149,6 +149,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'auth.customer_require_approval', group: 'auth', type: 'boolean', label: 'نیاز به تأیید حساب توسط دفتر', default: bool(false) },
   { key: 'auth.customer_require_mobile_verification', group: 'auth', type: 'boolean', label: 'الزام تأیید شماره موبایل برای حساب‌های رمز عبوری', default: bool(false) },
   { key: 'auth.staff_mfa_required', group: 'auth', type: 'boolean', label: 'الزام ورود دومرحله‌ای برای کارکنان', hint: 'برای نقش‌های مالی و مدیریتی توصیه می‌شود.', default: bool(false) },
+  { key: 'auth.staff_sms_mfa_enabled', group: 'auth', type: 'boolean', label: 'اجازه انتخاب تأیید دومرحله‌ای پیامکی', hint: 'پیش‌فرض خاموش است؛ شماره باید تأیید شده و سرویس پیامک آماده باشد. برای این روش ورود با رمز عبور لازم است.', default: bool(false) },
   { key: 'auth.staff_otp_enabled', group: 'auth', type: 'boolean', label: 'ورود پیامکی کارکنان', hint: 'فقط پس از تأیید واقعی پیامک فعال کنید.', default: bool(false), public: true },
   { key: 'auth.staff_password_login', group: 'auth', type: 'boolean', critical: true, label: 'اجازه ورود کارکنان با رمز عبور', hint: 'غیرفعال‌کردن آن فقط با پیامک فعال و شماره موبایل ثبت‌شده مدیر مجاز است تا قفل‌شدن مدیر کل رخ ندهد.', default: bool(true) },
   { key: 'auth.password_min_length', group: 'auth', type: 'number', label: 'حداقل طول رمز عبور', default: 10, min: 8, max: 128 },

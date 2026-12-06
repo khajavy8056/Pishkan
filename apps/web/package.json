@@ -1,6 +1,6 @@
 {
   "name": "@pishkan/web",
-  "version": "1.0.1229",
+  "version": "1.0.1230",
   "private": true,
   "type": "module",
   "scripts": {
@@ -22,7 +22,7 @@
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.4"
+    "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
     "@capacitor/android": "^8.5.3",

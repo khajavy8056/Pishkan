@@ -1,4 +1,5 @@
 import { OtpInput } from '../../components/OtpInput';
+import { MfaRecovery } from '../../components/MfaRecovery';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Smartphone, KeyRound, ArrowRight, ShieldCheck, Eye, EyeOff, RefreshCw, Info, LogOut, Headset, Zap, LockKeyhole } from 'lucide-react';
@@ -8,7 +9,7 @@ import { useSite } from '../../lib/site';
 import { useAuth, homeFor, safeNextPath, type CurrentUser } from '../../lib/auth';
 import { useBrand, BrandLockup, BrandMark } from '../../lib/brand';
 import { api, ApiFailure } from '../../lib/api';
-import { clearReferral, getReferral, saveReferral } from '../customer/Referrals';
+import { clearReferral, getReferral, saveReferral } from '../../lib/referral';
 import { Button, Field, Input, useToast } from '../../components/ui';
 
 type Audience = 'customer' | 'staff';
@@ -53,6 +54,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
   const [debugCode, setDebugCode] = useState('');
   const [mfa, setMfa] = useState<{ token: string; mode: 'totp' | 'otp'; message: string } | null>(null);
   const [mfaCode, setMfaCode] = useState('');
+  const [recoverMfa, setRecoverMfa] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -131,6 +133,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
       const res = await api.post<any>(`/api/auth/${audience}/login`, { identifier, password });
       if (res.data?.mfaRequired) {
         setMfa({ token: res.data.mfaToken, mode: res.data.mode, message: res.data.message });
+        setDebugCode(res.data.debugCode ?? '');
         if (res.data.mode === 'otp') notify('کد تأیید به موبایل شما ارسال شد.', 'success');
         return;
       }
@@ -151,7 +154,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
       await api.post<any>('/api/auth/mfa/verify', { ticket: mfa.token, code: mfaCode, mode: mfa.mode });
       await afterLogin();
     } catch (err) {
-      setError(err instanceof ApiFailure ? err.message : 'کد تأیید صحیح نیست');
+      setError(`${err instanceof ApiFailure ? err.message : 'کد تأیید صحیح نیست'} برای تلاش دوباره به ورود بازگردید.`);
     } finally {
       setLoading(false);
     }
@@ -179,6 +182,8 @@ function LoginPanel({ audience }: { audience: Audience }) {
     );
   }
 
+  if (recoverMfa && audience === 'staff') return <MfaRecovery onBack={() => setRecoverMfa(false)} />;
+
   if (mfa) {
     return (
       <div>
@@ -188,8 +193,10 @@ function LoginPanel({ audience }: { audience: Audience }) {
           <Field label="کد تأیید">
             <Input value={mfaCode} onChange={(e) => setMfaCode(e.target.value)} inputMode="numeric" dir="ltr" className="text-center tracking-[0.5em]" maxLength={8} />
           </Field>
+          {mfa.mode === 'otp' && debugCode && <p dir="ltr">Development only: {debugCode}</p>}
           {error && <p className="text-xs text-rose-700">{error}</p>}
           <Button className="w-full" loading={loading} onClick={submitMfa}>تأیید و ورود</Button>
+          {audience === 'staff' && <button className="w-full text-xs text-accent" onClick={() => setRecoverMfa(true)}>دسترسی به کد دومرحله‌ای را از دست داده‌ام</button>}
           <button className="w-full text-xs text-navy-500 hover:text-navy-800" onClick={() => setMfa(null)}>بازگشت</button>
         </div>
       </div>
@@ -213,6 +220,8 @@ function LoginPanel({ audience }: { audience: Audience }) {
           <p className="px-3 py-2 text-sm text-amber-700">روش ورود توسط مدیر سامانه غیرفعال شده است. با دفتر تماس بگیرید.</p>
         )}
       </div>
+
+      {audience === 'staff' && <button className="mb-4 text-xs text-accent" onClick={() => setRecoverMfa(true)}>بازیابی ورود دومرحله‌ای</button>}
 
       {mode === 'otp' && otpEnabled && (
         <div className="space-y-4">

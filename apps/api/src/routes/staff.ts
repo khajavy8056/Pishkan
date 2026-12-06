@@ -212,6 +212,7 @@ staffRouter.patch('/:id', requirePermission('staff.edit'), asyncRoute(async (req
 
   const user = await one<any>(`SELECT * FROM users WHERE id = ? AND kind IN ('staff','admin')`, [param(req, 'id')]);
   if (!user) throw notFound('کارمند یافت نشد.');
+  if (body.mfaRequired != null && body.mfaRequired !== Boolean(user.mfa_enabled)) throw badRequest('تغییر روش دومرحله‌ای فقط از مسیر تأیید امنیتی حساب مجاز است.');
   // The email column is UNIQUE across all users; without this check a duplicate
   // surfaced as a generic 500 instead of a sentence the office can act on.
   if (body.email && body.email.toLowerCase() !== String(user.email ?? '').toLowerCase()) {
@@ -246,19 +247,19 @@ staffRouter.patch('/:id', requirePermission('staff.edit'), asyncRoute(async (req
 
   const nextEmail = body.email !== undefined ? (body.email || null) : user.email;
   const emailChanged = String(nextEmail ?? '').toLowerCase() !== String(user.email ?? '').toLowerCase();
-  await run(
-    `UPDATE users SET full_name = ?, email = ?, role_id = ?, status = ?, password_hash = ?, mfa_enabled = ?, email_verified = ?, updated_at = ? WHERE id = ?`,
+  const changed = await run(
+    `UPDATE users SET full_name = ?, email = ?, role_id = ?, status = ?, password_hash = ?, email_verified = ?, updated_at = ? WHERE id = ? AND COALESCE(password_hash, '') = ? AND COALESCE(email, '') = ? AND COALESCE(email_verified, 0) = ? AND role_id = ? AND status = ?`,
     [
       body.fullName ?? user.full_name,
       nextEmail,
       roleId,
       body.status ?? user.status,
       body.newPassword ? await hashPassword(body.newPassword) : user.password_hash,
-      body.mfaRequired !== undefined ? (body.mfaRequired ? 1 : 0) : user.mfa_enabled,
       emailChanged ? 0 : Number(user.email_verified ?? 0),
-      nowIso(), user.id,
+      nowIso(), user.id, user.password_hash ?? '', user.email ?? '', Number(user.email_verified ?? 0), user.role_id, user.status,
     ],
   );
+  if (!changed.changes) throw badRequest('اطلاعات حساب همزمان تغییر کرده است؛ دوباره تلاش کنید.');
 
   const profile = await one<any>('SELECT * FROM staff_profiles WHERE user_id = ?', [user.id]);
   if (profile) {

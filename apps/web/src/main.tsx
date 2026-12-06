@@ -213,6 +213,7 @@ function App() {
 
               {/* admin */}
               <Route path="/admin" element={adminOnly(<AdminDashboard />)} />
+              <Route path="/admin/account" element={adminOnly(<StaffAccount />)} />
               <Route path="/admin/queue" element={adminOnly(<Navigate to="/admin/requests?tab=available" replace />)} />
               <Route path="/admin/requests" element={adminOnly(<StaffRequests variant="admin" />)} />
               <Route path="/admin/requests/:id" element={adminOnly(<RequestDetail variant="admin" />)} />
