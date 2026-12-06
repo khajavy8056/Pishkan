@@ -1,3 +1,4 @@
+import sanitizeHtml from 'sanitize-html';
 import { one, q, run, nowIso, jsonParse, jsonStringify } from '../../db/index.js';
 import { id } from '../../lib/crypto.js';
 import { badRequest, conflict, forbidden, notFound } from '../../http/errors.js';
@@ -78,20 +79,18 @@ export function excerptFrom(html: string, max = 240): string {
   return text.length > max ? `${text.slice(0, max).trim()}…` : text;
 }
 
-/**
- * Conservative server-side clean-up of editor HTML. The web client renders
- * through a strict allow-list sanitizer as well; this layer makes even raw
- * API writes safe (no script/style/frames/forms, no event handlers, no
- * javascript: URLs, no inline style).
- */
+/** Parse and allow-list HTML even for direct API writes and legacy readers. */
 export function sanitizeBlogHtml(html: string): string {
-  let out = String(html ?? '');
-  out = out.replace(/<(script|style|iframe|object|embed|form|button|input|select|textarea|link|meta|base|title|noscript)[\s\S]*?<\/\1\s*>/gi, '');
-  out = out.replace(/<(script|style|iframe|object|embed|form|button|input|select|textarea|link|meta|base)[^>]*\/?>/gi, '');
-  out = out.replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-  out = out.replace(/\sstyle\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-  out = out.replace(/(href|src)\s*=\s*("|')\s*(javascript:|data:text|vbscript:)[^"']*\2/gi, '$1="#"');
-  return out.slice(0, 400_000);
+  return sanitizeHtml(String(html ?? '').slice(0, 400_000), {
+    allowedTags: ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'a', 'ul', 'ol', 'li', 'blockquote',
+      'h2', 'h3', 'h4', 'img', 'hr', 'span', 'div', 'table', 'thead', 'tbody', 'tr', 'td', 'th', 'code', 'pre'],
+    allowedAttributes: { a: ['href'], img: ['src', 'alt'] },
+    allowedSchemes: ['http', 'https', 'mailto', 'tel'],
+    allowedSchemesByTag: { img: ['http', 'https'] },
+    allowProtocolRelative: false,
+    nonTextTags: ['script', 'style', 'textarea', 'option', 'noscript', 'iframe', 'object', 'embed',
+      'form', 'button', 'select', 'svg', 'math', 'video', 'audio'],
+  });
 }
 
 function tagsOf(row: any): string[] {

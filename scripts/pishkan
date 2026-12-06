@@ -1653,6 +1653,8 @@ apply_nginx_config() {
   install -d -o root -g root -m 0755 "${STATE_DIR}/downloads"
   install -m 0644 "${source_dir}/deploy/nginx/snippets/pishkan-proxy.conf" \
     /etc/nginx/snippets/pishkan-proxy.conf
+  install -m 0644 "${source_dir}/deploy/nginx/snippets/pishkan-static-security.conf" \
+    /etc/nginx/snippets/pishkan-static-security.conf
   # Seed the maintenance gate once (inert by default) and never overwrite it:
   # when the owner armed it, an update or re-provision must not silently disarm it.
   if [ ! -f /etc/nginx/snippets/pishkan-maintenance.conf ]; then

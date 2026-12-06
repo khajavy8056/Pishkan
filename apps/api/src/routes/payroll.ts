@@ -1,3 +1,4 @@
+import { csvCell } from '../lib/csv.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncRoute, requireAuth, requirePermission } from '../http/middleware.js';
@@ -122,32 +123,28 @@ payrollRouter.get('/reports/export.csv', requirePermission('payroll.reports.view
   const from = typeof req.query.from === 'string' ? req.query.from : undefined;
   const to = typeof req.query.to === 'string' ? req.query.to : undefined;
   const report = await payrollReports({ from, to });
-  const escape = (value: unknown) => {
-    const text = value === null || value === undefined ? '' : String(value);
-    return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-  };
-  const lines: string[] = [`گزارش حقوق و درآمد کارکنان — ${report.from} تا ${report.to}`];
+  const lines: string[] = [csvCell(`گزارش حقوق و درآمد کارکنان — ${report.from} تا ${report.to}`)];
   lines.push('');
   lines.push('درآمد کارکنان');
-  lines.push(['کارمند', 'نوع همکاری', 'تعداد خدمت دارای سهم', 'مبنای درآمد دفتر (ریال)', 'درآمد کارمند (ریال)'].map(escape).join(','));
+  lines.push(['کارمند', 'نوع همکاری', 'تعداد خدمت دارای سهم', 'مبنای درآمد دفتر (ریال)', 'درآمد کارمند (ریال)'].map(csvCell).join(','));
   for (const row of report.staff) {
-    lines.push([row.fullName, row.cooperationType === 'commission' ? 'درصدی' : row.cooperationType === 'monthly' ? 'حقوق ثابت' : '—', row.services, row.basis, row.income].map(escape).join(','));
+    lines.push([row.fullName, row.cooperationType === 'commission' ? 'درصدی' : row.cooperationType === 'monthly' ? 'حقوق ثابت' : '—', row.services, row.basis, row.income].map(csvCell).join(','));
   }
   lines.push('');
   lines.push('عملکرد پرونده‌ای');
-  lines.push(['کارمند', 'پرونده‌های دریافتی (کل)', 'تکمیل‌شده در بازه', 'میانگین زمان انجام (دقیقه)'].map(escape).join(','));
+  lines.push(['کارمند', 'پرونده‌های دریافتی (کل)', 'تکمیل‌شده در بازه', 'میانگین زمان انجام (دقیقه)'].map(csvCell).join(','));
   for (const row of report.performance) {
-    lines.push([row.fullName ?? row.userId, row.received, row.completed, row.averageCompletionMinutes].map(escape).join(','));
+    lines.push([row.fullName ?? row.userId, row.received, row.completed, row.averageCompletionMinutes].map(csvCell).join(','));
   }
   lines.push('');
   lines.push('درخواست‌های برداشت در بازه');
-  lines.push(['وضعیت', 'تعداد', 'مبلغ کل (ریال)'].map(escape).join(','));
+  lines.push(['وضعیت', 'تعداد', 'مبلغ کل (ریال)'].map(csvCell).join(','));
   for (const row of report.withdrawals) {
-    lines.push([row.statusLabel, row.count, row.total].map(escape).join(','));
+    lines.push([row.statusLabel, row.count, row.total].map(csvCell).join(','));
   }
   lines.push('');
-  lines.push(['درآمد دفتر در بازه (بدون مالیات)', report.office.officeRevenue].map(escape).join(','));
-  lines.push(['جمع سهم کارکنان در بازه', report.office.staffShare].map(escape).join(','));
+  lines.push(['درآمد دفتر در بازه (بدون مالیات)', report.office.officeRevenue].map(csvCell).join(','));
+  lines.push(['جمع سهم کارکنان در بازه', report.office.staffShare].map(csvCell).join(','));
   res.setHeader('content-type', 'text/csv; charset=utf-8');
   res.setHeader('content-disposition', `attachment; filename="pishkan-payroll-report-${new Date().toISOString().slice(0, 10)}.csv"`);
   res.send(`\uFEFF${lines.join('\r\n')}`);

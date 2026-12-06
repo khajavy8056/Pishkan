@@ -6,6 +6,7 @@ import {
 import clsx from 'clsx';
 import { api, ApiFailure } from '../lib/api';
 import { useToast } from './ui';
+import { isSafeArticleUrl, sanitizeHtml } from '../lib/sanitize';
 
 /**
  * WordPress-style rich text editor for blog articles (contentEditable +
@@ -29,7 +30,7 @@ export function RichTextEditor({ value, onChange, placeholder = 'متن مطلب
     const el = ref.current;
     if (!el) return;
     if (value !== lastEmitted.current && el.innerHTML !== value) {
-      el.innerHTML = value || '';
+      el.innerHTML = sanitizeHtml(value || '');
       lastEmitted.current = value;
     }
   }, [value]);
@@ -50,7 +51,7 @@ export function RichTextEditor({ value, onChange, placeholder = 'متن مطلب
 
   const addLink = () => {
     const url = window.prompt('نشانی پیوند (https://…)');
-    if (url && url.trim()) exec('createLink', url.trim());
+    if (url && isSafeArticleUrl(url.trim())) exec('createLink', url.trim());
   };
 
   const uploadImage = async (file: File) => {
@@ -110,6 +111,13 @@ export function RichTextEditor({ value, onChange, placeholder = 'متن مطلب
         suppressContentEditableWarning
         dir="rtl"
         data-placeholder={placeholder}
+        onPaste={(event) => {
+          event.preventDefault();
+          const html = event.clipboardData.getData('text/html');
+          if (html) exec('insertHTML', sanitizeHtml(html));
+          else exec('insertText', event.clipboardData.getData('text/plain'));
+        }}
+        onDrop={(event) => event.preventDefault()}
         onInput={emit}
         onBlur={emit}
         className={clsx(

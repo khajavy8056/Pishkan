@@ -22,6 +22,13 @@ export function numericCode(digits = 6): string {
   return String(crypto.randomInt(0, max)).padStart(digits, '0');
 }
 
+/** A cryptographically random one-time console password. */
+export function generateResetPassword(): string {
+  const alphabet = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const core = Array.from({ length: 20 }, () => alphabet[crypto.randomInt(alphabet.length)]).join('');
+  return `Aa${core.slice(0, 6)}#${core.slice(6)}9`;
+}
+
 /* -------------------------------- passwords ------------------------------- */
 
 const BCRYPT_ROUNDS = 12;

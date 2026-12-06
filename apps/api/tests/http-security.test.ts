@@ -37,4 +37,17 @@ describe('HTTP origin and rate-limit protection', () => {
     const allowed = await request(server).post('/api/auth/register').set('Origin', 'http://localhost:5173').send({});
     expect(allowed.status).toBe(400);
   });
+  it('compares the full origin including scheme and port, and handles proxy and native clients', async () => {
+    resetRateLimits();
+    const server = await app();
+    const post = () => request(server).post('/api/auth/register').set('Host', 'site.example').send({});
+    expect((await post().set('X-Forwarded-Proto', 'https').set('Origin', 'https://site.example')).status).toBe(400);
+    expect((await post().set('X-Forwarded-Proto', 'https').set('Origin', 'http://site.example')).status).toBe(403);
+    expect((await post().set('Origin', 'http://site.example:444')).status).toBe(403);
+    expect((await post().set('Origin', 'http://site.example/path')).status).toBe(403);
+    expect((await post().set('Origin', 'https://localhost:5173')).status).toBe(403);
+    expect((await post().set('Sec-Fetch-Site', 'cross-site')).status).toBe(403);
+    expect((await post()).status).toBe(400);
+  });
+
 });
