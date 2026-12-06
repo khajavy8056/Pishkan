@@ -14,7 +14,7 @@ export class PayamResanService {
     try {
       const response = await fetch(`https://www.payam-resan.com/uapi/v4/${path}`, {
         method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ ...body, ApiKey: this.apiKey }), signal: controller.signal, redirect: 'error',
+        body: JSON.stringify({ ...body, apiKey: this.apiKey }), signal: controller.signal, redirect: 'error',
       });
       if (!response.ok) return { ok: false, code: `http_${response.status}`, error: `پاسخ نامعتبر سرویس پیام‌رسان (HTTP ${response.status}).`, definitive: false };
       const envelope: unknown = await response.json();
@@ -29,11 +29,11 @@ export class PayamResanService {
   }
 
   /** Login and verification codes; no sender or approved template required. */
-  sendOtp(destination: number, code: string) { return this.post<PayamSendReceipt[]>('SendOtp', { Destination: destination, Code: code }); }
+  sendOtp(destination: number, code: string) { return this.post<PayamSendReceipt[]>('SendOtp', { destination, code }); }
   /** Spoken verification code, only after an explicit rejection of the SMS request. */
-  sendVoiceOtp(destination: number, code: string) { return this.post<PayamSendReceipt[]>('SendVoiceOtp', { Destination: destination, Code: code, Repeat: false }); }
+  sendVoiceOtp(destination: number, code: string) { return this.post<PayamSendReceipt[]>('SendVoiceOtp', { destination, code, repeat: false }); }
   /** Free text notification using a sender available to this account. */
-  sendSms(sender: number, destination: number, text: string) { return this.post<PayamSendReceipt[]>('Send', { Sender: sender, Text: text, Recipients: [{ Destination: destination }] }); }
+  sendSms(sender: number, destination: number, text: string) { return this.post<PayamSendReceipt[]>('Send', { sender, text, recipients: [{ destination }] }); }
   /** Account credit and available sender numbers. */
   getAccountInfo() { return this.post<PayamAccountInfo>('GetAccountInfo', {}); }
 }

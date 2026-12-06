@@ -519,12 +519,12 @@ export async function sendOtpSms(mobile: string, code: string, purpose = 'login'
  */
 async function scrubSmsError(error: string | undefined): Promise<string | undefined> {
   if (!error) return undefined;
-  let safe = error.slice(0, 400);
+  let safe = error;
   const cfg = await smsConfig().catch(() => null);
   for (const value of [process.env.APP_ENCRYPTION_KEY, process.env.SMS_API_KEY, process.env.SMS_PASSWORD, cfg?.password, cfg?.apiKey, await getSecret('sms.payam_resan_api_key').catch(() => '')]) {
     if (value && value.length >= 4) safe = safe.split(value).join('[redacted]');
   }
-  return safe;
+  return safe.slice(0, 400);
 }
 
 const PAYAM_EVENT_TEXT: Record<string, { variables: string[]; text: string }> = {

@@ -216,11 +216,10 @@ export async function noteAttempt(notificationIds: string[]): Promise<void> {
  */
 export async function escalationCandidates(): Promise<{ userId: string; notificationId: string; title: string; body: string; templateId: string }[]> {
   if (!(await getBool('push.sms_fallback_enabled'))) return [];
-  // No pattern, no escalation: sending office text through whatever pattern
-  // happens to be configured for notifications is how an SMS arrives as
-  // "your verification code is …" with a case update in the middle of it.
+  // MeliPayamak requires its own pattern. Payam-Resan sends free text and
+  // does not use an approved template for the escalation.
   const templateId = (await getString('push.sms_fallback_template_id').catch(() => '')).trim();
-  if (!templateId) return [];
+  if (!templateId && (await getString('sms.provider')) !== 'payam_resan') return [];
   const afterMinutes = Math.max(5, await getNumber('push.sms_fallback_after_min').catch(() => 45));
   const before = new Date(Date.now() - afterMinutes * 60_000).toISOString();
   const kinds = (await getString('push.sms_fallback_kinds').catch(() => 'error,warning'))

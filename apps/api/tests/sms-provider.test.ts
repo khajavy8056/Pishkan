@@ -180,7 +180,7 @@ describe('Payam Resan v4', () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('https://www.payam-resan.com/uapi/v4/SendOtp');
-    expect(JSON.parse(String(init?.body))).toEqual({ ApiKey: 'test-payam-key', Destination: 9121234567, Code: '12345' });
+    expect(JSON.parse(String(init?.body))).toEqual({ apiKey: 'test-payam-key', destination: 9121234567, code: '12345' });
   });
 
   it('falls back to voice only on a definitive API rejection', async () => {
@@ -192,7 +192,7 @@ describe('Payam Resan v4', () => {
     expect(result).toMatchObject({ ok: true, channel: 'voice' });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(String(fetchMock.mock.calls[1][0]).endsWith('/SendVoiceOtp')).toBe(true);
-    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toMatchObject({ Destination: 9121234567, Code: '12345', Repeat: false });
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toMatchObject({ destination: 9121234567, code: '12345', repeat: false });
   });
 
   it('never makes a second send on ambiguous transport failure', async () => {
@@ -214,7 +214,7 @@ describe('Payam Resan v4', () => {
     expect(result.ok).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(String(fetchMock.mock.calls[1][0]).endsWith('/Send')).toBe(true);
-    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({ ApiKey: 'test-payam-key', Sender: 3000505, Text: 'درخواست درخواست با کد پیگیری A123 ثبت شد.', Recipients: [{ Destination: 9121234567 }] });
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({ apiKey: 'test-payam-key', sender: 3000505, text: 'درخواست درخواست با کد پیگیری A123 ثبت شد.', recipients: [{ destination: 9121234567 }] });
     const duplicate = await sendEventNotificationSms('09121234567', { eventCode: 'request_created', variables: { tracking_code: 'A123', service_title: 'درخواست' } }, 'payam-event-contract-test');
     expect(duplicate.errorCode).toBe('duplicate');
     expect(fetchMock).toHaveBeenCalledTimes(2);

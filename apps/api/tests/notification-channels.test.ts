@@ -25,7 +25,7 @@ import { one, q, run } from '../src/db/index.js';
 import { updateSettings } from '../src/modules/settings/service.js';
 import { notifyUser, markRead } from '../src/modules/notifications/service.js';
 import {
-  claimEscalation, deliveryPolicy, dueForRetry, liveHub, markDelivered,
+  claimEscalation, deliveryPolicy, dueForRetry, escalationCandidates, liveHub, markDelivered,
   noteAttempt, noteEscalationResult, pendingUndelivered, toLiveEvent,
 } from '../src/modules/notifications/delivery.js';
 import { relayConfig, relayToUsers } from '../src/modules/notifications/relay.js';
@@ -115,6 +115,17 @@ describe('retry sweeper rules', () => {
 
     await markDelivered(adminId, [id], 'live');
     expect((await dueForRetry(100)).some((row) => row.notificationId === id)).toBe(false);
+  });
+
+  it('allows Payam Resan fallback without a pattern while MeliPayamak still requires one', async () => {
+    const id = await notice(adminId, 'بدون الگو', { kind: 'warning' });
+    await run('UPDATE notifications SET created_at = ? WHERE id = ?', [new Date(Date.now() - 60 * 60_000).toISOString(), id]);
+    const actor = { id: 'test', name: 'delivery' };
+    await updateSettings({ 'push.sms_fallback_enabled': true, 'push.sms_fallback_template_id': '', 'sms.provider': 'payam_resan' }, actor);
+    expect((await escalationCandidates()).some((row) => row.notificationId === id)).toBe(true);
+    await updateSettings({ 'sms.provider': 'melipayamak' }, actor);
+    expect((await escalationCandidates()).some((row) => row.notificationId === id)).toBe(false);
+    await updateSettings({ 'push.sms_fallback_enabled': false, 'sms.provider': 'console' }, actor);
   });
 
   it('escalates to SMS at most once, whether the gateway answered or not', async () => {
