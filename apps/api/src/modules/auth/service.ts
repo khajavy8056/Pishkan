@@ -337,9 +337,11 @@ export async function requestOtp(mobileRaw: string, purpose: 'login' | 'register
 
   return {
     sent: result.ok,
+    channel: result.channel ?? 'sms',
     smsEnabled,
     expiresIn: ttl,
     resendIn: resendSeconds,
+    codeLength: Math.min(8, Math.max(4, digits)),
     maskedMobile: maskMobile(mobile),
     error: result.ok ? undefined : result.error,
     debugCode,

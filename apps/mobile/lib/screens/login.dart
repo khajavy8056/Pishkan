@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/api.dart';
 import '../core/biometric.dart';
@@ -37,6 +38,7 @@ class _LoginScreenState extends State<LoginScreen> {
   _Mode _mode = _Mode.password;
   bool _busy = false;
   bool _otpSent = false;
+  int _codeLength = 5;
   bool _obscure = true;
   bool _canBiometric = false;
 
@@ -152,12 +154,47 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
     await _run(() async {
-      await requestOtp(mobile, purpose: purpose);
+      final codeLength = await requestOtp(mobile, purpose: purpose);
       if (mounted) {
-        setState(() => _otpSent = true);
-        showSnack(context, 'کد ورود پیامک شد.');
+        setState(() { _otpSent = true; _codeLength = codeLength; _code.clear(); });
+        showSnack(context, 'درخواست ارسال کد تأیید پذیرفته شد.');
       }
     });
+  }
+
+  Widget _otpField() {
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: AnimatedBuilder(
+        animation: _code,
+        builder: (context, _) => Stack(alignment: Alignment.center, children: [
+          IgnorePointer(child: Row(children: List.generate(_codeLength, (index) => Expanded(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              height: 54,
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                color: index < _code.text.length ? Theme.of(context).colorScheme.primaryContainer : Theme.of(context).colorScheme.surface,
+                border: Border.all(color: index < _code.text.length ? Theme.of(context).colorScheme.primary : Theme.of(context).dividerColor),
+              ),
+              child: Text(index < _code.text.length ? _code.text[index] : '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20)),
+            ),
+          )))),
+          Opacity(opacity: 0.01, child: TextField(
+            controller: _code, keyboardType: TextInputType.number, autofillHints: const [AutofillHints.oneTimeCode],
+            enableInteractiveSelection: true,
+            inputFormatters: [TextInputFormatter.withFunction((oldValue, newValue) {
+              final digits = enDigits(newValue.text).replaceAll(RegExp(r'[^0-9]'), '');
+              final value = digits.length > _codeLength ? digits.substring(0, _codeLength) : digits;
+              return TextEditingValue(text: value, selection: TextSelection.collapsed(offset: value.length));
+            })],
+            decoration: const InputDecoration(labelText: 'کد تأیید'),
+          )),
+        ]),
+      ),
+    );
   }
 
   Future<void> _submitOtp() async {
@@ -422,11 +459,7 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
           if (_otpSent) ...[
             const SizedBox(height: 12),
-            TextField(
-              controller: _code,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(hintText: 'کد پیامک‌شده', prefixIcon: Icon(Icons.sms_outlined)),
-            ),
+            _otpField(),
           ],
           const SizedBox(height: 18),
           PlushButton(label: _otpSent ? 'تأیید و ورود' : 'ارسال کد پیامکی', arrow: true, loading: _busy, onPressed: _otpSent ? _submitOtp : () => _sendOtp('login')),
@@ -465,7 +498,7 @@ class _LoginScreenState extends State<LoginScreen> {
           TextField(controller: _mobile, keyboardType: TextInputType.phone, decoration: const InputDecoration(hintText: 'شماره موبایل', prefixIcon: Icon(Icons.smartphone_rounded))),
           if (_otpSent) ...[
             const SizedBox(height: 12),
-            TextField(controller: _code, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: 'کد پیامک‌شده', prefixIcon: Icon(Icons.sms_outlined))),
+            _otpField(),
             const SizedBox(height: 12),
             _passwordField(_newPassword, 'رمز عبور جدید'),
           ],

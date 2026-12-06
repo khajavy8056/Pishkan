@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getProvider } from '../src/modules/sms/provider.js';
-import { updateSettings } from '../src/modules/settings/service.js';
+import {
+  getProvider, sendNotificationSms, sendOtpSms, smsLogs, tehranDayStart,
+} from '../src/modules/sms/provider.js';
+import { updateSettings, invalidateSettingsCache } from '../src/modules/settings/service.js';
+import { CUSTOM_VALIDATORS } from '../src/modules/settings/custom-validators.js';
+import { one, run } from '../src/db/index.js';
 import { app } from './helpers.js';
 
 const actor = { id: 'system', name: 'sms-provider-contract-test' };
@@ -60,5 +64,168 @@ describe('MeliPayamak REST contract', () => {
     expect(result.ok).toBe(false);
     expect(result.errorCode).toBe('-4');
     expect(result.error).toContain('تأییدشده نیست');
+  });
+});
+
+describe('SMS facade gates', () => {
+  it('reports missing credentials plainly for a login code instead of calling the panel', async () => {
+    await configurePanelSms();
+    // Secrets cannot be cleared through updateSettings (an empty value means
+    // "keep the stored one"), so clear them the way the settings table stores them.
+    await run("UPDATE settings SET value = '' WHERE key IN ('sms.username', 'sms.password', 'sms.api_key')");
+    invalidateSettingsCache();
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await sendOtpSms('09121234567', '12345', 'login');
+    expect(result.ok).toBe(false);
+    expect(result.errorCode).toBe('not_configured');
+    expect(result.error).toContain('اعتبارنامه');
+    expect(fetchMock).not.toHaveBeenCalled();
+    const row = await one<any>('SELECT * FROM sms_logs WHERE purpose = ? ORDER BY created_at DESC LIMIT 1', ['login']);
+    expect(row.status).toBe('failed');
+    expect(row.error).toBe(result.error);
+  });
+
+  it('applies the platform-wide daily ceiling to notification sends (guard / push-fallback path) too', async () => {
+    await app();
+    await updateSettings({
+      'sms.enabled': true, 'sms.provider': 'console', 'sms.notify_enabled': true, 'sms.notify_template_id': 'notify-1',
+    }, actor);
+    // Make the ceiling "one more than whatever earlier tests already sent today".
+    const { c } = await one<{ c: number }>("SELECT COUNT(*) AS c FROM sms_logs WHERE status = 'sent'");
+    await updateSettings({ 'sms.daily_limit': Number(c) + 1 }, actor);
+
+    const first = await sendNotificationSms('09121234567', ['a', 'b', 'c'], 'limit-probe');
+    expect(first.ok).toBe(true);
+    const second = await sendNotificationSms('09121234568', ['a', 'b', 'c'], 'limit-probe');
+    expect(second.ok).toBe(false);
+    expect(second.errorCode).toBe('daily_limit');
+    const rows = await (await import('../src/db/index.js')).q<any>('SELECT * FROM sms_logs WHERE purpose = ? ORDER BY created_at ASC', ['limit-probe']);
+    expect(rows.map((r) => r.status)).toEqual(['sent', 'skipped']);
+  });
+
+  it('never stores or returns a credential the provider echoes back in its error text', async () => {
+    await app();
+    const token = 'console-token-SECRET-9931';
+    await updateSettings({
+      'sms.enabled': true, 'sms.provider': 'melipayamak', 'sms.auth_mode': 'console',
+      'sms.api_key': token, 'sms.notify_enabled': true, 'sms.notify_template_id': '55',
+      // Independent of the daily-ceiling test above, which leaves the limit exhausted.
+      'sms.daily_limit': 100000,
+    }, actor);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({ message: `token ${token} rejected for this account` }),
+      { status: 401, headers: { 'content-type': 'application/json' } },
+    )));
+
+    const result = await sendNotificationSms('09121234567', ['x'], 'scrub-probe');
+    expect(result.ok).toBe(false);
+    expect(result.error).not.toContain(token);
+    expect(result.error).toContain('[redacted]');
+    const row = await one<any>('SELECT * FROM sms_logs WHERE purpose = ? ORDER BY created_at DESC LIMIT 1', ['scrub-probe']);
+    expect(row.error).not.toContain(token);
+  });
+
+  it('masks recipients in the admin listing and survives a non-numeric limit', async () => {
+    await app();
+    await updateSettings({ 'sms.enabled': true, 'sms.provider': 'console' }, actor);
+    await sendOtpSms('09121234567', '12345', 'test');
+    const { items } = await smsLogs(5);
+    expect(items.length).toBeGreaterThanOrEqual(1);
+    expect(items.length).toBeLessThanOrEqual(5);
+    for (const item of items) {
+      expect(String(item.mobile)).toMatch(/^09\d{2}\*\*\*\d{3}$/);
+      expect(String(item.mobile)).not.toContain('09121234567');
+    }
+    const weird = await smsLogs(Number.NaN);
+    expect(Array.isArray(weird.items)).toBe(true);
+  });
+
+  it('starts the SMS day at Tehran midnight, not UTC midnight', () => {
+    // Iran is UTC+03:30 with no DST: the office day begins at 20:30Z.
+    expect(tehranDayStart(new Date('2026-12-05T22:00:00Z'))).toBe('2026-12-05T20:30:00.000Z'); // 01:30 Dec 6
+    expect(tehranDayStart(new Date('2026-12-06T10:00:00Z'))).toBe('2026-12-05T20:30:00.000Z'); // 13:30 Dec 6
+    expect(tehranDayStart(new Date('2026-12-06T20:00:00Z'))).toBe('2026-12-05T20:30:00.000Z'); // 23:30 Dec 6
+    expect(tehranDayStart(new Date('2026-12-06T21:00:00Z'))).toBe('2026-12-06T20:30:00.000Z'); // 00:30 Dec 7
+  });
+
+  it('refuses the development simulator as a production provider at settings-write time', () => {
+    const previous = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = 'production';
+      expect(() => CUSTOM_VALIDATORS['sms.provider']('console')).toThrow();
+      expect(CUSTOM_VALIDATORS['sms.provider']('melipayamak')).toBe('melipayamak');
+    } finally {
+      process.env.NODE_ENV = previous;
+    }
+    expect(CUSTOM_VALIDATORS['sms.provider']('console')).toBe('console');
+  });
+});
+
+describe('Payam Resan v4', () => {
+  async function configure() {
+    await app();
+    await updateSettings({ 'sms.enabled': true, 'sms.provider': 'payam_resan', 'sms.payam_resan_api_key': 'test-payam-key', 'sms.payam_resan_sender': '', 'sms.payam_resan_voice_fallback': true, 'sms.notify_enabled': true, 'sms.daily_limit': 100000 }, actor);
+  }
+  const response = (result: unknown) => new Response(JSON.stringify({ success: true, result, error: null, errorCode: null }), { status: 200 });
+  const receipt = [{ id: '1850000000000000001' }];
+
+  it('sends OTP without a template or sender and preserves the string receipt ID', async () => {
+    await configure();
+    const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => response(receipt));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await sendOtpSms('۰۹۱۲۱۲۳۴۵۶۷', '12345', 'payam-otp-test');
+    expect(result).toMatchObject({ ok: true, provider: 'payam_resan', messageId: '1850000000000000001', channel: 'sms' });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://www.payam-resan.com/uapi/v4/SendOtp');
+    expect(JSON.parse(String(init?.body))).toEqual({ ApiKey: 'test-payam-key', Destination: 9121234567, Code: '12345' });
+  });
+
+  it('falls back to voice only on a definitive API rejection', async () => {
+    await configure();
+    const fetchMock = vi.fn(async (url: string | URL | Request, _init?: RequestInit) => String(url).endsWith('/SendOtp')
+      ? new Response(JSON.stringify({ success: false, errorCode: 20, error: 'rejected' })) : response(receipt));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await sendOtpSms('09121234567', '12345', 'payam-voice-test');
+    expect(result).toMatchObject({ ok: true, channel: 'voice' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1][0]).endsWith('/SendVoiceOtp')).toBe(true);
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toMatchObject({ Destination: 9121234567, Code: '12345', Repeat: false });
+  });
+
+  it('never makes a second send on ambiguous transport failure', async () => {
+    await configure();
+    const fetchMock = vi.fn(async () => { throw new Error('network down'); });
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await sendOtpSms('09121234567', '12345', 'payam-network-test');
+    expect(result).toMatchObject({ ok: false, errorCode: 'network' });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('uses built-in event text and discovers the single available line without requiring an approved template', async () => {
+    await configure();
+    const fetchMock = vi.fn(async (url: string | URL | Request, _init?: RequestInit) => String(url).endsWith('/GetAccountInfo')
+      ? response({ credit: 500000, availableSenders: [3000505] }) : response(receipt));
+    vi.stubGlobal('fetch', fetchMock);
+    const { sendEventNotificationSms } = await import('../src/modules/sms/provider.js');
+    const result = await sendEventNotificationSms('09121234567', { eventCode: 'request_created', variables: { tracking_code: 'A123', service_title: 'درخواست' } }, 'payam-event-contract-test');
+    expect(result.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1][0]).endsWith('/Send')).toBe(true);
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({ ApiKey: 'test-payam-key', Sender: 3000505, Text: 'درخواست درخواست با کد پیگیری A123 ثبت شد.', Recipients: [{ Destination: 9121234567 }] });
+    const duplicate = await sendEventNotificationSms('09121234567', { eventCode: 'request_created', variables: { tracking_code: 'A123', service_title: 'درخواست' } }, 'payam-event-contract-test');
+    expect(duplicate.errorCode).toBe('duplicate');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses to choose between multiple sender lines automatically', async () => {
+    await configure();
+    const fetchMock = vi.fn(async () => response({ credit: 1, availableSenders: [3000505, 3000606] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await sendNotificationSms('09121234567', ['test'], 'payam-multi-sender');
+    expect(result.errorCode).toBe('sender_required');
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 });

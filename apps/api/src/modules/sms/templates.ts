@@ -7,6 +7,9 @@ export const SMS_EVENT_DEFINITIONS = [
   { eventCode: 'request_assigned', title: 'ارجاع پرونده به کارشناس', recipientType: 'staff', variables: ['tracking_code', 'service_title'], description: 'ارسال به کارشناس دریافت‌کننده ارجاع.' },
   { eventCode: 'document_status', title: 'نتیجه بررسی مدرک', recipientType: 'customer', variables: ['tracking_code', 'document_status'], description: 'نتیجه بررسی بدون نام یا محتوای فایل.' },
   { eventCode: 'invoice_created', title: 'صدور فاکتور', recipientType: 'customer', variables: ['invoice_number', 'amount'], description: 'اطلاع‌رسانی درباره فاکتور متعلق به مشتری.' },
+  { eventCode: 'request_stage', title: 'تغییر مرحله پرونده', recipientType: 'customer', variables: ['tracking_code', 'stage'], description: 'مرحله فعلی پرونده.' },
+  { eventCode: 'staff_request_status', title: 'تغییر وضعیت پرونده کارشناسان و مدیران', recipientType: 'staff', variables: ['tracking_code', 'status'], description: 'تغییر وضعیت پرونده برای مسئول مربوطه.' },
+  { eventCode: 'document_submitted', title: 'دریافت مدرک مشتری', recipientType: 'staff', variables: ['tracking_code'], description: 'اطلاع به مسئول پرونده یا مدیر بدون جزئیات مدرک.' },
   { eventCode: 'payment_status', title: 'وضعیت پرداخت', recipientType: 'customer', variables: ['invoice_number', 'payment_status'], description: 'فقط پس از ثبت نتیجه مالی سمت سرور.' },
 ] as const;
 

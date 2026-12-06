@@ -11,6 +11,7 @@ import path from 'node:path';
 import { one, q, nowIso } from '../../db/index.js';
 import { env } from '../../env.js';
 import { getBool, getString } from '../settings/service.js';
+import { smsReady } from '../sms/provider.js';
 import { providerReadiness } from '../payments/providers.js';
 import { walletIntegrity } from '../wallet/service.js';
 import { alertSummary, detectConditions, evaluateAlerts, listAlerts } from './alerts.js';
@@ -117,7 +118,12 @@ export async function healthSnapshot() {
             COALESCE(SUM(CASE WHEN status='sent' THEN 1 ELSE 0 END),0) AS sent
      FROM sms_logs WHERE created_at >= ?`, [since24],
   );
-  const smsConfigured = (await getBool('sms.enabled')) && (await getString('sms.provider')) !== 'console';
+  // "Connected" means switched on *and* holding credentials for a real provider;
+  // an enabled panel with an empty key is the state the operator must see flagged.
+  const smsConfigured = await smsReady();
+  const smsLabel = !smsConfigured
+    ? (await getBool('sms.enabled')) ? 'اعتبارنامه ناقص' : 'غیرفعال'
+    : (await getString('sms.provider')) === 'console' ? 'شبیه‌ساز (بدون ارسال واقعی)' : 'متصل';
   const storage = await uploadStorageUsage();
 
   const components: Component[] = [
@@ -131,7 +137,7 @@ export async function healthSnapshot() {
     // its heap near the allocated ceiling, so heap ratio is a misleading alarm.
     { key: 'memory', label: 'حافظه', status: classify(memory.system?.usedPercent ?? null, 85, 95), value: `${memory.rssMb} MB`, detail: `حافظه سیستم ${memory.system?.usedPercent ?? '—'}٪ • heap ${memory.heapPercent}٪`, updatedAt: now },
     { key: 'cpu', label: 'پردازنده', status: classify(metrics.cpu_percent_x100 ? metrics.cpu_percent_x100.value / 100 : null, 70, 90), value: metrics.cpu_percent_x100 ? `${(metrics.cpu_percent_x100.value / 100).toFixed(1)}٪` : 'نامشخص', updatedAt: metrics.cpu_percent_x100?.capturedAt ?? now },
-    { key: 'notifications', label: 'سرویس اعلان و پیامک', status: smsConfigured ? 'ok' : 'warning', value: smsConfigured ? 'متصل' : 'کنسول/آزمایشی', detail: `${Number(sms?.sent ?? 0)} موفق، ${Number(sms?.failed ?? 0)} ناموفق (۲۴ ساعت)`, updatedAt: now },
+    { key: 'notifications', label: 'سرویس اعلان و پیامک', status: smsConfigured ? 'ok' : 'warning', value: smsLabel, detail: `${Number(sms?.sent ?? 0)} موفق، ${Number(sms?.failed ?? 0)} ناموفق (۲۴ ساعت)`, updatedAt: now },
     { key: 'queue', label: 'صف پردازش پس‌زمینه', status: Number(media?.failed ?? 0) > 0 ? 'warning' : 'ok', value: `${Number(media?.pending ?? 0)} در انتظار`, detail: `${Number(media?.failed ?? 0)} ناموفق`, updatedAt: now },
     { key: 'alerts', label: 'هشدارها', status: alerts.criticalActive ? 'critical' : alerts.warningActive ? 'warning' : 'ok', value: `${alerts.active} فعال`, detail: `${alerts.criticalActive} بحرانی`, updatedAt: now },
     {

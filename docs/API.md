@@ -265,7 +265,7 @@ Cookie: pishkan_session=…
 | POST | `/admin/reset` | `settings.edit` |
 | POST | `/sms/test-connection` | `settings.edit` |
 | POST | `/sms/test-send` | `settings.edit` — شماره مقصد الزامی |
-| GET | `/sms/logs` | `settings.view` |
+| GET | `/sms/logs` | `settings.view` — مقصد ماسک‌شده (`09xx***xxx`)؛ شمارهٔ کامل فقط در پایگاه داده |
 | GET | `/sms/credentials` | `settings.view` — فقط مقدار ماسک‌شده |
 | GET | `/domain-check` | `settings.view` |
 | GET | `/system-health` | `system.view` |

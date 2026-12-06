@@ -1,3 +1,4 @@
+import { OtpInput } from '../OtpInput';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -49,6 +50,7 @@ export function LandingAuthModal({
   // OTP state
   const [mobile, setMobile] = useState('');
   const [otpCode, setOtpCode] = useState('');
+  const [codeLength, setCodeLength] = useState(5);
   const [otpStep, setOtpStep] = useState<'request' | 'verify'>('request');
   const [countdown, setCountdown] = useState(0);
   const [debugCode, setDebugCode] = useState('');
@@ -116,14 +118,16 @@ export function LandingAuthModal({
     setError('');
     setLoading(true);
     try {
-      const res = await api.post<{ data: { sent: boolean; debugCode?: string; resendIn: number; error?: string } }>(
+      const res = await api.post<{ data: { sent: boolean; debugCode?: string; resendIn: number; codeLength?: number; channel?: 'sms' | 'voice'; error?: string } }>(
         '/api/auth/otp/request',
         { mobile, kind: 'customer' },
       );
+      if (!res.data.sent && !res.data.debugCode) { setError(res.data.error ?? 'ارسال کد انجام نشد.'); return; }
+      setCodeLength(res.data.codeLength ?? 5);
       setOtpStep('verify');
       setCountdown(res.data.resendIn ?? 60);
       setDebugCode(res.data.debugCode ?? '');
-      if (res.data.sent) notify('کد تأیید ارسال شد.', 'success');
+      if (res.data.sent) notify(res.data.channel === 'voice' ? 'تماس صوتی کد تأیید درخواست شد.' : 'درخواست کد تأیید پذیرفته شد.', 'success');
       else notify(res.data.error ?? 'ارسال پیامک انجام نشد.', 'error');
     } catch (err) {
       setError(err instanceof ApiFailure ? err.message : 'خطا در ارسال کد');
@@ -368,15 +372,7 @@ export function LandingAuthModal({
                       <p className="text-xs text-muted">
                         کد ارسال‌شده به <span dir="ltr" className="font-bold text-text">{mobile}</span> را وارد کنید.
                       </p>
-                      <input
-                        value={otpCode}
-                        onChange={(e) => setOtpCode(e.target.value)}
-                        inputMode="numeric"
-                        dir="ltr"
-                        maxLength={8}
-                        placeholder="------"
-                        className="w-full rounded-xl border border-line-strong bg-surface-2 px-4 py-2.5 text-center font-mono text-lg tracking-[0.5em] text-text focus:border-cyan-400 focus:outline-none"
-                      />
+                      <OtpInput value={otpCode} onChange={setOtpCode} length={codeLength} />
                       {debugCode ? (
                         <div className="flex items-start gap-2 rounded-xl border border-amber-400/35 bg-amber-400/10 p-2.5 text-[11px] text-[#92400e] dark:text-[#fde68a]">
                           <Info className="mt-0.5 size-3.5 shrink-0" />

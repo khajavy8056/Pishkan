@@ -1,3 +1,4 @@
+import { OtpInput } from '../../components/OtpInput';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Smartphone, KeyRound, ArrowRight, ShieldCheck, Eye, EyeOff, RefreshCw, Info, LogOut, Headset, Zap, LockKeyhole } from 'lucide-react';
@@ -43,6 +44,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
   const [referral, setReferral] = useState(() => getReferral());
   const [mobile, setMobile] = useState('');
   const [code, setCode] = useState('');
+  const [codeLength, setCodeLength] = useState(5);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -92,14 +94,16 @@ function LoginPanel({ audience }: { audience: Audience }) {
     setError('');
     setLoading(true);
     try {
-      const res = await api.post<{ data: { sent: boolean; debugCode?: string; resendIn: number; error?: string } }>('/api/auth/otp/request', { mobile, kind: audience });
+      const res = await api.post<{ data: { sent: boolean; debugCode?: string; resendIn: number; codeLength?: number; channel?: 'sms' | 'voice'; error?: string } }>('/api/auth/otp/request', { mobile, kind: audience });
+      if (!res.data.sent && !res.data.debugCode) { setError(res.data.error ?? 'ارسال کد انجام نشد.'); return; }
+      setCodeLength(res.data.codeLength ?? 5);
       setStep('verify');
       setCountdown(res.data.resendIn ?? 60);
       setDebugCode(res.data.debugCode ?? '');
-      if (res.data.sent) notify('کد تأیید ارسال شد.', 'success');
+      if (res.data.sent) notify(res.data.channel === 'voice' ? 'تماس صوتی کد تأیید درخواست شد.' : 'درخواست کد تأیید پذیرفته شد.', 'success');
       else notify(res.data.error ?? 'ارسال پیامک انجام نشد؛ با پشتیبانی تماس بگیرید.', 'error');
     } catch (err) {
-      setError(err instanceof ApiFailure ? err.message : 'خطا در ارسال کد');
+      setError(err instanceof Error ? err.message : 'خطا در ارسال کد');
     } finally {
       setLoading(false);
     }
@@ -227,7 +231,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
             <>
               <p className="text-sm text-navy-600">کد ارسال‌شده به <span dir="ltr" className="font-medium">{mobile}</span> را وارد کنید.</p>
               <Field label="کد تأیید" required>
-                <Input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" dir="ltr" className="text-center text-lg tracking-[0.5em]" maxLength={8} />
+                <OtpInput value={code} onChange={setCode} length={codeLength} />
               </Field>
               {debugCode && (
                 <div className="flex items-start gap-2 rounded-2xl bg-amber-50 p-3 text-xs text-amber-900 ring-1 ring-amber-200">
@@ -571,6 +575,7 @@ export function ResetPasswordPage() {
   const [identifier, setIdentifier] = useState('');
   const [mobile, setMobile] = useState('');
   const [code, setCode] = useState('');
+  const [codeLength, setCodeLength] = useState(5);
   const [password, setPassword] = useState('');
   const [step, setStep] = useState<'request' | 'reset'>(linkToken ? 'reset' : 'request');
   const [emailRequested, setEmailRequested] = useState(false);
@@ -602,11 +607,13 @@ export function ResetPasswordPage() {
   const request = async () => {
     setLoading(true); setError('');
     try {
-      await api.post('/api/auth/otp/request', { mobile, purpose: 'reset', kind: 'customer' });
+      const res = await api.post<{ data: { sent: boolean; error?: string; codeLength?: number } }>('/api/auth/otp/request', { mobile, purpose: 'reset', kind: 'customer' });
+      if (!res.data.sent) throw new Error(res.data.error ?? 'ارسال کد انجام نشد.');
+      setCodeLength(res.data.codeLength ?? 5);
       setStep('reset');
       notify('کد بازیابی ارسال شد.', 'success');
     } catch (err) {
-      setError(err instanceof ApiFailure ? err.message : 'خطا در ارسال کد');
+      setError(err instanceof Error ? err.message : 'خطا در ارسال کد');
     } finally { setLoading(false); }
   };
 
@@ -675,7 +682,7 @@ export function ResetPasswordPage() {
                 {step === 'reset' && (
                   <>
                     <Field label="کد پیامکی" required>
-                      <Input value={code} onChange={(e) => setCode(e.target.value)} dir="ltr" className="text-center tracking-[0.4em]" inputMode="numeric" maxLength={8} />
+                      <OtpInput value={code} onChange={setCode} length={codeLength} />
                     </Field>
                     <Field label="رمز عبور جدید" hint="حداقل ۱۰ کاراکتر شامل حرف و رقم." required>
                       <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} dir="ltr" className="text-left" />

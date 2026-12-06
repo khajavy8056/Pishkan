@@ -119,8 +119,19 @@ Future<Map<String, dynamic>> loginWithPassword(String identifier, String passwor
   return _finishAuth(data);
 }
 
-Future<void> requestOtp(String mobile, {String purpose = 'login'}) async {
-  await api.postData('/api/auth/otp/request', body: {'mobile': mobile, 'kind': 'customer', 'purpose': purpose});
+Future<int> requestOtp(String mobile, {String purpose = 'login'}) async {
+  // `POST /otp/request` answers 200 with `sent:false` when the office's SMS
+  // transport is switched off or refused the message (quota, credentials,
+  // provider outage); `error` says which. Treating that as "code sent" would
+  // strand the customer on the code screen waiting for a text that is never
+  // coming — so surface the server's reason instead.
+  final data = await api.postData('/api/auth/otp/request', body: {'mobile': mobile, 'kind': 'customer', 'purpose': purpose});
+  if (data is Map && data['sent'] != true) {
+    final reason = data['error'];
+    throw ApiException(reason is String && reason.isNotEmpty ? reason : 'ارسال کد انجام نشد؛ دوباره تلاش کنید یا با دفتر تماس بگیرید.');
+  }
+  final length = data is Map ? int.tryParse('${data['codeLength']}') : null;
+  return (length != null && length >= 4 && length <= 8) ? length : 5;
 }
 
 Future<Map<String, dynamic>> verifyOtp(String mobile, String code, {String purpose = 'login', String newPassword = '', String referralCode = ''}) async {
