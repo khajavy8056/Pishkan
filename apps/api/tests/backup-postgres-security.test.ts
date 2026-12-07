@@ -4,12 +4,24 @@ import os from 'node:os';
 import path from 'node:path';
 import { app, isSqlite } from './helpers.js';
 import { env } from '../src/env.js';
-import { createBackup } from '../src/modules/system/backup.js';
+import { backupStorageRoot, createBackup } from '../src/modules/system/backup.js';
 import { updateSettings } from '../src/modules/settings/service.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pishkan-dump-test-'));
 const original = { dbDriver: env.dbDriver, databaseUrl: env.databaseUrl, backupDir: env.backupDir, pgDumpBin: env.pgDumpBin };
 afterAll(() => { Object.assign(env, original); fs.rmSync(root, { recursive: true, force: true }); });
+
+describe('legacy backup locations', () => {
+  it('uses the recorded directory, or finds a location-less legacy file in the old root', () => {
+    const legacy = path.join(root, 'old');
+    const current = path.join(root, 'new');
+    fs.mkdirSync(legacy); fs.mkdirSync(current);
+    fs.writeFileSync(path.join(legacy, 'old.dump'), 'backup');
+    expect(backupStorageRoot({ filename: 'old.dump', location: null }, current, legacy)).toBe(legacy);
+    expect(backupStorageRoot({ filename: 'missing.dump', location: null }, current, legacy)).toBe(current);
+    expect(backupStorageRoot({ filename: 'old.dump', location: '/explicit' }, current, legacy)).toBe('/explicit');
+  });
+});
 
 describe.skipIf(!isSqlite)('PostgreSQL backup process security', () => {
   it('keeps the connection password out of arguments and never returns stderr or command secrets', async () => {
@@ -44,4 +56,15 @@ describe.skipIf(!isSqlite)('PostgreSQL backup process security', () => {
       await updateSettings({ 'backup.verify_after_backup': true }, { id: 'test', name: 'test' });
     }
   });
+});
+
+describe.skipIf(isSqlite)('PostgreSQL backup integration', () => {
+  it('creates and verifies a real custom-format dump with the configured connection', async () => {
+    await app();
+    await updateSettings({ 'backup.verify_after_backup': true }, { id: 'test', name: 'test' });
+    const backup = await createBackup({ id: 'test', name: 'test' }, 'postgres integration', { dbOnly: true });
+    expect(backup.status).toBe('ok');
+    expect(backup.filename.endsWith('.dump')).toBe(true);
+    expect(Number(backup.size)).toBeGreaterThan(0);
+  }, 60_000);
 });

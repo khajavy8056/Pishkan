@@ -16,12 +16,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { one, q, run, nowIso } from '../../db/index.js';
 import { id } from '../../lib/crypto.js';
-import { env } from '../../env.js';
 import { getBool, getNumber, getString, getSecret } from '../settings/service.js';
 import { logEvent } from '../logging/service.js';
 import { notifyRole } from '../notifications/service.js';
 import { badRequest, notFound } from '../../http/errors.js';
-import type { BackupRow } from './backup.js';
+import { backupStorageRoot, type BackupRow } from './backup.js';
 
 export type ExternalTarget = 'sftp' | 'ftp' | 'gdrive';
 
@@ -264,9 +263,9 @@ async function hashFile(file: string): Promise<string> {
   });
 }
 
-function localPath(filename: string): string {
+function localPath(filename: string, root: string): string {
   if (path.basename(filename) !== filename) throw badRequest('نام فایل پشتیبان نامعتبر است.');
-  return path.join(env.backupDir, filename);
+  return path.join(root, filename);
 }
 
 /** Connection/credentials check for the settings UI — writes nothing. */
@@ -301,12 +300,13 @@ export async function transferBackup(backupId: string): Promise<TransferSummary>
   const target = (await getString('backup.external_target')) as ExternalTarget;
   const summary: TransferSummary = { backupId, target, uploaded: 0, failed: 0, pruned: 0, errors: [] };
 
+  const root = backupStorageRoot(backup);
   const parts: { filename: string; checksum: string | null }[] = [{ filename: backup.filename, checksum: backup.checksum }];
   if (backup.uploads_filename) parts.push({ filename: backup.uploads_filename, checksum: backup.uploads_checksum ?? null });
   const codeMatch = /^pishkan-(.+)\.(dump|db)$/.exec(backup.filename);
   if (codeMatch) {
     const codeFilename = `pishkan-code-${codeMatch[1]}.tar.gz`;
-    if (fs.existsSync(path.join(backup.location || env.backupDir, codeFilename))) {
+    if (fs.existsSync(path.join(root, codeFilename))) {
       parts.push({ filename: codeFilename, checksum: null });
     }
   }
@@ -315,7 +315,7 @@ export async function transferBackup(backupId: string): Promise<TransferSummary>
   try {
     adapter = await openAdapter(target);
     for (const part of parts) {
-      const file = localPath(part.filename);
+      const file = localPath(part.filename, root);
       const transferId = id('btr');
       try {
         if (!fs.existsSync(file)) throw new Error('فایل محلی پشتیبان پیدا نشد.');

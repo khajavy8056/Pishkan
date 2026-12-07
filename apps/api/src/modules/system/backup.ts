@@ -44,6 +44,13 @@ function backupPath(filename: string, location = backupDir()): string {
   return target;
 }
 
+/** Keep old records readable after moving the default API directory. */
+export function backupStorageRoot(backup: Pick<BackupRow, 'filename' | 'location'>, current = env.backupDir, legacy = current === '/var/backups/pishkan/app' ? '/var/backups/pishkan' : ''): string {
+  if (backup.location) return backup.location;
+  if (legacy && !fs.existsSync(backupPath(backup.filename, current)) && fs.existsSync(backupPath(backup.filename, legacy))) return legacy;
+  return current;
+}
+
 function stamp(): string {
   return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 }
@@ -183,7 +190,7 @@ export async function createBackup(
 async function verifyDatabaseOnly(backupId: string): Promise<{ ok: boolean; message: string; checksum?: string }> {
   const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
   if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
-  const file = backupPath(backup.filename, backup.location ?? backupDir());
+  const file = backupPath(backup.filename, backupStorageRoot(backup));
   if (!fs.existsSync(file)) return { ok: false, message: 'فایل پایگاه داده پشتیبان روی سرور موجود نیست.' };
 
   const checksum = await hashFile(file);
@@ -252,7 +259,7 @@ async function verifyDatabaseDump(filename: string, file: string): Promise<{ ok:
 export async function verifyBackup(backupId: string): Promise<{ ok: boolean; message: string; checksum?: string }> {
   const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
   if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
-  const file = backupPath(backup.filename, backup.location ?? backupDir());
+  const file = backupPath(backup.filename, backupStorageRoot(backup));
   if (!fs.existsSync(file)) return { ok: false, message: 'فایل پایگاه داده پشتیبان روی سرور موجود نیست.' };
 
   const checksum = await hashFile(file);
@@ -263,7 +270,7 @@ export async function verifyBackup(backupId: string): Promise<{ ok: boolean; mes
   if (!database.ok) return { ok: false, message: database.message, checksum };
 
   if (backup.uploads_filename) {
-    const uploads = backupPath(backup.uploads_filename, backup.location ?? backupDir());
+    const uploads = backupPath(backup.uploads_filename, backupStorageRoot(backup));
     if (!fs.existsSync(uploads)) return { ok: false, message: 'آرشیو مدارک مرتبط با این نسخه پشتیبان موجود نیست.', checksum };
     const uploadsChecksum = await hashFile(uploads);
     if (!backup.uploads_checksum || uploadsChecksum !== backup.uploads_checksum) {
@@ -287,7 +294,7 @@ export async function listBackups(): Promise<BackupRow[]> {
 }
 
 async function removeBackupFiles(backup: BackupRow): Promise<void> {
-  const root = backup.location ?? backupDir();
+  const root = backupStorageRoot(backup);
   for (const name of [backup.filename, backup.uploads_filename].filter((value): value is string => Boolean(value))) {
     const file = backupPath(name, root);
     if (fs.existsSync(file)) fs.unlinkSync(file);
@@ -347,7 +354,7 @@ export async function restoreBackup(
   if(!verified.ok)throw badRequest('صحت نسخه پشتیبان تأیید نشد؛ بازیابی لغو شد.');
   const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
   if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
-  const file = backupPath(backup.filename, backup.location ?? backupDir());
+  const file = backupPath(backup.filename, backupStorageRoot(backup));
   if (!fs.existsSync(file)) throw badRequest('فایل پشتیبان موجود نیست.');
 
   const safety = await createBackup(actor, 'پشتیبان ایمنی پیش از بازیابی');
@@ -369,7 +376,7 @@ export async function restoreBackup(
   try {
     fs.copyFileSync(file, dbTemp);
     if (!backup.uploads_filename) throw badRequest('این نسخه پشتیبان آرشیو مدارک ندارد و برای بازیابی کامل قابل استفاده نیست.');
-    await extractUploadsSafely(backupPath(backup.uploads_filename, backup.location ?? backupDir()), uploadStage);
+    await extractUploadsSafely(backupPath(backup.uploads_filename, backupStorageRoot(backup)), uploadStage);
     await closeDb();
     for (const suffix of ['-wal', '-shm']) {
       const sidecar = `${current}${suffix}`;
@@ -449,7 +456,7 @@ export async function backupFilePath(backupId: string, part: 'db' | 'uploads'): 
   if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
   const filename = part === 'uploads' ? backup.uploads_filename : backup.filename;
   if (!filename) throw badRequest(part === 'uploads' ? 'این نسخه آرشیو مدارک ندارد.' : 'نام فایل پایگاه داده ثبت نشده است.');
-  const file = backupPath(filename, backup.location ?? backupDir());
+  const file = backupPath(filename, backupStorageRoot(backup));
   if (!fs.existsSync(file)) throw notFound('فایل نسخه پشتیبان روی سرور موجود نیست.');
   return { path: file, filename };
 }

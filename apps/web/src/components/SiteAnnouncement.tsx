@@ -21,7 +21,7 @@ export function SiteAnnouncement() {
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-3 gap-y-1">
         <Megaphone className="size-4 shrink-0" aria-hidden="true" />
         {link && !label ? <Link to={link} className="font-bold underline underline-offset-4">{text}</Link> : <span className="font-bold">{text}</span>}
-        {link && label && <Link to={link} className="inline-flex items-center gap-1 rounded-full border border-current/40 px-3 py-0.5 font-bold no-underline transition hover:bg-white/20">{label}<ArrowLeft aria-hidden="true" className="size-4 motion-safe:animate-pulse" /></Link>}
+        {link && label && <Link to={link} className="inline-flex items-center gap-1 rounded-full border border-current/40 px-3 py-0.5 font-bold no-underline transition hover:bg-white/20">{label}<ArrowLeft aria-hidden="true" className="size-4 site-announcement-arrow" /></Link>}
       </div>
     </div>
   );
