@@ -325,6 +325,7 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
   const [candidates, setCandidates] = useState<any[]>([]);
   const [nextStatus, setNextStatus] = useState('');
   const [statusNote, setStatusNote] = useState('');
+  const [sendStatusSms, setSendStatusSms] = useState(false);
   const [busy, setBusy] = useState(false);
   const [viewer, setViewer] = useState<any>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -393,10 +394,11 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
   const changeStatus = async () => {
     setBusy(true);
     try {
-      await api.patch(`/api/requests/${id}/status`, { status: nextStatus, note: statusNote || undefined });
+      await api.patch(`/api/requests/${id}/status`, { status: nextStatus, note: statusNote || undefined, sendStatusSms });
       notify(`وضعیت به «${STATUS_LABELS[nextStatus] ?? nextStatus}» تغییر کرد.`, 'success');
       setStatusModal(false);
       setStatusNote('');
+      setSendStatusSms(false);
       load();
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'خطا', 'error');
@@ -817,6 +819,7 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
           <Field label="توضیح (برای مشتری نمایش داده می‌شود)">
             <Textarea value={statusNote} onChange={(e) => setStatusNote(e.target.value)} placeholder="مثلاً: مدارک تأیید شد و پرونده برای ثبت ارسال شد." />
           </Field>
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={sendStatusSms} onChange={(e) => setSendStatusSms(e.target.checked)} /> <span>ارسال پیامک وضعیت به مشتری برای این تغییر <span className="block text-xs text-navy-500">فقط با فعال بودن پیامک و الگوی تأییدشده تغییر وضعیت ارسال می‌شود؛ ارسال ممکن است هزینه داشته باشد و تحویل تضمین نیست.</span></span></label>
           {['ready', 'completed'].includes(nextStatus) && !can('requests.approve') && (
             <p className="rounded-lg bg-amber-50 p-2 text-[11px] text-amber-900">برای این وضعیت دسترسی «تأیید درخواست» لازم است.</p>
           )}

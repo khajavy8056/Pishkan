@@ -105,7 +105,7 @@ export interface SiteData {
 interface SiteState {
   site: SiteData | null;
   loading: boolean;
-  reload: () => Promise<void>;
+  reload: (force?: boolean) => Promise<void>;
   setting: (key: string) => string;
 }
 
@@ -117,9 +117,9 @@ export function SiteProvider({ children }: { children: ReactNode }) {
   const [site, setSite] = useState<SiteData | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (force = false) => {
     try {
-      const res = await api.get<{ data: SiteData }>('/api/public/bootstrap');
+      const res = await api.get<{ data: SiteData }>('/api/public/bootstrap', undefined, force ? { cache: 'reload' } : undefined);
       setSite(res.data);
       if (res.data.settings['brand.primary_color'] && typeof res.data.settings['brand.primary_color'] === 'string') {
         document.documentElement.style.setProperty('--color-brand-700', res.data.settings['brand.primary_color'] as string);

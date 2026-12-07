@@ -46,7 +46,12 @@ function validate(def: SettingDef, value: Value): string {
     } catch {
       throw badRequest(`«${def.label}» باید JSON معتبر باشد.`);
     }
-    return str === '' ? 'null' : str;
+    const normalized = str === '' ? 'null' : str;
+    const custom = ['landing.hero_slides', 'sms.urgent_recipients'].includes(def.key) ? CUSTOM_VALIDATORS[def.key] : undefined;
+    if (custom) {
+      try { return custom(normalized); } catch (error: any) { throw badRequest(error?.message ?? `«${def.label}» معتبر نیست.`); }
+    }
+    return normalized;
   }
   if (def.type === 'url' && str) {
     if (!/^https?:\/\/[^\s]+$/i.test(str)) throw badRequest(`«${def.label}» باید نشانی معتبر با http یا https باشد.`);

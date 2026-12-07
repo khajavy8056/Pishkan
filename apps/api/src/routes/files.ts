@@ -77,6 +77,7 @@ filesRouter.post('/upload', requireAuth, asyncRoute(async (req, res, next) => {
       try {
         const purpose = typeof req.query.purpose === 'string' ? req.query.purpose.slice(0, 40) : 'document';
         const isPublic = req.query.public === 'true' && (hasPermission(req.auth!.permissions, 'settings.edit') || (purpose === 'service' && (hasPermission(req.auth!.permissions, 'services.edit') || hasPermission(req.auth!.permissions, 'services.create'))));
+        if (purpose === 'landing_hero' && !isPublic) throw forbidden('اجازهٔ بارگذاری تصویر عمومی اسلایدر را ندارید.');
         if (purpose === 'service' && req.query.public === 'true' && !isPublic) throw forbidden('اجازهٔ بارگذاری تصویر عمومی خدمت را ندارید.');
         const cfg = await loadMediaConfig();
         const validated = await validateUploadContent({
@@ -96,6 +97,7 @@ filesRouter.post('/upload', requireAuth, asyncRoute(async (req, res, next) => {
           if (!quality.ok) throw badRequest(quality.reason ?? 'تصویر مدرک خوانا نیست.');
         }
 
+        if (purpose === 'landing_hero' && !validated.mime.startsWith('image/')) throw badRequest('تصویر اسلاید باید فایل تصویری باشد.');
         if (purpose === 'service' && !validated.mime.startsWith('image/')) throw badRequest('تصویر خدمت باید فایل تصویری باشد.');
 
         const result = await ingestUpload({

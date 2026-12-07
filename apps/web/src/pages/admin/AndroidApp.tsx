@@ -155,7 +155,7 @@ export function AdminAndroidApp() {
     try {
       const keys = [
         'app.latest_version', 'app.min_version', 'app.update_url', 'app.force_update',
-        'app.banners_enabled', 'app.announcement', 'app.welcome_title',
+        'app.banners_enabled', 'app.welcome_title',
         'auth.customer_password_enabled', 'auth.customer_otp_enabled', 'auth.customer_registration_open',
       ];
       const picked: Record<string, any> = {};
@@ -443,12 +443,7 @@ export function AdminAndroidApp() {
                 })}
               </div>
 
-              <Card>
-                <h3 className="mb-2 flex items-center gap-2 font-bold text-navy-900">{values['app.announcement'] ? <Eye className="size-4 text-accent" /> : <EyeOff className="size-4 text-navy-400" />} اطلاعیه سراسری داخل اپ</h3>
-                <p className="mb-3 text-[11px] leading-6 text-navy-500">این متن بالای صفحه اصلی اپ برای همه مشتری‌ها نمایش داده می‌شود. ذخیره‌اش در تب «تنظیمات و نسخه‌ها» انجام می‌شود.</p>
-                <Textarea value={values['app.announcement'] ?? ''} onChange={(e) => setValues({ ...values, 'app.announcement': e.target.value })} placeholder="مثلاً: دفتر در روزهای تعطیل رسمی پاسخ‌گوی تلفنی نیست؛ درخواست آنلاین شما طبق نوبت رسیدگی می‌شود." />
-                <div className="mt-3"><Button size="sm" loading={savingSettings} onClick={saveSettings}>ذخیره اطلاعیه و تنظیمات</Button></div>
-              </Card>
+
             </div>
           )}
 

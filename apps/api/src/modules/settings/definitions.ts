@@ -33,7 +33,7 @@ export type SettingGroupCode =
   | 'general' | 'landing' | 'domain' | 'auth' | 'sms' | 'notifications' | 'email' | 'security' | 'services'
   | 'accounting' | 'wallet' | 'workforce' | 'payroll' | 'assistant' | 'files' | 'backup'
   | 'maintenance' | 'monitoring' | 'multibranch' | 'support' | 'android_app' | 'tours'
-  | 'guard' | 'seo';
+  | 'guard' | 'seo' | 'broadcasts';
 
 export const SETTING_GROUPS: {
   code: SettingGroupCode;
@@ -62,9 +62,10 @@ export const SETTING_GROUPS: {
   { code: 'monitoring', title: 'مانیتورینگ و لاگ', description: 'نمونه‌برداری شاخص‌ها، آستانه هشدارها و نگهداری لاگ فنی', icon: 'activity', order: 18 },
   { code: 'multibranch', title: 'چنددفتره', description: 'آماده‌سازی برای مدیریت چند دفتر مستقل (آزمایشی)', icon: 'building', order: 19 },
   { code: 'support', title: 'پشتیبانی و تیکت‌ها', description: 'فعال‌سازی میز پشتیبانی مشتریان و متن راهنمای آن', icon: 'life-buoy', order: 20 },
-  { code: 'android_app', title: 'اپ اندروید مشتریان', description: 'نسخه‌بندی و سیاست به‌روزرسانی اپ، نوار اطلاعیه و روشن/خاموش بودن بنرها — مدیریت کامل بنرها در بخش «اپ اندروید» پنل مدیر کل است', icon: 'smartphone', order: 21 },
+  { code: 'android_app', title: 'اپ اندروید مشتریان', description: 'نسخه‌بندی و سیاست به‌روزرسانی اپ و روشن/خاموش بودن بنرها — مدیریت کامل بنرها در بخش «اپ اندروید» پنل مدیر کل است', icon: 'smartphone', order: 21 },
   { code: 'tours', title: 'راهنمای تصویری سامانه', description: 'گام‌به‌گام آموزش پنل مشتری و کارکنان، و راهنمای‌های کوتاهِ موقعیتی که پس از تکرار یک اشتباه نشان داده می‌شوند', icon: 'compass', order: 22 },
   { code: 'guard', title: 'گارد تک پیشخوان', description: 'تشخیص حمله، مسدودسازی موقت IP، اسکن یکپارچگی فایل‌ها و آپلودها، بررسی آسیب‌پذیری وابستگی‌ها و پیامک هشدار امنیتی', icon: 'shield', order: 23 },
+  { code: 'broadcasts', title: 'اطلاعیه‌ها همگانی', description: 'اطلاعیه سایت و اپ، اطلاعیه‌های داشبورد و پیامک گروهی', icon: 'bell', order: 25 },
   { code: 'seo', title: 'سئو، اینماد و گوگل', description: 'عنوان و توضیحات متا، تصویر اشتراک‌گذاری، Canonical، اینماد، Search Console، Analytics و Tag Manager', icon: 'globe', order: 24 },
 ];
 
@@ -111,7 +112,15 @@ export const SETTINGS: SettingDef[] = [
   { key: 'site.terms', group: 'general', type: 'textarea', label: 'شرایط استفاده', hint: 'در صفحه‌ای مستقل برای مشتریان نمایش داده می‌شود.', default: '' },
   { key: 'site.privacy', group: 'general', type: 'textarea', label: 'سیاست حریم خصوصی', default: '' },
   { key: 'site.social_links', group: 'general', type: 'json', label: 'شبکه‌های اجتماعی', hint: 'آرایه JSON از {title,url}', default: '[]', public: true },
-  { key: 'site.support_notice', group: 'general', type: 'textarea', label: 'اطلاعیه بالای سایت', hint: 'اگر مقدار داشته باشد به‌صورت نوار اطلاعیه نمایش داده می‌شود.', default: '', public: true },
+  { key: 'site.support_notice', group: 'broadcasts', type: 'textarea', label: 'اطلاعیه بالای سایت', hint: 'اگر مقدار داشته باشد به‌صورت نوار اطلاعیه نمایش داده می‌شود.', default: '', public: true },
+  { key: 'broadcast.site_color', group: 'broadcasts', type: 'color', label: 'رنگ پس‌زمینه اطلاعیه سایت', default: '#155e75', public: true },
+  { key: 'broadcast.site_link', group: 'broadcasts', type: 'text', label: 'مسیر اطلاعیه سایت', hint: 'مسیر داخلی سایت، مانند /services؛ خالی یعنی بدون پیوند.', default: '', public: true },
+  { key: 'broadcast.site_button', group: 'broadcasts', type: 'text', label: 'متن دکمه اختیاری اطلاعیه سایت', hint: 'در صورت خالی بودن، متن اطلاعیه خود پیوند است.', default: '', public: true },
+  { key: 'broadcast.app_color', group: 'broadcasts', type: 'color', label: 'رنگ پس‌زمینه اطلاعیه اپ', default: '#12418a', public: true },
+  { key: 'broadcast.app_link', group: 'broadcasts', type: 'select', label: 'مقصد اطلاعیه اپ', hint: 'فقط صفحه‌های پشتیبانی‌شده در اپ.', default: '', public: true, options: [
+    {value: '', label: 'بدون مقصد'}, {value: '/app/services', label: 'خدمات'}, {value: '/app/requests', label: 'درخواست‌های من'}, {value: '/app/documents', label: 'مدارک'}, {value: '/app/wallet', label: 'کیف پول'}, {value: '/app/payments', label: 'پرداخت‌ها'}, {value: '/app/support', label: 'پشتیبانی'}, {value: '/app/notifications', label: 'اعلان‌ها'}, {value: '/app/profile', label: 'پروفایل'},
+  ] },
+  { key: 'broadcast.app_button', group: 'broadcasts', type: 'text', label: 'متن دکمه اختیاری اطلاعیه اپ', hint: 'در صورت خالی بودن و تعیین مقصد، خود کارت قابل لمس است.', default: '', public: true },
   { key: 'site.calendar', group: 'general', type: 'select', label: 'تقویم نمایش تاریخ', options: [{ value: 'jalali', label: 'شمسی' }, { value: 'gregorian', label: 'میلادی' }], default: 'jalali', public: true },
   { key: 'site.currency_label', group: 'general', type: 'text', label: 'واحد پول نمایشی', default: 'ریال', public: true },
 
@@ -123,6 +132,8 @@ export const SETTINGS: SettingDef[] = [
   { key: 'landing.hero_title', group: 'landing', type: 'text', label: 'عنوان بزرگ صفحهٔ اصلی', hint: 'خالی یعنی همان «نام سامانه» از تنظیمات عمومی. به این ترتیب با تغییر نام سامانه، عنوان صفحهٔ اصلی هم خودکار عوض می‌شود.', default: 'خدمات اداری را آنلاین، ساده و مطمئن انجام دهید', public: true },
   { key: 'landing.hero_subtitle', group: 'landing', type: 'text', label: 'زیرعنوان صفحهٔ اصلی', default: 'همراه شما در انجام امور اداری و خدمات دولتی', public: true },
   { key: 'landing.hero_text', group: 'landing', type: 'textarea', label: 'متن معرفی زیر عنوان', default: 'به‌سادگی درخواست خود را ثبت کنید و در کوتاه‌ترین زمان از خدمات دولتی بهره‌مند شوید؛ همهٔ مراحل، از ثبت تا تحویل، شفاف و قابل پیگیری است.', public: true },
+  { key: 'landing.hero_slides', group: 'landing', type: 'json', label: 'اسلایدهای تصویر اصلی', hint: 'مدیریت اسلایدها از ویرایشگر اسلایدر صفحهٔ اصلی.', default: 'null', public: true },
+  { key: 'landing.hero_slide_interval', group: 'landing', type: 'number', label: 'زمان تعویض اسلاید (ثانیه)', hint: 'بین ۴ تا ۳۰ ثانیه؛ در حالت کاهش حرکت، پخش خودکار فقط با انتخاب پخش توسط کاربر شروع می‌شود.', default: 7, min: 4, max: 30, public: true },
   { key: 'landing.hero_image_url', group: 'landing', type: 'text', label: 'تصویر اصلی (هیرو)', hint: 'نشانی کامل تصویر یا مسیر داخلی. خالی یعنی تصویر پیش‌فرض سامانه.', default: '', public: true },
   { key: 'landing.panel_hero_url', group: 'landing', type: 'text', label: 'تصویر بنر داشبورد مشتری', hint: 'بنر بالای داشبورد مشتری. خالی یعنی تصویر اصلی (هیرو) و اگر آن هم خالی باشد، بنر پیش‌فرض سامانه.', default: '', public: true },
   { key: 'landing.primary_cta_label', group: 'landing', type: 'text', label: 'متن دکمهٔ اصلی', default: 'ثبت درخواست خدمت', public: true },
@@ -144,7 +155,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'landing.app_myket_url', group: 'landing', type: 'url', label: 'پیوند مایکت', hint: 'نشانی صفحهٔ اپ در مایکت، مثل https://myket.ir/app/ir.example.app — خالی یعنی «به‌زودی».', default: '', public: true },
   { key: 'landing.app_coming_soon', group: 'landing', type: 'boolean', label: 'نمایش «به‌زودی» روی فروشگاه‌های بدون پیوند', hint: 'اگر خاموش باشد، دکمهٔ فروشگاهی که پیوند ندارد اصلاً نمایش داده نمی‌شود.', default: bool(true), public: true },
   { key: 'landing.mascot_url', group: 'landing', type: 'text', label: 'تصویر ربات پشتیبانی (ماسکات)', hint: 'در منوی پنل مشتری نمایش داده می‌شود. خالی یعنی تصویر پیش‌فرض سامانه.', default: '', public: true },
-  { key: 'landing.announcements', group: 'landing', type: 'json', label: 'اطلاعیه‌های داشبورد مشتری', hint: 'آرایهٔ JSON از {title, date, link}؛ در کارت «آخرین اطلاعیه‌ها»ی داشبورد مشتری نمایش داده می‌شود. اگر خالی باشد، اعلان‌های خود مشتری نشان داده می‌شوند.', default: '[]', public: true },
+  { key: 'landing.announcements', group: 'broadcasts', type: 'json', label: 'اطلاعیه‌های داشبورد مشتری', hint: 'آرایهٔ JSON از {title, date, link}؛ در کارت «آخرین اطلاعیه‌ها»ی داشبورد مشتری نمایش داده می‌شود. اگر خالی باشد، اعلان‌های خود مشتری نشان داده می‌شوند.', default: '[]', public: true },
   { key: 'landing.custom_html', group: 'landing', type: 'textarea', label: 'HTML سفارشی صفحهٔ اصلی', hint: 'کد HTML خام که پیش از فوتر در صفحهٔ اصلی درج می‌شود (بنر، ویدیو، فرم خارجی و…). فقط اگر به کد آن مطمئن هستید استفاده کنید؛ اسکریپت‌ها نیز اجرا می‌شوند.', default: '', public: true },
 
   /* -------------------------------- domain -------------------------------- */
@@ -199,6 +210,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'sms.otp_template_body', group: 'sms', type: 'text', label: 'متن الگوی کد ورود', hint: 'نام پارامتر کد را با همین متن مشخص کنید. مثال: کد ورود شما {0} است', default: 'کد ورود شما {0} است' },
   { key: 'sms.otp_param_name', group: 'sms', type: 'text', label: 'نام پارامتر کد در الگو', hint: 'مطابق الگوی ثبت‌شده در ملی پیامک.', default: '0' },
   { key: 'sms.notify_template_id', group: 'sms', type: 'text', label: 'شناسه الگوی پیامک عمومی', hint: 'برای هشدارهای امنیتی/عملیاتی گارد (۳ متغیر: نام سامانه، شدت، متن) و پیامک پشتیبان اعلان‌ها وقتی الگوی جدا ندارند. رویدادهای مشتریان و کارکنان در «الگوهای پیامک رویدادها» جداگانه تنظیم می‌شوند.', default: '' },
+  { key: 'sms.urgent_recipients', group: 'sms', type: 'json', label: 'گیرندگان پیامک درخواست فوری', hint: 'انتخاب کارکنان در کارت الگوی درخواست فوری انجام می‌شود؛ مدیران فعال نیز دریافت می‌کنند.', default: '[]' },
   { key: 'sms.notify_enabled', group: 'notifications', type: 'boolean', label: 'ارسال پیامک اعلان رویدادها', default: bool(true) },
   { key: 'sms.daily_limit', group: 'sms', type: 'number', label: 'سقف ارسال روزانه سامانه', hint: 'برای جلوگیری از مصرف ناخواسته اعتبار.', default: 500, min: 1, max: 100000 },
   { key: 'sms.log_body', group: 'sms', type: 'boolean', label: 'ثبت متن پیامک در لاگ داخلی', hint: 'برای حریم خصوصی مشتریان بهتر است خاموش باشد.', default: bool(false) },
@@ -440,7 +452,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'app.update_url', group: 'android_app', type: 'url', label: 'پیوند دریافت نسخه تازه', hint: 'لینک مستقیم APK یا صفحه فروشگاه؛ خالی یعنی از «پیوند دانلود اپلیکیشن اندروید» صفحه فرود استفاده شود.', default: '', public: true },
   { key: 'app.force_update', group: 'android_app', type: 'boolean', label: 'به‌روزرسانی اجباری', hint: 'وقتی روشن است، کاربر قدیمی بدون به‌روزرسانی نمی‌تواند وارد اپ شود.', default: bool(false), public: true },
   { key: 'app.banners_enabled', group: 'android_app', type: 'boolean', label: 'نمایش بنرها در اپ', hint: 'وقتی خاموش باشد، ریل بنرها در صفحهٔ اصلی اپ پنهان می‌شود؛ بنرها پاک نمی‌شوند.', default: bool(true), public: true },
-  { key: 'app.announcement', group: 'android_app', type: 'textarea', label: 'اطلاعیه سراسری داخل اپ', hint: 'وقتی پر باشد، بالای صفحه اصلی اپ به همه مشتری‌ها نشان داده می‌شود.', default: '', public: true },
+  { key: 'app.announcement', group: 'broadcasts', type: 'textarea', label: 'اطلاعیه سراسری داخل اپ', hint: 'وقتی پر باشد، بالای صفحه اصلی اپ به همه مشتری‌ها نشان داده می‌شود.', default: '', public: true },
   { key: 'app.welcome_title', group: 'android_app', type: 'text', label: 'عنوان خوشامد اپ', hint: 'خالی یعنی نام سامانه.', default: '', public: true },
 
   /* ------------------------- Takh Pishkhan Guard ------------------------- */

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { CUSTOM_VALIDATORS } from '../modules/settings/custom-validators.js';
 import { asyncRoute, rateLimit, requireAuth, requirePermission } from '../http/middleware.js';
 import { badRequest, forbidden } from '../http/errors.js';
 import { ok } from '../http/respond.js';
@@ -52,6 +53,17 @@ settingsRouter.put('/admin', requirePermission('settings.edit'), asyncRoute(asyn
   ok(res, { updated: result.updated, message: 'تنظیمات ذخیره شد.' });
 }));
 
+/** Validate an optional JSON import without publishing or modifying settings. */
+settingsRouter.post('/admin/validate-hero-slides', requirePermission('settings.edit'), asyncRoute(async (req, res) => {
+  const body = z.object({ value: z.string().max(200_000) }).parse(req.body);
+  try {
+    const value = CUSTOM_VALIDATORS['landing.hero_slides']!(body.value);
+    ok(res, { value });
+  } catch (error) {
+    throw badRequest(error instanceof Error ? error.message : 'فهرست اسلایدها معتبر نیست.');
+  }
+}));
+
 settingsRouter.post('/admin/reset', requirePermission('settings.edit'), asyncRoute(async (req, res) => {
   const body = z.object({ key: z.string().min(3) }).parse(req.body);
   await resetSetting(body.key, { id: req.auth!.user.id, name: req.auth!.user.fullName });
@@ -86,6 +98,22 @@ settingsRouter.post('/sms/campaigns/:id/:action', requireCampaignAdmin, rateLimi
 }));
 
 /* ---------------------------------- SMS ----------------------------------- */
+
+settingsRouter.get('/sms/urgent-recipients', requirePermission('settings.view'), asyncRoute(async (_req, res) => {
+  const users = await q<{ id: string; full_name: string }>("SELECT id, full_name FROM users WHERE kind='staff' AND status='active' ORDER BY full_name");
+  const selected = JSON.parse(await getString('sms.urgent_recipients'));
+  ok(res, { users: users.map((user) => ({ id: user.id, name: user.full_name })), selected: Array.isArray(selected) ? selected : [] });
+}));
+settingsRouter.put('/sms/urgent-recipients', requirePermission('settings.edit'), asyncRoute(async (req, res) => {
+  const body = z.object({ selected: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,80}$/)).max(200) }).parse(req.body);
+  const selected = [...new Set(body.selected)];
+  if (selected.length) {
+    const users = await q<{ id: string }>(`SELECT id FROM users WHERE kind='staff' AND status='active' AND id IN (${selected.map(() => '?').join(',')})`, selected);
+    if (users.length !== selected.length) throw badRequest('یک یا چند کارمند انتخاب‌شده فعال نیستند.');
+  }
+  await updateSettings({ 'sms.urgent_recipients': JSON.stringify(selected) }, { id: req.auth!.user.id, name: req.auth!.user.fullName, ip: req.ip });
+  ok(res, { selected });
+}));
 
 settingsRouter.get('/sms/templates', requirePermission('settings.view'), asyncRoute(async (req, res) => {
   const provider = z.enum(['melipayamak', 'payam_resan']).default('melipayamak').parse(req.query.provider);

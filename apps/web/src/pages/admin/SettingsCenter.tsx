@@ -11,6 +11,9 @@ import {
   Textarea, useToast,
 } from '../../components/ui';
 import { api, ApiFailure } from '../../lib/api';
+import { parseHeroSlides } from '../../lib/hero-slider';
+import { useSite } from '../../lib/site';
+import { HeroSlidesEditor } from '../../components/HeroSlidesEditor';
 import { MailboxesCard } from '../../components/MailboxesCard';
 import { SmsCampaigns } from '../../components/SmsCampaigns';
 import { useAuth } from '../../lib/auth';
@@ -28,12 +31,13 @@ const GROUP_ICONS: Record<string, string> = {
   general: '🏢', landing: '🎨', domain: '🌐', auth: '🔑', sms: '📩', notifications: '🔔', email: '✉️', security: '🛡️', services: '🧾',
   accounting: '💳', wallet: '👛', workforce: '🗓️', payroll: '💰', assistant: '🤖', files: '📁', backup: '💾',
   maintenance: '📊', monitoring: '📈', multibranch: '🏬', support: '🎧', android_app: '📱',
-  guard: '🛡️', seo: '🔎',
+  guard: '🛡️', seo: '🔎', broadcasts: '📣',
 };
 
 export function SettingsCenter() {
   const { notify } = useToast();
   const { user } = useAuth();
+  const { reload: reloadSite } = useSite();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -113,6 +117,7 @@ export function SettingsCenter() {
       const res = await api.put<{ data: any }>('/api/settings/admin', { values, confirmCritical: confirmed });
       notify(res.data.message ?? 'تنظیمات ذخیره شد.', 'success');
       setCriticalModal(false);
+      if (dirtyKeys.some((key) => key.startsWith('landing.') || key.startsWith('broadcast.') || key === 'site.support_notice')) void reloadSite(true);
       load();
       api.get<{ data: any }>('/api/settings/sms/credentials').then((r) => setSmsState(r.data)).catch(() => undefined);
     } catch (err) {
@@ -296,7 +301,8 @@ export function SettingsCenter() {
             </div>
 
             <div className="space-y-5">
-              {groupSettings.filter((item) => !item.key.startsWith('push.sms_fallback_event_') && !item.key.startsWith('sms.payam_event_') && item.key !== 'push.sms_fallback_kinds').map((item) => (
+              {activeGroup === 'landing' && <HeroSlidesEditor value={String(draft['landing.hero_slides'] ?? 'null')} onChange={(value) => setDraft((prev) => ({ ...prev, 'landing.hero_slides': value }))} onImageUploaded={(id, url, layerId) => setDraft((prev) => ({ ...prev, 'landing.hero_slides': JSON.stringify(parseHeroSlides(String(prev['landing.hero_slides'] ?? 'null')).map((slide) => slide.id !== id ? slide : layerId ? { ...slide, layers: (slide.layers ?? []).map((layer) => layer.id === layerId ? { ...layer, imageUrl: url } : layer) } : { ...slide, imageUrl: url })) }))} />}
+              {groupSettings.filter((item) => !item.key.startsWith('push.sms_fallback_event_') && !item.key.startsWith('sms.payam_event_') && item.key !== 'push.sms_fallback_kinds' && item.key !== 'landing.hero_slides' && item.key !== 'sms.urgent_recipients').map((item) => (
                 <SettingRow
                   key={item.key}
                   item={item}
@@ -325,7 +331,7 @@ export function SettingsCenter() {
             />
           )}
 
-          {activeGroup === 'sms' && user?.roleCode === 'super_admin' && <SmsCampaigns />}
+          {activeGroup === 'broadcasts' && user?.roleCode === 'super_admin' && <SmsCampaigns />}
           {activeGroup === 'sms' && (draft['sms.provider'] === 'melipayamak' || draft['sms.provider'] === 'payam_resan') && <SmsTemplatesPanel key={String(draft['sms.provider'])} provider={draft['sms.provider'] as 'melipayamak' | 'payam_resan'} notify={notify} />}
 
           {activeGroup === 'notifications' && (
@@ -626,6 +632,7 @@ export function SmsTemplatesPanel({ notify, provider }: { provider: 'melipayamak
                     <Textarea dir="rtl" value={draft.patternText ?? ''} onChange={(e) => setDrafts((prev) => ({ ...prev, [template.eventCode]: { ...draft, patternText: e.target.value } }))} className="min-h-20" placeholder={template.parameters.map((name: string, index: number) => provider === 'payam_resan' ? `{${index + 1}}` : `{${name}}`).join(' ')} />
                   </Field>
                 </div>
+                {template.eventCode === 'urgent_request' && <UrgentSmsRecipients notify={notify} />}
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                   <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-navy-900"><input type="checkbox" className="size-4 accent-brand-700" checked={Boolean(draft.enabled)} onChange={(e) => setDrafts((prev) => ({ ...prev, [template.eventCode]: { ...draft, enabled: e.target.checked } }))} /> ارسال پیامک این رویداد</label>
                   <Button size="sm" loading={saving === template.eventCode} onClick={() => saveTemplate(template.eventCode)}><Save className="size-4" /> ذخیره الگو</Button>
@@ -638,6 +645,32 @@ export function SmsTemplatesPanel({ notify, provider }: { provider: 'melipayamak
       )}
     </Card>
   );
+}
+
+function UrgentSmsRecipients({ notify }: { notify: (message: string, type: 'success' | 'error' | 'info') => void }) {
+  const [users, setUsers] = useState<{ id: string; name: string }[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.get<{ data: { users: { id: string; name: string }[]; selected: string[] } }>('/api/settings/sms/urgent-recipients')
+      .then((res) => { setUsers(res.data.users); setSelected(res.data.selected); setReady(true); })
+      .catch(() => notify('دریافت گیرندگان پیامک فوری ناموفق بود.', 'error'));
+  }, []);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.put('/api/settings/sms/urgent-recipients', { selected });
+      notify('گیرندگان پیامک فوری ذخیره شدند.', 'success');
+    } catch (err) { notify(err instanceof ApiFailure ? err.message : 'ذخیره گیرندگان ناموفق بود.', 'error'); }
+    finally { setBusy(false); }
+  };
+  return <div className="mt-3 space-y-2 rounded-xl bg-surface-3 p-3">
+    <h4 className="text-sm font-bold">گیرندگان درخواست فوری</h4>
+    <p className="text-xs leading-6">مدیران فعال و کارکنان انتخاب‌شده با شماره تأییدشده دریافت می‌کنند. ارسال تنها پس از فعال‌سازی این الگو و تنظیم پیامک سامانه انجام می‌شود.</p>
+    {!ready ? <p className="text-xs">فهرست دریافت نشده است.</p> : <div className="grid max-h-48 gap-2 overflow-auto sm:grid-cols-2">{users.map((user) => <label key={user.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selected.includes(user.id)} onChange={(event) => setSelected((items) => event.target.checked ? [...items, user.id] : items.filter((id) => id !== user.id))} />{user.name}</label>)}</div>}
+    <Button size="sm" variant="ghost" loading={busy} disabled={!ready} onClick={() => void save()}>ذخیره گیرندگان</Button>
+  </div>;
 }
 
 /**

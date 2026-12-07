@@ -3,6 +3,7 @@ import { badRequest } from '../../http/errors.js';
 
 export const SMS_EVENT_DEFINITIONS = [
   { eventCode: 'request_created', title: 'ثبت درخواست جدید', recipientType: 'customer', variables: ['tracking_code', 'service_title'], description: 'ارسال پس از ثبت قطعی پرونده.' },
+  { eventCode: 'urgent_request', title: 'ثبت درخواست فوری', recipientType: 'staff', variables: ['tracking_code', 'service_title'], description: 'پس از ثبت درخواست فوری به مدیران و کارکنان انتخاب‌شده ارسال می‌شود.' },
   { eventCode: 'request_status', title: 'تغییر وضعیت پرونده', recipientType: 'customer', variables: ['tracking_code', 'status'], description: 'فقط وضعیت کوتاه پرونده؛ بدون یادداشت داخلی یا اطلاعات مدارک.' },
   { eventCode: 'request_assigned', title: 'ارجاع پرونده به کارشناس', recipientType: 'staff', variables: ['tracking_code', 'service_title'], description: 'ارسال به کارشناس دریافت‌کننده ارجاع.' },
   { eventCode: 'document_status', title: 'نتیجه بررسی مدرک', recipientType: 'customer', variables: ['tracking_code', 'document_status'], description: 'نتیجه بررسی بدون نام یا محتوای فایل.' },
@@ -79,6 +80,7 @@ const PAYAM_SUGGESTIONS: Record<string, string> = {
   guard_alert: 'هشدار گارد: {1}.\nتک پیشخوان',
   maintenance_message: 'پیام تعمیرات: {1}.\nتک پیشخوان',
 
+  urgent_request: 'درخواست فوری {2} با کد پیگیری {1} ثبت شد.\nتک پیشخوان',
   request_created: 'درخواست {2} با کد پیگیری {1} ثبت شد.\nتک پیشخوان',
   request_status: 'وضعیت پرونده {1}: {2}.\nتک پیشخوان',
   request_assigned: 'پرونده {1} برای خدمت {2} به شما ارجاع شد.\nتک پیشخوان',

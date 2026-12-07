@@ -78,7 +78,7 @@ export interface ListResult<T> {
 }
 
 export const api = {
-  get: <T>(path: string, query?: Record<string, unknown>) => request<T>('GET', path, { query }),
+  get: <T>(path: string, query?: Record<string, unknown>, options?: Omit<Options, 'query' | 'body'>) => request<T>('GET', path, { ...options, query }),
   post: <T>(path: string, body?: unknown, headers?: Record<string, string>) => request<T>('POST', path, { body, headers }),
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, { body }),
   patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, { body }),

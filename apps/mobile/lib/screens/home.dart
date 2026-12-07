@@ -12,12 +12,14 @@ import '../widgets/avatar.dart';
 import '../widgets/banner_carousel.dart';
 import '../widgets/banner_route.dart';
 import '../widgets/category_card.dart';
+import '../widgets/home_announcement.dart';
 import '../widgets/popular_services.dart';
 import '../widgets/screen_header.dart';
 import '../widgets/widgets.dart';
 import 'assistant.dart';
 import 'documents.dart';
 import 'notifications.dart';
+import 'notification_route.dart';
 import 'profile.dart';
 import 'request_detail.dart';
 import 'service_detail.dart';
@@ -150,6 +152,17 @@ class _HomeTabState extends State<HomeTab> {
         child: ListView(
           padding: EdgeInsets.fromLTRB(sizes.gutter, sizes.s(16), sizes.gutter, sizes.navPillClearance(context)),
           children: [
+              if (_config?.announcement.trim().isNotEmpty == true) ...[
+                HomeAnnouncement(
+                  text: _config!.announcement,
+                  color: _config!.announcementColor,
+                  buttonLabel: _config!.announcementButton,
+                  onTap: const ['/app/services', '/app/requests', '/app/documents', '/app/wallet', '/app/payments', '/app/support', '/app/notifications', '/app/profile'].contains(_config!.announcementLink)
+                      ? () => openCustomerNotification(context, _config!.announcementLink)
+                      : null,
+                ),
+                SizedBox(height: sizes.gap),
+              ],
               if (asMap((session.user ?? const {})['profileState'])['complete'] == false) ...[
                 SoftCard(
                   onTap: () async {
