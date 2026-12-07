@@ -880,6 +880,8 @@ await testAsync(bi('verify پوشه و فایل تنظیمات را خودش پ�
 await testAsync(bi('مدیر پروژه‌ای را که سرویس ندارد با پیام روشن گزارش می‌کند', "the manager reports a project with no service with a clear message"), async () => {
   const sandbox = path.join(tmp, 'empty');
   fs.mkdirSync(sandbox, { recursive: true });
+  const port = await findFreePort(45620);
+  upsertEnvFile(path.join(sandbox, '.env.windows.local'), { PORT: String(port) });
   const result = spawnSync(process.execPath, [path.join(MODULE_DIR, 'manager.mjs'), 'start', '--root', sandbox, '--json'], { encoding: 'utf8' });
   const line = result.stdout.split('\n').find((row) => row.startsWith('RESULT_JSON:'));
   assert.ok(line, bi('خروجی مدیر خوانده نشد', "could not read the manager output"));

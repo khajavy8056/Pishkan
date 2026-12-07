@@ -144,7 +144,7 @@ async function health(ms = 2500) {
   try {
     const response = await fetch(`${URL_BASE}/api/health`, { signal: AbortSignal.timeout(ms) });
     const body = await response.json().catch(() => null);
-    const looksLikePishkan = Boolean(body) && (body.status === 'ok' || body.ok === true) && ('version' in body || 'checks' in body || 'uptime' in body);
+    const looksLikePishkan = Boolean(body) && (body.status === 'ok' || body.ok === true) && (body.service === 'pishkan' || 'version' in body || 'checks' in body || 'uptime' in body);
     return { up: response.ok && looksLikePishkan, body };
   } catch {
     return { up: false, body: null };
