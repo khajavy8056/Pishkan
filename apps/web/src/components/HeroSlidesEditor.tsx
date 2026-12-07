@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from 'lucide-react';
 import { api, ApiFailure } from '../lib/api';
-import { parseHeroSlides, safeHeroUrl, type HeroButton, type HeroButtonKind, type HeroSlide, type HeroLayer, type HeroLayerEffect } from '../lib/hero-slider';
+import { DEFAULT_HERO_SLIDES, parseHeroSlides, safeHeroUrl, type HeroButton, type HeroButtonKind, type HeroSlide, type HeroLayer, type HeroLayerEffect } from '../lib/hero-slider';
 import { Button, Field, Input, Select, Switch, Textarea, useToast } from './ui';
 
 const HERO_JSON_EXAMPLE: HeroSlide[] = [{
@@ -60,6 +60,14 @@ export function HeroSlidesEditor({ value, onChange, onImageUploaded }: { value: 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h3 className="font-bold text-navy-900">اسلایدر تصویر صفحهٔ اصلی</h3><p className="mt-1 text-xs leading-6 text-navy-600">ترتیب نمایش مطابق فهرست است. پس از ویرایش، دکمهٔ «ذخیره تنظیمات» را بزنید. با نبود اسلاید فعال، تصویر اصلی نمایش داده می‌شود.</p></div>
         <Button size="sm" disabled={Boolean(uploading) || validating} onClick={() => commit([...slides, { id: crypto.randomUUID(), imageUrl: '', imageMode: 'cutout', layers: [], title: '', description: '', enabled: true, buttons: [] }])}><Plus className="size-4" /> اسلاید جدید</Button>
+      </div>
+      <div className="rounded-xl border border-line bg-surface p-3 text-sm leading-7">
+        <p>برای نصب‌هایی که اسلاید سفارشی ذخیره کرده‌اند، طرح جدید خودکار جایگزین نمی‌شود. می‌توانید اسلایدهای جدید را به ابتدای فهرست اضافه کنید؛ اسلایدهای قبلی حفظ می‌شوند و قابل ویرایش یا غیرفعال‌کردن هستند.</p>
+        <Button type="button" variant="soft" size="sm" disabled={Boolean(uploading) || validating} onClick={() => {
+          if (!window.confirm('سه اسلاید طرح جدید به ابتدای پیش‌نویس اضافه شوند؟ اسلایدهای موجود حفظ می‌شوند. برای انتشار، تنظیمات را ذخیره کنید.')) return;
+          const added = structuredClone(DEFAULT_HERO_SLIDES).map((slide) => ({ ...slide, id: crypto.randomUUID() }));
+          commit([...added, ...slides]);
+        }}>افزودن طرح جدید بدون حذف اسلایدهای قبلی</Button>
       </div>
       <div className="text-xs leading-6 text-navy-600">{slides.length} اسلاید · {JSON.stringify(slides).length.toLocaleString('fa-IR')} از ۲۰۰٬۰۰۰ نویسهٔ تنظیمات استفاده شده است. تعداد اسلاید سقف عددی ندارد؛ حجم کل تنظیمات برای کارایی و امنیت محدود است.</div>
       <details className="rounded-xl border border-line bg-surface p-4 text-sm">

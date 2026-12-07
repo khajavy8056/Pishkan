@@ -51,6 +51,24 @@ describe('hero slider', () => {
     expect(copied[1].id).not.toBe(copied[0].id);
     expect(copied[1].layers[0].id).not.toBe(copied[0].layers[0].id);
   });
+  it('adds the new design without deleting saved custom slides and requires confirmation', () => {
+    const saved = [{ ...DEFAULT_HERO_SLIDES[0]!, id: 'custom', title: 'custom title' }];
+    const onChange = vi.fn();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    try {
+      render(<ToastProvider><HeroSlidesEditor value={JSON.stringify(saved)} onChange={onChange} onImageUploaded={() => {}} /></ToastProvider>);
+      const button = screen.getByRole('button', { name: 'افزودن طرح جدید بدون حذف اسلایدهای قبلی' });
+      fireEvent.click(button);
+      expect(onChange).not.toHaveBeenCalled();
+      confirm.mockReturnValue(true);
+      fireEvent.click(button);
+      const updated = JSON.parse(onChange.mock.lastCall![0]);
+      expect(updated).toHaveLength(4);
+      expect(updated.slice(0, 3).map((slide: {title: string}) => slide.title)).toEqual(DEFAULT_HERO_SLIDES.map((slide) => slide.title));
+      expect(updated[3]).toEqual(saved[0]);
+      expect(new Set(updated.map((slide: {id: string}) => slide.id)).size).toBe(4);
+    } finally { confirm.mockRestore(); }
+  });
   it('validates imported JSON on the server and places it in the draft only after confirmation', async () => {
     const example = JSON.stringify([DEFAULT_HERO_SLIDES[0]]);
     const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { value: example } });
