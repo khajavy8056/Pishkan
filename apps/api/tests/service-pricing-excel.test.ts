@@ -105,6 +105,27 @@ describe('services pricing excel', () => {
     }
   });
 
+  it('never exposes PostgreSQL connection secrets in a failed import', async () => {
+    const before = await one<any>('SELECT base_fee FROM services WHERE id=?', [testServiceId]);
+    const file = await editWorkbook((sheet, rows) => { sheet.getCell(rows.get(testSlug)!, 4).value = Number(before.base_fee) + 2000; });
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'pishkan-failed-dump-'));
+    const fake = path.join(temp, 'pg-dump');
+    fs.writeFileSync(fake, "#!/usr/bin/env node\nconsole.error('Permission denied synthetic-private-secret'); process.exit(1);\n", { mode: 0o700 });
+    const previous = { dbDriver: env.dbDriver, databaseUrl: env.databaseUrl, pgDumpBin: env.pgDumpBin, backupDir: env.backupDir };
+    Object.assign(env, { dbDriver: 'postgres', databaseUrl: 'postgres://user:synthetic-private-secret@127.0.0.1/db', pgDumpBin: fake, backupDir: temp });
+    try {
+      const response = await request(server).post('/api/catalog/admin/services/import?mode=apply').set('Cookie', admin.cookie).attach('file', file, 'services.xlsx');
+      expect(response.status).toBe(400);
+      expect(response.body.error.message).toContain('اجازه نوشتن');
+      expect(JSON.stringify(response.body)).not.toContain('synthetic-private-secret');
+      expect(JSON.stringify(response.body)).not.toContain('postgres://');
+      expect((await one<any>('SELECT base_fee FROM services WHERE id=?', [testServiceId])).base_fee).toBe(before.base_fee);
+    } finally {
+      Object.assign(env, previous);
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+  });
+
   it('round-trips pricing, duration and urgent parameters and leaves other sections untouched', async () => {
     const before = await one<any>('SELECT base_fee, discount_percent, estimated_minutes, urgent_enabled, urgent_percent, urgent_minutes, urgent_capacity, form_schema, workflow_steps, title FROM services WHERE id = ?', [testServiceId]);
 
