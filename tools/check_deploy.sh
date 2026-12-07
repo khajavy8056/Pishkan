@@ -894,7 +894,10 @@ check "the pre-flight subcommand is dispatched" \
   grep -q 'nginx-preflight) cmd_nginx_preflight' "$PB"
 
 check "provision applies through the shared gate" \
-  grep -q 'apply_nginx_config "$CURRENT_LINK" apply' "$PB"
+  grep -q 'apply_nginx_config "$nginx_source" apply' "$PB"
+
+check "cross-release provision selects the executing release" \
+  python3 "$REPO_ROOT/tools/checks/test_provision_release_source.py"
 
 gate_has_no_acme() {
   ! grep -vE '^[[:space:]]*#' <<<"$GATE_BODY" | grep -q certbot
@@ -1122,9 +1125,9 @@ check "the support page carries the staff inbox for maintenance chats" chat_staf
 nginx_downloads_gated() {
   local block
   block="$(sed -n '/^    location \/downloads\/ {/,/^    }/p' "$NGINX_TPL")"
-  printf '%s\n' "$block" | grep -q 'alias /var/lib/pishkan/downloads/' \
-    && printf '%s\n' "$block" | grep -q 'pishkan-maintenance.conf' \
-    && printf '%s\n' "$block" | grep -q 'application/vnd.android.package-archive'
+  grep -q 'alias /var/lib/pishkan/downloads/' <<<"$block" \
+    && grep -q 'pishkan-maintenance.conf' <<<"$block" \
+    && grep -q 'application/vnd.android.package-archive' <<<"$block"
 }
 check "the APK downloads location serves the stable dir with the package MIME and stays behind the maintenance gate" nginx_downloads_gated
 
