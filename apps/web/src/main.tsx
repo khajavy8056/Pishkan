@@ -14,7 +14,7 @@ import type { ReactNode } from 'react';
 import { HomePage } from './pages/public/Home';
 import { ServiceDetailPage, ServicesPage } from './pages/public/Services';
 import {
-  LegalPage, LoginPage, NotFoundPage, RegisterPage, ResetPasswordPage, StaffLoginPage, StatusPage, VerifyEmailPage,
+  LegalPage, LoginPage, NotFoundPage, RegisterPage, ResetPasswordPage, StaffLoginPage, VerifyEmailPage,
 } from './pages/public/Auth';
 import { AssistantPage } from './pages/public/Assistant';
 import { BlogHome, BlogPostPage } from './pages/public/Blog';
@@ -157,7 +157,6 @@ function App() {
               <Route path="/blog" element={<BlogHome />} />
               <Route path="/blog/:slug" element={<BlogPostPage />} />
               <Route path="/assistant" element={<AssistantPage />} />
-              <Route path="/status" element={<StatusPage />} />
               <Route path="/legal" element={<LegalPage />} />
               <Route path="/login" element={<LoginPage />} />
               {/* Staff/admin door — intentionally not linked from any public page. */}

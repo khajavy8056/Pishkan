@@ -241,7 +241,7 @@ function JalaliControl(props: JalaliDateFieldProps & { native: boolean }) {
       </div>
 
       {(invalid || error) && (
-        <p className="mt-1 text-xs text-rose-600" role="alert">
+        <p className="mt-1 text-xs text-rose-700" role="alert">
           {invalid ? 'تاریخ شمسی معتبر نیست؛ نمونه: ۱۴۰۴/۰۸/۰۱' : error}
         </p>
       )}
@@ -252,7 +252,7 @@ function JalaliControl(props: JalaliDateFieldProps & { native: boolean }) {
           aria-modal="false"
           aria-label="انتخاب تاریخ شمسی"
           ref={popoverRef}
-          className={`absolute z-50 w-[292px] max-w-[92vw] rounded-2xl border border-navy-100 bg-white p-3 shadow-xl ${flip ? 'bottom-full mb-1' : 'mt-1'}`}
+          className={`absolute z-50 w-[292px] max-w-[92vw] rounded-2xl border border-line bg-surface p-3 shadow-xl ${flip ? 'bottom-full mb-1' : 'mt-1'}`}
           data-testid="jalali-calendar"
         >
           <div className="mb-2 flex items-center justify-between gap-1">
@@ -299,7 +299,7 @@ function JalaliControl(props: JalaliDateFieldProps & { native: boolean }) {
           <div className="mt-2 flex items-center justify-between">
             <button
               type="button"
-              className="rounded-lg px-2 py-1 text-xs text-brand-700 hover:bg-navy-50"
+              className="rounded-lg px-2 py-1 text-xs text-accent hover:bg-navy-50"
               onClick={() => {
                 const now = new Date();
                 const isoToday = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);

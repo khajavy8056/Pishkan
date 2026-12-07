@@ -4,9 +4,7 @@ import { asyncRoute } from '../http/middleware.js';
 import { getBool, getString, publicSettings } from '../modules/settings/service.js';
 import { getFile, resolveStoragePath } from '../modules/media/service.js';
 import { getServiceBySlug, listCategories, listServices, searchServices } from '../modules/catalog/service.js';
-import { env } from '../env.js';
 import { one } from '../db/index.js';
-import { toPersianDigits } from '../lib/text.js';
 import { param } from '../http/params.js';
 import { hasPermission } from '../lib/permissions.js';
 import { officeScope } from '../lib/scope.js';
@@ -79,7 +77,6 @@ publicRouter.get('/bootstrap', asyncRoute(async (req, res) => {
   res.json({
     ok: true,
     data: {
-      version: env.version,
       settings,
       categories,
       popularServices: popular.items,
@@ -153,31 +150,6 @@ publicRouter.get('/search', asyncRoute(async (req, res) => {
   res.json({ ok: true, data: results, meta: { query, count: results.length } });
 }));
 
-/** Public status page (no sensitive information). */
-publicRouter.get('/status', asyncRoute(async (_req, res) => {
-  const showPublic = await getBool('maintenance.healthcheck_public');
-  if (!showPublic) return res.status(404).json({ ok: false, error: { code: 'not_found', message: 'صفحه وضعیت غیرفعال است.' } });
-  const row = await one<{ c: number }>('SELECT COUNT(*) AS c FROM services WHERE is_published = 1');
-  res.json({
-    ok: true,
-    data: {
-      status: 'operational',
-      version: env.version,
-      services: Number(row?.c ?? 0),
-      office: {
-        name: await getString('office.name'),
-        phone: await getString('office.phone'),
-        workingHours: await getString('office.working_hours'),
-        supportPhone: toPersianDigits(await getString('maintenance.support_phone')),
-      },
-      maintenance: await getBool('maintenance.mode'),
-      message: await getString('maintenance.message'),
-      checkedAt: new Date().toISOString(),
-    },
-  });
-}));
-
-/** Public brand logo (the file pointed to by `site.logo_file_id`). */
 publicRouter.get('/brand-asset/logo', asyncRoute(async (_req, res) => {
   const fileId = (await getString('site.logo_file_id')).trim();
   if (!fileId) return res.status(404).json({ ok: false, error: { code: 'not_found', message: 'لوگویی تنظیم نشده است.' } });

@@ -438,7 +438,7 @@ export function BlogPostPage() {
                   <form onSubmit={submitComment} className="card card-pad mt-4">
                     <p className="font-bold text-navy-900">{replyTo ? `پاسخ به ${replyTo.authorName}` : 'نظر شما چیست؟'}</p>
                     {replyTo && (
-                      <button type="button" onClick={() => setReplyTo(null)} className="mt-1 text-[11px] font-bold text-rose-600 hover:underline">
+                      <button type="button" onClick={() => setReplyTo(null)} className="mt-1 text-[11px] font-bold text-rose-700 hover:underline">
                         لغو پاسخ
                       </button>
                     )}

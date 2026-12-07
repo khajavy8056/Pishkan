@@ -708,12 +708,12 @@ function AssistantPolicyPanel({ values, settings }: { values: Record<string, any
       </div>
 
       {!providerReady && (
-        <div className="mt-3 rounded-xl bg-amber-50 p-2 text-[11px] leading-5 text-amber-900 ring-1 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-500/30">
+        <div className="mt-3 rounded-xl bg-amber-50 p-2 text-[11px] leading-5 text-amber-900 ring-1 ring-amber-2000/100/30">
           موتور پاسخ‌گویی روی سرویس خارجی تنظیم شده اما کلید API ثبت نشده است. در این حالت دستیار به‌صورت خودکار به موتور داخلی برمی‌گردد و به مشتری خطا نشان نمی‌دهد.
         </div>
       )}
 
-      <div className="mt-3 space-y-1.5 rounded-xl border border-line bg-surface-2 p-3 text-[10px] leading-5 text-navy-600 dark:text-navy-300">
+      <div className="mt-3 space-y-1.5 rounded-xl border border-line bg-surface-2 p-3 text-[10px] leading-5 text-navy-600">
         <p className="flex items-start gap-1.5">
           <LockKeyhole className="mt-0.5 size-3.5 shrink-0 text-accent" />
           <span>

@@ -86,7 +86,7 @@ export function EmailAlarmPrefs() {
     return () => { alive = false; };
   }, [retry]);
 
-  if (!prefs) return loadError ? <div role="alert" className="text-sm text-red-700">{loadError} <Button variant="ghost" onClick={() => setRetry((n) => n + 1)}>تلاش دوباره</Button></div> : <p className="text-sm text-navy-500">در حال دریافت تنظیمات…</p>;
+  if (!prefs) return loadError ? <div role="alert" className="text-sm text-rose-700">{loadError} <Button variant="ghost" onClick={() => setRetry((n) => n + 1)}>تلاش دوباره</Button></div> : <p className="text-sm text-navy-500">در حال دریافت تنظیمات…</p>;
 
   const toggle = async (key: keyof EmailPrefs) => {
     const next = { ...prefs, [key]: !prefs[key] };

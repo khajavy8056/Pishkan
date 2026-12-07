@@ -505,7 +505,7 @@
   .btn-soft:hover { transform: translateY(-1px); }
   .btn-soft:active { transform: translateY(1px) scale(0.99); }
   .btn-danger {
-    @apply bg-rose-600 text-white hover:bg-rose-700;
+    @apply bg-rose-600 text-white hover:brightness-90;
     box-shadow: 0 12px 26px -12px rgb(190 18 60 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.3), inset 0 -2px 0 rgb(0 0 0 / 0.16);
   }
   .btn-danger:active { transform: translateY(1px) scale(0.99); }

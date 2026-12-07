@@ -59,7 +59,7 @@ async function request<T>(method: string, path: string, options: Options = {}): 
 
   const contentType = response.headers.get('content-type') ?? '';
   if (!contentType.includes('application/json')) {
-    if (!response.ok) throw new ApiFailure(response.status, { code: 'http_error', message: `خطای سرور (${response.status})` });
+    if (!response.ok) throw new ApiFailure(response.status, { code: 'http_error', message: 'انجام درخواست ممکن نشد. لطفاً دوباره تلاش کنید.' });
     return (await response.blob()) as T;
   }
 

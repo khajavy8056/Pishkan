@@ -42,6 +42,6 @@ export function MfaEnrollment() {
     </div>}
     {remaining > 0 && <Button variant="ghost" loading={busy} onClick={() => action(async () => { await api.post('/api/auth/mfa/defer'); await refresh(); })}>این بار رد می‌کنم ({remaining} فرصت)</Button>}
     <Button variant="ghost" onClick={() => void logout()}>خروج از حساب</Button>
-    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
   </section></main>;
 }

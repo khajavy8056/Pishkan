@@ -363,7 +363,7 @@ export function AdminWallet() {
                   {detail.transactions.map((tx: WalletTx) => (
                     <tr key={tx.id}>
                       <td className="whitespace-nowrap text-[11px] text-navy-500">{faDateTime(tx.createdAt)}</td>
-                      <td className="text-[11px]">{tx.typeLabel}{tx.status !== 'completed' && <span className="mr-1 text-[10px] text-rose-600">({tx.status === 'reversed' ? 'اصلاح‌شده' : tx.status})</span>}</td>
+                      <td className="text-[11px]">{tx.typeLabel}{tx.status !== 'completed' && <span className="mr-1 text-[10px] text-rose-700">({tx.status === 'reversed' ? 'اصلاح‌شده' : tx.status})</span>}</td>
                       <td className={clsx('text-[11px] font-bold', tx.direction === 'credit' ? 'text-emerald-700' : 'text-rose-700')}>{tx.direction === 'credit' ? '+' : '−'}{rial(tx.amount)}</td>
                       <td className="text-[11px] text-navy-600">{rial(tx.balanceAfter)}</td>
                       <td className="max-w-44 text-[10px] text-navy-500">{tx.reason ?? tx.description ?? '—'}</td>

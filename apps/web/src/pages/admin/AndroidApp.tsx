@@ -420,7 +420,7 @@ export function AdminAndroidApp() {
                               : 'بدون مقصد (فقط اطلاع‌رسانی)'}
                         </p>
                         {banner.notifyCustomers && (
-                          <p className="flex items-center gap-1 text-[11px] text-amber-600">
+                          <p className="flex items-center gap-1 text-[11px] text-amber-700">
                             <Bell className="size-3" /> با انتشار، به مشتری‌ها اعلان می‌شود
                           </p>
                         )}
@@ -491,7 +491,7 @@ export function AdminAndroidApp() {
                         <div key={url} className="flex flex-col items-center gap-2 rounded-2xl bg-slate-50 p-3 ring-1 ring-line">
                           {qrImages[url]
                             ? <img src={qrImages[url]} alt={`QR آدرس ${url}`} className="size-36 rounded-xl bg-white p-1 ring-1 ring-line" />
-                            : <div className="flex size-36 items-center justify-center rounded-xl bg-white text-[11px] text-navy-400 ring-1 ring-line">QR ساخته نشد</div>}
+                            : <div className="flex size-36 items-center justify-center rounded-xl bg-surface-2 text-[11px] text-navy-500 ring-1 ring-line">QR ساخته نشد</div>}
                           <code dir="ltr" className="text-[12px] font-bold text-navy-800">{url}</code>
                           <Button size="sm" variant="ghost" onClick={() => { void navigator.clipboard?.writeText(url).catch(() => undefined); notify('آدرس اتصال کپی شد.', 'success'); }}>کپی آدرس</Button>
                         </div>

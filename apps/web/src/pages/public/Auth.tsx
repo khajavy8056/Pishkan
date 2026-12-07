@@ -507,7 +507,7 @@ export function LegalPage() {
         <div className="card card-pad mt-5 prose-fa">
           <h2>شرایط استفاده</h2>
           {data?.terms ? <p className="whitespace-pre-wrap">{data.terms}</p> : (
-            <p className="text-navy-500">متن شرایط استفاده توسط مدیر سامانه در بخش «تنظیمات عمومی» قابل ویرایش است و هنوز تکمیل نشده است.</p>
+            <p className="text-navy-500">متن شرایط استفاده در حال آماده‌سازی است.</p>
           )}
           <h2>حریم خصوصی</h2>
           {data?.privacy ? <p className="whitespace-pre-wrap">{data.privacy}</p> : (
@@ -515,41 +515,6 @@ export function LegalPage() {
               اطلاعات هویتی و مدارک شما فقط برای انجام خدمت درخواستی و توسط کارشناسان مجاز دفتر استفاده می‌شود.
               دسترسی‌ها در تاریخچه عملیات سامانه ثبت می‌شود و پرداخت‌ها از طریق درگاه معتبر انجام می‌گیرد.
             </p>
-          )}
-        </div>
-      </div>
-    </PublicLayout>
-  );
-}
-
-export function StatusPage() {
-  const [status, setStatus] = useState<any>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    api.get<{ data: any }>('/api/public/status').then((res) => setStatus(res.data)).catch((err) => setError(err instanceof ApiFailure ? err.message : 'خطا'));
-  }, []);
-
-  return (
-    <PublicLayout>
-      <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
-        <h1 className="text-2xl font-bold text-navy-900">وضعیت سامانه</h1>
-        <div className="card card-pad mt-5">
-          {error && <p className="text-sm text-rose-700">{error}</p>}
-          {!status && !error && <p className="text-sm text-navy-500">در حال دریافت وضعیت…</p>}
-          {status && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between rounded-xl bg-emerald-50 p-4 ring-1 ring-emerald-200">
-                <span className="text-sm font-medium text-emerald-900">وضعیت کلی سرویس</span>
-                <span className="badge bg-emerald-600 text-white">فعال</span>
-              </div>
-              <dl className="grid gap-3 sm:grid-cols-2 text-sm">
-                <div className="rounded-xl bg-surface-3 p-4"><dt className="text-xs text-navy-500">نسخه سامانه</dt><dd className="mt-1 font-medium text-navy-900">{status.version}</dd></div>
-                <div className="rounded-xl bg-surface-3 p-4"><dt className="text-xs text-navy-500">تعداد خدمات فعال</dt><dd className="mt-1 font-medium text-navy-900">{status.services}</dd></div>
-                <div className="rounded-xl bg-surface-3 p-4"><dt className="text-xs text-navy-500">دفتر</dt><dd className="mt-1 font-medium text-navy-900">{status.office.name}</dd></div>
-                <div className="rounded-xl bg-surface-3 p-4"><dt className="text-xs text-navy-500">ساعات کاری</dt><dd className="mt-1 font-medium text-navy-900">{status.office.workingHours}</dd></div>
-              </dl>
-              <p className="text-xs text-navy-400">آخرین بررسی: {new Date(status.checkedAt).toLocaleString('fa-IR')}</p>
-            </div>
           )}
         </div>
       </div>

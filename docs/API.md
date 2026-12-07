@@ -61,7 +61,6 @@ curl -b cookies.txt https://دامنه/api/auth/me
 | GET | `/api/public/services` | خدمات نمایش‌پذیر؛ پارامترهای `q`, `category`, `page` |
 | GET | `/api/public/services/:slug` | جزئیات خدمت + فرم + مدارک + مراحل |
 | GET | `/api/public/search?q=` | جست‌وجوی فارسی خدمات (نرمال‌سازی، غلط‌یابی، مترادف) |
-| GET | `/api/public/status` | وضعیت سرویس، حالت تعمیر، روش‌های ورود |
 
 نمونه:
 

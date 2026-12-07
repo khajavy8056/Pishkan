@@ -257,8 +257,8 @@ export function CustomerWallet() {
       >
         <div className="space-y-4">
           <div className="rounded-xl bg-primary-soft/70 p-3 text-xs leading-6 text-navy-700">
-            پس از پرداخت در درگاه، مبلغ به‌صورت خودکار و پس از استعلام سمت سرور به کیف پول شما اضافه می‌شود.
-            بازگشت از درگاه بدون تأیید سرور، موجودی را تغییر نمی‌دهد.
+            پس از پرداخت و تأیید آن، مبلغ به‌صورت خودکار به کیف پول شما اضافه می‌شود.
+            بازگشت از درگاه بدون تأیید پرداخت، موجودی را تغییر نمی‌دهد.
           </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {PRESETS.map((value) => (

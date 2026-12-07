@@ -92,7 +92,6 @@ export interface WorkflowStep {
 }
 
 export interface SiteData {
-  version: string;
   settings: Record<string, string | number | boolean>;
   categories: Category[];
   popularServices: Service[];
