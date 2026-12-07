@@ -227,8 +227,7 @@ cmd_backup() (
     fi
   else
     database_file="database.dump"
-    PGPASSWORD="$(read_env_value DB_PASSWORD)" pg_dump \
-      --host "$DB_HOST" --port "$DB_PORT" --username "$DB_USER" --dbname "$DB_NAME" \
+    pishkan_pg_tool pg_dump \
       --format=custom --no-owner --no-privileges --file "${workdir}/${database_file}" \
       || die 'PostgreSQL snapshot failed; backup cancelled.'
   fi
@@ -246,7 +245,6 @@ cmd_backup() (
   "appVersion": "$(read_env_value APP_VERSION)",
   "commit": "$(cat "$(current_release)/.release-commit" 2>/dev/null || echo unknown)",
   "driver": "${driver:-postgres}",
-  "database": "${DB_NAME}",
   "databaseFile": "${database_file}",
   "databaseChecksum": "${database_checksum}",
   "uploadsFile": "uploads.tar.gz",
@@ -373,10 +371,10 @@ PYMANIFEST
 
   driver="$(read_env_value DB_DRIVER)"
   if [ -f "${workdir}/database.dump" ]; then
+    warn "PostgreSQL --clean replaces objects in the dump but may leave other existing objects. Prefer a clean, separately tested target database."
     log "Restoring the database…"
     systemctl stop "$SERVICE_NAME" || die "Stopping the service failed; restore cancelled."
-    PGPASSWORD="$(read_env_value DB_PASSWORD)" pg_restore \
-      --host "$DB_HOST" --port "$DB_PORT" --username "$DB_USER" --dbname "$DB_NAME" \
+    pishkan_pg_tool pg_restore \
       --single-transaction --exit-on-error --clean --if-exists --no-owner --no-privileges "${workdir}/database.dump" \
       || die "pg_restore failed; the restore transaction was rolled back and the service is stopped. Use the safety backup."
   elif [ -f "${workdir}/database.sqlite" ]; then
@@ -418,7 +416,7 @@ PYMANIFEST
   systemctl start "$SERVICE_NAME"
   if wait_for_health 90; then
     [ ! -e "$upload_previous" ] || rm -rf "$upload_previous"
-    ok "Database and file archive restored successfully."
+    ok "Database dump and file archive restored; verify application data and schema before relying on this restore."
   else
     die "Service did not respond after restore. The safety backup is in ${BACKUP_DIR} and the previous files are in ${upload_previous}."
   fi

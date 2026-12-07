@@ -164,6 +164,33 @@ read_env_value() {
   grep -E "^${key}=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' || true
 }
 
+# Run pg_dump/pg_restore against the database configured for this installation.
+# Secrets are handed to libpq via environment, never in its command arguments.
+# A URI we cannot safely interpret is an error, not a reason to target defaults.
+pishkan_pg_tool() (
+  local tool="$1" uri helper
+  shift
+  uri="$(read_env_value DATABASE_URL)"
+  unset PGPASSWORD PGSSLPASSWORD
+  if [ -n "$uri" ]; then
+    helper="${SCRIPT_DIR}/lib/pg-connection.py"
+    [ -f "$helper" ] || helper="${CURRENT_LINK}/scripts/lib/pg-connection.py"
+    [ -f "$helper" ] || die 'PostgreSQL connection helper is missing.'
+    local -a fields=()
+    mapfile -d '' -t fields < <(printf '%s' "$uri" | python3 "$helper")
+    [ "${#fields[@]}" -eq 5 ] || die 'PostgreSQL connection configuration is invalid or unsupported; no default database was selected.'
+    if [ "${fields[2]}" = 1 ]; then export PGPASSWORD="${fields[1]}"; fi
+    if [ "${fields[4]}" = 1 ]; then export PGSSLPASSWORD="${fields[3]}"; fi
+    "$tool" --no-password --dbname "${fields[0]}" "$@"
+  else
+    # Compatibility for installations predating DATABASE_URL. Avoid libpq's
+    # special connection-string expansion for a purported database name.
+    [[ "$DB_NAME" =~ ^[A-Za-z0-9_-]+$ ]] || die 'Legacy database name is invalid; configure DATABASE_URL instead.'
+    export PGPASSWORD="$(read_env_value DB_PASSWORD)"
+    "$tool" --no-password --host "$DB_HOST" --port "$DB_PORT" --username "$DB_USER" --dbname "$DB_NAME" "$@"
+  fi
+)
+
 set_env_value() {
   local key="$1" value="$2"
   [ -f "$ENV_FILE" ] || return 0
