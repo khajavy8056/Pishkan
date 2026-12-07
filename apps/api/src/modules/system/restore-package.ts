@@ -114,8 +114,8 @@ async function inspectSqlite(file: string): Promise<{ migrations: string[]; user
   let db: any;
   try {
     db = new DatabaseSync(file, { readOnly: true });
-  } catch (err: any) {
-    throw badRequest(`فایل پایگاه داده قابل باز کردن نیست: ${err?.message ?? ''}`);
+  } catch {
+    throw badRequest('فایل پایگاه داده قابل باز کردن نیست.');
   }
   try {
     const row = db.prepare('PRAGMA integrity_check').get() as any;
@@ -391,10 +391,10 @@ async function runRestore(job: RestoreJob): Promise<void> {
     try { if (fs.existsSync(dbPrevious)) fs.rmSync(dbPrevious, { force: true }); } catch { /* safety backup retained */ }
     try { if (fs.existsSync(uploadPrevious)) fs.rmSync(uploadPrevious, { recursive: true, force: true }); } catch { /* safety backup retained */ }
     setStage('done', 'بازیابی کامل شد. همه نشست‌ها بسته شدند؛ دوباره وارد شوید.');
-  } catch (error) {
+  } catch {
     if (dbInstalled || uploadsMoved) await rollback().catch(() => undefined);
     job.stage = 'failed';
-    job.error = error instanceof Error ? error.message : 'خطای ناشناخته هنگام بازیابی.';
+    job.error = 'بازیابی ناموفق بود؛ تنظیمات و سلامت بسته را بررسی کنید.';
     job.message = 'بازیابی ناموفق بود؛ داده‌های قبلی سر جای خود باقی ماندند.';
   } finally {
     try { fs.rmSync(dbTemp, { force: true }); } catch { /* ignore */ }

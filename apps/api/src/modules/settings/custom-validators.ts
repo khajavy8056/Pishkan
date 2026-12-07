@@ -16,6 +16,11 @@ function fail(message: string): never {
 }
 
 export const CUSTOM_VALIDATORS: Record<string, Validator> = {
+  'backup.sftp_host_fingerprint': (value) => {
+    const v = value.trim();
+    if (v && (!/^SHA256:[A-Za-z0-9+/]{43}=?$/.test(v) || Buffer.from(v.slice(7), 'base64').length !== 32)) fail('اثر انگشت باید SHA256 معتبر کلید میزبان SFTP باشد.');
+    return v.replace(/=$/, '');
+  },
   'sms.urgent_recipients': (value) => {
     let parsed: unknown;
     try { parsed = JSON.parse(value); } catch { return fail('فهرست گیرندگان معتبر نیست.'); }

@@ -1,3 +1,4 @@
+import { safeErrorText } from '../../lib/safe-log.js';
 /**
  * Background monitoring scheduler.
  *
@@ -26,7 +27,7 @@ export function startAlertScheduler() {
       .catch((error) => logEvent({
         level: 'WARNING', category: 'background', action: 'alerts.evaluate', result: 'failure',
         message: 'ارزیابی خودکار هشدارها ناموفق بود.',
-        details: { error: error instanceof Error ? error.message : String(error) },
+        details: { error: safeErrorText(error) },
       }))
       .finally(() => { running = false; });
   };

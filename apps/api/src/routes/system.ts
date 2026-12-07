@@ -324,30 +324,20 @@ systemRouter.post('/backups/package', requirePermission('backup.export'), asyncR
 
 /* ---------------------------------- logs ---------------------------------- */
 
-const LOG_FILE = process.env.LOG_FILE ?? '/var/log/pishkan/api.log';
-
-/** Tail of the technical log with credentials and tokens redacted. */
+/** Raw historical logs can contain arbitrary secrets and cannot be reliably
+ * made safe by regex. Keep them on disk for incident handling, but do not send
+ * them over HTTP. The structured event/audit views remain available. */
 systemRouter.get('/logs', requirePermission('system.view'), asyncRoute(async (req, res) => {
-  const lines = Math.min(500, Math.max(10, Number(req.query.lines ?? 200)));
-  if (!fs.existsSync(LOG_FILE)) {
-    const recentErrors = await q<any>(
-      `SELECT action, actor_name, entity_type, created_at FROM audit_logs
-       WHERE action LIKE '%failed%' OR action LIKE '%error%' ORDER BY created_at DESC LIMIT ?`, [lines],
-    ).catch(() => []);
-    return ok(res, {
-      available: false,
-      path: LOG_FILE,
-      message: 'فایل لاگ فنی روی این سرور یافت نشد. از تاریخچه عملیات استفاده کنید یا LOG_FILE را در فایل محیطی تنظیم کنید.',
-      auditSample: recentErrors,
-    });
-  }
-
-  const content = fs.readFileSync(LOG_FILE, 'utf8').split('\n').slice(-lines);
-  const redacted = content.map((line) => line
-    .replace(/("?(password|token|api[_-]?key|secret)"?\s*[:=]\s*"?)[^"\s,}]+/gi, '$1[REDACTED]')
-    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]'));
-
-  ok(res, { available: true, path: LOG_FILE, lines: redacted });
+  const lines = Math.min(500, Math.max(10, Number(req.query.lines ?? 200) || 200));
+  const recentErrors = await q<any>(
+    `SELECT action, actor_name, entity_type, created_at FROM audit_logs
+     WHERE action LIKE '%failed%' OR action LIKE '%error%' ORDER BY created_at DESC LIMIT ?`, [lines],
+  ).catch(() => []);
+  ok(res, {
+    available: false,
+    message: 'نمایش فایل لاگ خام برای جلوگیری از افشای اطلاعات غیرفعال است؛ از رویدادهای ساختاریافته و تاریخچه عملیات استفاده کنید.',
+    auditSample: recentErrors,
+  });
 }));
 
 /* -------------------------------- utilities ------------------------------- */

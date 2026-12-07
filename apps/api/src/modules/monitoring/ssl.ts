@@ -77,7 +77,7 @@ function probe(host: string, timeoutMs = 8000): Promise<SslCheckResult> {
       },
     );
     socket.on('timeout', () => finish({ checked: false, host, checkedAt, error: 'اتصال TLS به پورت ۴۴۳ در مهلت مقرر برقرار نشد.' }));
-    socket.on('error', (err) => finish({ checked: false, host, checkedAt, error: `خطای اتصال TLS: ${err.message}` }));
+    socket.on('error', () => finish({ checked: false, host, checkedAt, error: 'خطای اتصال TLS؛ گواهی و دسترسی شبکه را بررسی کنید.' }));
   });
 }
 

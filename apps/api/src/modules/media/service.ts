@@ -500,7 +500,7 @@ export async function processFileRecord(
   } catch (error) {
     const message = error instanceof ImageRejectedError
       ? error.message
-      : error instanceof Error ? error.message : String(error);
+      : 'پردازش تصویر ناموفق بود.';
     const safeMessage = sanitizeLogText(message, 500);
     console.error(`[media] processing failed for ${sanitizeLogText(fileId, 100)}: ${safeErrorText(error)}`);
     // The original is untouched and remains the served version. Error details

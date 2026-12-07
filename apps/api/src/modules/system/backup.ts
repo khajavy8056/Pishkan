@@ -68,6 +68,37 @@ function dumpConnection(raw: string): { url: string; variables: NodeJS.ProcessEn
   return { url: uri.toString(), variables: { ...process.env, ...(password !== undefined ? { PGPASSWORD: password } : {}), ...(sslPassword !== undefined ? { PGSSLPASSWORD: sslPassword } : {}) } };
 }
 
+/** Archive application code only, never the working directory wholesale.
+ * A deployment can also contain databases, customer uploads, .env files and
+ * private keys. Do not follow symlinks or include unknown file types. */
+export async function createCodeArchive(root: string, target: string): Promise<void> {
+  const files: string[] = [];
+  const visit = (relative: string) => {
+    const full = path.join(root, relative);
+    let stat: fs.Stats;
+    try { stat = fs.lstatSync(full); } catch { return; }
+    if (stat.isSymbolicLink()) return;
+    if (stat.isDirectory()) {
+      for (const name of fs.readdirSync(full)) {
+        if (!name.startsWith('.')) visit(path.join(relative, name));
+      }
+    } else if (stat.isFile() && /\.(?:ts|js|sql)$/.test(relative)) files.push(relative);
+  };
+  for (const directory of ['src', 'dist', 'migrations']) visit(directory);
+  for (const file of ['package.json', 'tsconfig.json']) {
+    try { if (fs.lstatSync(path.join(root, file)).isFile()) files.push(file); } catch { /* optional */ }
+  }
+  if (!files.length) throw new Error('No application code found');
+  fs.closeSync(fs.openSync(target, 'wx', 0o600));
+  try {
+    await exec('tar', ['-czf', target, '-C', root, '--', ...files], { timeout: 10 * 60_000 });
+    fs.chmodSync(target, 0o600);
+  } catch (error) {
+    try { fs.rmSync(target, { force: true }); } catch { /* best effort */ }
+    throw error;
+  }
+}
+
 /** Create one database backup record with an optional paired uploads & code archive. */
 export async function createBackup(
   actor: { id: string; name: string },
@@ -88,8 +119,12 @@ export async function createBackup(
   let checksum: string | null = null;
   let uploadsSize = 0;
   let uploadsChecksum: string | null = null;
+  let ownsTarget = false;
+  let ownsUploads = false;
 
   try {
+    fs.closeSync(fs.openSync(target, 'wx', 0o600));
+    ownsTarget = true;
     if (env.dbDriver === 'postgres') {
       try {
         const connection = dumpConnection(env.databaseUrl);
@@ -117,6 +152,8 @@ export async function createBackup(
     if (includeUploads && uploadsTarget) {
       fs.mkdirSync(env.uploadDir, { recursive: true });
       try {
+        fs.closeSync(fs.openSync(uploadsTarget, 'wx', 0o600));
+        ownsUploads = true;
         await exec('tar', ['-czf', uploadsTarget, '-C', env.uploadDir, '.'], { timeout: 10 * 60_000 });
         uploadsSize = fs.statSync(uploadsTarget).size;
         uploadsChecksum = await hashFile(uploadsTarget);
@@ -133,18 +170,7 @@ export async function createBackup(
     if (!dbOnly && (await getBool('backup.include_code').catch(() => false))) {
       const codeTarget = backupPath(`pishkan-code-${suffix}.tar.gz`, dir);
       const codeRoot = path.resolve(process.cwd());
-      await exec(
-        'tar',
-        [
-          '-czf', codeTarget,
-          '--exclude=node_modules', '--exclude=.git', '--exclude=.venv',
-          '--exclude=dist', '--exclude=backups', '--exclude=uploads', '--exclude=*.log',
-          '-C', codeRoot, '.',
-        ],
-        { timeout: 10 * 60_000 },
-      ).catch(() => {
-        try { fs.rmSync(codeTarget, { force: true }); } catch { /* best effort */ }
-      });
+      await createCodeArchive(codeRoot, codeTarget).catch(() => undefined);
     }
 
     await run(
@@ -154,8 +180,8 @@ export async function createBackup(
     );
   } catch (error) {
     if (!(error instanceof Error && error.name === 'HttpError')) {
-      try { fs.rmSync(target, { force: true }); } catch { /* retain metadata if already recorded */ }
-      try { if (uploadsTarget) fs.rmSync(uploadsTarget, { force: true }); } catch { /* best effort */ }
+      try { if (ownsTarget) fs.rmSync(target, { force: true }); } catch { /* retain metadata if already recorded */ }
+      try { if (ownsUploads && uploadsTarget) fs.rmSync(uploadsTarget, { force: true }); } catch { /* best effort */ }
       // Do not expose raw system, subprocess or connection diagnostics to the
       // browser. They may contain paths, SQL credentials or provider output.
       const allowed = [
@@ -251,8 +277,8 @@ async function verifyDatabaseDump(filename: string, file: string): Promise<{ ok:
     db.close();
     const ok = row && (row.integrity_check === 'ok' || Object.values(row)[0] === 'ok');
     return { ok: Boolean(ok), message: ok ? 'یکپارچگی پایگاه داده تأیید شد.' : 'بررسی یکپارچگی پایگاه داده ناموفق بود.' };
-  } catch (err: any) {
-    return { ok: false, message: `فایل پایگاه داده قابل باز کردن نیست: ${err?.message ?? ''}` };
+  } catch {
+    return { ok: false, message: 'فایل پایگاه داده قابل باز کردن نیست.' };
   }
 }
 
@@ -387,12 +413,12 @@ export async function restoreBackup(
     dbInstalled = true;
     if (hadUploads) { fs.renameSync(env.uploadDir, uploadPrevious); uploadsMoved = true; }
     fs.renameSync(uploadStage, env.uploadDir);
-  } catch (error) {
+  } catch {
     try { if (fs.existsSync(current) && dbInstalled) fs.rmSync(current, { force: true }); } catch { /* keep recovery path */ }
     try { if (dbMoved && fs.existsSync(dbPrevious)) fs.renameSync(dbPrevious, current); } catch { /* safety backup remains */ }
     try { if (fs.existsSync(env.uploadDir) && uploadsMoved) fs.rmSync(env.uploadDir, { recursive: true, force: true }); } catch { /* keep recovery path */ }
     try { if (uploadsMoved && fs.existsSync(uploadPrevious)) fs.renameSync(uploadPrevious, env.uploadDir); } catch { /* safety backup remains */ }
-    throw badRequest(`بازیابی کامل انجام نشد؛ نسخه ایمنی ${safety.filename} حفظ شد. ${error instanceof Error ? error.message : ''}`);
+    throw badRequest(`بازیابی کامل انجام نشد؛ نسخه ایمنی ${safety.filename} حفظ شد.`);
   } finally {
     try { fs.rmSync(dbTemp, { force: true }); } catch { /* ignore */ }
     try { fs.rmSync(uploadStage, { recursive: true, force: true }); } catch { /* ignore */ }

@@ -1,3 +1,4 @@
+import { safeErrorText } from '../../lib/safe-log.js';
 /**
  * File-integrity scanner.
  *
@@ -163,7 +164,7 @@ export async function scanIntegrity(triggeredBy: string): Promise<{ id: string; 
     await setState('last_integrity_scan', nowIso());
     return await finishScan(scanId, 'ok', summary, findings) as any;
   } catch (error) {
-    return await finishScan(scanId, 'failed', { error: error instanceof Error ? error.message.slice(0, 300) : 'نامشخص' }, []) as any;
+    return await finishScan(scanId, 'failed', { error: safeErrorText(error) }, []) as any;
   }
 }
 

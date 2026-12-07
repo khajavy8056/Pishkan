@@ -1,5 +1,5 @@
 import { one, q, run, nowIso } from '../../db/index.js';
-import { id } from '../../lib/crypto.js';
+import { decryptSecret, encryptSecret, id } from '../../lib/crypto.js';
 import { getBool } from '../settings/service.js';
 import { logEvent } from '../logging/service.js';
 
@@ -28,20 +28,26 @@ export async function ensureVapidKeys(): Promise<{ publicKey: string; privateKey
   if (keysCache) return keysCache;
   const existing = await one<any>('SELECT public_key, private_key FROM push_config WHERE id = 1');
   if (existing) {
-    keysCache = { publicKey: existing.public_key, privateKey: existing.private_key };
+    const privateKey = decryptSecret(existing.private_key);
+    if (!privateKey) throw new Error('Unable to decrypt VAPID key');
+    if (!existing.private_key.startsWith('v1:')) {
+      await run('UPDATE push_config SET private_key = ? WHERE id = 1 AND private_key = ?', [encryptSecret(privateKey), existing.private_key]);
+    }
+    keysCache = { publicKey: existing.public_key, privateKey };
     return keysCache;
   }
   const wp = await webpush();
   const generated = wp.generateVAPIDKeys();
   await run(
     'INSERT INTO push_config (id, public_key, private_key, created_at) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO NOTHING',
-    [generated.publicKey, generated.privateKey, nowIso()],
+    [generated.publicKey, encryptSecret(generated.privateKey), nowIso()],
   );
   const stored = await one<any>('SELECT public_key, private_key FROM push_config WHERE id = 1');
   keysCache = {
     publicKey: stored?.public_key ?? generated.publicKey,
-    privateKey: stored?.private_key ?? generated.privateKey,
+    privateKey: stored ? decryptSecret(stored.private_key) : generated.privateKey,
   };
+  if (!keysCache.privateKey) { keysCache = null; throw new Error('Unable to decrypt VAPID key'); }
   return keysCache;
 }
 
@@ -66,7 +72,7 @@ export async function subscribePush(
     `INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at)
      VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id, endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth`,
-    [id('psub'), userId, endpoint, p256dh, auth, nowIso()],
+    [id('psub'), userId, endpoint, p256dh, encryptSecret(auth), nowIso()],
   );
   return { subscribed: true };
 }
@@ -109,8 +115,13 @@ export async function sendPushToUsers(
     const failures = { expired: 0, rejected: 0, upstream: 0, networkOrOther: 0 };
     for (const row of rows) {
       try {
+        const auth = decryptSecret(row.auth);
+        if (!auth) throw new Error('Unable to decrypt push subscription');
+        if (!row.auth.startsWith('v1:')) {
+          await run('UPDATE push_subscriptions SET auth = ? WHERE id = ? AND auth = ?', [encryptSecret(auth), row.id, row.auth]);
+        }
         await wp.sendNotification(
-          { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
+          { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth } },
           JSON.stringify(payload),
           { TTL: 3600 },
         );

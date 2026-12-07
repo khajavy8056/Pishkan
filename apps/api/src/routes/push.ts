@@ -51,8 +51,8 @@ pushRouter.post('/subscribe', asyncRoute(async (req, res) => {
   }).parse(req.body);
   try {
     ok(res, await subscribePush(req.auth!.user.id, body));
-  } catch (error) {
-    throw badRequest(error instanceof Error ? error.message : 'اشتراک اعلان نامعتبر است.');
+  } catch {
+    throw badRequest('ثبت اشتراک اعلان ناموفق بود؛ تنظیمات اعلان را بررسی کنید.');
   }
 }));
 

@@ -1,3 +1,4 @@
+import { safeErrorText } from '../../lib/safe-log.js';
 /**
  * Forced-assignment scheduler.
  *
@@ -31,12 +32,12 @@ export function startAssignmentScheduler() {
       .then(() => followUpReminderSweep().catch((error) => logEvent({
         level: 'WARNING', category: 'background', action: 'request.followup_reminder', result: 'failure',
         message: 'یادآوری پیگیری پرونده‌های منتظر ناموفق بود.',
-        details: { error: error instanceof Error ? error.message : String(error) },
+        details: { error: safeErrorText(error) },
       })))
       .catch((error) => logEvent({
         level: 'WARNING', category: 'background', action: 'request.force_assign', result: 'failure',
         message: 'واگذاری خودکار پرونده‌های پذیرفته‌نشده ناموفق بود.',
-        details: { error: error instanceof Error ? error.message : String(error) },
+        details: { error: safeErrorText(error) },
       }))
       .finally(() => { running = false; });
   };

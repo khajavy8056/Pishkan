@@ -14,7 +14,7 @@
  */
 import { one, q, run, nowIso, txSavepoint } from '../../db/index.js';
 import { id } from '../../lib/crypto.js';
-import { sanitizeLogText } from '../../lib/safe-log.js';
+import { safeErrorText, sanitizeLogText } from '../../lib/safe-log.js';
 
 export const LOG_LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL', 'SECURITY'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -125,7 +125,7 @@ export async function logEvent(input: LogInput): Promise<void> {
     ));
   } catch (error) {
     // Logging failure must never break the caller; keep a bounded console note.
-    console.error('[log] persist failed:', sanitizeLogText(error instanceof Error ? error.message : error, 200));
+    console.error('[log] persist failed:', safeErrorText(error, 200));
   }
 }
 

@@ -16,6 +16,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { one, q, run, nowIso } from '../../db/index.js';
 import { id } from '../../lib/crypto.js';
+import { safeErrorText } from '../../lib/safe-log.js';
+import { env } from '../../env.js';
 import { getBool, getNumber, getString, getSecret } from '../settings/service.js';
 import { logEvent } from '../logging/service.js';
 import { notifyRole } from '../notifications/service.js';
@@ -44,10 +46,21 @@ export interface ExternalAdapter {
 
 /* ------------------------------- SFTP ---------------------------------- */
 
+/** OpenSSH SHA256 fingerprint, configured through a separately trusted channel. */
+export function sftpFingerprintHex(value: string): string | null {
+  const fingerprint = value.trim();
+  if (!/^SHA256:[A-Za-z0-9+/]{43}=?$/.test(fingerprint)) return null;
+  const digest = Buffer.from(fingerprint.slice(7), 'base64');
+  return digest.length === 32 ? digest.toString('hex') : null;
+}
+
 async function sftpAdapter(): Promise<ExternalAdapter> {
   const host = (await getString('backup.sftp_host')).trim();
   const port = await getNumber('backup.sftp_port');
   const username = (await getString('backup.sftp_username')).trim();
+  const fingerprintValue = await getString('backup.sftp_host_fingerprint');
+  const fingerprint = sftpFingerprintHex(fingerprintValue);
+  if ((env.isProd || fingerprintValue.trim()) && !fingerprint) throw badRequest('اثر انگشت معتبر کلید میزبان SFTP لازم است؛ آن را از مدیر مقصد تأیید و ثبت کنید.');
   const password = await getSecret('backup.sftp_password');
   const privateKey = await getSecret('backup.sftp_private_key');
   const passphrase = await getSecret('backup.sftp_passphrase');
@@ -60,15 +73,16 @@ async function sftpAdapter(): Promise<ExternalAdapter> {
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => { conn.destroy(); reject(new Error('اتصال SFTP در مهلت ۲۰ ثانیه برقرار نشد.')); }, 20_000);
     conn.on('ready', () => { clearTimeout(timer); resolve(); });
-    conn.on('error', (err) => { clearTimeout(timer); reject(new Error(`خطای اتصال SFTP: ${err.message}`)); });
+    conn.on('error', () => { clearTimeout(timer); reject(new Error('خطای اتصال SFTP')); });
     conn.connect({
       host, port, username,
+      ...(fingerprint ? { hostHash: 'sha256' as const, hostVerifier: (hash: string) => hash === fingerprint } : {}),
       ...(privateKey ? { privateKey, ...(passphrase ? { passphrase } : {}) } : { password }),
       readyTimeout: 20_000,
     });
   });
   const sftp = await new Promise<any>((resolve, reject) => {
-    conn.sftp((err, s) => (err ? reject(new Error(`راه‌اندازی SFTP ناموفق: ${err.message}`)) : resolve(s)));
+    conn.sftp((err, s) => (err ? reject(new Error('راه‌اندازی SFTP ناموفق')) : resolve(s)));
   });
   const call = <T>(fn: (cb: (err: any, result?: T) => void) => void) =>
     new Promise<T>((resolve, reject) => fn((err, result) => (err ? reject(err) : resolve(result as T))));
@@ -89,7 +103,7 @@ async function sftpAdapter(): Promise<ExternalAdapter> {
     async upload(localFile, remoteName) {
       const remotePath = path.posix.join(cursor, remoteName);
       await new Promise<void>((resolve, reject) => {
-        sftp.fastPut(localFile, remotePath, (err: any) => (err ? reject(new Error(`بارگذاری SFTP ناموفق: ${err.message}`)) : resolve()));
+        sftp.fastPut(localFile, remotePath, (err: any) => (err ? reject(new Error('بارگذاری SFTP ناموفق')) : resolve()));
       });
       const stat = await call<any>((cb) => sftp.stat(remotePath, cb));
       const localSize = fs.statSync(localFile).size;
@@ -122,8 +136,9 @@ async function ftpAdapter(): Promise<ExternalAdapter> {
   const host = (await getString('backup.ftp_host')).trim();
   const port = await getNumber('backup.ftp_port');
   const user = (await getString('backup.ftp_username')).trim();
-  const password = await getSecret('backup.ftp_password');
   const secure = await getBool('backup.ftp_secure');
+  if (env.isProd && !secure) throw badRequest('انتقال FTP بدون TLS در تولید مجاز نیست؛ FTPS را فعال کنید.');
+  const password = await getSecret('backup.ftp_password');
   const remoteDir = ((await getString('backup.external_path')) || 'pishkan-backups').trim();
   if (!host || !user) throw badRequest('تنظیمات FTP کامل نیست: میزبان و نام کاربری لازم است.');
   const ftp = await import('basic-ftp');
@@ -183,7 +198,7 @@ async function gdriveAdapter(): Promise<ExternalAdapter> {
   });
   const tokenJson: any = await tokenResponse.json().catch(() => ({}));
   if (!tokenResponse.ok || !tokenJson.access_token) {
-    throw new Error(`دریافت توکن Google ناموفق بود (${tokenResponse.status}): ${String(tokenJson.error_description ?? tokenJson.error ?? 'پاسخ نامعتبر').slice(0, 200)}`);
+    throw new Error(`دریافت توکن Google ناموفق بود (${tokenResponse.status}).`);
   }
   const accessToken = String(tokenJson.access_token);
   const authHeaders = { Authorization: `Bearer ${accessToken}` };
@@ -209,7 +224,7 @@ async function gdriveAdapter(): Promise<ExternalAdapter> {
         headers: { 'content-type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': 'application/octet-stream' },
         body: JSON.stringify(metadata),
       });
-      if (!init.ok) throw new Error(`شروع بارگذاری Google Drive ناموفق (${init.status}): ${(await init.text()).slice(0, 200)}`);
+      if (!init.ok) throw new Error(`شروع بارگذاری Google Drive ناموفق (${init.status}).`);
       const sessionUrl = init.headers.get('location');
       if (!sessionUrl) throw new Error('Google Drive نشانی نشست بارگذاری را برنگرداند.');
       const buffer = fs.readFileSync(localFile);
@@ -220,7 +235,7 @@ async function gdriveAdapter(): Promise<ExternalAdapter> {
         signal: AbortSignal.timeout(10 * 60_000),
       });
       const putJson: any = await put.json().catch(() => ({}));
-      if (!put.ok || !putJson.id) throw new Error(`بارگذاری Google Drive ناموفق (${put.status}): ${JSON.stringify(putJson.error ?? {}).slice(0, 200)}`);
+      if (!put.ok || !putJson.id) throw new Error(`بارگذاری Google Drive ناموفق (${put.status}).`);
       if (String(putJson.size ?? buffer.length) !== String(buffer.length)) {
         throw new Error('اندازهٔ فایل ثبت‌شده در Google Drive با فایل مبدأ برابر نیست.');
       }
@@ -276,8 +291,11 @@ export async function testExternalTarget(): Promise<{ ok: boolean; target: strin
     adapter = await openAdapter(target);
     const result = await adapter.test();
     return { ...result, target };
-  } catch (error) {
-    return { ok: false, target, message: error instanceof Error ? error.message : 'خطای ناشناخته در آزمایش مقصد خارجی' };
+  } catch {
+    if (target === 'sftp' && env.isProd && !sftpFingerprintHex(await getString('backup.sftp_host_fingerprint'))) return { ok: false, target, message: 'اثر انگشت معتبر کلید میزبان SFTP لازم است؛ آن را از مدیر مقصد تأیید و ثبت کنید.' };
+    if (target === 'ftp' && env.isProd && !(await getBool('backup.ftp_secure'))) return { ok: false, target, message: 'انتقال FTP بدون TLS در تولید مجاز نیست؛ FTPS را فعال کنید.' };
+    const label = target === 'sftp' ? 'SFTP' : target === 'ftp' ? 'FTP' : target === 'gdrive' ? 'Google Drive' : 'خارجی';
+    return { ok: false, target, message: `آزمایش مقصد ${label} ناموفق بود؛ تنظیمات، دسترسی و اتصال را بررسی کنید.` };
   } finally {
     await adapter?.close().catch(() => undefined);
   }
@@ -328,7 +346,7 @@ export async function transferBackup(backupId: string): Promise<TransferSummary>
         );
         summary.uploaded += 1;
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'خطای ناشناخته در انتقال';
+        const message = 'انتقال فایل ناموفق بود؛ دسترسی، اتصال و فضای مقصد را بررسی کنید.';
         summary.failed += 1;
         summary.errors.push(`${part.filename}: ${message}`);
         await run(
@@ -349,7 +367,7 @@ export async function transferBackup(backupId: string): Promise<TransferSummary>
       summary.pruned = await adapter.prune(retention * 2, keep).catch(() => 0);
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'خطای ناشناخته در مقصد خارجی';
+    const message = 'اتصال به مقصد خارجی ناموفق بود؛ تنظیمات و دسترسی را بررسی کنید.';
     summary.failed += parts.length - summary.uploaded;
     summary.errors.push(message);
     await run(
@@ -393,7 +411,7 @@ export async function maybeTransferBackup(backupId: string): Promise<TransferSum
       level: 'ERROR', category: 'backup', action: 'backup.external_transfer', result: 'failure',
       entityType: 'backup', entityId: backupId,
       message: 'انتقال خارجی پشتیبان اجرا نشد.',
-      details: { error: error instanceof Error ? error.message : String(error) },
+      details: { error: safeErrorText(error) },
     }).catch(() => undefined);
     return null;
   }

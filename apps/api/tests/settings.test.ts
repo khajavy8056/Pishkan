@@ -242,7 +242,8 @@ describe('admin settings', () => {
       fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ success: false, errorCode: 7, error: 'provider echoed 003456' })));
       const failedVoice = await request(server).post('/api/settings/sms/test-voice').set('Cookie', admin.cookie).send({ mobile: '09120000000', confirm: true }).expect(200);
       expect(failedVoice.body.data.ok).toBe(false);
-      expect(failedVoice.body.data.message).toContain('[redacted]');
+      expect(failedVoice.body.data.message).toContain('درخواست توسط سرویس پیام‌رسان رد شد');
+      expect(failedVoice.body.data.message).not.toContain('provider echoed');
       const logs = await request(server).get('/api/settings/sms/logs').set('Cookie', admin.cookie).expect(200);
       for (const code of ['001234', '005678', '009012', '003456']) {
         expect(JSON.stringify([sms1.body, sms2.body, voice.body, failedVoice.body, logs.body])).not.toContain(code);

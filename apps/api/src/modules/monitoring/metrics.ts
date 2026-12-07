@@ -1,3 +1,4 @@
+import { safeErrorText } from '../../lib/safe-log.js';
 /**
  * Runtime metrics: in-process counters plus periodic samples persisted in
  * `metric_samples` so the dashboard can draw real history (not fabricated data).
@@ -211,7 +212,7 @@ export async function startMetricsCollector() {
   const intervalSeconds = Math.max(10, Math.min(600, await getNumber('monitoring.sample_interval_seconds').catch(() => 30)));
   const tick = () => {
     void sampleMetrics().catch((error) => {
-      state.lastSampleError = error instanceof Error ? error.message : 'sample failed';
+      state.lastSampleError = safeErrorText(error);
     });
     void pruneMetrics().catch(() => undefined);
   };

@@ -1,3 +1,4 @@
+import { safeErrorText } from '../../lib/safe-log.js';
 /**
  * Takh Pishkhan Guard — core.
  *
@@ -260,7 +261,7 @@ export async function raiseAlarm(input: GuardEventInput & { blockable?: boolean 
     void logEvent({
       level: 'WARNING', category: 'security', action: 'guard.alarm_failed', result: 'failure',
       message: 'ثبت/واکنش رویداد امنیتی ناموفق بود.',
-      details: { error: error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300) },
+      details: { error: safeErrorText(error) },
     });
   }
 }

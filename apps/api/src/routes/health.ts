@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { env } from '../env.js';
 import { one } from '../db/index.js';
+import { safeErrorText } from '../lib/safe-log.js';
 
 export const healthRouter = Router();
 
@@ -18,7 +19,7 @@ healthRouter.get('/', async (_req, res) => {
     // The raw driver message can embed host/user fragments of DATABASE_URL;
     // the public probe only reports that the check failed, details go to the log.
     error = 'database_unavailable';
-    console.error('[health] database probe failed:', err?.code ?? err?.name ?? 'error');
+    console.error('[health] database probe failed:', safeErrorText(err));
   }
 
   const healthy = dbOk;

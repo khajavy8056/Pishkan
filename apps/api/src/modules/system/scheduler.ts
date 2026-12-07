@@ -168,8 +168,8 @@ async function tick() {
         await maybeTransferBackup(dbBackup.id);
       }
     }
-  } catch (error) {
-    lastError = error instanceof Error ? error.message : 'خطای ناشناخته در پشتیبان‌گیری خودکار';
+  } catch {
+    lastError = 'پشتیبان‌گیری خودکار ناموفق بود؛ تنظیمات، دسترسی و فضای دیسک را بررسی کنید.';
     await logEvent({
       level: 'ERROR', category: 'background', action: 'backup.auto', result: 'failure',
       actorId: SYSTEM_ACTOR.id, actorName: SYSTEM_ACTOR.name,

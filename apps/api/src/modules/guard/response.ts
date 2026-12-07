@@ -1,3 +1,4 @@
+import { safeErrorText } from '../../lib/safe-log.js';
 /**
  * Guard notification layer: in-app notice to administrators + SMS through the
  * office's existing SMS provider, with an hourly budget so an attack cannot
@@ -176,7 +177,7 @@ export async function notifyGuardEvent(event: GuardEventRow): Promise<void> {
     void logEvent({
       level: 'WARNING', category: 'security', action: 'guard.notify_failed', result: 'failure',
       message: 'اطلاع‌رسانی رویداد امنیتی ناموفق بود.',
-      details: { error: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200) },
+      details: { error: safeErrorText(error) },
     });
   }
 }

@@ -20,7 +20,11 @@ export class PayamResanService {
       const envelope: unknown = await response.json();
       if (!envelope || typeof envelope !== 'object' || !('success' in envelope)) return { ok: false, code: 'bad_response', error: 'پاسخ سرویس پیام‌رسان نامعتبر است.', definitive: false };
       const value = envelope as { success: unknown; result?: T; errorCode?: unknown; error?: unknown };
-      if (value.success === false) return { ok: false, code: String(value.errorCode ?? 'api_error'), error: typeof value.error === 'string' ? value.error : 'درخواست توسط سرویس پیام‌رسان رد شد.', definitive: true };
+      if (value.success === false) {
+        const rawCode = String(value.errorCode ?? '');
+        const code = /^-?\d{1,6}$/.test(rawCode) ? rawCode : 'api_error';
+        return { ok: false, code, error: 'درخواست توسط سرویس پیام‌رسان رد شد؛ الگو و اعتبار حساب را بررسی کنید.', definitive: true };
+      }
       if (value.success !== true || value.result == null) return { ok: false, code: 'bad_response', error: 'پاسخ سرویس پیام‌رسان نامعتبر است.', definitive: false };
       return { ok: true, result: value.result };
     } catch (error) {

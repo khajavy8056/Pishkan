@@ -127,7 +127,8 @@ const PANEL_CODES: Record<string, string> = {
 };
 
 function panelError(value: unknown): { message: string; code: string } {
-  const code = String(value ?? '');
+  const raw = String(value ?? '');
+  const code = /^-?\d{1,6}$/.test(raw) ? raw : '';
   return { message: PANEL_CODES[code] ?? `خطای نامشخص سرویس پیامک (کد ${code || '؟'})`, code };
 }
 
@@ -260,7 +261,7 @@ function melipayamakPanel(cfg: SmsConfig): SmsProvider {
       try {
         const res = await postForm(`${cfg.baseUrl}/SendSMS/GetCredit`, { username, password: credential });
         const value = res.json?.Value ?? res.json?.value;
-        if (res.json && (res.json.RetStatus === 1 || res.json.retStatus === 1 || typeof value === 'number')) {
+        if (res.json && typeof value === 'number' && Number.isFinite(value) && (res.json.RetStatus === 1 || res.json.retStatus === 1 || typeof value === 'number')) {
           return { ok: true, message: 'اتصال به ملی پیامک برقرار است.', detail: `اعتبار حساب: ${value} پیامک` };
         }
         const err = panelError(value);
@@ -284,8 +285,7 @@ function melipayamakConsole(cfg: SmsConfig): SmsProvider {
     if (res.ok && recId !== undefined && recId !== null) {
       return { ok: true, messageId: String(recId), provider: 'melipayamak-console' };
     }
-    const message = res.json?.message || res.json?.error || `خطای سرویس پیامک (HTTP ${res.status})`;
-    return { ok: false, error: String(message), errorCode: String(res.status), provider: 'melipayamak-console' };
+    return { ok: false, error: `درخواست سرویس پیامک رد شد (HTTP ${res.status}).`, errorCode: String(res.status), provider: 'melipayamak-console' };
   };
 
   return {

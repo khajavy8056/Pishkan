@@ -3,7 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import crypto from 'node:crypto';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { env } from '../src/env.js';
+import { openAdapter } from '../src/modules/system/backup-external.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { adminSession, app } from './helpers.js';
@@ -124,6 +126,22 @@ describe.skipIf(!hasPython)('external backup transfers (real SFTP/FTP servers)',
       expect(sha256(remoteFile)).toBe(row.checksum); // byte-for-byte integrity
       expect(fs.statSync(remoteFile).size).toBe(Number(row.size));
     }
+  }, 60_000);
+
+  it('pins the actual SFTP host key and rejects a different key before transfer', async () => {
+    const fingerprint = execFileSync('ssh-keygen', ['-lf', hostKey, '-E', 'sha256'], { encoding: 'utf8' }).split(/\s+/)[1]!;
+    await updateSettings({ 'backup.sftp_host_fingerprint': fingerprint } as any, actor, { confirmCritical: true });
+    expect((await request(server).post('/api/system/backups/external/test').set('Cookie', admin.cookie).expect(200)).body.data.ok).toBe(true);
+    await updateSettings({ 'backup.sftp_host_fingerprint': `SHA256:${Buffer.alloc(32, 19).toString('base64').replace(/=$/, '')}` } as any, actor, { confirmCritical: true });
+    expect((await request(server).post('/api/system/backups/external/test').set('Cookie', admin.cookie).expect(200)).body.data.ok).toBe(false);
+    await updateSettings({ 'backup.sftp_host_fingerprint': '' } as any, actor, { confirmCritical: true });
+    const original = env.isProd;
+    try {
+      env.isProd = true;
+      await expect(openAdapter('sftp')).rejects.toThrow('SFTP');
+      await updateSettings({ 'backup.ftp_secure': false } as any, actor, { confirmCritical: true });
+      await expect(openAdapter('ftp')).rejects.toThrow('TLS');
+    } finally { env.isProd = original; }
   }, 60_000);
 
   it('records a failed transfer honestly and keeps the local backup intact', async () => {

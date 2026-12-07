@@ -2,14 +2,36 @@ import { afterAll, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { app, isSqlite } from './helpers.js';
 import { env } from '../src/env.js';
-import { backupStorageRoot, createBackup } from '../src/modules/system/backup.js';
+import { backupStorageRoot, createBackup, createCodeArchive } from '../src/modules/system/backup.js';
 import { updateSettings } from '../src/modules/settings/service.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pishkan-dump-test-'));
 const original = { dbDriver: env.dbDriver, databaseUrl: env.databaseUrl, backupDir: env.backupDir, pgDumpBin: env.pgDumpBin };
 afterAll(() => { Object.assign(env, original); fs.rmSync(root, { recursive: true, force: true }); });
+
+describe('code archive privacy', () => {
+  it('includes only expected code, excludes local data, secrets and symlinks, and uses private permissions', async () => {
+    const dir = fs.mkdtempSync(path.join(root, 'code-'));
+    fs.mkdirSync(path.join(dir, 'src')); fs.mkdirSync(path.join(dir, '.data'));
+    fs.writeFileSync(path.join(dir, 'src', 'app.ts'), 'export const ok = true;');
+    fs.writeFileSync(path.join(dir, 'src', '.env'), 'hidden-secret');
+    fs.writeFileSync(path.join(dir, 'src', 'private.pem'), 'private-key');
+    fs.writeFileSync(path.join(dir, '.data', 'customer.db'), 'customer-record');
+    fs.writeFileSync(path.join(dir, '.env'), 'database-password');
+    fs.symlinkSync(path.join(dir, '.data'), path.join(dir, 'src', 'linked'));
+    const archive = path.join(root, 'code.tar.gz');
+    await createCodeArchive(dir, archive);
+    const names = execFileSync('tar', ['-tzf', archive], { encoding: 'utf8' });
+    expect(names).toContain('src/app.ts');
+    expect(names).not.toMatch(/\.env|private|customer|linked|\.data/);
+    if (process.platform !== 'win32') expect(fs.statSync(archive).mode & 0o777).toBe(0o600);
+    await expect(createCodeArchive(dir, archive)).rejects.toThrow();
+    expect(execFileSync('tar', ['-tzf', archive], { encoding: 'utf8' })).toBe(names);
+  });
+});
 
 describe('legacy backup locations', () => {
   it('uses the recorded directory, or finds a location-less legacy file in the old root', () => {
@@ -35,6 +57,7 @@ describe.skipIf(!isSqlite)('PostgreSQL backup process security', () => {
       const backup = await createBackup({ id: 'test', name: 'test' }, 'test', { dbOnly: true });
       expect(backup.status).toBe('ok');
       expect(fs.existsSync(path.join(env.backupDir, backup.filename))).toBe(true);
+      if (process.platform !== 'win32') expect(fs.statSync(path.join(env.backupDir, backup.filename)).mode & 0o777).toBe(0o600);
       const captured = JSON.parse(fs.readFileSync(capture, 'utf8'));
       expect(captured.password).toBe('encoded@password');
       expect(captured.sslPassword).toBe('sslsecret');
