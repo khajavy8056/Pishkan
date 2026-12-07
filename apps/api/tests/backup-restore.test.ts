@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { afterAll, describe, expect, it } from 'vitest';
 import { env } from '../src/env.js';
 import { closeDb, one, run } from '../src/db/index.js';
@@ -38,6 +40,14 @@ describe.skipIf(!isSqlite)('isolated SQLite backup restore', () => {
     fs.writeFileSync(marker, 'state-at-backup');
     const backup = await createBackup({ id: admin!.id, name: 'آزمون بازیابی' }, 'isolated restore test');
 
+    // Simulate an older release snapshot: the last migration and its table
+    // did not exist at backup time. Preserve its earlier data and checksums.
+    const backupFile = path.join(env.backupDir, backup.filename);
+    const older = new DatabaseSync(backupFile);
+    older.exec("DROP TABLE payam_event_templates; DELETE FROM schema_migrations WHERE name = '055_payam_event_templates.sql'");
+    older.close();
+    await run('UPDATE backups SET checksum = ? WHERE id = ?', [crypto.createHash('sha256').update(fs.readFileSync(backupFile)).digest('hex'), backup.id]);
+
     await run("UPDATE users SET full_name = 'نام پس از پشتیبان' WHERE id = ?", [admin!.id]);
     fs.writeFileSync(marker, 'modified-after-backup');
     fs.writeFileSync(path.join(env.uploadDir, 'should-be-removed.txt'), 'not-in-snapshot');
@@ -60,5 +70,24 @@ describe.skipIf(!isSqlite)('isolated SQLite backup restore', () => {
     expect(fs.readFileSync(marker, 'utf8')).toBe('state-at-backup');
     expect(fs.existsSync(path.join(env.uploadDir, 'should-be-removed.txt'))).toBe(false);
     expect(fs.existsSync(path.join(env.backupDir, restored.safetyBackup!))).toBe(true);
+    expect(await one("SELECT name FROM schema_migrations WHERE name = '055_payam_event_templates.sql'")).toBeTruthy();
+    expect(await one("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'payam_event_templates'")).toBeTruthy();
+  });
+
+  it('rejects a newer incompatible backup without replacing current data or files', async () => {
+    const admin = await one<{ id: string }>("SELECT id FROM users WHERE username = 'restore-admin'");
+    const backup = await createBackup({ id: admin!.id, name: 'آزمون' }, 'newer version');
+    const backupFile = path.join(env.backupDir, backup.filename);
+    const newer = new DatabaseSync(backupFile);
+    newer.prepare('INSERT INTO schema_migrations (name, checksum, applied_at) VALUES (?, ?, ?)').run('999_future.sql', 'a'.repeat(64), '2026-01-01');
+    newer.close();
+    await run('UPDATE backups SET checksum = ? WHERE id = ?', [crypto.createHash('sha256').update(fs.readFileSync(backupFile)).digest('hex'), backup.id]);
+    await run("UPDATE users SET full_name = 'داده فعلی' WHERE id = ?", [admin!.id]);
+    const marker = path.join(env.uploadDir, 'restore-marker.txt');
+    fs.writeFileSync(marker, 'current-files');
+    await expect(restoreBackup(backup.id, 'RESTORE', { id: admin!.id, name: 'آزمون' })).rejects.toThrow();
+    expect((await one<{ full_name: string }>('SELECT full_name FROM users WHERE id = ?', [admin!.id]))?.full_name).toBe('داده فعلی');
+    expect(fs.readFileSync(marker, 'utf8')).toBe('current-files');
+    expect(fs.readdirSync(path.dirname(env.sqliteFile)).some((name) => name.includes('.restore-'))).toBe(false);
   });
 });

@@ -590,7 +590,7 @@ export function AdminSystem() {
                 {backups.status?.scheduler?.lastError && (
                   <span className="text-rose-700 sm:col-span-2">آخرین خطای خودکار: {backups.status.scheduler.lastError}</span>
                 )}
-                <span>نگهداری: <b className="text-navy-900">{faNum(backups.status?.retentionDays ?? 0)} روز</b> (دست‌کم {faNum(backups.status?.retentionMinCount ?? 3)} نسخهٔ سالم همیشه می‌ماند)</span>
+                <span>حذف خودکار نسخه‌های محلی فعلاً غیرفعال است؛ فضای دیسک را پایش کنید.</span>
                 <span>حجم کل نسخه‌ها: <b className="text-navy-900">{faNum(Math.round((backups.status?.totalSize ?? 0) / 1048576))} MB</b></span>
               </div>
 

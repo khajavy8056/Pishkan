@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""CLI backup safety with a fake dump tool. This is not a PostgreSQL restore test."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = (ROOT / 'scripts/pishkan').read_text()
+BACKUP_FUNCTION = SOURCE[SOURCE.index('cmd_backup() ('):SOURCE.index('\nsafe_extract() {')]
+
+
+class CliBackupSafety(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.bin = self.root / 'bin'
+        self.bin.mkdir()
+        self.dest = self.root / 'backups'
+        self.dest.mkdir()
+        self.uploads = self.root / 'uploads'
+        self.uploads.mkdir()
+        (self.uploads / 'client.txt').write_text('private fixture')
+        self.release = self.root / 'release'
+        self.release.mkdir()
+        (self.release / '.release-commit').write_text('testcommit')
+        self.executable('date', '#!/bin/sh\necho 20260101T000000Z\n')
+        self.executable('pg_dump', '''#!/bin/sh
+for arg in "$@"; do case "$arg" in --file) shift;; esac; done
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--file" ]; then shift; printf 'database-fixture' > "$1"; break; fi
+  shift
+done
+[ "${FAIL_DUMP:-0}" != 1 ]
+'''.replace('for arg in "$@"; do case "$arg" in --file) shift;; esac; done\n', ''))
+
+    def executable(self, name, text):
+        file = self.bin / name
+        file.write_text(text)
+        file.chmod(0o755)
+
+    def run_backup(self, fail=False):
+        script = '''set -Eeuo pipefail
+. scripts/lib/common.sh
+read_env_value() { case "$1" in DB_DRIVER) echo postgres;; APP_VERSION) echo 1.0.1;; DB_PASSWORD) echo test;; esac; }
+current_release() { printf '%s' "$TEST_RELEASE"; }
+''' + BACKUP_FUNCTION + '''
+if cmd_backup --quiet --dest "$TEST_DEST"; then exit 0; else exit 9; fi
+'''
+        env = dict(os.environ, PATH=f'{self.bin}:{os.environ["PATH"]}', TEST_DEST=str(self.dest),
+                   TEST_RELEASE=str(self.release), UPLOAD_DIR=str(self.uploads), FAIL_DUMP='1' if fail else '0')
+        return subprocess.run(['bash', '-c', script], cwd=ROOT, env=env, text=True, capture_output=True)
+
+    def test_backups_in_same_second_never_overwrite_and_checksum_is_portable(self):
+        first = self.run_backup()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        second = self.run_backup()
+        self.assertEqual(second.returncode, 0, second.stderr)
+        archives = sorted(self.dest.glob('pishkan-backup-*.tar.gz'))
+        self.assertEqual(len(archives), 2)
+        for archive in archives:
+            self.assertEqual(archive.stat().st_mode & 0o777, 0o600)
+            checked = subprocess.run(['sha256sum', '-c', archive.name + '.sha256'], cwd=self.dest, capture_output=True)
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+        self.assertEqual(list(self.dest.glob('.pishkan-backup-*')), [])
+
+    def test_dump_failure_even_in_conditional_publishes_nothing(self):
+        result = self.run_backup(fail=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(list(self.dest.iterdir()), [])
+
+    def test_readback_failure_publishes_nothing(self):
+        self.executable('tar', '#!/bin/sh\ncase "$1" in -xOzf) printf corrupted; exit 0;; esac\nexec /usr/bin/tar "$@"\n')
+        result = self.run_backup()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(list(self.dest.iterdir()), [])
+
+
+if __name__ == '__main__':
+    unittest.main()

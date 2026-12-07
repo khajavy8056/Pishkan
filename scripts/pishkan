@@ -48,7 +48,6 @@ else
   . /opt/pishkan/current/scripts/lib/update-sudoers.sh
 fi
 
-BACKUP_KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"
 
 usage() {
   cat <<'EOF'
@@ -189,7 +188,9 @@ cmd_restart() {
 # backup / restore
 # ---------------------------------------------------------------------------
 
-cmd_backup() {
+cmd_backup() (
+  # Restrict all transient dump, archive and checksum files, including on error.
+  umask 077
   local quiet=0 dest=""
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -202,10 +203,14 @@ cmd_backup() {
   dest="${dest:-$BACKUP_DIR}"
   mkdir -p "$dest"
 
-  local stamp file workdir driver database_file database_checksum uploads_checksum
+  local stamp file workdir driver database_file database_checksum uploads_checksum partial token digest
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-  file="${dest}/pishkan-backup-${stamp}.tar.gz"
-  workdir="$(mktemp -d)"
+  workdir="$(mktemp -d)" || die 'Could not create a private backup workspace.'
+  partial=''
+  trap 'rm -rf -- "$workdir"; [ -z "$partial" ] || rm -f -- "$partial" "${partial}.sha256"' EXIT
+  partial="$(mktemp "${dest%/}/.pishkan-backup-${stamp}-XXXXXXXX")" || die 'Could not reserve a private backup file.'
+  token="${partial##*-}"
+  file="${dest%/}/pishkan-backup-${stamp}-${token}.tar.gz"
   driver="$(read_env_value DB_DRIVER)"
 
   [ "$quiet" = "1" ] || log "Backing up the database (${driver:-postgres})…"
@@ -216,7 +221,7 @@ cmd_backup() {
     [ -f "$sqlite_file" ] || die "SQLite file not found: ${sqlite_file:-not configured}"
     # Use the SQLite backup-safe copy: dump via sqlite3 when available.
     if command -v sqlite3 >/dev/null 2>&1; then
-      sqlite3 "$sqlite_file" ".backup '${workdir}/database.sqlite'"
+      sqlite3 "$sqlite_file" ".backup '${workdir}/database.sqlite'" || die 'SQLite snapshot failed; backup cancelled.'
     else
       die 'sqlite3 is not installed; a raw copy of a live database is unsafe, backup cancelled.'
     fi
@@ -224,16 +229,18 @@ cmd_backup() {
     database_file="database.dump"
     PGPASSWORD="$(read_env_value DB_PASSWORD)" pg_dump \
       --host "$DB_HOST" --port "$DB_PORT" --username "$DB_USER" --dbname "$DB_NAME" \
-      --format=custom --no-owner --no-privileges --file "${workdir}/${database_file}"
+      --format=custom --no-owner --no-privileges --file "${workdir}/${database_file}" \
+      || die 'PostgreSQL snapshot failed; backup cancelled.'
   fi
 
   [ "$quiet" = "1" ] || log "Backing up uploaded files…"
   mkdir -p "$UPLOAD_DIR"
   tar -C "$UPLOAD_DIR" -czf "${workdir}/uploads.tar.gz" . || die "File archive incomplete; backup failed."
-  database_checksum="$(sha256sum "${workdir}/${database_file}" | awk '{print $1}')"
-  uploads_checksum="$(sha256sum "${workdir}/uploads.tar.gz" | awk '{print $1}')"
+  database_checksum="$(sha256sum "${workdir}/${database_file}" | awk '{print $1}')" || die 'Database checksum failed.'
+  uploads_checksum="$(sha256sum "${workdir}/uploads.tar.gz" | awk '{print $1}')" || die 'Uploads checksum failed.'
+  tar -tzf "${workdir}/uploads.tar.gz" >/dev/null || die 'Uploads archive is unreadable.'
 
-  cat >"${workdir}/manifest.json" <<EOF
+  cat >"${workdir}/manifest.json" <<EOF || die 'Could not write backup manifest.'
 {
   "createdAt": "${stamp}",
   "appVersion": "$(read_env_value APP_VERSION)",
@@ -249,22 +256,36 @@ cmd_backup() {
 }
 EOF
 
-  tar -C "$workdir" -czf "$file" .
-  sha256sum "$file" >"${file}.sha256"
-  chmod 0600 "$file" "${file}.sha256"
-  rm -rf "$workdir"
+  tar -C "$workdir" -czf "$partial" . || die 'Backup archive creation failed.'
+  # Read back the published bytes and compare both components with their
+  # staging snapshots. This is integrity verification, not proof of a
+  # transactionally consistent DB/uploads pair or an actual test restore.
+  tar -tzf "$partial" >/dev/null || die 'Backup archive is unreadable.'
+  digest="$(tar -xOzf "$partial" "./${database_file}" | sha256sum | awk '{print $1}')" || die 'Database read-back failed.'
+  [ "$digest" = "$database_checksum" ] || die 'Database read-back checksum mismatch.'
+  digest="$(tar -xOzf "$partial" './uploads.tar.gz' | sha256sum | awk '{print $1}')" || die 'Uploads read-back failed.'
+  [ "$digest" = "$uploads_checksum" ] || die 'Uploads read-back checksum mismatch.'
+  digest="$(tar -xOzf "$partial" './manifest.json' | sha256sum | awk '{print $1}')" || die 'Manifest read-back failed.'
+  [ "$digest" = "$(sha256sum "${workdir}/manifest.json" | awk '{print $1}')" ] || die 'Manifest read-back checksum mismatch.'
+  python3 -c 'import json,sys; json.load(open(sys.argv[1], encoding="utf-8"))' "${workdir}/manifest.json" || die 'Backup manifest is invalid.'
+  digest="$(sha256sum "$partial" | awk '{print $1}')" || die 'Backup checksum failed.'
+  printf '%s  %s\n' "$digest" "$(basename "$file")" >"${partial}.sha256" || die 'Could not write backup checksum.'
+  # Hard links in the destination publish without replacing an earlier backup.
+  ln -- "$partial" "$file" || die 'Backup filename already exists; nothing was overwritten.'
+  if ! ln -- "${partial}.sha256" "${file}.sha256"; then
+    rm -f -- "$file"
+    die 'Could not publish backup checksum; backup cancelled.'
+  fi
 
-  [ "$quiet" = "1" ] || ok "Backup created: $file ($(du -h "$file" | cut -f1))"
+  [ "$quiet" = "1" ] || ok "Backup created and read back: $file ($(du -h "$file" | cut -f1))"
 
-  # Retention is local-only; long-term copies must live off the server.
-  find "$dest" -maxdepth 1 -name 'pishkan-backup-*.tar.gz' -mtime "+${BACKUP_KEEP_DAYS}" -delete 2>/dev/null || true
-  find "$dest" -maxdepth 1 -name 'pishkan-backup-*.tar.gz.sha256' -mtime "+${BACKUP_KEEP_DAYS}" -delete 2>/dev/null || true
+  # Preserve local history until off-server copies can be verified before pruning.
 
   if [ "$quiet" != "1" ]; then
     warn "This backup lives on the same server. For real protection, copy it off-server:"
     warn "  rsync -av ${file}* backup-host:/backups/pishkan/    or    rclone copy ${file}* remote:pishkan"
   fi
-}
+)
 
 safe_extract() {
   command -v python3 >/dev/null 2>&1 || die "python3 is required to validate the archive."

@@ -55,7 +55,7 @@ describe('backup scheduler & downloads', () => {
     expect(after.body.data[0].note).toContain('خودکار');
   }, 60000);
 
-  it('never prunes below the retention floor', async () => {
+  it('preserves all old local backups until verified multi-destination retention exists', async () => {
     await updateSettings({
       'backup.retention_days': 1,
       'backup.retention_min_count': 3,
@@ -65,8 +65,9 @@ describe('backup scheduler & downloads', () => {
       const res = await request(server).post('/api/system/backups').set('Cookie', admin.cookie).send({ note: `floor ${i}` });
       expect(res.body.ok).toBe(true);
     }
-    // Pretend every backup is 40 days old, then take one more: the age-based
-    // prune must still keep at least the newest 3 healthy copies.
+    // Old copies must not disappear merely because retention settings expire.
+    const before = await request(server).get('/api/system/backups').set('Cookie', admin.cookie);
+    const idsBefore = before.body.data.map((b: any) => b.id);
     const old = new Date(Date.now() - 40 * 86400000).toISOString();
     await run('UPDATE backups SET created_at = ?', [old]);
     const final = await request(server).post('/api/system/backups').set('Cookie', admin.cookie).send({ note: 'floor trigger' });
@@ -76,6 +77,7 @@ describe('backup scheduler & downloads', () => {
     const okCount = list.body.data.filter((b: any) => b.status === 'ok').length;
     expect(okCount).toBeGreaterThanOrEqual(3);
     expect(list.body.data.some((b: any) => b.id === final.body.data.id)).toBe(true);
+    for (const id of idsBefore) expect(list.body.data.some((b: any) => b.id === id)).toBe(true);
   }, 120000);
 
   it('downloads backup parts with permission checks', async () => {

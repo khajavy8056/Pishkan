@@ -81,7 +81,7 @@ function normalizeParam(value: unknown): unknown {
 /*                                SQLite driver                                */
 /* -------------------------------------------------------------------------- */
 
-async function createSqliteDb(file: string, readonly = false): Promise<Db> {
+export async function createSqliteDb(file: string, readonly = false): Promise<Db> {
   const { DatabaseSync } = await import('node:sqlite');
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const conn = new DatabaseSync(file, { readOnly: readonly });

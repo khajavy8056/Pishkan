@@ -8,6 +8,7 @@ import { q, one, run, nowIso, closeDb } from '../../db/index.js';
 import { id } from '../../lib/crypto.js';
 import { getBool, getNumber, getString } from '../settings/service.js';
 import { badRequest, notFound } from '../../http/errors.js';
+import { prepareSqliteRestoreCandidate } from './sqlite-restore-preflight.js';
 
 const exec = promisify(execFile);
 
@@ -209,7 +210,8 @@ export async function createBackup(
     }
   }
 
-  await pruneOldBackups();
+  // Do not automatically prune local history until every configured external
+  // destination can be read back and verified. Manual deletion remains explicit.
   return (await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]))!;
 }
 
@@ -327,29 +329,6 @@ async function removeBackupFiles(backup: BackupRow): Promise<void> {
   }
 }
 
-async function pruneOldBackups(): Promise<void> {
-  const retention = await getNumber('backup.retention_days');
-  const cutoff = new Date(Date.now() - retention * 86_400_000).toISOString();
-  // Safety floor: when backups are taken rarely, a pure age-based prune could
-  // delete *every* copy (e.g. retention 7 days + monthly backups). Always keep
-  // the newest N healthy backups regardless of age.
-  const minKeep = Math.max(1, Math.round(await getNumber('backup.retention_min_count').catch(() => 3)) || 3);
-  const protectedRows = await q<{ id: string }>(
-    "SELECT id FROM backups WHERE status = 'ok' ORDER BY created_at DESC LIMIT ?", [minKeep],
-  );
-  const protectedIds = new Set(protectedRows.map((row) => row.id));
-  const old = (await q<BackupRow>('SELECT * FROM backups WHERE created_at < ?', [cutoff]))
-    .filter((backup) => !protectedIds.has(backup.id));
-  for (const backup of old) {
-    try {
-      await removeBackupFiles(backup);
-      await run('DELETE FROM backups WHERE id = ?', [backup.id]);
-    } catch {
-      await run('UPDATE backups SET status = ? WHERE id = ?', ['cleanup_failed', backup.id]);
-    }
-  }
-}
-
 export async function deleteBackup(backupId: string): Promise<void> {
   const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
   if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
@@ -398,9 +377,15 @@ export async function restoreBackup(
   let dbMoved = false;
   let dbInstalled = false;
   let uploadsMoved = false;
+  let ownsDbTemp = false;
 
   try {
+    fs.closeSync(fs.openSync(dbTemp, 'wx', 0o600));
+    ownsDbTemp = true;
     fs.copyFileSync(file, dbTemp);
+    // Validate all applied checksums and migrate a disposable copy. A newer,
+    // incompatible or broken backup must never replace the current database.
+    await prepareSqliteRestoreCandidate(dbTemp);
     if (!backup.uploads_filename) throw badRequest('این نسخه پشتیبان آرشیو مدارک ندارد و برای بازیابی کامل قابل استفاده نیست.');
     await extractUploadsSafely(backupPath(backup.uploads_filename, backupStorageRoot(backup)), uploadStage);
     await closeDb();
@@ -420,7 +405,9 @@ export async function restoreBackup(
     try { if (uploadsMoved && fs.existsSync(uploadPrevious)) fs.renameSync(uploadPrevious, env.uploadDir); } catch { /* safety backup remains */ }
     throw badRequest(`بازیابی کامل انجام نشد؛ نسخه ایمنی ${safety.filename} حفظ شد.`);
   } finally {
-    try { fs.rmSync(dbTemp, { force: true }); } catch { /* ignore */ }
+    if (ownsDbTemp) for (const suffix of ['', '-wal', '-shm']) {
+      try { fs.rmSync(`${dbTemp}${suffix}`, { force: true }); } catch { /* ignore */ }
+    }
     try { fs.rmSync(uploadStage, { recursive: true, force: true }); } catch { /* ignore */ }
   }
   try { if (fs.existsSync(dbPrevious)) fs.rmSync(dbPrevious, { force: true }); } catch { /* safetyBackup is retained too */ }
