@@ -147,7 +147,8 @@ async function tick() {
           details: { filename: backup.filename, schedule: expression },
         });
         const { maybeTransferBackup } = await import('./backup-external.js');
-        await maybeTransferBackup(backup.id);
+        const transfer = await maybeTransferBackup(backup.id);
+        if (transfer && transfer.failed > 0) lastError = 'نسخهٔ محلی ساخته شد، اما انتقال یا بازخوانی مقصد خارجی ناموفق بود.';
       }
     }
 
@@ -165,7 +166,8 @@ async function tick() {
           details: { filename: dbBackup.filename, schedule: dbExpression },
         });
         const { maybeTransferBackup } = await import('./backup-external.js');
-        await maybeTransferBackup(dbBackup.id);
+        const transfer = await maybeTransferBackup(dbBackup.id);
+        if (transfer && transfer.failed > 0) lastError = 'نسخهٔ سریع محلی ساخته شد، اما انتقال یا بازخوانی مقصد خارجی ناموفق بود.';
       }
     }
   } catch {

@@ -1,0 +1,60 @@
+import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { AlertTriangle, BookOpen, TestTube2 } from 'lucide-react';
+import { Button } from './ui';
+import { api, ApiFailure } from '../lib/api';
+
+const ExternalLink = ({ href, children }: { href: string; children: ReactNode }) => (
+  <a href={href} target="_blank" rel="noopener noreferrer" className="font-bold text-brand-700 underline underline-offset-2">{children} ↗</a>
+);
+
+export function BackupStorageGuide({ unsaved }: { unsaved: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const test = async () => {
+    setBusy(true);
+    setResult(null);
+    try {
+      const response = await api.post<{ data: { ok: boolean; message: string } }>('/api/system/backups/external/test');
+      setResult(response.data);
+    } catch (error) {
+      setResult({ ok: false, message: error instanceof ApiFailure ? error.message : 'آزمایش اتصال انجام نشد. مجوز، تنظیمات و ارتباط را بررسی کنید.' });
+    } finally { setBusy(false); }
+  };
+  return (
+    <section aria-label="راهنمای ذخیره‌سازی پشتیبان" className="mb-5 space-y-3 rounded-2xl border border-brand-200 bg-brand-50/60 p-4 text-xs leading-6 text-navy-800">
+      <h3 className="flex items-center gap-2 text-sm font-bold text-navy-900"><BookOpen className="size-4 text-accent" /> راهنمای اتصال فضای پشتیبان</h3>
+      <p>یک مقصد SFTP، FTPS یا Google Drive را در همین صفحه انتخاب و تنظیمات را ذخیره کنید. فعلاً انتخاب هم‌زمان چند مقصد، S3، WebDAV و اتصال مستقیم SMB/NAS پشتیبانی نمی‌شود؛ اگر NAS سرویس SFTP دارد از روش SFTP استفاده کنید.</p>
+      <p className="rounded-xl bg-amber-50 p-3 text-amber-950"><AlertTriangle className="ml-1 inline size-4" /> فایل‌های پشتیبان فعلی در خود برنامه رمزگذاری نشده‌اند. فقط مقصد مورد اعتماد و فضای ذخیره‌سازی رمزگذاری‌شده استفاده کنید؛ رمزها و توکن‌ها را برای کسی نفرستید. حذف خودکار محلی و مقصد فعلاً غیرفعال است؛ فضای هر دو را پایش کنید.</p>
+      <details className="rounded-xl bg-surface p-3">
+        <summary className="cursor-pointer font-bold">آموزش قدم‌به‌قدم Google Drive</summary>
+        <ol className="mt-3 list-decimal space-y-2 pr-5">
+          <li>با حساب مالک فضای پشتیبان وارد <ExternalLink href="https://console.cloud.google.com/">Google Cloud Console</ExternalLink> شوید؛ از انتخابگر بالای صفحه یک پروژهٔ جدید بسازید و همان پروژه را انتخاب کنید.</li>
+          <li>در <ExternalLink href="https://console.cloud.google.com/apis/library/drive.googleapis.com">کتابخانهٔ Google Drive API</ExternalLink>، دکمهٔ Enable را بزنید.</li>
+          <li>در <ExternalLink href="https://console.cloud.google.com/auth/overview">Google Auth Platform</ExternalLink>، تنظیمات Branding و ایمیل پشتیبانی را تکمیل کنید. در Audience نوع External و حساب خود را به Test users اضافه کنید. نام بخش‌ها ممکن است در کنسول گوگل تغییر کند.</li>
+          <li>در Data Access، محدودهٔ <code dir="ltr">https://www.googleapis.com/auth/drive.file</code> را اضافه کنید. این دسترسی همهٔ فایل‌های Drive را در اختیار برنامه قرار نمی‌دهد.</li>
+          <li>در <ExternalLink href="https://console.cloud.google.com/apis/credentials">Credentials</ExternalLink> روی Create Credentials و OAuth client ID بزنید، نوع Web application را انتخاب کنید و نشانی <code dir="ltr">https://developers.google.com/oauthplayground</code> را دقیقاً در Authorized redirect URIs ثبت کنید. Client ID و Client Secret را در جای امن نگه دارید.</li>
+          <li><ExternalLink href="https://developers.google.com/oauthplayground/">OAuth 2.0 Playground</ExternalLink> را باز کنید. چرخ‌دندهٔ بالا را بزنید، Use your own OAuth credentials را فعال و همان Client ID و Client Secret را وارد کنید. Access type را Offline بگذارید.</li>
+          <li>در مرحلهٔ ۱، نشانی محدودهٔ <code dir="ltr">https://www.googleapis.com/auth/drive.file</code> را انتخاب یا وارد کنید و Authorize APIs را بزنید. با همان حساب Drive وارد شوید و دسترسی را تأیید کنید. در مرحلهٔ ۲، Exchange authorization code for tokens را بزنید و Refresh Token را کپی کنید.</li>
+          <li>در فرم پایین این صفحه مقصد Google Drive و سه مقدار Client ID، Client Secret و Refresh Token را وارد و ذخیره کنید. برای شروع شناسهٔ پوشه را خالی بگذارید تا ریشهٔ My Drive استفاده شود. پوشه‌ای که خارج از برنامه ساخته شده ممکن است با دسترسی محدود drive.file قابل استفاده نباشد؛ پس از ثبت شناسه حتماً آزمایش کنید.</li>
+          <li>«آزمایش مقصد ذخیره‌شده» را بزنید، سپس در <Link to="/admin/operations?tab=backup" className="font-bold text-brand-700 underline">عملیات ← پشتیبان‌گیری</Link> یک بکاپ بسازید و بازخوانی هر جزء را در تاریخچه ببینید. به‌طور دوره‌ای بازیابی را روی محیط آزمایشی اجرا کنید.</li>
+        </ol>
+        <p className="mt-3">در حالت Testing، توکن‌های پروژهٔ خارجی ممکن است پس از هفت روز منقضی شوند؛ انتشار برنامه، سیاست‌ها، محدودیت‌های حساب و نیاز احتمالی به بررسی گوگل را در کنسول بررسی کنید. لغو دسترسی یا سیاست‌های امنیتی گوگل نیز می‌تواند توکن را باطل کند.</p>
+      </details>
+      <details className="rounded-xl bg-surface p-3">
+        <summary className="cursor-pointer font-bold">آموزش هاست، سرور دوم یا NAS با SFTP / FTPS</summary>
+        <ol className="mt-3 list-decimal space-y-2 pr-5">
+          <li>از ارائه‌دهندهٔ هاست یا مدیر NAS، نام میزبان، پورت، نام کاربری، مسیر پوشه و رمز یا کلید خصوصی را بگیرید. کاربری با دسترسی محدود به پوشهٔ پشتیبان بسازید و فضای خالی را بررسی کنید.</li>
+          <li>برای SFTP معمولاً پورت ۲۲ است. اثر انگشت کلید میزبان با قالب <code dir="ltr">SHA256:...</code> را از یک کانال مستقل با مدیر مقصد تطبیق دهید؛ گرفتن و قبول خودکار اثر انگشت از همان اتصال امن نیست. اگر کلید خصوصی وارد شود، به‌جای رمز استفاده می‌شود.</li>
+          <li>برای هاست FTP، گزینهٔ FTPS و گواهی معتبر سرور الزامی است؛ FTP بدون TLS در محیط عملیاتی پذیرفته نمی‌شود. معمولاً پورت ۲۱ و امکان ارتباط passive لازم است. SFTP و FTPS دو پروتکل متفاوت‌اند.</li>
+          <li>مقصد و فیلدهای مربوط را پایین همین صفحه وارد، ذخیره و آزمایش کنید. اگر خطا می‌دهد پورت، دیوارهٔ آتش، رمز، اثر انگشت، مجوز خواندن/نوشتن/حذف در پوشه و فضای خالی را بررسی کنید.</li>
+        </ol>
+      </details>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="ghost" loading={busy} disabled={unsaved} onClick={test}><TestTube2 className="size-4" /> آزمایش مقصد ذخیره‌شده</Button>
+        <span>{unsaved ? 'ابتدا تغییرات پشتیبان را ذخیره کنید.' : 'یک فایل تصادفی کوچک نوشته، بازخوانی و حذف می‌شود؛ این آزمون جایگزین بازیابی آزمایشی نیست.'}</span>
+      </div>
+      {result && !unsaved && <p role="status" className={result.ok ? 'text-emerald-800' : 'text-rose-800'}>{result.message}</p>}
+    </section>
+  );
+}

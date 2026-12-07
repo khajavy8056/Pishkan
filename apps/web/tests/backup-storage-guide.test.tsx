@@ -1,0 +1,33 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { BackupStorageGuide } from '../src/components/BackupStorageGuide';
+import { api } from '../src/lib/api';
+
+vi.mock('../src/lib/api', () => ({ api: { post: vi.fn() }, ApiFailure: class extends Error {} }));
+afterEach(() => { cleanup(); vi.resetAllMocks(); });
+
+const show = (unsaved = false) => render(<MemoryRouter><BackupStorageGuide unsaved={unsaved} /></MemoryRouter>);
+
+describe('external backup setup guide', () => {
+  it('provides safe official Google links and warns about unsupported destinations', () => {
+    show();
+    expect(screen.getByText(/هم‌زمان چند مقصد/)).toBeTruthy();
+    expect(screen.getByText(/رمزگذاری نشده/)).toBeTruthy();
+    const google = screen.getByRole('link', { name: /Google Cloud Console/ });
+    expect(google.getAttribute('href')).toBe('https://console.cloud.google.com/');
+    expect(google.getAttribute('rel')).toContain('noopener');
+    expect(screen.getByText(/اثر انگشت کلید میزبان/)).toBeTruthy();
+  });
+
+  it('requires saved settings and shows the probe result', async () => {
+    const rendered = show(true);
+    const button = screen.getByRole('button', { name: /آزمایش مقصد ذخیره‌شده/ });
+    expect(button.hasAttribute('disabled')).toBe(true);
+    rendered.rerender(<MemoryRouter><BackupStorageGuide unsaved={false} /></MemoryRouter>);
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { ok: true, message: 'بازخوانی موفق' } } as never);
+    fireEvent.click(button);
+    expect((await screen.findByRole('status')).textContent).toContain('بازخوانی موفق');
+    expect(api.post).toHaveBeenCalledWith('/api/system/backups/external/test');
+  });
+});

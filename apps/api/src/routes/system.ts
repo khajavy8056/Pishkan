@@ -158,7 +158,7 @@ systemRouter.get('/backups/transfers', requirePermission('backup.view'), asyncRo
   ok(res, await listTransfers(backupId));
 }));
 
-/** Test the configured external destination without writing anything. */
+/** Test the saved destination with a random temporary probe and read-back. */
 systemRouter.post('/backups/external/test', requirePermission('backup.create'), asyncRoute(async (_req, res) => {
   const { testExternalTarget } = await import('../modules/system/backup-external.js');
   ok(res, await testExternalTarget());

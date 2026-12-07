@@ -754,11 +754,11 @@ export function AdminSystem() {
                       <div key={t.id} className="rounded-lg bg-surface-3 px-2.5 py-1.5 text-[10px] leading-5">
                         <div className="flex flex-wrap items-center justify-between gap-1">
                           <span dir="ltr" className="max-w-[60%] truncate text-navy-800">{t.filename || t.remote_path || '—'}</span>
-                          <Badge tone={t.status === 'ok' ? 'success' : 'danger'}>{t.status === 'ok' ? 'منتقل شد' : 'ناموفق'}</Badge>
+                          <Badge tone={t.status === 'verified' ? 'success' : t.status === 'ok' ? 'warning' : 'danger'}>{t.status === 'verified' ? 'بازخوانی و تأیید شد' : t.status === 'ok' ? 'قدیمی؛ بازخوانی نامشخص' : 'ناموفق'}</Badge>
                         </div>
                         <p className="text-navy-500">
                           {faDateTime(t.created_at)} • مقصد: <span dir="ltr">{t.target}</span>
-                          {t.status === 'ok' ? ` • ${faNum(Math.round((t.size ?? 0) / 1024))} KB` : ''}
+                          {t.status === 'ok' || t.status === 'verified' ? ` • ${faNum(Math.round((t.size ?? 0) / 1024))} KB` : ''}
                         </p>
                         {t.error && <p className="mt-0.5 text-rose-700">{t.error}</p>}
                       </div>

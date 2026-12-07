@@ -118,14 +118,26 @@ describe.skipIf(!hasPython)('external backup transfers (real SFTP/FTP servers)',
     const remoteDir = path.join(sftpRoot, 'offsite/nested');
     const files = fs.readdirSync(remoteDir);
     expect(files.length).toBe(3);
-    const rows = await q<any>("SELECT * FROM backup_transfers WHERE backup_id = ? AND status = 'ok'", [backupId]);
+    const rows = await q<any>("SELECT * FROM backup_transfers WHERE backup_id = ? AND status = 'verified'", [backupId]);
     expect(rows.length).toBe(3);
     for (const row of rows) {
-      const remoteFile = path.join(remoteDir, row.filename);
+      const remoteFile = path.join(sftpRoot, row.remote_path);
       expect(fs.existsSync(remoteFile)).toBe(true);
       expect(sha256(remoteFile)).toBe(row.checksum); // byte-for-byte integrity
       expect(fs.statSync(remoteFile).size).toBe(Number(row.size));
     }
+  }, 60_000);
+
+  it('detects same-size SFTP corruption during read-back', async () => {
+    const source = path.join(root, 'probe-source');
+    fs.writeFileSync(source, 'abcdefgh');
+    const adapter = await openAdapter('sftp');
+    try {
+      const uploaded = await adapter.upload(source, `pishkan-connection-test-${crypto.randomBytes(16).toString('hex')}.tmp`);
+      fs.writeFileSync(path.join(sftpRoot, uploaded.remotePath), 'abcdEfgh');
+      await expect(adapter.verify(uploaded.remotePath, sha256(source), 8)).rejects.toThrow('mismatch');
+      await adapter.removeProbe(uploaded.remotePath);
+    } finally { await adapter.close(); }
   }, 60_000);
 
   it('pins the actual SFTP host key and rejects a different key before transfer', async () => {
@@ -176,14 +188,14 @@ describe.skipIf(!hasPython)('external backup transfers (real SFTP/FTP servers)',
     expect(res.body.data.failed).toBe(0);
 
     const remoteDir = path.join(ftpRoot, 'ftp-offsite');
-    const rows = await q<any>("SELECT * FROM backup_transfers WHERE backup_id = ? AND target = 'ftp' AND status = 'ok'", [backupId]);
+    const rows = await q<any>("SELECT * FROM backup_transfers WHERE backup_id = ? AND target = 'ftp' AND status = 'verified'", [backupId]);
     expect(rows.length).toBe(3);
     for (const row of rows) {
-      expect(sha256(path.join(remoteDir, row.filename))).toBe(row.checksum);
+      expect(sha256(path.join(ftpRoot, row.remote_path))).toBe(row.checksum);
     }
   }, 60_000);
 
-  it('prunes only its own pishkan-* files beyond retention, never foreign files', async () => {
+  it('preserves all remote files regardless of retention, including unrelated pishkan-prefixed files', async () => {
     // Seed the remote with old pishkan-* files and one foreign file.
     const remoteDir = path.join(sftpRoot, 'offsite/nested');
     for (let i = 0; i < 6; i += 1) {
@@ -205,10 +217,10 @@ describe.skipIf(!hasPython)('external backup transfers (real SFTP/FTP servers)',
     const files = fs.readdirSync(remoteDir);
     expect(files).toContain('important-foreign-file.txt'); // foreign file survives
     const oldRemaining = files.filter((f) => f.startsWith('pishkan-old-'));
-    expect(oldRemaining.length).toBeLessThan(6); // pruning happened
+    expect(oldRemaining.length).toBe(6); // no automatic remote deletion
     // The freshly transferred parts are always kept.
-    const rows = await q<any>("SELECT filename FROM backup_transfers WHERE backup_id = ? AND target = 'sftp' AND status = 'ok'", [backupId]);
-    for (const row of rows) expect(files).toContain(row.filename);
+    const rows = await q<any>("SELECT remote_path FROM backup_transfers WHERE backup_id = ? AND target = 'sftp' AND status = 'verified'", [backupId]);
+    for (const row of rows) expect(fs.existsSync(path.join(sftpRoot, row.remote_path))).toBe(true);
   }, 60_000);
 
   it('auto-transfers after a scheduled-style backup when external storage is enabled', async () => {
@@ -220,7 +232,7 @@ describe.skipIf(!hasPython)('external backup transfers (real SFTP/FTP servers)',
 
     const history = await request(server).get(`/api/system/backups/transfers?backupId=${created.body.data.id}`).set('Cookie', admin.cookie).expect(200);
     expect(history.body.data.length).toBe(3);
-    expect(history.body.data.every((t: any) => t.status === 'ok')).toBe(true);
+    expect(history.body.data.every((t: any) => t.status === 'verified')).toBe(true);
     await updateSettings({ 'backup.external_enabled': false } as any, actor, { confirmCritical: true });
   }, 90_000);
 
