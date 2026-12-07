@@ -12,7 +12,7 @@ import {
 } from '../modules/settings/service.js';
 import { sendTestSms, sendTestVoiceSms, smsConfig, smsLogs, smsReady, testConnection } from '../modules/sms/provider.js';
 import { writeAudit } from '../modules/audit/service.js';
-import { one, q } from '../db/index.js';
+import { one, q, jsonParse } from '../db/index.js';
 import { listSmsTemplates, saveSmsTemplate } from '../modules/sms/templates.js';
 import { campaignDetails, campaignIssues, createCampaign, listCampaigns, previewCampaign, setCampaignState } from '../modules/sms/campaigns.js';
 import { findUserById } from '../modules/auth/service.js';
@@ -101,8 +101,9 @@ settingsRouter.post('/sms/campaigns/:id/:action', requireCampaignAdmin, rateLimi
 
 settingsRouter.get('/sms/urgent-recipients', requirePermission('settings.view'), asyncRoute(async (_req, res) => {
   const users = await q<{ id: string; full_name: string }>("SELECT id, full_name FROM users WHERE kind='staff' AND status='active' ORDER BY full_name");
-  const selected = JSON.parse(await getString('sms.urgent_recipients'));
-  ok(res, { users: users.map((user) => ({ id: user.id, name: user.full_name })), selected: Array.isArray(selected) ? selected : [] });
+  const selected = jsonParse<unknown>(await getString('sms.urgent_recipients'), []);
+  const available = new Set(users.map((user) => user.id));
+  ok(res, { users: users.map((user) => ({ id: user.id, name: user.full_name })), selected: Array.isArray(selected) ? selected.filter((id) => typeof id === 'string' && available.has(id)) : [] });
 }));
 settingsRouter.put('/sms/urgent-recipients', requirePermission('settings.edit'), asyncRoute(async (req, res) => {
   const body = z.object({ selected: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,80}$/)).max(200) }).parse(req.body);

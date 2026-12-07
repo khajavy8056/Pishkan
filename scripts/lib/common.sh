@@ -73,6 +73,21 @@ require_commands() {
   fi
 }
 
+# The CLI backup directory stays root-owned; the unprivileged API gets its own
+# private child. Never follow a symlink or recursively alter existing backups.
+ensure_api_backup_dir() {
+  local parent="$1" owner="$2" group="$3" child="${1%/}/app"
+  [ -d "$parent" ] && [ ! -L "$parent" ] || { err 'Backup root is missing or is a symlink.'; return 1; }
+  [ ! -L "$child" ] || { err 'API backup directory must not be a symlink.'; return 1; }
+  if [ -e "$child" ] && [ ! -d "$child" ]; then err 'API backup path is not a directory.'; return 1; fi
+  # An existing directory may belong to another application. Do not hand its
+  # contents to the API by silently changing its owner.
+  if [ -d "$child" ] && [ "$(stat -c %u "$child")" != "$(id -u "$owner")" ]; then
+    err 'Existing API backup directory has a different owner; inspect it manually.'; return 1
+  fi
+  install -d -o "$owner" -g "$group" -m 0700 "$child"
+}
+
 is_full_commit() { [[ "${1:-}" =~ ^[0-9a-fA-F]{40}$ ]]; }
 
 clone_verified_commit() {

@@ -306,6 +306,8 @@ install -d -o "$APP_USER" -g "$APP_GROUP" -m 0750 "$UPLOAD_DIR"
 # Stable home for the customer APK, served read-only by nginx at /downloads/.
 install -d -o root -g root -m 0755 "${STATE_DIR}/downloads"
 install -d -o root -g "$APP_GROUP" -m 0750 "$BACKUP_DIR" "$CONFIG_DIR"
+ensure_api_backup_dir "$BACKUP_DIR" "$APP_USER" "$APP_GROUP" || die "Could not prepare the private API backup directory."
+API_BACKUP_DIR="${BACKUP_DIR%/}/app"
 ok "Paths are ready."
 journal_step "paths" "ok" "user=${APP_USER} dirs ready"
 
@@ -408,7 +410,7 @@ SESSION_TTL_HOURS=168
 APP_ENCRYPTION_KEY=${APP_ENCRYPTION_KEY}
 
 UPLOAD_DIR=${UPLOAD_DIR}
-BACKUP_DIR=${BACKUP_DIR}
+BACKUP_DIR=${API_BACKUP_DIR}
 
 BOOTSTRAP_ADMIN_USERNAME=admin
 BOOTSTRAP_ADMIN_PASSWORD=

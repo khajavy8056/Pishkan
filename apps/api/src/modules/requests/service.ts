@@ -900,7 +900,7 @@ export async function createRequest(input: CreateRequestInput, actor?: { id: str
      const selectedClause = ids.length ? ` OR (u.kind='staff' AND u.id IN (${ids.map(() => '?').join(',')}))` : '';
      const recipients = await q<{ id: string; mobile: string }>(
        `SELECT DISTINCT u.id, u.mobile FROM users u LEFT JOIN roles r ON r.id=u.role_id
-        WHERE u.status='active' AND u.mobile_verified=1 AND u.mobile IS NOT NULL
+        WHERE u.status='active' AND u.kind IN ('staff','admin') AND u.mobile_verified=1 AND u.mobile IS NOT NULL
         AND (r.code IN ('super_admin','manager')${selectedClause})`, ids);
      for (const recipient of recipients) {
        await sendEventNotificationSms(recipient.mobile, { eventCode: 'urgent_request', variables: { tracking_code: request.trackingCode, service_title: request.serviceTitle } }, `urgent:${request.id}:${recipient.id}:sms`).catch(() => undefined);

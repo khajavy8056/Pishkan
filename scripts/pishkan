@@ -1856,7 +1856,20 @@ cmd_provision() {
 
   # --- 1. environment file: the API must agree with nginx -------------------
   log "Updating API settings…"
-  local changed=0
+  local changed=0 configured_backup
+  configured_backup="$(read_env_value BACKUP_DIR)"
+  # Only migrate the known installer default. Custom paths are administrator
+  # managed and must never be chowned or silently rewritten by an update.
+  case "$configured_backup" in
+    /var/backups/pishkan|/var/backups/pishkan/app)
+      ensure_api_backup_dir /var/backups/pishkan "$APP_USER" "$APP_GROUP" || die "Could not prepare the private API backup directory."
+      if [ "$configured_backup" = /var/backups/pishkan ]; then
+        set_env_value BACKUP_DIR /var/backups/pishkan/app
+        changed=1
+        ok "API backups moved to a private writable directory; existing backup records and files remain in place."
+      fi
+      ;;
+  esac
   if [ "$(read_env_value APP_URL)" != "$app_url" ]; then
     set_env_value APP_URL "$app_url"; set_env_value API_URL "$app_url"; changed=1
   fi

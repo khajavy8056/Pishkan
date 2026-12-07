@@ -26,8 +26,13 @@ export interface BackupRow {
 }
 
 function backupDir(): string {
-  fs.mkdirSync(env.backupDir, { recursive: true });
-  return env.backupDir;
+  try {
+    fs.mkdirSync(env.backupDir, { recursive: true, mode: 0o700 });
+    fs.accessSync(env.backupDir, fs.constants.W_OK | fs.constants.X_OK);
+    return env.backupDir;
+  } catch {
+    throw badRequest('مسیر پشتیبان‌گیری برای سرویس قابل نوشتن نیست؛ مدیر سرور باید مالکیت و دسترسی مسیر پشتیبان را بررسی کند. هیچ تغییری اعمال نشد.');
+  }
 }
 
 function backupPath(filename: string, location = backupDir()): string {
@@ -41,6 +46,19 @@ function backupPath(filename: string, location = backupDir()): string {
 
 function stamp(): string {
   return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+}
+
+/** Keep connection passwords out of command arguments and child-process errors. */
+function dumpConnection(raw: string): { url: string; variables: NodeJS.ProcessEnv } {
+  let uri: URL;
+  try { uri = new URL(raw); } catch { throw new Error('تنظیم اتصال پایگاه داده برای پشتیبان‌گیری معتبر نیست.'); }
+  if (!['postgres:', 'postgresql:'].includes(uri.protocol)) throw new Error('تنظیم اتصال پایگاه داده برای پشتیبان‌گیری معتبر نیست.');
+  const password = uri.searchParams.getAll('password').at(-1) ?? (uri.password ? decodeURIComponent(uri.password) : undefined);
+  const sslPassword = uri.searchParams.getAll('sslpassword').at(-1);
+  uri.password = '';
+  uri.searchParams.delete('password');
+  uri.searchParams.delete('sslpassword');
+  return { url: uri.toString(), variables: { ...process.env, ...(password !== undefined ? { PGPASSWORD: password } : {}), ...(sslPassword !== undefined ? { PGSSLPASSWORD: sslPassword } : {}) } };
 }
 
 /** Create one database backup record with an optional paired uploads & code archive. */
@@ -67,7 +85,8 @@ export async function createBackup(
   try {
     if (env.dbDriver === 'postgres') {
       try {
-        await exec(env.pgDumpBin, ['--format=custom', `--file=${target}`, env.databaseUrl], { timeout: 10 * 60_000 });
+        const connection = dumpConnection(env.databaseUrl);
+        await exec(env.pgDumpBin, ['--format=custom', `--file=${target}`, '--no-password', `--dbname=${connection.url}`], { timeout: 10 * 60_000, env: connection.variables });
       } catch (error: any) {
         if (error?.code === 'ENOENT') {
           throw new Error('ابزار pg_dump روی سرور پیدا نشد. بسته postgresql-client هم‌نسخه با سرور را نصب کنید یا مسیر آن را در PG_DUMP_BIN تنظیم کنید.');
@@ -75,7 +94,10 @@ export async function createBackup(
         if (/server version mismatch|aborting because of server version/i.test(String(error?.stderr ?? error?.message ?? ''))) {
           throw new Error('نسخه pg_dump از نسخه سرور PostgreSQL قدیمی‌تر است. postgresql-client هم‌نسخه (یا جدیدتر) نصب کنید یا PG_DUMP_BIN را به باینری مناسب اشاره دهید.');
         }
-        throw error;
+        if (/permission denied|access is denied/i.test(String(error?.stderr ?? ''))) {
+          throw new Error('سرویس اجازه نوشتن در مسیر پشتیبان را ندارد؛ مدیر سرور باید دسترسی مسیر را اصلاح کند.');
+        }
+        throw new Error('پشتیبان پایگاه داده ساخته نشد. اتصال، فضای دیسک و دسترسی مسیر پشتیبان را در سرور بررسی کنید.');
       }
     } else {
       if (!fs.existsSync(env.sqliteFile)) throw new Error('فایل پایگاه داده پیدا نشد.');
@@ -97,7 +119,7 @@ export async function createBackup(
            VALUES (?, ?, ?, ?, ?, ?, 0, NULL, 'failed', ?, ?, ?)`,
           [backupId, filename, size, checksum, dir, uploadsFilename, note ?? null, actor.name, nowIso()],
         );
-        throw badRequest(`آرشیو مدارک ساخته یا بررسی نشد؛ نسخه پشتیبان کامل نیست و با وضعیت ناموفق ثبت شد. ${error?.message ?? ''}`);
+        throw badRequest('آرشیو مدارک ساخته یا بررسی نشد؛ نسخه پشتیبان کامل نیست و با وضعیت ناموفق ثبت شد. دسترسی و فضای دیسک را بررسی کنید.');
       }
     }
 
@@ -127,7 +149,17 @@ export async function createBackup(
     if (!(error instanceof Error && error.name === 'HttpError')) {
       try { fs.rmSync(target, { force: true }); } catch { /* retain metadata if already recorded */ }
       try { if (uploadsTarget) fs.rmSync(uploadsTarget, { force: true }); } catch { /* best effort */ }
-      throw badRequest(`پشتیبان‌گیری کامل نشد: ${error instanceof Error ? error.message : 'خطای ناشناخته'}`);
+      // Do not expose raw system, subprocess or connection diagnostics to the
+      // browser. They may contain paths, SQL credentials or provider output.
+      const allowed = [
+        'ابزار pg_dump روی سرور پیدا نشد. بسته postgresql-client هم‌نسخه با سرور را نصب کنید یا مسیر آن را در PG_DUMP_BIN تنظیم کنید.',
+        'نسخه pg_dump از نسخه سرور PostgreSQL قدیمی‌تر است. postgresql-client هم‌نسخه (یا جدیدتر) نصب کنید یا PG_DUMP_BIN را به باینری مناسب اشاره دهید.',
+        'سرویس اجازه نوشتن در مسیر پشتیبان را ندارد؛ مدیر سرور باید دسترسی مسیر را اصلاح کند.',
+        'پشتیبان پایگاه داده ساخته نشد. اتصال، فضای دیسک و دسترسی مسیر پشتیبان را در سرور بررسی کنید.',
+        'فایل پایگاه داده پیدا نشد.',
+      ];
+      const message = error instanceof Error && allowed.includes(error.message) ? error.message : 'خطا در ساخت پشتیبان؛ دسترسی و فضای دیسک را بررسی کنید.';
+      throw badRequest(`پشتیبان‌گیری کامل نشد: ${message}`);
     }
     throw error;
   }
