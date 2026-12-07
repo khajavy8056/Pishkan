@@ -66,6 +66,19 @@ const serviceDetail = {
   workflow: [{ title: 'ثبت درخواست' }, { title: 'بررسی کارشناس' }, { title: 'تحویل' }],
 };
 
+/** Response envelope helper, reused by test files that install their own API. */
+export function json(data: unknown, status = 200, meta?: unknown): Response {
+  const body = status >= 400 ? { ok: false, error: data } : jsonBody(data, meta);
+  return {
+    ok: status < 400,
+    status,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    json: async () => body,
+    blob: async () => new Blob(),
+    text: async () => JSON.stringify(body),
+  } as unknown as Response;
+}
+
 function jsonBody(data: unknown, meta?: unknown) {
   return { ok: true, data, ...(meta ? { meta } : {}) };
 }

@@ -11,6 +11,7 @@ import {
 } from '../../components/ui';
 import { api, ApiFailure } from '../../lib/api';
 import { faDateTime, faNum } from '../../lib/format';
+import { LandingSliderPanel } from './LandingSliderPanel';
 
 interface SettingItem {
   key: string; group: string; type: string; label: string; hint?: string;
@@ -227,6 +228,16 @@ export function SettingsCenter() {
               {groupSettings.length === 0 && <EmptyState title="گزینه‌ای در این بخش نیست" />}
             </div>
           </Card>
+
+          {activeGroup === 'landing' && (
+            <LandingSliderPanel
+              raw={typeof draft['landing.slider_slides'] === 'string'
+                ? draft['landing.slider_slides']
+                : String(draft['landing.slider_slides'] ?? '')}
+              onChange={(value) => setDraft((prev) => ({ ...prev, 'landing.slider_slides': value }))}
+              notify={notify}
+            />
+          )}
 
           {activeGroup === 'sms' && <SmsTemplatesPanel notify={notify} />}
 

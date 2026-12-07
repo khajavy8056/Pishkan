@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, BadgeCheck, BellRing, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock,
@@ -13,6 +13,24 @@ import { api } from '../../lib/api';
 import { faNum, rial } from '../../lib/format';
 import { Button } from '../../components/ui';
 import { CategoryArt, CategoryIcon, CustomHtml, FeatureIcon, PhoneMockup, ShieldArt, Tilt } from '../../components/visual';
+import { HeroSlider } from '../../components/landing-hero-slider';
+import { parseSlides, resolveSlides, sliderInterval, visibleSlides } from '../../lib/hero-slides';
+
+/** Reads the OS-level motion preference; re-evaluates when the visitor changes it. */
+function usePrefersReducedMotion() {
+  const query = '(prefers-reduced-motion: reduce)';
+  const [reduced, setReduced] = useState(
+    () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches,
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia(query);
+    const onChange = () => setReduced(media.matches);
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, []);
+  return reduced;
+}
 
 interface LandingFeature { icon: string; title: string; text: string }
 
@@ -102,6 +120,50 @@ export function HomePage() {
   const customersStat = setting('landing.stat_customers') || (stats ? `${faNum(stats.customers)}+` : '—');
 
   const categoryBySlug = new Map((site?.categories ?? []).map((c) => [c.slug, c]));
+  const prefersReducedMotion = usePrefersReducedMotion();
+
+  /**
+   * The hero's right-hand visual.
+   *
+   * `landing.slider_enabled` off — or no usable slides — renders the original
+   * photograph with its original classes, so the opt-out restores the page
+   * pixel-for-pixel rather than approximating it.
+   */
+  const heroMedia = useMemo(() => {
+    const slides = visibleSlides(parseSlides(setting('landing.slider_slides')));
+    const enabled = setting('landing.slider_enabled') !== 'false';
+    if (!enabled || slides.length === 0) {
+      return (
+        <div className="animate-shine relative overflow-hidden rounded-[2rem] shadow-2xl shadow-brand-900/25 ring-1 ring-white/50">
+          <img
+            src={brand.heroImage}
+            alt={`ساختمان ${brand.name}`}
+            className="aspect-[16/10.5] w-full object-cover sm:aspect-[16/9.5]"
+            fetchPriority="high"
+          />
+          <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-navy-950/35 to-transparent" />
+          <div className="absolute right-4 bottom-4 flex items-center gap-2 rounded-2xl bg-shell/55 px-3.5 py-2 text-xs font-bold text-white backdrop-blur-md">
+            <Sparkles className="size-4 text-amber-300" />
+            {brand.tagline || 'سریع • مطمئن • آسان'}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <HeroSlider
+        slides={resolveSlides(slides, setting)}
+        fallbackImage={brand.heroImage}
+        fallbackAlt={`ساختمان ${brand.name}`}
+        intervalSeconds={sliderInterval(setting('landing.slider_interval'))}
+        reducedMotion={prefersReducedMotion}
+        tagline={brand.tagline || 'سریع • مطمئن • آسان'}
+      />
+    );
+    // `setting` is stable per site payload; the hero only needs to rebuild when
+    // the configuration it reads changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [site, brand.heroImage, brand.name, brand.tagline, prefersReducedMotion]);
 
   return (
     <PublicLayout>
@@ -190,18 +252,7 @@ export function HomePage() {
             <div aria-hidden="true" className="absolute -inset-x-3 -bottom-12 h-20 rounded-[50%] border border-brand-300/25" />
             <Tilt maxX={6} maxY={8}>
               <div className="t3d relative">
-                <div className="animate-shine relative overflow-hidden rounded-[2rem] shadow-2xl shadow-brand-900/25 ring-1 ring-white/50">
-                  <img
-                    src={brand.heroImage}
-                    alt={`ساختمان ${brand.name}`}
-                    className="aspect-[16/10.5] w-full object-cover sm:aspect-[16/9.5]"
-                  />
-                  <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-navy-950/35 to-transparent" />
-                  <div className="absolute right-4 bottom-4 flex items-center gap-2 rounded-2xl bg-shell/55 px-3.5 py-2 text-xs font-bold text-white backdrop-blur-md">
-                    <Sparkles className="size-4 text-amber-300" />
-                    {brand.tagline || 'سریع • مطمئن • آسان'}
-                  </div>
-                </div>
+                {heroMedia}
 
                 <div
                   aria-hidden="true"
