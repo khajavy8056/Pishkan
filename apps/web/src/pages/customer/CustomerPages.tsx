@@ -182,10 +182,10 @@ export function CustomerDashboard() {
               <Link
                 key={category.id}
                 to={`/app/services?category=${category.slug}`}
-                className="group relative rounded-[1.5rem] bg-surface p-3.5 pb-5 text-center shadow-soft ring-1 ring-line transition duration-300 hover:-translate-y-1.5 hover:shadow-xl sm:rounded-[1.7rem] sm:p-4 sm:pb-6"
+                className="group relative rounded-[1.5rem] bg-surface p-3.5 pb-10 text-center shadow-soft ring-1 ring-line transition duration-300 hover:-translate-y-1.5 hover:shadow-xl sm:rounded-[1.7rem] sm:p-4 sm:pb-10"
               >
                 <CategoryArt name={category.icon} color={category.color} className="mx-auto size-16 transition duration-300 group-hover:scale-110 group-hover:-rotate-3 sm:size-[4.4rem]" glyphClassName="size-9" />
-                <span className="mt-3 block text-xs leading-5 font-bold text-navy-900">{category.title}</span>
+                <span className="mt-3 block whitespace-normal break-words text-xs leading-5 font-bold text-navy-900">{category.title}</span>
                 <span className="absolute bottom-3 left-3 grid size-5.5 place-items-center rounded-full bg-surface-3 text-brand-700 ring-1 ring-line transition group-hover:-translate-x-0.5">
                   <ChevronLeft className="size-3.5" />
                 </span>
@@ -1536,7 +1536,7 @@ export function CustomerProfile() {
           <Card>
             <h2 className="mb-2 font-bold text-navy-900">تخفیفات من</h2>
             <p className="mb-3 text-xs text-navy-500">کد را هنگام ثبت درخواست وارد کنید؛ شرایط خدمت و مبلغ هنگام ثبت بررسی می‌شود.</p>
-            {discountError ? <p role="alert" className="text-sm text-rose-700">دریافت تخفیف‌ها ناموفق بود. صفحه را دوباره باز کنید یا از دفتر بخواهید سرور را به‌روزرسانی کند.</p> : discounts === null ? <p>در حال دریافت…</p> : discounts.length === 0 ? <p className="text-sm text-navy-500">در حال حاضر تخفیفی برای شما نمایش داده نشده است.</p> : <ul className="space-y-3">{discounts.map(d => <li key={d.id} className="rounded-xl bg-surface-3 p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><b>{d.title}</b><span className={d.usable ? 'text-emerald-700' : 'text-rose-700'}>{d.usable ? 'قابل استفاده با رعایت شرایط' : 'فعلاً قابل استفاده نیست'}</span></div><p className="mt-1"><code dir="ltr">{d.code}</code> · {d.type === 'percent' ? `${faNum(d.value)}٪` : rial(d.value)} · {d.serviceTitle ?? d.categoryTitle ?? 'همه خدمات'}</p>{d.expiresAt && <p className="text-xs">تا {faDate(d.expiresAt)}</p>}{d.audience === 'first_purchase' && <p className="text-xs">ویژه خرید اول</p>}</li>)}</ul>}
+            {discountError ? <p role="alert" className="text-sm text-rose-700">دریافت تخفیف‌ها ناموفق بود. صفحه را دوباره باز کنید یا با دفتر تماس بگیرید.</p> : discounts === null ? <p>در حال دریافت…</p> : discounts.length === 0 ? <p className="text-sm text-navy-500">در حال حاضر تخفیفی برای شما نمایش داده نشده است.</p> : <ul className="space-y-3">{discounts.map(d => <li key={d.id} className="rounded-xl bg-surface-3 p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><b>{d.title}</b><span className={d.usable ? 'text-emerald-700' : 'text-rose-700'}>{d.usable ? 'قابل استفاده با رعایت شرایط' : 'فعلاً قابل استفاده نیست'}</span></div><p className="mt-1"><code dir="ltr">{d.code}</code> · {d.type === 'percent' ? `${faNum(d.value)}٪` : rial(d.value)} · {d.serviceTitle ?? d.categoryTitle ?? 'همه خدمات'}</p>{d.expiresAt && <p className="text-xs">تا {faDate(d.expiresAt)}</p>}{d.audience === 'first_purchase' && <p className="text-xs">ویژه خرید اول</p>}</li>)}</ul>}
           </Card>
           <Card>
             <h2 className="mb-1 font-bold text-navy-900">اطلاعات پرتکرار</h2>

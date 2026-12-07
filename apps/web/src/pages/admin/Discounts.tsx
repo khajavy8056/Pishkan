@@ -180,7 +180,7 @@ export function AdminDiscountsPage({ variant = 'admin' }: { variant?: 'admin' | 
                     </div>
                     <div>
                       <p className="text-[10px] text-navy-400">اعتبار</p>
-                      <p className={clsx('mt-0.5 font-semibold', code.expired ? 'text-rose-600' : 'text-navy-700')}>
+                      <p className={clsx('mt-0.5 font-semibold', code.expired ? 'text-rose-700' : 'text-navy-700')}>
                         {code.expired ? 'منقضی' : code.expiresAt ? faDate(code.expiresAt) : 'دائمی'}
                       </p>
                     </div>
@@ -220,7 +220,7 @@ export function AdminDiscountsPage({ variant = 'admin' }: { variant?: 'admin' | 
                       <td className="py-3 pe-3">{scopeLabel(code)}</td>
                       <td className="py-3 pe-3 text-xs">
                         {code.startsAt ? `از ${faDate(code.startsAt)}` : ''}{code.expiresAt ? `${code.startsAt ? ' تا ' : 'تا '}${faDate(code.expiresAt)}` : (!code.startsAt ? 'بدون محدودیت' : '')}
-                        {code.expired && <span className="block font-bold text-rose-600">منقضی شده</span>}
+                        {code.expired && <span className="block font-bold text-rose-700">منقضی شده</span>}
                       </td>
                       <td className="py-3 pe-3">{faNum(code.usedCount ?? 0)}{code.usageLimit ? ` از ${faNum(code.usageLimit)}` : ''}</td>
                       <td className="py-3 pe-3">{code.isActive ? <Badge tone="success">فعال</Badge> : <Badge>غیرفعال</Badge>}</td>

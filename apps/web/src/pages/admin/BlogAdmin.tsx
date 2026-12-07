@@ -449,7 +449,7 @@ function CommentsTab({ variant }: { variant: Variant }) {
               <Badge tone={row.status === 'approved' ? 'success' : row.status === 'pending' ? 'warning' : 'danger'}>{row.statusLabel}</Badge>
               <span className="ms-auto flex flex-wrap gap-1">
                 {row.status !== 'approved' && (
-                  <button type="button" className="btn btn-sm bg-emerald-600 font-bold text-white hover:bg-emerald-700" disabled={busy === row.id} onClick={() => void decide(row, 'approved')}>
+                  <button type="button" className="btn btn-sm bg-emerald-600 font-bold text-white hover:brightness-90" disabled={busy === row.id} onClick={() => void decide(row, 'approved')}>
                     <Check className="size-4" /> تأیید
                   </button>
                 )}
@@ -833,7 +833,7 @@ export function BlogEditor({ variant }: { variant: Variant }) {
                 <Input value={form.coverAlt} onChange={(e) => set({ coverAlt: e.target.value })} />
               </Field>
               {form.coverUrl && (
-                <button type="button" className="text-xs font-bold text-rose-600 hover:underline" onClick={() => set({ coverUrl: '' })}>
+                <button type="button" className="text-xs font-bold text-rose-700 hover:underline" onClick={() => set({ coverUrl: '' })}>
                   حذف تصویر شاخص
                 </button>
               )}

@@ -27,7 +27,7 @@ function Row({ label, value, tone }: { label: string; value: React.ReactNode; to
   return (
     <div className="flex items-start justify-between gap-3 py-1 text-[11px]">
       <span className="shrink-0 text-navy-500">{label}</span>
-      <span className={clsx('min-w-0 text-left font-medium', tone === 'danger' ? 'text-rose-700 dark:text-rose-300' : tone === 'success' ? 'text-emerald-700 dark:text-emerald-300' : tone === 'warning' ? 'text-amber-700 dark:text-amber-300' : 'text-navy-800 dark:text-navy-100')}>
+      <span className={clsx('min-w-0 text-left font-medium', tone === 'danger' ? 'text-rose-700' : tone === 'success' ? 'text-emerald-700' : tone === 'warning' ? 'text-amber-700' : 'text-navy-800')}>
         {value}
       </span>
     </div>
@@ -37,12 +37,12 @@ function Row({ label, value, tone }: { label: string; value: React.ReactNode; to
 function CardShell({ children, tone = 'default', className }: { children: React.ReactNode; tone?: 'default' | 'success' | 'warning' | 'danger'; className?: string }) {
   const tones = {
     default: 'ring-line',
-    success: 'ring-emerald-200 dark:ring-emerald-900',
-    warning: 'ring-amber-200 dark:ring-amber-900',
-    danger: 'ring-rose-200 dark:ring-rose-900',
+    success: 'ring-emerald-200',
+    warning: 'ring-amber-200',
+    danger: 'ring-rose-200',
   };
   return (
-    <div className={clsx('mt-3 rounded-2xl bg-surface-2 p-3 ring-1 dark:bg-navy-900/60', tones[tone], className)}>
+    <div className={clsx('mt-3 rounded-2xl bg-surface-2 p-3 ring-1', tones[tone], className)}>
       {children}
     </div>
   );
@@ -58,7 +58,7 @@ function ServiceCardView({ service, onRequest }: { service: AssistantServiceCard
     <CardShell>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <Link to={`/services/${service.slug}`} className="block text-xs font-bold text-navy-900 hover:text-accent dark:text-navy-50">
+          <Link to={`/services/${service.slug}`} className="block text-xs font-bold text-navy-900 hover:text-accent">
             {service.title}
           </Link>
           <span className="mt-0.5 block text-[10px] text-navy-500">{service.summary}</span>
@@ -97,7 +97,7 @@ function CaseCardView({ card, onAction }: { card: AssistantCaseCard; onAction: (
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <span className="block text-[10px] text-navy-500">کد پیگیری {card.trackingCode}</span>
-          <span className="block text-xs font-bold text-navy-900 dark:text-navy-50">{card.serviceTitle}</span>
+          <span className="block text-xs font-bold text-navy-900">{card.serviceTitle}</span>
         </div>
         <Badge tone={card.rejectedDocuments.length ? 'warning' : 'info'}>{card.statusLabel}</Badge>
       </div>
@@ -111,10 +111,10 @@ function CaseCardView({ card, onAction }: { card: AssistantCaseCard; onAction: (
         <Row label="آخرین تغییر" value={faDateTime(card.updatedAt)} />
       </div>
       {card.rejectedDocuments.length > 0 && (
-        <div className="mt-2 rounded-xl bg-rose-50 p-2 ring-1 ring-rose-200 dark:bg-rose-500/10 dark:ring-rose-500/30">
-          <p className="text-[11px] font-semibold text-rose-800 dark:text-rose-200">مدارک نیازمند اصلاح</p>
+        <div className="mt-2 rounded-xl bg-rose-50 p-2 ring-1 ring-rose-2000/100/30">
+          <p className="text-[11px] font-semibold text-rose-800">مدارک نیازمند اصلاح</p>
           {card.rejectedDocuments.map((doc) => (
-            <p key={doc.title} className="mt-1 text-[11px] leading-5 text-rose-800 dark:text-rose-200">
+            <p key={doc.title} className="mt-1 text-[11px] leading-5 text-rose-800">
               • {doc.title}{doc.note ? ` — ${doc.note}` : ''}
             </p>
           ))}
@@ -124,11 +124,11 @@ function CaseCardView({ card, onAction }: { card: AssistantCaseCard; onAction: (
         <div className="mt-2 space-y-1">
           {card.documents.map((doc) => (
             <div key={`${doc.title}-${doc.status}`} className="flex items-center justify-between gap-2 text-[11px]">
-              <span className="inline-flex items-center gap-1 text-navy-700 dark:text-navy-200">
+              <span className="inline-flex items-center gap-1 text-navy-700">
                 {doc.status === 'rejected' ? <XCircle className="size-3 text-rose-600" /> : doc.status === 'approved' ? <CheckCircle2 className="size-3 text-emerald-600" /> : <FileText className="size-3 text-navy-400" />}
                 {doc.title}
               </span>
-              <span className={clsx(doc.status === 'rejected' ? 'text-rose-700 dark:text-rose-300' : 'text-navy-500')}>
+              <span className={clsx(doc.status === 'rejected' ? 'text-rose-700' : 'text-navy-500')}>
                 {doc.status === 'approved' ? 'تأییدشده' : doc.status === 'rejected' ? (doc.reviewNote || 'رد شده') : doc.status === 'pending' ? 'در انتظار بررسی' : doc.status}
               </span>
             </div>
@@ -138,7 +138,7 @@ function CaseCardView({ card, onAction }: { card: AssistantCaseCard; onAction: (
       {card.notes.length > 0 && (
         <div className="mt-2 space-y-1">
           {card.notes.slice(-2).map((note) => (
-            <p key={note.createdAt} className="text-[11px] leading-5 text-navy-600 dark:text-navy-300">📝 {note.message}</p>
+            <p key={note.createdAt} className="text-[11px] leading-5 text-navy-600">📝 {note.message}</p>
           ))}
         </div>
       )}
@@ -162,7 +162,7 @@ function InvoiceCardView({ invoice, onAction }: { invoice: AssistantInvoiceCard;
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <span className="block text-[10px] text-navy-500">فاکتور {invoice.number}</span>
-          <span className="block text-xs font-bold text-navy-900 dark:text-navy-50">{invoice.title}</span>
+          <span className="block text-xs font-bold text-navy-900">{invoice.title}</span>
           {invoice.serviceTitle && <span className="block text-[10px] text-navy-500">{invoice.serviceTitle}</span>}
         </div>
         <Badge tone={invoice.remaining > 0 ? 'warning' : 'success'}>{invoice.statusLabel}</Badge>
@@ -189,7 +189,7 @@ function WalletCardView({ wallet, onAction }: { wallet: AssistantWalletCard; onA
   return (
     <CardShell>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-bold text-navy-900 dark:text-navy-50">کیف پول</span>
+        <span className="text-xs font-bold text-navy-900">کیف پول</span>
         <Badge tone={wallet.enabled ? 'success' : 'default'}>{wallet.statusLabel}</Badge>
       </div>
       <div className="mt-2 divide-y divide-line">
@@ -205,7 +205,7 @@ function ProfileCardView({ profile, onAction }: { profile: AssistantProfileCard;
   return (
     <CardShell tone={profile.complete ? 'success' : 'warning'}>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-bold text-navy-900 dark:text-navy-50">پروفایل {profile.fullName}</span>
+        <span className="text-xs font-bold text-navy-900">پروفایل {profile.fullName}</span>
         <Badge tone={profile.complete ? 'success' : 'warning'}>{profile.complete ? 'کامل' : 'ناقص'}</Badge>
       </div>
       <div className="mt-2 divide-y divide-line">
@@ -225,7 +225,7 @@ function TicketCardView({ ticket, onAction }: { ticket: AssistantTicketCard; onA
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <span className="block text-[10px] text-navy-500">تیکت {ticket.number} · {ticket.departmentLabel}</span>
-          <span className="block text-xs font-bold text-navy-900 dark:text-navy-50">{ticket.subject}</span>
+          <span className="block text-xs font-bold text-navy-900">{ticket.subject}</span>
         </div>
         <Badge tone={ticket.unreadForCustomer > 0 ? 'info' : 'default'}>
           {ticket.statusLabel}{ticket.unreadForCustomer > 0 ? ` · ${faNum(ticket.unreadForCustomer)} پیام جدید` : ''}
@@ -243,13 +243,13 @@ function CatalogCardView({ catalog, onAction }: { catalog: AssistantCatalogCard;
   return (
     <CardShell>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-bold text-navy-900 dark:text-navy-50">{catalog.title}</span>
+        <span className="text-xs font-bold text-navy-900">{catalog.title}</span>
         <Badge>{faNum(catalog.total)} خدمت</Badge>
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5">
         {catalog.categories.map((category) => (
           <Link key={category.slug} to={`/services?category=${category.slug}`}
-            className="rounded-full bg-surface-3 px-2.5 py-1 text-[10px] text-navy-600 hover:bg-brand-50 dark:text-navy-300">
+            className="rounded-full bg-surface-3 px-2.5 py-1 text-[10px] text-navy-600 hover:bg-brand-50">
             {category.title} ({faNum(category.serviceCount)})
           </Link>
         ))}
@@ -258,7 +258,7 @@ function CatalogCardView({ catalog, onAction }: { catalog: AssistantCatalogCard;
         <div className="mt-2 space-y-1">
           {catalog.services.map((service) => (
             <div key={service.id} className="flex items-center justify-between gap-2 text-[11px]">
-              <Link to={`/services/${service.slug}`} className="min-w-0 truncate font-medium text-navy-800 hover:text-accent dark:text-navy-100">
+              <Link to={`/services/${service.slug}`} className="min-w-0 truncate font-medium text-navy-800 hover:text-accent">
                 {service.title}
               </Link>
               <span className="shrink-0 text-[10px] text-navy-500">{rial(service.finalFee)}</span>
@@ -315,7 +315,7 @@ function ActionButtons({ actions, onAction, disabled }: { actions: AssistantActi
 function SubmittedDraftCard({ draft }: { draft: AssistantDraft }) {
   return (
     <CardShell tone="success" className="mt-2">
-      <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+      <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700">
         <CheckCircle2 className="size-4" /> درخواست شما ثبت شد
       </div>
       <div className="mt-2 divide-y divide-line">
@@ -406,7 +406,7 @@ function DraftPanel({ draft, onChange, onAction, busy }: {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <span className="block text-[10px] text-navy-500">پیش‌نویس درخواست</span>
-          <span className="block text-sm font-bold text-navy-900 dark:text-navy-50">{draft.serviceTitle}</span>
+          <span className="block text-sm font-bold text-navy-900">{draft.serviceTitle}</span>
           {draft.categoryTitle && <span className="block text-[10px] text-navy-500">{draft.categoryTitle}</span>}
         </div>
         <Badge tone={draftStageTone(draft.stage)}>{draftStageLabel(draft.stage)}</Badge>
@@ -414,7 +414,7 @@ function DraftPanel({ draft, onChange, onAction, busy }: {
 
       {submitted ? (
         <div className="mt-3 space-y-2">
-          <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+          <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700">
             <CheckCircle2 className="size-4" /> درخواست شما ثبت شد
           </div>
           {draft.trackingCode && <Row label="کد پیگیری" value={draft.trackingCode} tone="success" />}
@@ -440,11 +440,11 @@ function DraftPanel({ draft, onChange, onAction, busy }: {
           </div>
 
           <div className="mt-3 space-y-2">
-            <p className="text-[11px] font-semibold text-navy-800 dark:text-navy-100">فیلدهای فرم</p>
+            <p className="text-[11px] font-semibold text-navy-800">فیلدهای فرم</p>
             {draft.fields.map((field) => (
               <div key={field.key}>
-                <label className="mb-1 block text-[10px] text-navy-600 dark:text-navy-300" htmlFor={`draft-${field.key}`}>
-                  {field.label}{field.required && <span className="text-rose-600"> *</span>}
+                <label className="mb-1 block text-[10px] text-navy-600" htmlFor={`draft-${field.key}`}>
+                  {field.label}{field.required && <span className="text-rose-700"> *</span>}
                   {field.fromProfile && <span className="mr-1 text-[9px] text-accent">(از پروفایل)</span>}
                 </label>
                 {field.options?.length ? (
@@ -476,16 +476,16 @@ function DraftPanel({ draft, onChange, onAction, busy }: {
           </div>
 
           <div className="mt-3 space-y-2">
-            <p className="text-[11px] font-semibold text-navy-800 dark:text-navy-100">مدارک موردنیاز</p>
+            <p className="text-[11px] font-semibold text-navy-800">مدارک موردنیاز</p>
             {draft.documents.length === 0 && <p className="text-[10px] text-navy-500">مدرک الزامی ثبت نشده است.</p>}
             {draft.documents.map((doc) => (
-              <div key={doc.key} className={clsx('rounded-xl border p-2', doc.error ? 'border-rose-300 bg-rose-50 dark:bg-rose-500/10' : 'border-line bg-surface dark:bg-navy-950/40')}>
+              <div key={doc.key} className={clsx('rounded-xl border p-2', doc.error ? 'border-rose-300 bg-rose-500/10' : 'border-line bg-surface')}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-medium text-navy-800 dark:text-navy-100">
-                    {doc.title}{doc.required && <span className="text-rose-600"> *</span>}
+                  <span className="text-[11px] font-medium text-navy-800">
+                    {doc.title}{doc.required && <span className="text-rose-700"> *</span>}
                   </span>
                   {doc.attachment ? (
-                    <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-300">
+                    <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700">
                       <Check className="size-3" /> {doc.attachment.name}
                     </span>
                   ) : (
@@ -511,14 +511,14 @@ function DraftPanel({ draft, onChange, onAction, busy }: {
           </div>
 
           {(draft.missingFields.length > 0 || draft.missingDocuments.length > 0) && (
-            <div className="mt-2 rounded-xl bg-amber-50 p-2 text-[11px] leading-5 text-amber-900 ring-1 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-500/30">
+            <div className="mt-2 rounded-xl bg-amber-50 p-2 text-[11px] leading-5 text-amber-900 ring-1 ring-amber-2000/100/30">
               {draft.missingFields.length > 0 && <p>فیلدهای ناقص: {draft.missingFields.join('، ')}</p>}
               {draft.missingDocuments.length > 0 && <p>مدارک ناقص: {draft.missingDocuments.join('، ')}</p>}
             </div>
           )}
 
           {draft.submissionError && (
-            <div className="mt-2 rounded-xl bg-rose-50 p-2 text-[11px] leading-5 text-rose-800 ring-1 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-200 dark:ring-rose-500/30">
+            <div className="mt-2 rounded-xl bg-rose-50 p-2 text-[11px] leading-5 text-rose-800 ring-1 ring-rose-2000/100/30">
               {draft.submissionError}
             </div>
           )}
@@ -773,7 +773,7 @@ export function AssistantPage() {
       <div className="mx-auto flex h-dvh max-w-3xl flex-col px-4 pb-4 pt-6 sm:px-6">
         <div className="mb-3 flex items-start justify-between gap-3">
           <div>
-            <h1 className="flex items-center gap-2 text-lg font-bold text-navy-900 dark:text-navy-50">
+            <h1 className="flex items-center gap-2 text-lg font-bold text-navy-900">
               <Sparkles className="size-5 text-accent" />
               {info?.name || site?.assistant.name || 'دستیار هوشمند'}
             </h1>
@@ -789,13 +789,13 @@ export function AssistantPage() {
         <div className="card flex min-h-0 flex-1 flex-col overflow-hidden">
           <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto p-4 scrollbar-thin sm:p-5">
             {!enabled && (
-              <div className="rounded-2xl bg-amber-50 p-3 text-xs text-amber-900 ring-1 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-500/30">
+              <div className="rounded-2xl bg-amber-50 p-3 text-xs text-amber-900 ring-1 ring-amber-2000/100/30">
                 دستیار هوشمند فعلاً توسط مدیر سامانه غیرفعال شده است.
               </div>
             )}
 
             {restored && activeDraft && (
-              <div className="rounded-2xl border border-dashed border-line-strong bg-surface-2 p-3 text-[11px] leading-5 text-navy-600 dark:text-navy-300">
+              <div className="rounded-2xl border border-dashed border-line-strong bg-surface-2 p-3 text-[11px] leading-5 text-navy-600">
                 یک پیش‌نویس نیمه‌کاره پیدا شد. می‌توانید همان را ادامه دهید یا لغو کنید.
               </div>
             )}
@@ -806,8 +806,8 @@ export function AssistantPage() {
                   message.role === 'user'
                     ? 'bg-brand-700 text-white dark:bg-brand-600'
                     : message.error
-                      ? 'bg-rose-50 text-rose-800 ring-1 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-200 dark:ring-rose-500/30'
-                      : 'bg-surface-3 text-navy-800 dark:bg-navy-900/70 dark:text-navy-100')}>
+                      ? 'bg-rose-50 text-rose-800 ring-1 ring-rose-2000/100/30'
+                      : 'bg-surface-3 text-navy-800')}>
                   {message.content && <p className="whitespace-pre-wrap">{message.content}</p>}
                   {message.reply?.draft?.stage === 'submitted' && (
                     <SubmittedDraftCard draft={message.reply.draft} />
@@ -826,7 +826,7 @@ export function AssistantPage() {
                     <div className="mt-2 flex flex-wrap gap-1.5 border-t border-line pt-2">
                       {message.reply.followUpQuestions.map((question) => (
                         <button key={question} type="button" onClick={() => send(question)}
-                          className="rounded-full bg-surface px-2.5 py-1 text-[10px] text-navy-600 ring-1 ring-line hover:bg-brand-50 dark:text-navy-300">
+                          className="rounded-full bg-surface px-2.5 py-1 text-[10px] text-navy-600 ring-1 ring-line hover:bg-brand-50">
                           {question}
                         </button>
                       ))}
@@ -846,7 +846,7 @@ export function AssistantPage() {
 
             {loading && (
               <div className="flex justify-end">
-                <div className="flex items-center gap-2 rounded-2xl bg-surface-3 px-3.5 py-2 text-[11px] text-navy-500 dark:bg-navy-900/70">
+                <div className="flex items-center gap-2 rounded-2xl bg-surface-3 px-3.5 py-2 text-[11px] text-navy-500">
                   <Loader2 className="size-3.5 animate-spin" /> دستیار در حال بررسی…
                 </div>
               </div>
@@ -857,8 +857,8 @@ export function AssistantPage() {
             <div className="max-h-[55dvh] overflow-y-auto border-t border-line p-3 scrollbar-thin sm:p-4">
               <DraftPanel draft={activeDraft} onChange={setDraft} onAction={runAction} busy={busy} />
               {awaitingConfirmation && (
-                <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl bg-emerald-50 p-3 ring-1 ring-emerald-200 dark:bg-emerald-500/10 dark:ring-emerald-500/30">
-                  <div className="min-w-0 flex-1 text-[11px] leading-5 text-emerald-900 dark:text-emerald-200">
+                <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl bg-emerald-50 p-3 ring-1 ring-emerald-2000/100/30">
+                  <div className="min-w-0 flex-1 text-[11px] leading-5 text-emerald-900">
                     پیش‌نمایش کامل است. با زدن دکمهٔ زیر، درخواست واقعی ثبت می‌شود و کد پیگیری می‌گیرید.
                   </div>
                   <Button size="sm" loading={busy} disabled={busy} onClick={confirmDraft}>
@@ -891,7 +891,7 @@ export function AssistantPage() {
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {quickActions.map((item) => (
                   <button key={item.label} type="button" onClick={() => send(item.message)}
-                    className="rounded-full bg-surface-3 px-2.5 py-1 text-[10px] text-navy-600 hover:bg-brand-50 dark:text-navy-300">
+                    className="rounded-full bg-surface-3 px-2.5 py-1 text-[10px] text-navy-600 hover:bg-brand-50">
                     {item.label}
                   </button>
                 ))}

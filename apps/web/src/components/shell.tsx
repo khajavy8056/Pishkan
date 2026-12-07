@@ -474,7 +474,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
               <button
                 type="button"
                 onClick={async () => { await logout(); navigate('/'); }}
-                className="btn-ghost btn-sm justify-center border-transparent bg-surface/90 text-shell-fg hover:bg-rose-600 hover:text-white dark:bg-white/5 dark:hover:bg-rose-500/80"
+                className="btn-ghost btn-sm justify-center border-transparent bg-surface/90 text-shell-fg hover:bg-rose-600 hover:text-white dark:bg-white/5 dark:hover:bg-rose-600"
               >
                 <LogOut className="size-3.5" /> خروج
               </button>
@@ -688,7 +688,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
         </nav>
 
         <footer className="border-t border-line px-6 pt-4 pb-24 text-center text-xs text-navy-400 xl:pb-4">
-          {brand.name} — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1234'}
+          {brand.name}{variant !== 'customer' && <> — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1235'}</>}
         </footer>
 
         <ChatWidget />

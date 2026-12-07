@@ -261,7 +261,7 @@ async function seoBase(req: any): Promise<string> {
 
 blogSeoRouter.get('/sitemap.xml', asyncRoute(async (req, res) => {
   const base = await seoBase(req);
-  const staticPaths = ['/', '/services', '/blog', '/status', '/legal'];
+  const staticPaths = ['/', '/services', '/blog', '/legal'];
   const posts = await sitemapPosts();
   // Published, non-custom services are public catalogue pages and belong in
   // the sitemap; private customer/staff/admin areas never do.

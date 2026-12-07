@@ -134,13 +134,13 @@ export function FieldPresetPalette({ onPick, takenKeys }: {
                 className={[
                   'rounded-full border px-2.5 py-1 text-[11px] transition',
                   isTaken
-                    ? 'cursor-not-allowed border-navy-100 bg-white/60 text-navy-300'
-                    : 'border-brand-300 bg-white text-brand-900 hover:bg-brand-100',
+                    ? 'cursor-not-allowed border-line bg-surface-2 text-navy-500'
+                    : 'border-brand-300 bg-surface text-brand-900 hover:bg-brand-100',
                 ].join(' ')}
               >
                 {preset.label}
                 <span className="ms-1 text-[10px] text-navy-400">{preset.typeLabel}</span>
-                {preset.usage > 0 && <span className="ms-1 text-[10px] text-brand-700">{faNum(preset.usage)}</span>}
+                {preset.usage > 0 && <span className="ms-1 text-[10px] text-accent">{faNum(preset.usage)}</span>}
               </button>
             );
           })}

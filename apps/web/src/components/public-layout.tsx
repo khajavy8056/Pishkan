@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import {
-  Activity, ArrowLeft, Camera, Clapperboard, Clock, Download, Globe, House, Info, LayoutGrid, Mail, MapPin,
+  ArrowLeft, Camera, Clapperboard, Clock, Download, Globe, House, Info, LayoutGrid, Mail, MapPin,
   Menu, MessageCircle, Newspaper, Phone, Send, ShieldCheck, Sparkles, UserRound, X,
 } from 'lucide-react';
 import clsx from 'clsx';
@@ -19,7 +19,6 @@ const links = [
   { to: '/services', label: 'خدمات', icon: <LayoutGrid className="size-4" /> },
   { to: '/blog', label: 'بلاگ', icon: <Newspaper className="size-4" /> },
   { to: '/assistant', label: 'دستیار هوشمند', icon: <Sparkles className="size-4" /> },
-  { to: '/status', label: 'وضعیت سامانه', icon: <Activity className="size-4" /> },
   { to: '/legal', label: 'درباره و شرایط', icon: <Info className="size-4" /> },
 ];
 
@@ -63,8 +62,8 @@ export function PublicLayout({ children }: { children: ReactNode }) {
       )}
 
       <header className="glass sticky top-0 z-30">
-        <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 sm:px-6">
-          <Link to="/" className="shrink-0 rounded-2xl transition hover:opacity-90" aria-label={brand.name}>
+        <div className="mx-auto flex max-w-7xl items-center gap-2 px-4 py-3 sm:gap-3 sm:px-6">
+          <Link to="/" className="min-w-0 flex-1 rounded-2xl transition hover:opacity-90 lg:flex-none" aria-label={brand.name}>
             <BrandLockup compact />
           </Link>
 
@@ -87,8 +86,6 @@ export function PublicLayout({ children }: { children: ReactNode }) {
             ))}
           </nav>
 
-          <div className="flex-1 lg:hidden" />
-
           {setting('office.phone') && (
             <a href={`tel:${setting('office.phone')}`} className="hidden items-center gap-1.5 text-sm font-medium text-navy-600 transition hover:text-navy-900 xl:flex">
               <Phone className="size-4" /> <span dir="ltr">{setting('office.phone')}</span>
@@ -107,7 +104,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
             </Link>
           )}
 
-          <button className="icon-btn lg:hidden" onClick={() => setOpen((v) => !v)} aria-label="منو" aria-expanded={open}>
+          <button className="icon-btn shrink-0 lg:hidden" onClick={() => setOpen((v) => !v)} aria-label="منو" aria-expanded={open}>
             {open ? <X className="size-5" /> : <Menu className="size-5" />}
           </button>
         </div>
@@ -165,7 +162,6 @@ export function PublicLayout({ children }: { children: ReactNode }) {
                 { to: '/services', label: 'خدمات' },
                 { to: '/blog', label: 'بلاگ' },
                 { to: '/assistant', label: 'دستیار هوشمند' },
-                { to: '/status', label: 'وضعیت سامانه' },
                 { to: '/legal', label: 'شرایط و حریم خصوصی' },
                 { to: '/login', label: 'ورود مشتریان' },
               ].map((link, index, arr) => (

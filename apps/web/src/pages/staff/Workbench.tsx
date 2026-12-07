@@ -185,7 +185,7 @@ function AttendanceCard({ ctx }: { ctx: Ctx }) {
         <Ring percent={percent} size={118} thickness={11} color="#2563eb" center={(
           <div>
             <p className="text-lg font-black leading-6 text-navy-900">امروز</p>
-            <p className={`text-[11px] font-bold ${checkInMs ? 'text-emerald-600' : 'text-navy-400'}`}>
+            <p className={`text-[11px] font-bold ${checkInMs ? 'text-emerald-700' : 'text-navy-400'}`}>
               {checkInMs ? (checkOutMs ? 'خروج ثبت شده' : 'حاضر') : 'ثبت نشده'}
             </p>
           </div>

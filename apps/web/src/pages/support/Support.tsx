@@ -290,7 +290,7 @@ function SupportCore({ mode }: { mode: Mode }) {
                 </div>
                 <Badge tone={STATUS_TONES[detail.status] ?? 'default'}>{STATUS_LABELS[detail.status] ?? detail.status}</Badge>
                 {detail.rating && (
-                  <span className="flex items-center gap-1 text-xs text-amber-600">
+                  <span className="flex items-center gap-1 text-xs text-amber-700">
                     <Star className="size-4 fill-amber-400 text-amber-400" /> {faNum(detail.rating)} از ۵
                   </span>
                 )}

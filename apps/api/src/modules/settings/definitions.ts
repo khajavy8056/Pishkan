@@ -426,7 +426,6 @@ export const SETTINGS: SettingDef[] = [
   { key: 'maintenance.message', group: 'maintenance', type: 'textarea', label: 'پیام حالت تعمیرات', default: 'سامانه موقتاً در حال به‌روزرسانی است. لطفاً چند دقیقه دیگر مراجعه کنید.', public: true },
   { key: 'maintenance.log_level', group: 'maintenance', type: 'select', label: 'سطح لاگ', options: [{ value: 'debug', label: 'debug' }, { value: 'info', label: 'info' }, { value: 'warn', label: 'warn' }, { value: 'error', label: 'error' }], default: 'info' },
   { key: 'maintenance.log_retention_days', group: 'maintenance', type: 'number', label: 'نگهداری لاگ فنی (روز)', default: 30, min: 1, max: 365 },
-  { key: 'maintenance.healthcheck_public', group: 'maintenance', type: 'boolean', label: 'نمایش عمومی وضعیت سرویس', default: bool(true) },
   { key: 'maintenance.support_phone', group: 'maintenance', type: 'tel', label: 'تلفن پشتیبانی', default: '', public: true },
   { key: 'maintenance.demo_mode', group: 'maintenance', type: 'boolean', label: 'حالت نمایشی', hint: 'داده‌های نمونه نمایش داده می‌شود؛ در محیط عملیاتی خاموش باشد.', default: bool(false) },
 

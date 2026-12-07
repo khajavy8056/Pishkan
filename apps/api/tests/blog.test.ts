@@ -179,6 +179,7 @@ describe('blog SEO surface and newsletter', () => {
   it('lists published articles in sitemap.xml and points robots.txt at it', async () => {
     const sitemap = await request(server).get('/sitemap.xml').expect(200);
     expect(sitemap.text).toContain('<urlset');
+    expect(sitemap.text).not.toMatch(/<loc>[^<]*\/status<\/loc>/);
     expect(sitemap.text).toContain('/blog/');
     const robots = await request(server).get('/robots.txt').expect(200);
     expect(robots.text).toContain('Sitemap:');

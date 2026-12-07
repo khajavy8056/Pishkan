@@ -270,3 +270,12 @@ describe('customer and admin panel mobile & theme guards', () => {
     expect(blogAdmin).toContain('hidden table-wrap md:block');
   });
 });
+
+it('keeps modal content and actions scrollable within short mobile viewports', async () => {
+  const { Modal } = await import('../src/components/ui');
+  render(<Modal open onClose={() => {}} title="آزمون" footer={<button>ثبت</button>}><p>محتوا</p></Modal>);
+  const dialog = screen.getByRole('dialog', { name: 'آزمون' });
+  expect(dialog.className).toContain('flex-col');
+  expect(screen.getByText('محتوا').parentElement?.className).toContain('min-h-0');
+  expect(screen.getByText('ثبت').parentElement?.className).toContain('overflow-y-auto');
+});

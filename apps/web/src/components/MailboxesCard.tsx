@@ -126,7 +126,7 @@ export function MailboxesCard() {
             : status.installed
               ? 'سرور ایمیل نصب شده اما در حال اجرا نیست. در پنل سرور (منوی ۱۴) یا با دستور pishkan-mail بررسی کنید.'
               : 'سرور ایمیل سازمانی نصب نشده است؛ ابتدا وضعیت سرور و تنظیمات را بررسی کنید.'}
-          {status?.detail ? <span className="block text-amber-600">{status.detail}</span> : null}
+          {status?.detail ? <span className="block text-amber-700">{status.detail}</span> : null}
         </div>
       )}
 

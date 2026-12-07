@@ -7,7 +7,7 @@ import { ToastProvider } from '../src/components/ui';
 
 import { HomePage } from '../src/pages/public/Home';
 import { ServicesPage, ServiceDetailPage } from '../src/pages/public/Services';
-import { LoginPage, StaffLoginPage, RegisterPage, LegalPage, StatusPage, AssistantPage } from '../src/pages/public/Auth';
+import { LoginPage, StaffLoginPage, RegisterPage, LegalPage, AssistantPage } from '../src/pages/public/Auth';
 import { NotFoundPage } from '../src/pages/public/Auth';
 import { fetchMock, setAuthUser } from './setup';
 import { InviteLanding } from '../src/pages/customer/Referrals';
@@ -306,15 +306,9 @@ describe('public pages render', () => {
     }
   });
 
-  it('renders legal pages and the status page', async () => {
+  it('renders the legal page', async () => {
     renderAt('/legal', <LegalPage />);
     await waitFor(() => expect(screen.getByText('شرایط استفاده و حریم خصوصی')).toBeTruthy());
-  });
-
-  it('renders the status page data', async () => {
-    renderAt('/status', <StatusPage />);
-    await waitFor(() => expect(screen.getAllByText('وضعیت سامانه').length).toBeGreaterThan(0));
-    await waitFor(() => expect(screen.getByText('1.0.0-test')).toBeTruthy());
   });
 
   it('renders a 404 page for unknown routes', async () => {

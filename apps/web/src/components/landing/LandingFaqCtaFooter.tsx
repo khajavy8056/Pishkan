@@ -288,11 +288,6 @@ export function LandingFooter() {
                   </Link>
                 </li>
                 <li>
-                  <Link to="/status" className="footer-link">
-                    وضعیت سامانه
-                  </Link>
-                </li>
-                <li>
                   <Link to="/legal" className="footer-link">
                     شرایط و حریم خصوصی
                   </Link>

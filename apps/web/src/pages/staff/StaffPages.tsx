@@ -548,7 +548,7 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
         backTo={`${base}/requests`}
         actions={
           <div className="flex flex-wrap gap-2">
-            {managerCanStart && <Button size="sm" className="min-h-11 bg-emerald-600 text-white hover:bg-emerald-700" loading={busy} onClick={() => void claimForManager()}><CheckCircle2 className="size-4" /> من انجام می‌دهم</Button>}
+            {managerCanStart && <Button size="sm" className="min-h-11 bg-emerald-600 text-white hover:brightness-90" loading={busy} onClick={() => void claimForManager()}><CheckCircle2 className="size-4" /> من انجام می‌دهم</Button>}
             {managerExecutor && request.assignedTo && !managerOwnsCase && <Badge tone="warning">مسئول: {request.assigneeName ?? 'کارمند دیگر'}</Badge>}
             {can('requests.edit') && managerCanWork && ['assigned', 'in_progress', 'waiting_documents', 'waiting_customer'].includes(request.status) && <Button size="sm" onClick={() => setDeliverModal(true)}><PackageCheck className="size-4" /> تحویل به مشتری</Button>}
             {can('requests.edit') && managerCanWork && <Button size="sm" variant="ghost" onClick={() => { setNextStatus(request.status); setStatusModal(true); }}>تغییر وضعیت</Button>}
@@ -560,11 +560,11 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
       />
 
       {managerExecutor && !managerOwnsCase && (
-        <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between" role="status">
+        <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between" role="status">
           <p className="leading-6">{request.assignedTo
             ? `این پرونده در حال حاضر به ${request.assigneeName ?? 'کارمند دیگری'} واگذار شده است. برای واگذاری ادامهٔ کار، از «واگذاری ادامهٔ کار» استفاده کنید.`
             : 'برای شروع عملیات روی این پرونده، ابتدا باید آن را به نام خود بپذیرید؛ یا آن را به کارمند واجد شرایط واگذار کنید.'}</p>
-          {managerCanStart && <Button className="min-h-11 shrink-0 bg-emerald-600 text-white hover:bg-emerald-700" loading={busy} onClick={() => void claimForManager()}><CheckCircle2 className="size-4" /> من انجام می‌دهم</Button>}
+          {managerCanStart && <Button className="min-h-11 shrink-0 bg-emerald-600 text-white hover:brightness-90" loading={busy} onClick={() => void claimForManager()}><CheckCircle2 className="size-4" /> من انجام می‌دهم</Button>}
         </div>
       )}
 

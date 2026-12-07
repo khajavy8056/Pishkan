@@ -278,7 +278,7 @@ export function LandingAuthModal({
                 className="w-full rounded-xl border border-line-strong bg-surface-2 px-4 py-2.5 text-center font-mono text-base tracking-[0.4em] text-text focus:border-cyan-400 focus:outline-none"
               />
             </div>
-            {error ? <p className="text-xs font-bold text-rose-500">{error}</p> : null}
+            {error ? <p className="text-xs font-bold text-rose-700">{error}</p> : null}
             <button type="submit" disabled={loading} className="lp-btn lp-btn-primary w-full py-3 text-sm">
               {loading ? 'در حال بررسی…' : 'تأیید و ورود'}
             </button>
@@ -357,7 +357,7 @@ export function LandingAuthModal({
                           className="w-full rounded-xl border border-line-strong bg-surface-2 px-3.5 py-2.5 text-left text-sm text-text placeholder:text-faint focus:border-cyan-400 focus:outline-none"
                         />
                       </div>
-                      {error ? <p className="text-xs font-bold text-rose-500">{error}</p> : null}
+                      {error ? <p className="text-xs font-bold text-rose-700">{error}</p> : null}
                       <button
                         type="button"
                         onClick={requestOtp}
@@ -379,7 +379,7 @@ export function LandingAuthModal({
                           <span>کد آزمایشی: <b dir="ltr">{debugCode}</b></span>
                         </div>
                       ) : null}
-                      {error ? <p className="text-xs font-bold text-rose-500">{error}</p> : null}
+                      {error ? <p className="text-xs font-bold text-rose-700">{error}</p> : null}
                       <button
                         type="submit"
                         disabled={loading || otpCode.length < 4}
@@ -443,7 +443,7 @@ export function LandingAuthModal({
                         </button>
                       </div>
                     </div>
-                    {error ? <p className="text-xs font-bold text-rose-500">{error}</p> : null}
+                    {error ? <p className="text-xs font-bold text-rose-700">{error}</p> : null}
                     <button type="submit" disabled={loading} className="lp-btn lp-btn-primary w-full py-3 text-sm">
                       {loading ? 'در حال ورود…' : 'ورود به حساب'}
                       <ArrowLeft className="size-4" />
@@ -486,7 +486,7 @@ export function LandingAuthModal({
                     className="w-full rounded-xl border border-line-strong bg-surface-2 px-3.5 py-2.5 text-left text-sm text-text focus:border-cyan-400 focus:outline-none"
                   />
                 </div>
-                {error ? <p className="text-xs font-bold text-rose-500">{error}</p> : null}
+                {error ? <p className="text-xs font-bold text-rose-700">{error}</p> : null}
                 <button type="submit" disabled={loading} className="lp-btn lp-btn-gold w-full py-3 text-sm">
                   {loading ? 'در حال ساخت حساب…' : 'ایجاد حساب و ادامه'}
                 </button>

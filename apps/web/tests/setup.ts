@@ -80,7 +80,6 @@ const routes: { match: (url: string) => boolean; body: () => unknown }[] = [
   { match: (u) => u.includes('/api/public/bootstrap'), body: () => jsonBody(bootstrap) },
   { match: (u) => u.includes('/api/public/services/'), body: () => jsonBody(serviceDetail) },
   { match: (u) => u.includes('/api/public/services'), body: () => jsonBody([bootstrap.popularServices[0]], { total: 1, page: 1, pageSize: 12 }) },
-  { match: (u) => u.includes('/api/public/status'), body: () => jsonBody({ version: '1.0.0-test', services: 30, office: { name: 'دفتر', workingHours: '۸ تا ۱۷' }, checkedAt: '2026-01-01T00:00:00.000Z' }) },
   { match: (u) => u.includes('/api/public/search'), body: () => jsonBody([]) },
   { match: (u) => u.includes('/api/settings/legal'), body: () => jsonBody({ terms: '', privacy: '', officeName: 'دفتر' }) },
   { match: (u) => u.includes('/api/assistant/chat'), body: () => jsonBody({ reply: 'پاسخ آزمایشی', suggestions: [], followUpQuestions: [] }) },

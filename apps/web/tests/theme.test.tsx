@@ -91,3 +91,31 @@ it('exposes a three-way control with an accessible pressed state', () => {
   act(() => { toggledMode = toggleTheme(); });
   expect(toggledMode).toBe('light');
 });
+
+it('uses theme-aware foreground and surfaces for the one-time code boxes', async () => {
+  const { OtpInput } = await import('../src/components/OtpInput');
+  const { container } = render(<OtpInput value="1" onChange={() => {}} />);
+  const boxes = container.querySelectorAll('span');
+  expect(boxes[0]?.className).toContain('bg-brand-50');
+  expect(boxes[0]?.className).toContain('text-brand-900');
+  expect(boxes[1]?.className).toContain('bg-surface');
+  expect(boxes[1]?.className).toContain('text-navy-900');
+});
+
+it('does not override theme-aware assistant text and surfaces with dark palette fill steps', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { resolve } = await import('node:path');
+  for (const name of ['src/pages/public/Assistant.tsx', 'src/pages/admin/SettingsCenter.tsx']) {
+    const source = readFileSync(resolve(process.cwd(), name), 'utf8');
+    expect(source).not.toMatch(/dark:text-(?:navy|rose|emerald|amber)-(?:50|100|200|300)\b/);
+    expect(source).not.toMatch(/dark:bg-navy-(?:900|950)\b/);
+  }
+});
+
+it('keeps the request acceptance warning on the audited warning palette', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { resolve } = await import('node:path');
+  const source = readFileSync(resolve(process.cwd(), 'src/pages/staff/StaffPages.tsx'), 'utf8');
+  expect(source).toContain('bg-amber-50 p-4 text-sm text-amber-900');
+  expect(source).not.toContain('bg-amber-50 p-4 text-sm text-amber-950');
+});

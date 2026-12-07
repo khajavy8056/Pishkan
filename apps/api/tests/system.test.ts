@@ -1,12 +1,23 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { adminSession, app } from './helpers.js';
+import { adminSession, customerSession, app } from './helpers.js';
 import { env } from '../src/env.js';
 import { getDb } from '../src/db/index.js';
 import { updateSettings } from '../src/modules/settings/service.js';
 
 describe('backup, audit and system status', () => {
+  it('does not expose public status or the installed version', async () => {
+    const server = await app();
+    await request(server).get('/api/public/status').expect(404);
+    await request(server).get('/api/system/status').expect(401);
+    const customer = await customerSession();
+    await request(server).get('/api/system/status').set('Cookie', customer.cookie).expect(403);
+    const bootstrap = await request(server).get('/api/public/bootstrap').expect(200);
+    expect(bootstrap.body.data).not.toHaveProperty('version');
+    expect(bootstrap.body.data.settings).not.toHaveProperty('maintenance.healthcheck_public');
+  });
+
   it('reports system status with version and migrations', async () => {
     const admin = await adminSession();
     const server = await app();

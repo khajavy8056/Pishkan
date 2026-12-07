@@ -89,7 +89,12 @@ export function ServicesPage() {
           </div>
         </div>
 
-        <div className="mb-6 flex flex-wrap gap-2">
+        <div className="mb-6 sm:hidden">
+          <label htmlFor="mobile-service-category" className="mb-1.5 block text-xs font-semibold text-navy-700">دستهٔ خدمات</label>
+          <Select id="mobile-service-category" value={category} onChange={(event) => updateParam('category', event.target.value)}
+            options={[{ value: '', label: 'همه دسته‌ها' }, ...(site?.categories ?? []).map((cat) => ({ value: cat.slug, label: cat.title }))]} />
+        </div>
+        <div className="mb-6 hidden flex-wrap gap-2 sm:flex">
           <button
             onClick={() => updateParam('category', '')}
             className={clsx('rounded-full px-3.5 py-1.5 text-xs ring-1 transition',
@@ -381,7 +386,7 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
       );
       const isPhoto = (uploaded.data.mime || file.type).startsWith('image/');
       const checked = screenPhoto && isPhoto && uploaded.data.documentQuality === 'passed';
-      if (screenPhoto && isPhoto && !checked) throw new Error('سرور هنوز بررسی کیفیت تصویر را پشتیبانی نمی‌کند؛ از دفتر بخواهید سرور را به‌روزرسانی کند.');
+      if (screenPhoto && isPhoto && !checked) throw new Error('بررسی تصویر در حال حاضر در دسترس نیست؛ لطفاً با دفتر تماس بگیرید.');
       setDocumentUploads((current) => ({ ...current, [requirement.key]: { fileId: uploaded.data.id, name: uploaded.data.name, checked } }));
       setFieldErrors((current) => current.filter((error) => error.path !== `documents.${requirement.key}`));
       notify(`مدرک «${requirement.title}» دریافت شد؛ تأیید نهایی با کارشناس است.`, 'info');
@@ -782,7 +787,7 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
                   {appliedCode ? (
                     <div className="mt-2 flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
                       <span>کد <b dir="ltr">{appliedCode}</b> اعمال شده است{(quote?.codeDiscount ?? 0) > 0 ? ` · ${rial(quote.codeDiscount)} تخفیف` : ''}</span>
-                      <button type="button" onClick={removeDiscountCode} className="flex items-center gap-1 font-bold text-rose-600 hover:text-rose-700"><X className="size-3.5" /> حذف</button>
+                      <button type="button" onClick={removeDiscountCode} className="flex items-center gap-1 font-bold text-rose-700 hover:text-rose-800"><X className="size-3.5" /> حذف</button>
                     </div>
                   ) : (
                     <div className="mt-2 flex gap-2">
