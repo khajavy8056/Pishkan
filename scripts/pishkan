@@ -1587,6 +1587,18 @@ nginx_restore_backup() {
   return 0
 }
 
+# A provision invoked from a release must use that same release's deployment
+# files. In particular an older installed updater invokes the NEW script before
+# switching current; falling back to current there mixes two versions. The
+# standalone /usr/local/bin copy has no adjacent lib and uses current instead.
+provision_source_dir() {
+  if [ -f "${SCRIPT_DIR}/lib/common.sh" ]; then
+    printf '%s\n' "${SCRIPT_DIR}/.."
+  else
+    printf '%s\n' "$CURRENT_LINK"
+  fi
+}
+
 # One nginx gate, two call sites.
 #
 #   provision — mode "apply": render the live configuration, validate it with
@@ -1598,8 +1610,9 @@ nginx_restore_backup() {
 #               the release that is actually serving; the provision at the end
 #               of a successful update applies the new files for real.
 #
-# Templates are read from the release passed as $1 (apply: CURRENT_LINK, gate:
-# the new release under test); $2 is the mode. Every rendered path goes through CURRENT_LINK,
+# Templates come from the executing release (or CURRENT_LINK for the installed
+# standalone command); the gate uses the explicitly supplied release. Every
+# rendered web path goes through CURRENT_LINK,
 # a stable symlink, so a render produced on either side of the release switch
 # serves the same files after the flip.
 apply_nginx_config() {
@@ -1629,6 +1642,16 @@ apply_nginx_config() {
     ssl_fragment="$(nginx_fragment_ssl "$domain")"
     redirect_fragment="$(nginx_fragment_http_redirect)"
   fi
+
+  # Fail before changing any nginx file if a release is incomplete. In
+  # particular, never mix a new script with an old release's snippets.
+  local required
+  for required in pishkan.conf pishkan-shared.conf pishkan-http-redirect.conf \
+                  snippets/pishkan-proxy.conf snippets/pishkan-static-security.conf \
+                  snippets/pishkan-maintenance.conf; do
+    [ -f "${source_dir}/deploy/nginx/${required}" ] \
+      || die "Missing nginx deployment file: ${source_dir}/deploy/nginx/${required}; nginx render was not started."
+  done
 
   log "Rewriting Nginx configuration…"
   # Back up EVERYTHING we are about to touch, before touching any of it, so a
@@ -1906,7 +1929,9 @@ cmd_provision() {
   # --- 2.–3. render, validate, reload — with the previous files restored
   # on failure. The whole gate lives in apply_nginx_config so `update` can
   # run the exact same check as a pre-flight, before the release switch.
-  apply_nginx_config "$CURRENT_LINK" apply
+  local nginx_source
+  nginx_source="$(provision_source_dir)"
+  apply_nginx_config "$nginx_source" apply
 
   # Migrate a pre-existing/manual gate from an older CLI and re-arm its timer
   # after release switches (detached processes do not survive a reboot).
