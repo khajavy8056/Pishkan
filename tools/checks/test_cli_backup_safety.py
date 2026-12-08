@@ -42,7 +42,7 @@ done
         file.write_text(text)
         file.chmod(0o755)
 
-    def run_backup(self, fail=False):
+    def run_backup(self, fail=False, configured_upload=None, use_override=True):
         script = '''set -Eeuo pipefail
 . scripts/lib/common.sh
 read_env_value() { case "$1" in DB_DRIVER) echo postgres;; APP_VERSION) echo 1.0.1;; DB_PASSWORD) echo test;; esac; }
@@ -50,8 +50,14 @@ current_release() { printf '%s' "$TEST_RELEASE"; }
 ''' + BACKUP_FUNCTION + '''
 if cmd_backup --quiet --dest "$TEST_DEST"; then exit 0; else exit 9; fi
 '''
-        env = dict(os.environ, PATH=f'{self.bin}:{os.environ["PATH"]}', TEST_DEST=str(self.dest),
-                   TEST_RELEASE=str(self.release), UPLOAD_DIR=str(self.uploads), FAIL_DUMP='1' if fail else '0')
+        env_file = self.root / 'env'
+        env_file.write_text('' if configured_upload is None else f'UPLOAD_DIR={configured_upload}\n')
+        env = dict(os.environ, PATH=f'{self.bin}:{os.environ["PATH"]}', TEST_DEST=str(self.dest), ENV_FILE=str(env_file),
+                   TEST_RELEASE=str(self.release), FAIL_DUMP='1' if fail else '0')
+        if use_override:
+            env['UPLOAD_DIR'] = str(self.uploads)
+        else:
+            env.pop('UPLOAD_DIR', None)
         return subprocess.run(['bash', '-c', script], cwd=ROOT, env=env, text=True, capture_output=True)
 
     def test_backups_in_same_second_never_overwrite_and_checksum_is_portable(self):
@@ -66,6 +72,44 @@ if cmd_backup --quiet --dest "$TEST_DEST"; then exit 0; else exit 9; fi
             checked = subprocess.run(['sha256sum', '-c', archive.name + '.sha256'], cwd=self.dest, capture_output=True)
             self.assertEqual(checked.returncode, 0, checked.stderr)
         self.assertEqual(list(self.dest.glob('.pishkan-backup-*')), [])
+
+    def test_configured_custom_upload_tree_is_in_archive(self):
+        import tarfile
+        import io
+        custom = self.root / 'custom-uploads'
+        custom.mkdir()
+        (custom / 'customer-document.txt').write_text('custom storage document')
+        result = self.run_backup(configured_upload=custom, use_override=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        archive = next(self.dest.glob('*.tar.gz'))
+        with tarfile.open(archive, 'r:gz') as outer:
+            uploads = outer.extractfile('./uploads.tar.gz').read()
+        with tarfile.open(fileobj=io.BytesIO(uploads), mode='r:gz') as files:
+            self.assertEqual(files.extractfile('./customer-document.txt').read(), b'custom storage document')
+            self.assertNotIn('./client.txt', files.getnames())
+
+    def test_configured_path_conflicting_with_override_fails_closed(self):
+        custom = self.root / 'other-uploads'
+        custom.mkdir()
+        result = self.run_backup(configured_upload=custom)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('differs from the API configuration', result.stderr)
+        self.assertEqual(list(self.dest.iterdir()), [])
+
+    def test_destination_nested_in_uploads_is_rejected(self):
+        self.dest = self.uploads / 'nested-backups'
+        result = self.run_backup()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('must not be inside the upload tree', result.stderr)
+        self.assertEqual(list(self.dest.iterdir()), [])
+
+    def test_missing_upload_directory_is_not_recreated(self):
+        import shutil
+        shutil.rmtree(self.uploads)
+        result = self.run_backup()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.uploads.exists())
+        self.assertEqual(list(self.dest.iterdir()), [])
 
     def test_dump_failure_even_in_conditional_publishes_nothing(self):
         result = self.run_backup(fail=True)

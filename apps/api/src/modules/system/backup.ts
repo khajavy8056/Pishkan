@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { env } from '../../env.js';
 import { q, one, run, nowIso, closeDb } from '../../db/index.js';
 import { id } from '../../lib/crypto.js';
@@ -11,6 +12,7 @@ import { badRequest, notFound } from '../../http/errors.js';
 import { prepareSqliteRestoreCandidate } from './sqlite-restore-preflight.js';
 
 const exec = promisify(execFile);
+const uploadChecklistHelper = fileURLToPath(new URL('../../../../../scripts/lib/backup-upload-check.py', import.meta.url));
 
 export interface BackupRow {
   id: string;
@@ -21,6 +23,8 @@ export interface BackupRow {
   uploads_filename?: string | null;
   uploads_size?: number;
   uploads_checksum?: string | null;
+  uploads_compared?: number | null;
+  uploads_changed?: number | null;
   encryption_key_fingerprint?: string | null;
   status: string;
   note: string | null;
@@ -107,11 +111,33 @@ export function backupKeyFingerprint(key: string): string | null {
   return key.length >= 32 ? crypto.createHmac('sha256', key).update('pishkan-backup-key-continuity-v1').digest('hex') : null;
 }
 
-/** Create one database backup record with an optional paired uploads & code archive. */
+class VerificationFailure extends Error {}
+
+/** Retry only a failed read-back, not configuration errors or failures that may
+ * have occurred after an externally visible side effect. Every attempt creates
+ * fresh filenames; the failed artifacts remain recorded for investigation. */
 export async function createBackup(
   actor: { id: string; name: string },
   note?: string,
-  opts?: { dbOnly?: boolean },
+  opts?: { dbOnly?: boolean; safety?: boolean; deferRetention?: boolean; progress?: (progress: number, message: string) => Promise<void> },
+): Promise<BackupRow> {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      return await createBackupOnce(actor, note, opts);
+    } catch (error) {
+      if (!(error instanceof VerificationFailure)) throw error;
+      if (attempt === 1) await opts?.progress?.(10, 'بازخوانی ناموفق بود؛ تلاش مجدد در حال انجام است.');
+      if (attempt === 2) throw badRequest(`بررسی صحت پس از دو تلاش ناموفق بود: ${error.message} نسخه‌های نامعتبر برای بررسی حفظ شدند.`);
+    }
+  }
+  throw new Error('Unreachable backup retry state');
+}
+
+/** Create one database backup record with an optional paired uploads & code archive. */
+async function createBackupOnce(
+  actor: { id: string; name: string },
+  note?: string,
+  opts?: { dbOnly?: boolean; safety?: boolean; deferRetention?: boolean; progress?: (progress: number, message: string) => Promise<void> },
 ): Promise<BackupRow> {
   const dir = backupDir();
   const backupId = id('bak');
@@ -122,16 +148,35 @@ export async function createBackup(
   const dbOnly = Boolean(opts?.dbOnly);
   const includeUploads = !dbOnly && (await getBool('backup.include_uploads'));
   if (!dbOnly && !includeUploads) throw badRequest('برای ساخت نسخه پشتیبان کامل، گزینه «شامل فایل‌های مدارک» را فعال کنید.');
+  if (includeUploads) {
+    try {
+      const stat = fs.lstatSync(env.uploadDir);
+      if (!stat.isDirectory() || stat.isSymbolicLink() || path.resolve(env.uploadDir) === path.parse(path.resolve(env.uploadDir)).root) throw new Error('Invalid upload directory');
+      fs.accessSync(env.uploadDir, fs.constants.R_OK | fs.constants.X_OK);
+      const relativeBackup = path.relative(fs.realpathSync(env.uploadDir), fs.realpathSync(dir));
+      if (relativeBackup === '' || (!relativeBackup.startsWith(`..${path.sep}`) && relativeBackup !== '..' && !path.isAbsolute(relativeBackup))) {
+        throw badRequest('مسیر پشتیبان نباید داخل پوشهٔ فایل‌های سامانه باشد.');
+      }
+    } catch (error) {
+      if (error instanceof Error && error.name === 'HttpError') throw error;
+      throw badRequest('پوشهٔ فایل‌های سامانه پیدا نشد یا قابل خواندن نیست؛ پشتیبان کامل ساخته نشد. مسیر و اتصال فضای ذخیره‌سازی را بررسی کنید.');
+    }
+  }
   const uploadsFilename = includeUploads ? `pishkan-uploads-${suffix}.tar.gz` : null;
   const uploadsTarget = uploadsFilename ? backupPath(uploadsFilename, dir) : null;
   let size = 0;
   let checksum: string | null = null;
   let uploadsSize = 0;
   let uploadsChecksum: string | null = null;
+  let uploadsCompared: number | null = null;
+  let uploadsChanged: number | null = null;
+  let codeFilename: string | null = null;
+  let codeChecksum: string | null = null;
   let ownsTarget = false;
   let ownsUploads = false;
 
   try {
+    await opts?.progress?.(10, 'در حال تهیهٔ نسخهٔ پایگاه داده');
     fs.closeSync(fs.openSync(target, 'wx', 0o600));
     ownsTarget = true;
     if (env.dbDriver === 'postgres') {
@@ -159,11 +204,37 @@ export async function createBackup(
     checksum = await hashFile(target);
 
     if (includeUploads && uploadsTarget) {
-      fs.mkdirSync(env.uploadDir, { recursive: true });
+      await opts?.progress?.(30, 'در حال ثبت فهرست و ساخت آرشیو فایل‌ها');
+      let retryableUploadFailure = false;
       try {
+        const uploadRoot = fs.lstatSync(env.uploadDir);
+        if (!uploadRoot.isDirectory() || uploadRoot.isSymbolicLink()) throw new Error('Upload directory missing or unsafe');
         fs.closeSync(fs.openSync(uploadsTarget, 'wx', 0o600));
         ownsUploads = true;
-        await exec('tar', ['-czf', uploadsTarget, '-C', env.uploadDir, '.'], { timeout: 10 * 60_000 });
+        // Snapshot metadata, not customer content, before archiving. Compare
+        // archived bytes only to files that remained unchanged during capture.
+        const checklistDir = fs.mkdtempSync(path.join(dir, '.upload-check-'));
+        try {
+          const checklist = path.join(checklistDir, 'manifest.json');
+          await exec('python3', [uploadChecklistHelper, 'capture', env.uploadDir, checklist], { timeout: 10 * 60_000 });
+          try {
+            await exec('tar', ['-czf', uploadsTarget, '-C', env.uploadDir, '.'], { timeout: 10 * 60_000 });
+          } catch (error: any) {
+            // GNU tar exit 1 signals files changed while it was reading; retry
+            // the capture instead of labelling concurrent use as corruption.
+            retryableUploadFailure = error?.code === 1;
+            throw error;
+          }
+          await opts?.progress?.(50, 'در حال تطبیق فایل‌های ثابت و آرشیو');
+          const result = await exec('python3', [uploadChecklistHelper, 'verify', env.uploadDir, checklist, uploadsTarget], { timeout: 30 * 60_000 }).catch(error => {
+            retryableUploadFailure = error?.code === 2;
+            throw error;
+          });
+          const parsed = JSON.parse(result.stdout) as { compared: number; changed: number };
+          if (!Number.isSafeInteger(parsed.compared) || parsed.compared < 0 || !Number.isSafeInteger(parsed.changed) || parsed.changed < 0) throw new Error('Invalid checklist result');
+          uploadsCompared = parsed.compared;
+          uploadsChanged = parsed.changed;
+        } finally { fs.rmSync(checklistDir, { recursive: true, force: true }); }
         uploadsSize = fs.statSync(uploadsTarget).size;
         uploadsChecksum = await hashFile(uploadsTarget);
       } catch (error: any) {
@@ -172,22 +243,29 @@ export async function createBackup(
            VALUES (?, ?, ?, ?, ?, ?, 0, NULL, 'failed', ?, ?, ?)`,
           [backupId, filename, size, checksum, dir, uploadsFilename, note ?? null, actor.name, nowIso()],
         );
+        if (retryableUploadFailure) throw new VerificationFailure('فایل‌ها هنگام برداشت تغییر کردند یا تطبیق فایل‌های ثابت ناموفق بود.');
         throw badRequest('آرشیو مدارک ساخته یا بررسی نشد؛ نسخه پشتیبان کامل نیست و با وضعیت ناموفق ثبت شد. دسترسی و فضای دیسک را بررسی کنید.');
       }
     }
 
     if (!dbOnly && (await getBool('backup.include_code').catch(() => false))) {
-      const codeTarget = backupPath(`pishkan-code-${suffix}.tar.gz`, dir);
+      const candidate = `pishkan-code-${suffix}.tar.gz`;
+      const codeTarget = backupPath(candidate, dir);
       const codeRoot = path.resolve(process.cwd());
-      await createCodeArchive(codeRoot, codeTarget).catch(() => undefined);
+      try {
+        await createCodeArchive(codeRoot, codeTarget);
+        codeChecksum = await hashFile(codeTarget);
+        codeFilename = candidate;
+      } catch { /* optional code archive remains outside automatic cleanup */ }
     }
 
     await run(
-      `INSERT INTO backups (id, filename, size, checksum, location, uploads_filename, uploads_size, uploads_checksum, status, note, created_by, created_at, encryption_key_fingerprint)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'verifying', ?, ?, ?, ?)`,
-      [backupId, filename, size, checksum, dir, uploadsFilename, uploadsSize, uploadsChecksum, note ?? null, actor.name, nowIso(), keyFingerprint],
+      `INSERT INTO backups (id, filename, size, checksum, location, uploads_filename, uploads_size, uploads_checksum, status, note, created_by, created_at, encryption_key_fingerprint, uploads_compared, uploads_changed)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'verifying', ?, ?, ?, ?, ?, ?)`,
+      [backupId, filename, size, checksum, dir, uploadsFilename, uploadsSize, uploadsChecksum, note ?? null, actor.name, nowIso(), keyFingerprint, uploadsCompared, uploadsChanged],
     );
   } catch (error) {
+    if (error instanceof VerificationFailure) throw error;
     if (!(error instanceof Error && error.name === 'HttpError')) {
       try { if (ownsTarget) fs.rmSync(target, { force: true }); } catch { /* retain metadata if already recorded */ }
       try { if (ownsUploads && uploadsTarget) fs.rmSync(uploadsTarget, { force: true }); } catch { /* best effort */ }
@@ -210,17 +288,24 @@ export async function createBackup(
   // Keep the old setting for compatibility, but do not let it disable checks.
   // This verifies the produced artifacts, not a point-in-time DB/files match.
   try {
+    await opts?.progress?.(65, 'در حال بازخوانی و بررسی ساختار نسخهٔ محلی');
     const verified = dbOnly ? await verifyDatabaseOnly(backupId) : await verifyBackup(backupId);
-    if (!verified.ok) throw badRequest(`نسخه پشتیبان ساخته شد اما بررسی صحت شکست خورد: ${verified.message}`);
+    if (!verified.ok) throw new VerificationFailure(verified.message);
     await run('UPDATE backups SET status = ? WHERE id = ?', ['ok', backupId]);
   } catch (error) {
     await run('UPDATE backups SET status = ? WHERE id = ?', ['invalid', backupId]).catch(() => undefined);
+    if (error instanceof VerificationFailure) throw error;
     if (error instanceof Error && error.name === 'HttpError') throw error;
     throw badRequest('بررسی نسخه پشتیبان ناموفق بود؛ فایل‌ها برای بررسی حفظ شدند.');
   }
 
-  // Do not automatically prune local history until every configured external
-  // destination can be read back and verified. Manual deletion remains explicit.
+  // Only new full regular backups, not restore safety or CLI artifacts, receive
+  // explicit provenance and may later be considered for automatic retention.
+  if (!dbOnly && !opts?.safety && checksum && uploadsFilename && uploadsChecksum) {
+    await run(`INSERT INTO backup_local_managed (backup_id, location, filename, checksum, uploads_filename, uploads_checksum, code_filename, code_checksum, state)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [backupId, dir, filename, checksum, uploadsFilename, uploadsChecksum, codeFilename, codeChecksum, opts?.deferRetention ? 'pending' : 'verified']);
+  }
   return (await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]))!;
 }
 
@@ -353,14 +438,31 @@ async function removeBackupFiles(backup: BackupRow): Promise<void> {
 }
 
 export async function deleteBackup(backupId: string): Promise<void> {
-  const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
-  if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
-  try {
-    await removeBackupFiles(backup);
-  } catch {
-    throw badRequest('حذف یکی از فایل‌های نسخه پشتیبان ناموفق بود؛ رکورد برای پیگیری حفظ شد.');
-  }
-  await run('DELETE FROM backups WHERE id = ?', [backupId]);
+  const { withLocalBackupLease } = await import('./backup-local-retention.js');
+  await withLocalBackupLease(async renew => {
+    const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
+    if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
+    const managed = await one<{ state: string }>('SELECT state FROM backup_local_managed WHERE backup_id = ?', [backupId]);
+    if (managed?.state === 'pending') throw badRequest('عملیات این نسخه هنوز پایان نیافته است؛ بعداً تلاش کنید.');
+    if (backup.status === 'ok' && backup.uploads_filename && backup.uploads_checksum && backup.checksum) {
+      const alternatives = await q<BackupRow>("SELECT * FROM backups WHERE id != ? AND status = 'ok' AND uploads_filename IS NOT NULL AND uploads_checksum IS NOT NULL AND checksum IS NOT NULL ORDER BY created_at DESC", [backupId]);
+      let found = false;
+      for (const other of alternatives) {
+        await renew();
+        if ((await verifyBackup(other.id).catch(() => ({ ok: false }))).ok) { found = true; break; }
+      }
+      if (!found) throw badRequest('حذف آخرین نسخهٔ کامل سالم مجاز نیست؛ ابتدا نسخهٔ کامل دیگری بسازید و بررسی کنید.');
+    }
+    await renew();
+    await run("UPDATE backup_local_managed SET state = 'deleting' WHERE backup_id = ? AND state = 'verified'", [backupId]);
+    try {
+      await removeBackupFiles(backup);
+      await run('DELETE FROM backups WHERE id = ?', [backupId]);
+      await run('DELETE FROM backup_local_managed WHERE backup_id = ?', [backupId]);
+    } catch {
+      throw badRequest('حذف یکی از فایل‌های نسخه پشتیبان ناموفق بود؛ رکورد برای پیگیری حفظ شد.');
+    }
+  });
 }
 
 /**
@@ -388,7 +490,7 @@ export async function restoreBackup(
   const file = backupPath(backup.filename, backupStorageRoot(backup));
   if (!fs.existsSync(file)) throw badRequest('فایل پشتیبان موجود نیست.');
 
-  const safety = await createBackup(actor, 'پشتیبان ایمنی پیش از بازیابی');
+  const safety = await createBackup(actor, 'پشتیبان ایمنی پیش از بازیابی', { safety: true });
 
   // SQLite restore is prepared completely before replacing either live resource.
   const current = env.sqliteFile;
@@ -510,6 +612,8 @@ export function backupDto(row: BackupRow) {
     uploadsFilename: row.uploads_filename ?? null,
     uploadsSize: Number(row.uploads_size ?? 0),
     uploadsChecksum: row.uploads_checksum ?? null,
+    uploadsCompared: row.uploads_compared == null ? null : Number(row.uploads_compared),
+    uploadsChanged: row.uploads_changed == null ? null : Number(row.uploads_changed),
     complete: Boolean(row.uploads_filename && row.uploads_checksum),
     status: row.status,
     note: row.note,

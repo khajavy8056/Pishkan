@@ -85,8 +85,10 @@ describe.skipIf(!isSqlite)('isolated SQLite backup restore', () => {
     const link = path.join(env.uploadDir, 'unsafe-link');
     fs.symlinkSync('restore-marker.txt', link);
     try {
-      await expect(createBackup({ id: 'restore-test', name: 'آزمون' }, 'unsafe uploads')).rejects.toThrow('بررسی صحت شکست خورد');
-      expect((await one<{ status: string }>('SELECT status FROM backups WHERE note = ?', ['unsafe uploads']))?.status).toBe('invalid');
+      // The live-file checklist rejects links before tar is published, rather
+      // than leaving the later archive validator to mark an existing copy invalid.
+      await expect(createBackup({ id: 'restore-test', name: 'آزمون' }, 'unsafe uploads')).rejects.toThrow('آرشیو مدارک ساخته یا بررسی نشد');
+      expect((await one<{ status: string }>('SELECT status FROM backups WHERE note = ?', ['unsafe uploads']))?.status).toBe('failed');
     } finally {
       fs.unlinkSync(link);
       await updateSettings({ 'backup.verify_after_backup': true }, { id: 'restore-test', name: 'آزمون' });

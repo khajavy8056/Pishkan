@@ -287,6 +287,7 @@ export function AdminSystem() {
   const [status, setStatus] = useState<any>(null);
   const [health, setHealth] = useState<any>(null);
   const [backups, setBackups] = useState<{ items: any[]; status?: any }>({ items: [] });
+  const [backupJob, setBackupJob] = useState<{ status: string; progress: number; message: string; error?: string | null; result?: any } | null>(null);
   const [sessions, setSessions] = useState<any[]>([]);
   const [domain, setDomain] = useState<any>(null);
   const [media, setMedia] = useState<any>(null);
@@ -360,10 +361,21 @@ export function AdminSystem() {
     setBusy(true);
     setLastTransfer(null);
     try {
-      const res = await api.post<{ data: { message?: string; transfer?: { backupId: string; failed: number; pruned?: number; retentionError?: string; targets?: { target: string; uploaded: number; failed: number; errors: string[] }[] } | null } }>('/api/system/backups', { note: 'پشتیبان دستی از پنل مدیریت' });
-      if (res.data.transfer?.targets) setLastTransfer({ backupId: res.data.transfer.backupId, targets: res.data.transfer.targets, pruned: res.data.transfer.pruned, retentionError: res.data.transfer.retentionError });
-      notify(res.data.message ?? 'نسخه پشتیبان ایجاد شد.', res.data.transfer && (res.data.transfer.failed > 0 || Boolean(res.data.transfer.retentionError)) ? 'error' : 'success');
-      load();
+      const started = await api.post<{ data: { id: string } }>('/api/system/backups/jobs', { note: 'پشتیبان دستی از پنل مدیریت' });
+      setBackupJob({ status: 'running', progress: 0, message: 'در انتظار شروع پشتیبان‌گیری' });
+      for (;;) {
+        const res = await api.get<{ data: { status: string; progress: number; message: string; error?: string | null; result?: any } }>(`/api/system/backups/jobs/${encodeURIComponent(started.data.id)}`);
+        const job = res.data;
+        setBackupJob(job);
+        if (job.status !== 'running') {
+          const transfer = job.result?.transfer;
+          if (transfer?.targets) setLastTransfer({ backupId: transfer.backupId, targets: transfer.targets, pruned: transfer.pruned, retentionError: transfer.retentionError });
+          notify(job.message, job.status === 'done' ? 'success' : 'error');
+          load();
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 1500));
+      }
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'خطا', 'error');
     } finally { setBusy(false); }
@@ -638,10 +650,15 @@ export function AdminSystem() {
                 {backups.status?.scheduler?.lastError && (
                   <span className="text-rose-700 sm:col-span-2">آخرین خطای خودکار: {backups.status.scheduler.lastError}</span>
                 )}
-                <span>حذف خودکار نسخه‌های محلی فعلاً غیرفعال است؛ فضای دیسک را پایش کنید.</span>
+                <span>نگهداری محلی: {faNum(backups.status?.retentionMinCount ?? 3)} نسخهٔ کامل مدیریت‌شده؛ نسخه‌های ایمنی و فایل‌های ناشناس حذف نمی‌شوند.</span>
                 <span>حجم کل نسخه‌ها: <b className="text-navy-900">{faNum(Math.round((backups.status?.totalSize ?? 0) / 1048576))} MB</b></span>
               </div>
 
+              {backupJob && <div className="mb-3 rounded-xl bg-surface-3 p-3" role="status">
+                <div className="flex items-center justify-between gap-2 text-xs text-navy-700"><span>{backupJob.message}</span><span>{faNum(backupJob.progress)}٪</span></div>
+                <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-surface-2"><div className={clsx('h-full rounded-full transition-all', ['failed', 'warning', 'interrupted'].includes(backupJob.status) ? 'bg-rose-500' : 'bg-accent')} style={{ width: `${backupJob.progress}%` }} /></div>
+                <p className="mt-1 text-[10px] text-navy-500">درصد مرحله‌ای تقریبی است و سرعت یا زمان باقی‌مانده را نشان نمی‌دهد.</p>
+              </div>}
               <div className="mb-3 flex flex-wrap gap-2">
                 <Button size="sm" loading={busy} onClick={createBackup} disabled={!can('backup.create')}>ایجاد نسخه پشتیبان</Button>
                 <Button size="sm" variant="ghost" loading={externalTesting} onClick={testExternal} disabled={!can('backup.create')}>آزمایش مقصد تکی پیش‌فرض</Button>
@@ -789,6 +806,7 @@ export function AdminSystem() {
                         {backup.status === 'ok' ? 'بررسی ساختار موفق' : backup.status === 'verifying' ? 'در حال بررسی' : backup.status === 'invalid' ? 'نامعتبر' : backup.status === 'failed' ? 'ناموفق' : backup.status}
                       </Badge>
                     </div>
+                    {backup.uploadsCompared != null && <p className="mt-1 text-[11px] text-navy-600">فایل‌های بدون تغییر مقایسه‌شده: {faNum(backup.uploadsCompared)}؛ فایل‌های تغییرکرده یا اضافه‌شده حین برداشت که مقایسه نشدند: {faNum(backup.uploadsChanged ?? 0)}. این بررسی جایگزین بازیابی آزمایشی نیست.</p>}
                     <div className="mt-1.5 flex flex-wrap gap-1">
                       <Button size="sm" variant="ghost" onClick={() => verifyBackup(backup)}>بررسی صحت</Button>
                       {can('backup.export') && (

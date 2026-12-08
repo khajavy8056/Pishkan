@@ -330,7 +330,7 @@ async function runRestore(job: RestoreJob): Promise<void> {
 
     setStage('safety_backup', 'گرفتن نسخه پشتیبان ایمنی از داده‌های فعلی…');
     try {
-      safety = await createBackup(job.actor, 'پشتیبان ایمنی پیش از بازیابی از فایل');
+      safety = await createBackup(job.actor, 'پشتیبان ایمنی پیش از بازیابی از فایل', { safety: true });
       job.safetyNote = `نسخه ایمنی «${safety.filename}» ساخته شد.`;
     } catch {
       // Fall back to a plain file-level snapshot (no tar/python dependency).

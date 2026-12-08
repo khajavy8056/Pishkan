@@ -22,6 +22,9 @@ CURRENT_LINK="${APP_ROOT}/current"
 CONFIG_DIR="${CONFIG_DIR:-/etc/pishkan}"
 ENV_FILE="${ENV_FILE:-${CONFIG_DIR}/pishkan.env}"
 STATE_DIR="${STATE_DIR:-/var/lib/pishkan}"
+# Remember an explicit CLI override before applying the installation default.
+# Backup/restore must not silently target a different tree than the API.
+PISHKAN_EXPLICIT_UPLOAD_DIR="${UPLOAD_DIR:-}"
 UPLOAD_DIR="${UPLOAD_DIR:-${STATE_DIR}/uploads}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/pishkan}"
 LOG_DIR="${LOG_DIR:-/var/log/pishkan}"
@@ -162,6 +165,45 @@ read_env_value() {
   local key="$1"
   [ -f "$ENV_FILE" ] || return 0
   grep -E "^${key}=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' || true
+}
+
+# Resolve the API's configured file tree for both backup and restore. Refuse
+# ambiguous environment syntax or a conflicting CLI override rather than back
+# up an unrelated empty default directory or restore over the wrong tree.
+select_backup_upload_dir() {
+  local configured
+  configured="$(python3 - "$ENV_FILE" <<'PYUPLOAD'
+import os, re, sys
+file = sys.argv[1]
+if not os.path.exists(file):
+    sys.exit(0)
+try:
+    lines = open(file, encoding='utf-8').read().splitlines()
+except (OSError, UnicodeError):
+    sys.exit(1)
+entries = [line for line in lines if re.match(r'^\s*(?:export\s+)?UPLOAD_DIR\s*=', line)]
+if not entries:
+    sys.exit(0)
+if len(entries) != 1 or not entries[0].startswith('UPLOAD_DIR='):
+    sys.exit(1)
+value = entries[0][len('UPLOAD_DIR='):].strip()
+if len(value) >= 2 and value[0] in "\"'" and value[-1] == value[0]:
+    value = value[1:-1]
+if not value or not os.path.isabs(value) or any(c in value for c in "\\\"'\n\r\0") or '#' in value:
+    sys.exit(1)
+print(os.path.normpath(value), end='')
+PYUPLOAD
+  )" || { err 'UPLOAD_DIR configuration is invalid or ambiguous; backup/restore cancelled.'; return 1; }
+  if [ -n "$configured" ]; then
+    if [ -n "$PISHKAN_EXPLICIT_UPLOAD_DIR" ] && [ "$PISHKAN_EXPLICIT_UPLOAD_DIR" != "$configured" ]; then
+      err 'UPLOAD_DIR override differs from the API configuration; backup/restore cancelled.'
+      return 1
+    fi
+    UPLOAD_DIR="$configured"
+  fi
+  case "$UPLOAD_DIR" in /*) ;; *) err 'UPLOAD_DIR must be absolute; backup/restore cancelled.'; return 1 ;; esac
+  UPLOAD_DIR="$(python3 -c 'import os,sys; print(os.path.normpath(sys.argv[1]), end="")' "$UPLOAD_DIR")" || return 1
+  [ "$UPLOAD_DIR" != / ] || { err 'UPLOAD_DIR must not be the filesystem root; backup/restore cancelled.'; return 1; }
 }
 
 # Run pg_dump/pg_restore against the database configured for this installation.

@@ -33,7 +33,7 @@ function validate(def: SettingDef, value: Value): string {
   if (def.type === 'number') {
     const n = Number(str === '' ? def.default : str);
     if (!Number.isFinite(n)) throw badRequest(`«${def.label}» باید عدد باشد.`);
-    if (['backup.external_retention', 'backup.external_retention_days'].includes(def.key) && !Number.isInteger(n)) throw badRequest(`«${def.label}» باید عدد صحیح باشد.`);
+    if (['backup.external_retention', 'backup.external_retention_days', 'backup.retention_min_count'].includes(def.key) && !Number.isInteger(n)) throw badRequest(`«${def.label}» باید عدد صحیح باشد.`);
     if (def.min !== undefined && n < def.min) throw badRequest(`«${def.label}» نباید کمتر از ${def.min} باشد.`);
     if (def.max !== undefined && n > def.max) throw badRequest(`«${def.label}» نباید بیشتر از ${def.max} باشد.`);
     return String(n);

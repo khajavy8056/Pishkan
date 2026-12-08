@@ -20,6 +20,9 @@ export const EXPERT = { username: 'expert_test', password: 'Expert#12345', fullN
 /** Fresh database + seeded catalogue for the whole test run (single fork). */
 export async function setup() {
   if (!seeded) {
+    // Mirror the production startup's media-root provisioning. Backup tests
+    // can then remove it explicitly to exercise the fail-closed path.
+    fs.mkdirSync(env.uploadDir, { recursive: true });
     if (env.dbDriver === 'sqlite') {
       // start from an empty file so repeated local runs are deterministic
       for (const suffix of ['', '-wal', '-shm']) {

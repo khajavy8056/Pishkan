@@ -23,8 +23,23 @@ describe.skipIf(!isSqlite)('encrypted portable export', () => {
   it('authenticates access, exports an interoperable key-bearing archive, and cleans up', async () => {
     const server = await app(); const admin = await adminSession(); const customer = await customerSession();
     Object.assign(env, { backupDir: path.join(root, 'backups'), uploadDir: path.join(root, 'uploads'), encryptionKey: sourceKey });
-    fs.mkdirSync(env.uploadDir, { recursive: true }); fs.writeFileSync(path.join(env.uploadDir, 'secret.txt'), 'private-document');
-    await updateSettings({ 'backup.include_uploads': true }, { id: 'test', name: 'test' });
+    fs.mkdirSync(path.join(env.uploadDir, 'private', 'originals'), { recursive: true });
+    fs.mkdirSync(path.join(env.uploadDir, 'public'), { recursive: true });
+    fs.writeFileSync(path.join(env.uploadDir, 'secret.txt'), 'private-document');
+    fs.writeFileSync(path.join(env.uploadDir, 'private', 'originals', 'customer-document.txt'), 'customer-document-contents');
+    fs.writeFileSync(path.join(env.uploadDir, 'public', 'service-image.txt'), 'site-service-image-contents');
+    await updateSettings({ 'backup.include_uploads': true, 'landing.hero_title': 'backup-fixture-site-title' }, { id: 'test', name: 'test' });
+    // Representative linked application data and both public/private media.
+    // No claim is made that the live DB/files are a transactionally matched snapshot.
+    const customerId = (await request(server).get('/api/auth/me').set('Cookie', customer.cookie).expect(200)).body.data.id;
+    const adminId = (await request(server).get('/api/auth/me').set('Cookie', admin.cookie).expect(200)).body.data.id;
+    const time = '2026-01-01T00:00:00.000Z';
+    await run('INSERT INTO services (id, slug, title, base_fee, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', ['backup-service', 'backup-service', 'Backup fixture service', 123450, time, time]);
+    await run('INSERT INTO requests (id, tracking_code, customer_id, service_id, assigned_to, total, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', ['backup-request', 'BACKUP-REQUEST', customerId, 'backup-service', adminId, 123450, time, time]);
+    await run('INSERT INTO files (id, owner_id, name, mime, size, storage_key, is_public, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', ['backup-file', customerId, 'document.txt', 'text/plain', 26, 'private/originals/customer-document.txt', 0, time]);
+    await run('INSERT INTO request_documents (id, request_id, file_id, created_at) VALUES (?, ?, ?, ?)', ['backup-document', 'backup-request', 'backup-file', time]);
+    await run('INSERT INTO payments (id, request_id, customer_id, amount, method, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', ['backup-payment', 'backup-request', customerId, 123450, 'cash', 'confirmed', time, time]);
+    await run('INSERT INTO compensation_entries (id, operation_key, user_id, kind, amount, request_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', ['backup-compensation', 'backup-compensation-key', adminId, 'commission', 23000, 'backup-request', adminId, time]);
     const backup = await createBackup({ id: 'test', name: 'test' }, 'portable');
     Object.assign(env, { encryptionKey: 'b'.repeat(64) });
     await expect(createPortableBackup(backup.id, phrase)).rejects.toThrow('کلید برنامه');
@@ -67,8 +82,19 @@ describe.skipIf(!isSqlite)('encrypted portable export', () => {
     const group = execFileSync('id', ['-gn'], { encoding: 'utf8' }).trim();
     execFileSync('bash', ['-c', script, 'test', encrypted, recovery], { cwd: repo, env: { ...process.env, ENV_FILE: envFile, CONFIG_DIR: dest, BACKUP_DIR: backups, UPLOAD_DIR: uploads, TMPDIR: tmp, APP_USER: os.userInfo().username, APP_GROUP: group, PATH: `${bin}:${process.env.PATH}` } });
     const restored = new DatabaseSync(database, { readOnly: true });
-    try { expect(restored.prepare('SELECT COUNT(*) AS n FROM users').get()!.n).toBeGreaterThan(0); } finally { restored.close(); }
+    try {
+      expect(restored.prepare('SELECT COUNT(*) AS n FROM users').get()!.n).toBeGreaterThan(0);
+      expect(restored.prepare("SELECT base_fee FROM services WHERE id='backup-service'").get()!.base_fee).toBe(123450);
+      expect(restored.prepare("SELECT customer_id FROM requests WHERE id='backup-request'").get()!.customer_id).toBe(customerId);
+      expect(restored.prepare("SELECT assigned_to FROM requests WHERE id='backup-request'").get()!.assigned_to).toBe(adminId);
+      expect(restored.prepare("SELECT file_id FROM request_documents WHERE id='backup-document'").get()!.file_id).toBe('backup-file');
+      expect(restored.prepare("SELECT amount FROM payments WHERE id='backup-payment'").get()!.amount).toBe(123450);
+      expect(restored.prepare("SELECT amount FROM compensation_entries WHERE id='backup-compensation'").get()!.amount).toBe(23000);
+      expect(restored.prepare("SELECT value FROM settings WHERE key='landing.hero_title'").get()!.value).toBe('backup-fixture-site-title');
+    } finally { restored.close(); }
     expect(fs.readFileSync(path.join(uploads, 'secret.txt'), 'utf8')).toBe('private-document');
+    expect(fs.readFileSync(path.join(uploads, 'private', 'originals', 'customer-document.txt'), 'utf8')).toBe('customer-document-contents');
+    expect(fs.readFileSync(path.join(uploads, 'public', 'service-image.txt'), 'utf8')).toBe('site-service-image-contents');
     expect(fs.readFileSync(envFile, 'utf8')).toContain(`APP_ENCRYPTION_KEY=${sourceKey}`);
     expect(fs.readdirSync(tmp)).toEqual([]);
     expect(fs.readdirSync(env.backupDir).filter((name) => name.startsWith('.portable-export-'))).toEqual([]);

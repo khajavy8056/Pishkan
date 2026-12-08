@@ -135,20 +135,40 @@ systemRouter.get('/backups', requirePermission('backup.view'), asyncRoute(async 
 
 systemRouter.post('/backups', requirePermission('backup.create'), asyncRoute(async (req, res) => {
   const body = z.object({ note: z.string().max(200).optional() }).parse(req.body ?? {});
-  const backup = await createBackup({ id: req.auth!.user.id, name: req.auth!.user.fullName }, body.note);
+  const backup = await createBackup({ id: req.auth!.user.id, name: req.auth!.user.fullName }, body.note, { deferRetention: true });
   await writeAudit({
     actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'backup.create',
     entityType: 'backup', entityId: backup.id, after: { filename: backup.filename, size: backup.size }, ip: req.ip,
   });
   const { maybeTransferBackup } = await import('../modules/system/backup-external.js');
   const transfer = await maybeTransferBackup(backup.id);
+  await run("UPDATE backup_local_managed SET state = 'verified' WHERE backup_id = ? AND state = 'pending'", [backup.id]);
+  const { pruneLocalBackups } = await import('../modules/system/backup-local-retention.js');
+  const localRetention = transfer && (transfer.failed > 0 || transfer.retentionError)
+    ? { pruned: 0, error: 'به دلیل خطای انتقال یا پاک‌سازی خارجی، نسخه‌های محلی حذف نشدند.' }
+    : await pruneLocalBackups(backup.id);
   ok(res, {
     ...backupDto(backup),
     transfer,
+    localRetention,
     message: transfer && transfer.failed > 0
       ? 'نسخه پشتیبان ساخته شد اما انتقال به مقصد خارجی ناقص ماند؛ جزئیات در تاریخچهٔ انتقال‌ها.'
-      : 'نسخه پشتیبان با موفقیت ایجاد شد.',
+      : localRetention.error ?? 'نسخه پشتیبان با موفقیت ایجاد شد.',
   });
+}));
+
+systemRouter.post('/backups/jobs', requirePermission('backup.create'), asyncRoute(async (req, res) => {
+  const body = z.object({ note: z.string().max(200).optional() }).parse(req.body ?? {});
+  const { startBackupJob } = await import('../modules/system/backup-job.js');
+  const jobId = await startBackupJob({ id: req.auth!.user.id, name: req.auth!.user.fullName }, body.note, req.ip);
+  ok(res, { id: jobId });
+}));
+
+systemRouter.get('/backups/jobs/:id', requirePermission('backup.create'), asyncRoute(async (req, res) => {
+  const { readBackupJob } = await import('../modules/system/backup-job.js');
+  const job = await readBackupJob(param(req, 'id'), req.auth!.user.id);
+  if (!job) throw badRequest('عملیات پشتیبان‌گیری یافت نشد.');
+  ok(res, job);
 }));
 
 /** External-transfer history (all backups, or one with ?backupId=). */
