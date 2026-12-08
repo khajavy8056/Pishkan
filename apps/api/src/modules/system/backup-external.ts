@@ -7,23 +7,45 @@
  * logged. Failures are recorded and surfaced to admins — a failed transfer
  * never deletes or invalidates the local copy.
  *
- * Remote retention only ever deletes files matching the `pishkan-` prefix
- * that this module itself uploaded (tracked in backup_transfers), so a
- * misconfigured destination path can never wipe unrelated remote files.
+ * Retention is optional and operates only on recorded, complete verified
+ * transfer batches; it never lists or guesses ownership from remote names.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { Writable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import os from 'node:os';
 import { one, q, run, nowIso } from '../../db/index.js';
 import { id } from '../../lib/crypto.js';
+import { safeErrorText } from '../../lib/safe-log.js';
 import { env } from '../../env.js';
 import { getBool, getNumber, getString, getSecret } from '../settings/service.js';
 import { logEvent } from '../logging/service.js';
 import { notifyRole } from '../notifications/service.js';
 import { badRequest, notFound } from '../../http/errors.js';
-import type { BackupRow } from './backup.js';
+import { backupStorageRoot, type BackupRow } from './backup.js';
+import { apiExternalEncryptionRequired, readApiBackupRecoveryPhrase } from './backup-recovery-file.js';
+import { createPortableBackup } from './portable-backup.js';
 
 export type ExternalTarget = 'sftp' | 'ftp' | 'gdrive';
+const EXTERNAL_TARGETS: readonly ExternalTarget[] = ['sftp', 'ftp', 'gdrive'];
+
+function checkedTarget(value: string): ExternalTarget {
+  if (!EXTERNAL_TARGETS.includes(value as ExternalTarget)) throw badRequest('مقصد خارجی نامعتبر است.');
+  return value as ExternalTarget;
+}
+
+/** Preserve existing single-target settings until multi-target is explicitly enabled. */
+export async function configuredExternalTargets(): Promise<ExternalTarget[]> {
+  if (!(await getBool('backup.external_multi_enabled'))) {
+    return [checkedTarget(await getString('backup.external_target'))];
+  }
+  const flags = await Promise.all(EXTERNAL_TARGETS.map((target) => getBool(`backup.external_${target}_enabled`)));
+  const targets = EXTERNAL_TARGETS.filter((_target, index) => flags[index]);
+  if (targets.length === 0) throw badRequest('در حالت چند مقصد باید دست‌کم یک مقصد خارجی انتخاب شود.');
+  return targets;
+}
 
 export interface TransferRow {
   id: string; backup_id: string; target: string; filename: string; remote_path: string;
@@ -34,21 +56,60 @@ export interface UploadedPart { remotePath: string; size: number; }
 
 /** One destination connection; implementations live below. */
 export interface ExternalAdapter {
-  /** Verify credentials/connectivity without writing anything. */
+  /** Verify credentials and folder accessibility. The orchestration also writes a probe. */
   test(): Promise<{ ok: boolean; message: string }>;
   /** Upload one local file into the destination folder, return remote path. */
   upload(localFile: string, remoteName: string): Promise<UploadedPart>;
-  /** Delete previously-uploaded pishkan-* files beyond the retention count. */
-  prune(retention: number, keepRemotePaths: Set<string>): Promise<number>;
+  /** Read the uploaded bytes back and compare with the local SHA-256 and size. */
+  verify(remotePath: string, checksum: string, size: number): Promise<void>;
+  /** Delete only the exact, random connection-test object created by this call. */
+  removeProbe(remotePath: string): Promise<void>;
+  /** Remove a previously recorded backup object, never a directory or probe. */
+  removeBackup(remotePath: string): Promise<void>;
   close(): Promise<void>;
 }
 
+function isProbeName(name: string): boolean {
+  return /^pishkan-connection-test-[a-f0-9]{32}\.tmp$/.test(name);
+}
+
+function isRecordedBackupName(name: string): boolean {
+  return /^pishkan-[a-f0-9]{32}-pishkan-[A-Za-z0-9_.-]+$/.test(name);
+}
+
+function verificationSink(expectedChecksum: string, expectedSize: number) {
+  const hash = crypto.createHash('sha256');
+  let size = 0;
+  const sink = new Writable({ write(chunk: Buffer, _encoding, callback) {
+    size += chunk.length;
+    hash.update(chunk);
+    callback();
+  } });
+  return {
+    sink,
+    assertMatch() {
+      if (size !== expectedSize || hash.digest('hex') !== expectedChecksum) throw new Error('Remote read-back mismatch');
+    },
+  };
+}
+
 /* ------------------------------- SFTP ---------------------------------- */
+
+/** OpenSSH SHA256 fingerprint, configured through a separately trusted channel. */
+export function sftpFingerprintHex(value: string): string | null {
+  const fingerprint = value.trim();
+  if (!/^SHA256:[A-Za-z0-9+/]{43}=?$/.test(fingerprint)) return null;
+  const digest = Buffer.from(fingerprint.slice(7), 'base64');
+  return digest.length === 32 ? digest.toString('hex') : null;
+}
 
 async function sftpAdapter(): Promise<ExternalAdapter> {
   const host = (await getString('backup.sftp_host')).trim();
   const port = await getNumber('backup.sftp_port');
   const username = (await getString('backup.sftp_username')).trim();
+  const fingerprintValue = await getString('backup.sftp_host_fingerprint');
+  const fingerprint = sftpFingerprintHex(fingerprintValue);
+  if ((env.isProd || fingerprintValue.trim()) && !fingerprint) throw badRequest('اثر انگشت معتبر کلید میزبان SFTP لازم است؛ آن را از مدیر مقصد تأیید و ثبت کنید.');
   const password = await getSecret('backup.sftp_password');
   const privateKey = await getSecret('backup.sftp_private_key');
   const passphrase = await getSecret('backup.sftp_passphrase');
@@ -61,16 +122,17 @@ async function sftpAdapter(): Promise<ExternalAdapter> {
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => { conn.destroy(); reject(new Error('اتصال SFTP در مهلت ۲۰ ثانیه برقرار نشد.')); }, 20_000);
     conn.on('ready', () => { clearTimeout(timer); resolve(); });
-    conn.on('error', (err) => { clearTimeout(timer); reject(new Error(`خطای اتصال SFTP: ${err.message}`)); });
+    conn.on('error', () => { clearTimeout(timer); reject(new Error('خطای اتصال SFTP')); });
     conn.connect({
       host, port, username,
+      ...(fingerprint ? { hostHash: 'sha256' as const, hostVerifier: (hash: string) => hash === fingerprint } : {}),
       ...(privateKey ? { privateKey, ...(passphrase ? { passphrase } : {}) } : { password }),
       readyTimeout: 20_000,
     });
   });
   const sftp = await new Promise<any>((resolve, reject) => {
-    conn.sftp((err, s) => (err ? reject(new Error(`راه‌اندازی SFTP ناموفق: ${err.message}`)) : resolve(s)));
-  });
+    conn.sftp((err, s) => (err ? reject(new Error('راه‌اندازی SFTP ناموفق')) : resolve(s)));
+  }).catch((error) => { conn.end(); throw error; });
   const call = <T>(fn: (cb: (err: any, result?: T) => void) => void) =>
     new Promise<T>((resolve, reject) => fn((err, result) => (err ? reject(err) : resolve(result as T))));
 
@@ -90,7 +152,7 @@ async function sftpAdapter(): Promise<ExternalAdapter> {
     async upload(localFile, remoteName) {
       const remotePath = path.posix.join(cursor, remoteName);
       await new Promise<void>((resolve, reject) => {
-        sftp.fastPut(localFile, remotePath, (err: any) => (err ? reject(new Error(`بارگذاری SFTP ناموفق: ${err.message}`)) : resolve()));
+        sftp.fastPut(localFile, remotePath, (err: any) => (err ? reject(new Error('بارگذاری SFTP ناموفق')) : resolve()));
       });
       const stat = await call<any>((cb) => sftp.stat(remotePath, cb));
       const localSize = fs.statSync(localFile).size;
@@ -99,19 +161,24 @@ async function sftpAdapter(): Promise<ExternalAdapter> {
       }
       return { remotePath, size: localSize };
     },
-    async prune(retention, keep) {
-      const entries = await call<any[]>((cb) => sftp.readdir(cursor, cb));
-      const candidates = entries
-        .filter((e) => /^pishkan-/.test(e.filename) && e.attrs.isFile?.())
-        .map((e) => ({ name: e.filename as string, mtime: Number(e.attrs.mtime ?? 0), full: path.posix.join(cursor, e.filename) }))
-        .filter((e) => !keep.has(e.full))
-        .sort((a, b) => b.mtime - a.mtime)
-        .slice(retention);
-      let removed = 0;
-      for (const item of candidates) {
-        await call<void>((cb) => sftp.unlink(item.full, cb)).then(() => { removed += 1; }).catch(() => undefined);
-      }
-      return removed;
+    async verify(remotePath, checksum, size) {
+      const verifier = verificationSink(checksum, size);
+      await pipeline(sftp.createReadStream(remotePath), verifier.sink, { signal: AbortSignal.timeout(10 * 60_000) });
+      verifier.assertMatch();
+    },
+    async removeProbe(remotePath) {
+      if (!isProbeName(path.posix.basename(remotePath)) || path.posix.dirname(remotePath) !== (cursor || '.')) throw new Error('Invalid probe path');
+      await call<void>((cb) => sftp.unlink(remotePath, cb));
+    },
+    async removeBackup(remotePath) {
+      if (!isRecordedBackupName(path.posix.basename(remotePath)) || path.posix.dirname(remotePath) !== (cursor || '.')) throw new Error('Invalid recorded backup path');
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          call<void>((cb) => sftp.unlink(remotePath, cb)),
+          new Promise<never>((_resolve, reject) => { timer = setTimeout(() => { conn.destroy(); reject(new Error('SFTP deletion timed out')); }, 30_000); }),
+        ]);
+      } finally { if (timer) clearTimeout(timer); }
     },
     async close() { conn.end(); },
   };
@@ -123,14 +190,17 @@ async function ftpAdapter(): Promise<ExternalAdapter> {
   const host = (await getString('backup.ftp_host')).trim();
   const port = await getNumber('backup.ftp_port');
   const user = (await getString('backup.ftp_username')).trim();
-  const password = await getSecret('backup.ftp_password');
   const secure = await getBool('backup.ftp_secure');
+  if (env.isProd && !secure) throw badRequest('انتقال FTP بدون TLS در تولید مجاز نیست؛ FTPS را فعال کنید.');
+  const password = await getSecret('backup.ftp_password');
   const remoteDir = ((await getString('backup.external_path')) || 'pishkan-backups').trim();
   if (!host || !user) throw badRequest('تنظیمات FTP کامل نیست: میزبان و نام کاربری لازم است.');
   const ftp = await import('basic-ftp');
   const client = new ftp.Client(30_000);
-  await client.access({ host, port, user, password, secure });
-  await client.ensureDir(remoteDir);
+  try {
+    await client.access({ host, port, user, password, secure });
+    await client.ensureDir(remoteDir);
+  } catch (error) { client.close(); throw error; }
 
   return {
     async test() {
@@ -146,19 +216,20 @@ async function ftpAdapter(): Promise<ExternalAdapter> {
       }
       return { remotePath: path.posix.join(remoteDir, remoteName), size: localSize };
     },
-    async prune(retention, keep) {
-      const list = await client.list();
-      const candidates = list
-        .filter((e) => e.isFile && /^pishkan-/.test(e.name))
-        .map((e) => ({ name: e.name, mtime: e.modifiedAt?.getTime() ?? 0, full: path.posix.join(remoteDir, e.name) }))
-        .filter((e) => !keep.has(e.full))
-        .sort((a, b) => b.mtime - a.mtime)
-        .slice(retention);
-      let removed = 0;
-      for (const item of candidates) {
-        await client.remove(item.name).then(() => { removed += 1; }).catch(() => undefined);
-      }
-      return removed;
+    async verify(remotePath, checksum, size) {
+      const verifier = verificationSink(checksum, size);
+      await client.downloadTo(verifier.sink, path.posix.basename(remotePath));
+      verifier.assertMatch();
+    },
+    async removeProbe(remotePath) {
+      const name = path.posix.basename(remotePath);
+      if (!isProbeName(name) || path.posix.dirname(remotePath) !== path.posix.dirname(path.posix.join(remoteDir, 'probe'))) throw new Error('Invalid probe path');
+      await client.remove(name);
+    },
+    async removeBackup(remotePath) {
+      const name = path.posix.basename(remotePath);
+      if (!isRecordedBackupName(name) || path.posix.dirname(remotePath) !== path.posix.dirname(path.posix.join(remoteDir, 'probe'))) throw new Error('Invalid recorded backup path');
+      await client.remove(name);
     },
     async close() { client.close(); },
   };
@@ -184,13 +255,14 @@ async function gdriveAdapter(): Promise<ExternalAdapter> {
   });
   const tokenJson: any = await tokenResponse.json().catch(() => ({}));
   if (!tokenResponse.ok || !tokenJson.access_token) {
-    throw new Error(`دریافت توکن Google ناموفق بود (${tokenResponse.status}): ${String(tokenJson.error_description ?? tokenJson.error ?? 'پاسخ نامعتبر').slice(0, 200)}`);
+    throw new Error(`دریافت توکن Google ناموفق بود (${tokenResponse.status}).`);
   }
   const accessToken = String(tokenJson.access_token);
   const authHeaders = { Authorization: `Bearer ${accessToken}` };
+  const probes = new Set<string>();
 
-  async function driveFetch(url: string, init: RequestInit = {}): Promise<Response> {
-    const response = await fetch(url, { ...init, headers: { ...authHeaders, ...(init.headers ?? {}) }, signal: AbortSignal.timeout(120_000) });
+  async function driveFetch(url: string, init: RequestInit = {}, timeoutMs = 120_000): Promise<Response> {
+    const response = await fetch(url, { ...init, headers: { ...authHeaders, ...(init.headers ?? {}) }, signal: AbortSignal.timeout(timeoutMs), redirect: 'error' });
     return response;
   }
 
@@ -210,36 +282,64 @@ async function gdriveAdapter(): Promise<ExternalAdapter> {
         headers: { 'content-type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': 'application/octet-stream' },
         body: JSON.stringify(metadata),
       });
-      if (!init.ok) throw new Error(`شروع بارگذاری Google Drive ناموفق (${init.status}): ${(await init.text()).slice(0, 200)}`);
+      if (!init.ok) throw new Error(`شروع بارگذاری Google Drive ناموفق (${init.status}).`);
       const sessionUrl = init.headers.get('location');
       if (!sessionUrl) throw new Error('Google Drive نشانی نشست بارگذاری را برنگرداند.');
-      const buffer = fs.readFileSync(localFile);
-      const put = await fetch(sessionUrl, {
-        method: 'PUT',
-        headers: { 'content-type': 'application/octet-stream', 'content-length': String(buffer.length) },
-        body: buffer,
-        signal: AbortSignal.timeout(10 * 60_000),
-      });
+      const session = new URL(sessionUrl);
+      if (session.protocol !== 'https:' || session.username || session.password || session.port || !['www.googleapis.com', 'content.googleapis.com'].includes(session.hostname)) {
+        throw new Error('Invalid Google Drive upload endpoint');
+      }
+      const size = fs.statSync(localFile).size;
+      const body = fs.createReadStream(localFile);
+      let put: Response;
+      try {
+        put = await fetch(sessionUrl, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/octet-stream', 'content-length': String(size) },
+          body: body as any,
+          duplex: 'half',
+          redirect: 'error',
+          signal: AbortSignal.timeout(10 * 60_000),
+        } as RequestInit);
+      } finally { body.destroy(); }
       const putJson: any = await put.json().catch(() => ({}));
-      if (!put.ok || !putJson.id) throw new Error(`بارگذاری Google Drive ناموفق (${put.status}): ${JSON.stringify(putJson.error ?? {}).slice(0, 200)}`);
-      if (String(putJson.size ?? buffer.length) !== String(buffer.length)) {
+      if (!put.ok || !putJson.id || !/^[A-Za-z0-9_-]+$/.test(String(putJson.id))) throw new Error(`بارگذاری Google Drive ناموفق (${put.status}).`);
+      if (String(putJson.size ?? '') !== String(size)) {
         throw new Error('اندازهٔ فایل ثبت‌شده در Google Drive با فایل مبدأ برابر نیست.');
       }
-      return { remotePath: `gdrive:${putJson.id}`, size: buffer.length };
+      const remotePath = `gdrive:${putJson.id}`;
+      if (isProbeName(remoteName)) probes.add(remotePath);
+      return { remotePath, size };
     },
-    async prune(retention, keep) {
-      const query = encodeURIComponent(`name contains 'pishkan-' and trashed = false${folderId ? ` and '${folderId}' in parents` : ''}`);
-      const list = await driveFetch(`https://www.googleapis.com/drive/v3/files?q=${query}&fields=files(id,name,createdTime)&orderBy=createdTime desc&pageSize=1000`);
-      if (!list.ok) return 0;
-      const json: any = await list.json();
-      const files: { id: string; name: string }[] = json.files ?? [];
-      const candidates = files.filter((f) => !keep.has(`gdrive:${f.id}`)).slice(retention);
-      let removed = 0;
-      for (const file of candidates) {
-        const del = await driveFetch(`https://www.googleapis.com/drive/v3/files/${file.id}`, { method: 'DELETE' });
-        if (del.ok || del.status === 204) removed += 1;
-      }
-      return removed;
+    async verify(remotePath, checksum, size) {
+      const fileId = remotePath.startsWith('gdrive:') ? remotePath.slice(7) : '';
+      if (!/^[A-Za-z0-9_-]+$/.test(fileId)) throw new Error('Invalid Google Drive file ID');
+      const response = await driveFetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`, {}, 10 * 60_000);
+      if (!response.ok || !response.body) throw new Error('Google Drive read-back failed');
+      const verifier = verificationSink(checksum, size);
+      const reader = response.body.getReader();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          verifier.sink.write(Buffer.from(value));
+        }
+        verifier.sink.end();
+        verifier.assertMatch();
+      } finally { reader.releaseLock(); }
+    },
+    async removeProbe(remotePath) {
+      const fileId = remotePath.startsWith('gdrive:') ? remotePath.slice(7) : '';
+      if (!/^[A-Za-z0-9_-]+$/.test(fileId) || !probes.has(remotePath)) throw new Error('Invalid Google Drive probe');
+      const result = await driveFetch(`https://www.googleapis.com/drive/v3/files/${fileId}`, { method: 'DELETE' });
+      if (!result.ok) throw new Error('Google Drive test cleanup failed');
+      probes.delete(remotePath);
+    },
+    async removeBackup(remotePath) {
+      const fileId = remotePath.startsWith('gdrive:') ? remotePath.slice(7) : '';
+      if (!/^[A-Za-z0-9_-]+$/.test(fileId)) throw new Error('Invalid Google Drive backup ID');
+      const result = await driveFetch(`https://www.googleapis.com/drive/v3/files/${fileId}`, { method: 'DELETE' });
+      if (!result.ok) throw new Error('Google Drive backup deletion failed');
     },
     async close() { /* stateless HTTP */ },
   };
@@ -264,50 +364,92 @@ async function hashFile(file: string): Promise<string> {
   });
 }
 
-function localPath(filename: string): string {
+function localPath(filename: string, root: string): string {
   if (path.basename(filename) !== filename) throw badRequest('نام فایل پشتیبان نامعتبر است.');
-  return path.join(env.backupDir, filename);
+  return path.join(root, filename);
 }
 
-/** Connection/credentials check for the settings UI — writes nothing. */
-export async function testExternalTarget(): Promise<{ ok: boolean; target: string; message: string }> {
-  const target = (await getString('backup.external_target')) as ExternalTarget;
+/** Verify credentials, folder, write, full read-back and removal of a random probe. */
+export async function testExternalTarget(requestedTarget?: ExternalTarget): Promise<{ ok: boolean; target: string; message: string }> {
+  const target = checkedTarget(requestedTarget ?? await getString('backup.external_target'));
   let adapter: ExternalAdapter | null = null;
   try {
     adapter = await openAdapter(target);
     const result = await adapter.test();
-    return { ...result, target };
-  } catch (error) {
-    return { ok: false, target, message: error instanceof Error ? error.message : 'خطای ناشناخته در آزمایش مقصد خارجی' };
+    if (!result.ok) return { ...result, target };
+    const probeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pishkan-connection-test-'));
+    let probePath: string | undefined;
+    try {
+      const bytes = crypto.randomBytes(64);
+      const file = path.join(probeDir, 'probe');
+      fs.writeFileSync(file, bytes, { mode: 0o600, flag: 'wx' });
+      const remoteName = `pishkan-connection-test-${crypto.randomBytes(16).toString('hex')}.tmp`;
+      const uploaded = await adapter.upload(file, remoteName);
+      probePath = uploaded.remotePath;
+      await adapter.verify(probePath, crypto.createHash('sha256').update(bytes).digest('hex'), bytes.length);
+      await adapter.removeProbe(probePath);
+      probePath = undefined;
+      return { target, ok: true, message: `${result.message} نوشتن، بازخوانی و حذف فایل آزمایشی نیز موفق بود؛ این آزمون بازیابی کامل نیست.` };
+    } finally {
+      if (probePath) await adapter.removeProbe(probePath).catch(() => undefined);
+      fs.rmSync(probeDir, { recursive: true, force: true });
+    }
+  } catch {
+    if (target === 'sftp' && env.isProd && !sftpFingerprintHex(await getString('backup.sftp_host_fingerprint'))) return { ok: false, target, message: 'اثر انگشت معتبر کلید میزبان SFTP لازم است؛ آن را از مدیر مقصد تأیید و ثبت کنید.' };
+    if (target === 'ftp' && env.isProd && !(await getBool('backup.ftp_secure'))) return { ok: false, target, message: 'انتقال FTP بدون TLS در تولید مجاز نیست؛ FTPS را فعال کنید.' };
+    const label = target === 'sftp' ? 'SFTP' : target === 'ftp' ? 'FTP' : target === 'gdrive' ? 'Google Drive' : 'خارجی';
+    return { ok: false, target, message: `آزمایش مقصد ${label} ناموفق بود؛ تنظیمات، دسترسی و اتصال را بررسی کنید.` };
   } finally {
     await adapter?.close().catch(() => undefined);
   }
 }
 
 export interface TransferSummary {
-  backupId: string; target: string; uploaded: number; failed: number; pruned: number; errors: string[];
+  backupId: string; target: string; uploaded: number; failed: number; pruned: number; errors: string[]; retentionError?: string;
 }
 
 /**
- * Transfer both parts of one successful backup to the configured external
- * target. Called after manual and scheduled backups when external storage is
+ * Transfer a successful backup to a configured external target. When
+ * encryption is required, only a complete encrypted envelope is uploaded. Called after manual and scheduled backups when external storage is
  * enabled. Never throws for transfer problems — each part's outcome is
  * recorded, and admins are notified once per backup on failure.
  */
-export async function transferBackup(backupId: string): Promise<TransferSummary> {
+type EncryptedPart = { filename: string; path: string; checksum: string; cleanup: () => void };
+export type RecordedOffsitePart = { transferId: string; target: ExternalTarget; remotePath: string; size: number; checksum: string };
+
+async function makeEncryptedPart(backupId: string): Promise<EncryptedPart> {
+  const phrase = readApiBackupRecoveryPhrase();
+  const artifact = await createPortableBackup(backupId, phrase);
+  try { return { ...artifact, checksum: await hashFile(artifact.path) }; }
+  catch (error) { artifact.cleanup(); throw error; }
+}
+
+/** Standalone transfer uses the same encryption policy as multi-target calls. */
+export async function transferBackup(backupId: string, requestedTarget?: ExternalTarget): Promise<TransferSummary> {
+  let encrypted: EncryptedPart | undefined;
+  try {
+    if (await apiExternalEncryptionRequired()) encrypted = await makeEncryptedPart(backupId);
+    return await transferPreparedBackup(backupId, requestedTarget, encrypted);
+  } finally { encrypted?.cleanup(); }
+}
+
+async function transferPreparedBackup(backupId: string, requestedTarget?: ExternalTarget, encrypted?: EncryptedPart, recorded?: RecordedOffsitePart[]): Promise<TransferSummary> {
   const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
   if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
   if (backup.status !== 'ok') throw badRequest('فقط نسخهٔ پشتیبان موفق قابل انتقال به مقصد خارجی است.');
-  const target = (await getString('backup.external_target')) as ExternalTarget;
+  const target = checkedTarget(requestedTarget ?? await getString('backup.external_target'));
   const summary: TransferSummary = { backupId, target, uploaded: 0, failed: 0, pruned: 0, errors: [] };
 
-  const parts: { filename: string; checksum: string | null }[] = [{ filename: backup.filename, checksum: backup.checksum }];
-  if (backup.uploads_filename) parts.push({ filename: backup.uploads_filename, checksum: backup.uploads_checksum ?? null });
-  const codeMatch = /^pishkan-(.+)\.(dump|db)$/.exec(backup.filename);
-  if (codeMatch) {
-    const codeFilename = `pishkan-code-${codeMatch[1]}.tar.gz`;
-    if (fs.existsSync(path.join(backup.location || env.backupDir, codeFilename))) {
-      parts.push({ filename: codeFilename, checksum: null });
+  const root = backupStorageRoot(backup);
+  const parts: { filename: string; checksum: string | null; file?: string }[] = encrypted
+    ? [{ filename: encrypted.filename, checksum: encrypted.checksum, file: encrypted.path }]
+    : [{ filename: backup.filename, checksum: backup.checksum }];
+  if (!encrypted) {
+    if (backup.uploads_filename) parts.push({ filename: backup.uploads_filename, checksum: backup.uploads_checksum ?? null });
+    const codeMatch = /^pishkan-(.+)\.(dump|db)$/.exec(backup.filename);
+    if (codeMatch) {
+      const codeFilename = `pishkan-code-${codeMatch[1]}.tar.gz`;
+      if (fs.existsSync(path.join(root, codeFilename))) parts.push({ filename: codeFilename, checksum: null });
     }
   }
 
@@ -315,20 +457,25 @@ export async function transferBackup(backupId: string): Promise<TransferSummary>
   try {
     adapter = await openAdapter(target);
     for (const part of parts) {
-      const file = localPath(part.filename);
+      const file = part.file ?? localPath(part.filename, root);
       const transferId = id('btr');
       try {
         if (!fs.existsSync(file)) throw new Error('فایل محلی پشتیبان پیدا نشد.');
-        const checksum = part.checksum ?? await hashFile(file);
-        const uploaded = await adapter.upload(file, part.filename);
+        const checksum = await hashFile(file);
+        if (part.checksum && checksum !== part.checksum) throw new Error('Local backup checksum mismatch');
+        // Never overwrite an earlier remote copy on retry or partial failure.
+        const remoteName = `pishkan-${crypto.randomBytes(16).toString('hex')}-${part.filename}`;
+        const uploaded = await adapter.upload(file, remoteName);
+        await adapter.verify(uploaded.remotePath, checksum, fs.statSync(file).size);
         await run(
           `INSERT INTO backup_transfers (id, backup_id, target, filename, remote_path, size, checksum, status, error, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'ok', NULL, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'verified', NULL, ?)`,
           [transferId, backupId, target, part.filename, uploaded.remotePath, uploaded.size, checksum, nowIso()],
         );
+        recorded?.push({ transferId, target, remotePath: uploaded.remotePath, size: uploaded.size, checksum });
         summary.uploaded += 1;
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'خطای ناشناخته در انتقال';
+        const message = 'انتقال فایل ناموفق بود؛ دسترسی، اتصال و فضای مقصد را بررسی کنید.';
         summary.failed += 1;
         summary.errors.push(`${part.filename}: ${message}`);
         await run(
@@ -339,18 +486,9 @@ export async function transferBackup(backupId: string): Promise<TransferSummary>
       }
     }
 
-    // Remote retention: keep the newest N successfully transferred files.
-    // "keep" = every remote path still referenced by a local backup row, so
-    // pruning never removes the only off-server copy of a retained backup.
-    if (summary.uploaded > 0) {
-      const retention = await getNumber('backup.external_retention');
-      const okTransfers = await q<TransferRow>("SELECT * FROM backup_transfers WHERE status = 'ok' AND target = ? ORDER BY created_at DESC", [target]);
-      const keep = new Set(okTransfers.slice(0, retention * 2).map((t) => t.remote_path));
-      summary.pruned = await adapter.prune(retention * 2, keep).catch(() => 0);
-    }
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'خطای ناشناخته در مقصد خارجی';
-    summary.failed += parts.length - summary.uploaded;
+    const message = 'اتصال به مقصد خارجی ناموفق بود؛ تنظیمات و دسترسی را بررسی کنید.';
+    summary.failed += Math.max(0, parts.length - summary.uploaded - summary.failed);
     summary.errors.push(message);
     await run(
       `INSERT INTO backup_transfers (id, backup_id, target, filename, remote_path, size, checksum, status, error, created_at)
@@ -375,27 +513,101 @@ export async function transferBackup(backupId: string): Promise<TransferSummary>
     await notifyRole(['super_admin'], {
       title: 'انتقال پشتیبان به مقصد خارجی ناموفق بود',
       sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'ثبت شد' } },
-      body: `نسخهٔ ${backup.filename} به ${target} منتقل نشد: ${summary.errors[0] ?? ''} — نسخهٔ محلی سالم است؛ تنظیمات مقصد خارجی را بررسی کنید.`,
+      body: `نسخهٔ ${backup.filename} به ${target} کامل منتقل و بازخوانی نشد: ${summary.errors[0] ?? ''} — نسخهٔ محلی خودکار حذف نشده است؛ تنظیمات مقصد را بررسی کنید.`,
       kind: 'error', link: '/admin/operations?tab=backup',
-      idempotencyKey: `backup-external-failed:${backupId}`,
+      idempotencyKey: `backup-external-failed:${backupId}:${target}`,
     }).catch(() => undefined);
   }
   return summary;
 }
 
+export interface ConfiguredTransferSummary extends TransferSummary {
+  targets: TransferSummary[];
+  retentionError?: string;
+}
+
+/** Attempt every configured target independently; no destination failure deletes a copy. */
+export async function transferBackupToConfiguredTargets(backupId: string): Promise<ConfiguredTransferSummary> {
+  // Reject a missing or unverified backup before starting any external writes.
+  const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
+  if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
+  if (backup.status !== 'ok') throw badRequest('فقط نسخهٔ پشتیبان موفق قابل انتقال به مقصد خارجی است.');
+  const selected = await configuredExternalTargets();
+  const full = Boolean(backup.uploads_filename && backup.uploads_checksum && backup.checksum);
+  const retention = await import('./backup-retention.js');
+  // Snapshot before connecting; on any ambiguity transfers still run, but no
+  // provenance is recorded and no automatic deletion can be attempted.
+  const before = full ? await retention.snapshotOffsiteDestinations(selected).catch(() => null) : null;
+  const encrypted = await apiExternalEncryptionRequired() ? await makeEncryptedPart(backupId) : undefined;
+  const results: TransferSummary[] = [];
+  const recorded: RecordedOffsitePart[] = [];
+  try {
+    for (const target of selected) {
+      try {
+        results.push(await transferPreparedBackup(backupId, target, encrypted, recorded));
+      } catch {
+        // A database/logging failure can leave the remote outcome unknown. Never
+        // assume failure means nothing was uploaded and do not retry implicitly.
+        const message = 'نتیجهٔ انتقال این مقصد نامشخص است؛ تاریخچه و مقصد را بررسی کنید.';
+        results.push({ backupId, target, uploaded: 0, failed: 1, pruned: 0, errors: [message] });
+        await logEvent({ level: 'ERROR', category: 'backup', action: 'backup.external_transfer', result: 'failure',
+          entityType: 'backup', entityId: backupId, message, details: { target } }).catch(() => undefined);
+        await notifyRole(['super_admin'], {
+          title: 'نتیجهٔ انتقال پشتیبان نامشخص است', body: `${target}: ${message}`,
+          sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'ثبت شد' } },
+          kind: 'error', link: '/admin/operations?tab=backup', idempotencyKey: `backup-external-failed:${backupId}:${target}`,
+        }).catch(() => undefined);
+      }
+    }
+  } finally { encrypted?.cleanup(); }
+  let pruned = 0;
+  let retentionError: string | undefined;
+  if (full && results.length === selected.length && results.every((result) => result.failed === 0 && result.uploaded > 0)) {
+    try {
+      const after = await retention.snapshotOffsiteDestinations(selected);
+      if (!before || before !== after || recorded.length !== results.reduce((sum, result) => sum + result.uploaded, 0) || selected.some((target) => !recorded.some((part) => part.target === target))) throw new Error('Transfer provenance unavailable');
+      const batch = await retention.recordOffsiteBatch(backup, after, recorded);
+      const outcome = await retention.pruneOffsiteBackups(selected, after, batch);
+      pruned = outcome.pruned;
+      retentionError = outcome.error;
+    } catch {
+      if (await getBool('backup.external_prune_enabled').catch(() => false)) {
+        retentionError = 'حذف خودکار متوقف شد؛ ثبت تاریخچهٔ کامل یا تنظیمات مقصد قابل تأیید نیست.';
+        await logEvent({ level: 'ERROR', category: 'backup', action: 'backup.external_retention', result: 'failure', entityType: 'backup', entityId: backupId, message: retentionError }).catch(() => undefined);
+      }
+    }
+  }
+  return {
+    backupId, target: selected.length === 1 ? selected[0]! : 'multiple',
+    uploaded: results.reduce((sum, result) => sum + result.uploaded, 0),
+    failed: results.reduce((sum, result) => sum + result.failed, 0), pruned,
+    errors: results.flatMap((result) => result.errors.map((error) => `${result.target}: ${error}`)),
+    ...(retentionError ? { retentionError } : {}),
+    targets: results,
+  };
+}
+
 /** Post-backup hook: transfer when enabled; a transfer failure never fails the backup itself. */
 export async function maybeTransferBackup(backupId: string): Promise<TransferSummary | null> {
-  if (!(await getBool('backup.external_enabled').catch(() => false))) return null;
   try {
-    return await transferBackup(backupId);
+    if (!(await getBool('backup.external_enabled'))) return null;
+    return await transferBackupToConfiguredTargets(backupId);
   } catch (error) {
     await logEvent({
       level: 'ERROR', category: 'backup', action: 'backup.external_transfer', result: 'failure',
       entityType: 'backup', entityId: backupId,
       message: 'انتقال خارجی پشتیبان اجرا نشد.',
-      details: { error: error instanceof Error ? error.message : String(error) },
+      details: { error: safeErrorText(error) },
     }).catch(() => undefined);
-    return null;
+    const target = 'unknown';
+    const message = 'انتقال خارجی اجرا نشد؛ نسخهٔ محلی خودکار حذف نشده است. تنظیمات و دسترسی را بررسی کنید.';
+    await notifyRole(['super_admin'], {
+      title: 'انتقال پشتیبان به مقصد خارجی ناموفق بود', body: message,
+      sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'ثبت شد' } },
+      kind: 'error', link: '/admin/operations?tab=backup',
+      idempotencyKey: `backup-external-failed:${backupId}`,
+    }).catch(() => undefined);
+    return { backupId, target, uploaded: 0, failed: 1, pruned: 0, errors: [message] };
   }
 }
 

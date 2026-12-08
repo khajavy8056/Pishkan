@@ -48,7 +48,6 @@ else
   . /opt/pishkan/current/scripts/lib/update-sudoers.sh
 fi
 
-BACKUP_KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"
 
 usage() {
   cat <<'EOF'
@@ -64,8 +63,9 @@ Pishkan — install lifecycle management
   pishkan rollback [--to ID]     roll back to the previous version
   pishkan check-update [--json]  check the repository for a newer version (no changes, no root)
   pishkan system-upgrade         interactively review and upgrade safe-looking apt packages
-  pishkan backup [--dest DIR]    back up the database and uploaded files
-  pishkan restore FILE [--yes]   restore (requires explicit confirmation)
+  pishkan backup [--dest DIR] [--recovery-file FILE]  back up database and files
+  pishkan restore FILE [--yes] [--recovery-file FILE] [--stage-postgres] restore (confirmation required)
+  pishkan restore FILE --recovery-file FILE --emergency-no-db-backup --ack-emergency NO_DATABASE_BACKUP
   pishkan migrate                run versioned migrations
   pishkan seed [--catalog-only]  load/refresh the sample catalogue
   pishkan reset-admin            new password for the super-admin (shown once)
@@ -127,8 +127,8 @@ cmd_status() {
   cmd_health || true
   echo
   local backup_count latest
-  backup_count="$(find "$BACKUP_DIR" -maxdepth 1 -name 'pishkan-backup-*.tar.gz' 2>/dev/null | wc -l | tr -d ' ')"
-  latest="$(ls -1t "${BACKUP_DIR}"/pishkan-backup-*.tar.gz 2>/dev/null | head -1 || true)"
+  backup_count="$(find "$BACKUP_DIR" -maxdepth 1 \( -name 'pishkan-backup-*.tar.gz' -o -name 'pishkan-backup-*.pishkan.enc' \) 2>/dev/null | wc -l | tr -d ' ')"
+  latest="$(ls -1t "${BACKUP_DIR}"/pishkan-backup-*.tar.gz "${BACKUP_DIR}"/pishkan-backup-*.pishkan.enc 2>/dev/null | head -1 || true)"
   if [ -n "$latest" ]; then
     ok "Backups: ${backup_count} file(s) • latest: $(basename "$latest") ($(date -r "$latest" '+%Y-%m-%d %H:%M'))"
   else
@@ -189,24 +189,60 @@ cmd_restart() {
 # backup / restore
 # ---------------------------------------------------------------------------
 
-cmd_backup() {
-  local quiet=0 dest=""
+backup_helper() {
+  local name="$1" candidate="${SCRIPT_DIR}/lib/${1}"
+  [ -f "$candidate" ] || candidate="${CURRENT_LINK}/scripts/lib/${name}"
+  [ -f "$candidate" ] || { err 'Required backup helper is missing.'; return 1; }
+  printf '%s' "$candidate"
+}
+
+cmd_backup() (
+  # Restrict all transient dump, archive and checksum files, including on error.
+  umask 077
+  local quiet=0 dest="" recovery_file="" recovery_configured=0
+  # The installer timer invokes `backup --quiet`. When configured, its key path
+  # is read from the root-only env file; a missing/invalid key must fail closed.
+  if [ -e "$ENV_FILE" ] && [ ! -r "$ENV_FILE" ]; then die 'Cannot read backup configuration; backup cancelled.'; fi
+  if [ -f "$ENV_FILE" ] && grep -qE '^[[:space:]]*(export[[:space:]]+)?BACKUP_RECOVERY_FILE[[:space:]]*=' "$ENV_FILE"; then
+    [ "$(grep -cE '^[[:space:]]*(export[[:space:]]+)?BACKUP_RECOVERY_FILE[[:space:]]*=' "$ENV_FILE")" = 1 ] || die 'Multiple backup recovery file settings are ambiguous.'
+    grep -q '^BACKUP_RECOVERY_FILE=' "$ENV_FILE" || die 'Use the exact BACKUP_RECOVERY_FILE= format; refusing an unencrypted backup.'
+    recovery_configured=1
+    recovery_file="$(read_env_value BACKUP_RECOVERY_FILE)"
+  fi
   while [ $# -gt 0 ]; do
     case "$1" in
       --quiet) quiet=1 ;;
       --dest) shift; dest="${1:-}" ;;
+      --recovery-file) shift; recovery_file="${1:-}"; [ -n "$recovery_file" ] || die 'A recovery file path is required.' ;;
       *) die "Unknown argument for backup: $1" ;;
     esac
     shift
   done
+  if [ "$recovery_configured" = 1 ] && [ -z "$recovery_file" ]; then
+    die 'BACKUP_RECOVERY_FILE is configured but empty; refusing an unencrypted backup.'
+  fi
   dest="${dest:-$BACKUP_DIR}"
   mkdir -p "$dest"
 
-  local stamp file workdir driver database_file database_checksum uploads_checksum
+  local stamp file workdir driver database_file database_checksum uploads_checksum partial token digest
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-  file="${dest}/pishkan-backup-${stamp}.tar.gz"
-  workdir="$(mktemp -d)"
+  workdir="$(mktemp -d)" || die 'Could not create a private backup workspace.'
+  partial=''
+  trap 'rm -rf -- "$workdir"; [ -z "$partial" ] || rm -f -- "$partial" "${partial}.sha256"' EXIT
+  partial="$(mktemp "${dest%/}/.pishkan-backup-${stamp}-XXXXXXXX")" || die 'Could not reserve a private backup file.'
+  token="${partial##*-}"
+  file="${dest%/}/pishkan-backup-${stamp}-${token}.tar.gz"
+  [ -z "$recovery_file" ] || file="${dest%/}/pishkan-backup-${stamp}-${token}.pishkan.enc"
   driver="$(read_env_value DB_DRIVER)"
+  if [ -n "$recovery_file" ]; then
+    local app_key key_helper crypto_helper
+    app_key="$(read_env_value APP_ENCRYPTION_KEY)"
+    printf '%s' "$app_key" >"${workdir}/application-key" || die 'Could not prepare the application key.'
+    unset app_key
+    key_helper="$(backup_helper restore-app-key.py)" || die 'Application key helper is missing.'
+    crypto_helper="$(backup_helper backup-crypto-cli.mjs)" || die 'Encryption helper is missing.'
+    python3 "$key_helper" check "$ENV_FILE" "${workdir}/application-key" || die 'Application key or environment is incompatible with portable backup.'
+  fi
 
   [ "$quiet" = "1" ] || log "Backing up the database (${driver:-postgres})…"
   if [ "$driver" = "sqlite" ]; then
@@ -216,30 +252,31 @@ cmd_backup() {
     [ -f "$sqlite_file" ] || die "SQLite file not found: ${sqlite_file:-not configured}"
     # Use the SQLite backup-safe copy: dump via sqlite3 when available.
     if command -v sqlite3 >/dev/null 2>&1; then
-      sqlite3 "$sqlite_file" ".backup '${workdir}/database.sqlite'"
+      sqlite3 "$sqlite_file" ".backup '${workdir}/database.sqlite'" || die 'SQLite snapshot failed; backup cancelled.'
     else
       die 'sqlite3 is not installed; a raw copy of a live database is unsafe, backup cancelled.'
     fi
   else
     database_file="database.dump"
-    PGPASSWORD="$(read_env_value DB_PASSWORD)" pg_dump \
-      --host "$DB_HOST" --port "$DB_PORT" --username "$DB_USER" --dbname "$DB_NAME" \
-      --format=custom --no-owner --no-privileges --file "${workdir}/${database_file}"
+    pishkan_pg_tool pg_dump \
+      --format=custom --no-owner --no-privileges --file "${workdir}/${database_file}" \
+      || die 'PostgreSQL snapshot failed; backup cancelled.'
   fi
 
   [ "$quiet" = "1" ] || log "Backing up uploaded files…"
   mkdir -p "$UPLOAD_DIR"
   tar -C "$UPLOAD_DIR" -czf "${workdir}/uploads.tar.gz" . || die "File archive incomplete; backup failed."
-  database_checksum="$(sha256sum "${workdir}/${database_file}" | awk '{print $1}')"
-  uploads_checksum="$(sha256sum "${workdir}/uploads.tar.gz" | awk '{print $1}')"
+  database_checksum="$(sha256sum "${workdir}/${database_file}" | awk '{print $1}')" || die 'Database checksum failed.'
+  uploads_checksum="$(sha256sum "${workdir}/uploads.tar.gz" | awk '{print $1}')" || die 'Uploads checksum failed.'
+  validate_upload_archive "${workdir}/uploads.tar.gz" || die 'Uploads archive is unsafe or unreadable; backup cancelled.'
+  validate_database_snapshot "$database_file" "${workdir}/${database_file}" || die 'Database snapshot is unreadable; backup cancelled.'
 
-  cat >"${workdir}/manifest.json" <<EOF
+  cat >"${workdir}/manifest.json" <<EOF || die 'Could not write backup manifest.'
 {
   "createdAt": "${stamp}",
   "appVersion": "$(read_env_value APP_VERSION)",
   "commit": "$(cat "$(current_release)/.release-commit" 2>/dev/null || echo unknown)",
   "driver": "${driver:-postgres}",
-  "database": "${DB_NAME}",
   "databaseFile": "${database_file}",
   "databaseChecksum": "${database_checksum}",
   "uploadsFile": "uploads.tar.gz",
@@ -249,21 +286,80 @@ cmd_backup() {
 }
 EOF
 
-  tar -C "$workdir" -czf "$file" .
-  sha256sum "$file" >"${file}.sha256"
-  chmod 0600 "$file" "${file}.sha256"
-  rm -rf "$workdir"
+  local archive="$partial"
+  if [ -n "$recovery_file" ]; then archive="${workdir}/portable.tar.gz"; fi
+  # Explicit members prevent the output or private verification files from
+  # accidentally being archived recursively.
+  local -a members=("./${database_file}" './uploads.tar.gz' './manifest.json')
+  [ -z "$recovery_file" ] || members+=('./application-key')
+  tar -C "$workdir" -czf "$archive" -- "${members[@]}" || die 'Backup archive creation failed.'
+  # Read back the published bytes and compare both components with their
+  # staging snapshots. This is integrity verification, not proof of a
+  # transactionally consistent DB/uploads pair or an actual test restore.
+  tar -tzf "$archive" >/dev/null || die 'Backup archive is unreadable.'
+  digest="$(tar -xOzf "$archive" "./${database_file}" | sha256sum | awk '{print $1}')" || die 'Database read-back failed.'
+  [ "$digest" = "$database_checksum" ] || die 'Database read-back checksum mismatch.'
+  digest="$(tar -xOzf "$archive" './uploads.tar.gz' | sha256sum | awk '{print $1}')" || die 'Uploads read-back failed.'
+  [ "$digest" = "$uploads_checksum" ] || die 'Uploads read-back checksum mismatch.'
+  digest="$(tar -xOzf "$archive" './manifest.json' | sha256sum | awk '{print $1}')" || die 'Manifest read-back failed.'
+  [ "$digest" = "$(sha256sum "${workdir}/manifest.json" | awk '{print $1}')" ] || die 'Manifest read-back checksum mismatch.'
+  python3 -c 'import json,sys; json.load(open(sys.argv[1], encoding="utf-8"))' "${workdir}/manifest.json" || die 'Backup manifest is invalid.'
+  if [ -n "$recovery_file" ]; then
+    digest="$(tar -xOzf "$archive" './application-key' | sha256sum | awk '{print $1}')" || die 'Application key read-back failed.'
+    [ "$digest" = "$(sha256sum "${workdir}/application-key" | awk '{print $1}')" ] || die 'Application key read-back mismatch.'
+    node "$crypto_helper" encrypt "$archive" "${workdir}/encrypted" "$recovery_file" || die 'Encrypted backup could not be created.'
+    node "$crypto_helper" decrypt "${workdir}/encrypted" "${workdir}/verified.tar.gz" "$recovery_file" || die 'Encrypted backup authentication failed.'
+    cmp -s "$archive" "${workdir}/verified.tar.gz" || die 'Encrypted backup read-back mismatch.'
+    cat "${workdir}/encrypted" > "$partial" || die 'Could not copy encrypted backup to destination.'
+    cmp -s "$partial" "${workdir}/encrypted" || die 'Encrypted backup destination read-back mismatch.'
+  fi
+  digest="$(sha256sum "$partial" | awk '{print $1}')" || die 'Backup checksum failed.'
+  printf '%s  %s\n' "$digest" "$(basename "$file")" >"${partial}.sha256" || die 'Could not write backup checksum.'
+  # Hard links in the destination publish without replacing an earlier backup.
+  ln -- "$partial" "$file" || die 'Backup filename already exists; nothing was overwritten.'
+  if ! ln -- "${partial}.sha256" "${file}.sha256"; then
+    rm -f -- "$file"
+    die 'Could not publish backup checksum; backup cancelled.'
+  fi
 
-  [ "$quiet" = "1" ] || ok "Backup created: $file ($(du -h "$file" | cut -f1))"
+  [ "$quiet" = "1" ] || ok "Backup created and read back: $file ($(du -h "$file" | cut -f1))"
 
-  # Retention is local-only; long-term copies must live off the server.
-  find "$dest" -maxdepth 1 -name 'pishkan-backup-*.tar.gz' -mtime "+${BACKUP_KEEP_DAYS}" -delete 2>/dev/null || true
-  find "$dest" -maxdepth 1 -name 'pishkan-backup-*.tar.gz.sha256' -mtime "+${BACKUP_KEEP_DAYS}" -delete 2>/dev/null || true
+  # Preserve local history until off-server copies can be verified before pruning.
 
   if [ "$quiet" != "1" ]; then
     warn "This backup lives on the same server. For real protection, copy it off-server:"
     warn "  rsync -av ${file}* backup-host:/backups/pishkan/    or    rclone copy ${file}* remote:pishkan"
   fi
+)
+
+# Check the complete compressed stream and the same member types accepted by
+# safe_extract; a readable tar listing alone is not a restorable archive.
+validate_upload_archive() {
+  python3 - "$1" <<'PYVALIDATE'
+import gzip, posixpath, sys, tarfile
+with gzip.open(sys.argv[1], 'rb') as stream:
+    while stream.read(1024 * 1024): pass
+with tarfile.open(sys.argv[1], 'r:gz') as archive:
+    for member in archive:
+        name = posixpath.normpath(member.name)
+        if not (member.isfile() or member.isdir()) or name.startswith('/') or name == '..' or name.startswith('../'):
+            raise SystemExit('Unsafe archive member')
+PYVALIDATE
+}
+
+validate_database_snapshot() {
+  case "$1" in
+    database.dump) pg_restore --list "$2" >/dev/null ;;
+    database.sqlite) python3 - "$2" <<'PYSQLITE'
+import pathlib, sqlite3, sys
+uri = pathlib.Path(sys.argv[1]).resolve().as_uri() + '?mode=ro'
+with sqlite3.connect(uri, uri=True) as connection:
+    if connection.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
+        raise SystemExit('SQLite integrity check failed')
+PYSQLITE
+      ;;
+    *) return 1 ;;
+  esac
 }
 
 safe_extract() {
@@ -290,40 +386,187 @@ with tarfile.open(archive, 'r:gz') as tar:
 PYARCHIVE
 }
 
-cmd_restore() {
+# Capture best-effort forensic evidence when the current database cannot be
+# snapshotted. This is deliberately NOT a database backup and never qualifies
+# as one. It is encrypted, authenticated, read back and published before any
+# database, upload or application key replacement is attempted.
+create_emergency_evidence() (
+  umask 077
+  local workspace="$1" recovery_file="$2" driver="$3" sqlite_file="$4"
+  local helper crypto_helper evidence_dir evidence_tar encrypted verified partial='' final stamp token digest
+  trap '[ -z "$partial" ] || rm -f -- "$partial" "${partial}.sha256"' EXIT
+  helper="$(backup_helper emergency-evidence.py)" || die 'Emergency evidence helper is missing.'
+  crypto_helper="$(backup_helper backup-crypto-cli.mjs)" || die 'Encryption helper is missing.'
+  evidence_dir="${workspace}/emergency-evidence"
+  evidence_tar="${workspace}/emergency-evidence.tar.gz"
+  encrypted="${workspace}/emergency-evidence.encrypted"
+  verified="${workspace}/emergency-evidence-verified.tar.gz"
+  python3 "$helper" "$evidence_dir" "$ENV_FILE" "$driver" "$sqlite_file" || die 'Emergency evidence capture failed; restore cancelled and service remains stopped.'
+  if [ -L "$UPLOAD_DIR" ] || { [ -e "$UPLOAD_DIR" ] && [ ! -d "$UPLOAD_DIR" ]; }; then
+    die 'The uploads path is not a safe directory; restore cancelled and service remains stopped.'
+  fi
+  if [ -d "$UPLOAD_DIR" ]; then
+    tar -C "$UPLOAD_DIR" -czf "${evidence_dir}/uploads.tar.gz" . || die 'Uploads evidence incomplete; restore cancelled and service remains stopped.'
+    # Re-read the source tree, not just the compressed output. This catches
+    # changes during capture, but cannot prevent writes after the check.
+    tar -C "$UPLOAD_DIR" -czf "${workspace}/uploads-evidence-recheck.tar.gz" . || die 'Uploads evidence recheck failed; service remains stopped.'
+    cmp -s "${evidence_dir}/uploads.tar.gz" "${workspace}/uploads-evidence-recheck.tar.gz" || die 'Uploads changed during emergency capture; service remains stopped.'
+    printf 'present\n' > "${evidence_dir}/uploads-status" || die 'Could not record uploads evidence status.'
+  else
+    tar -C "$evidence_dir" -czf "${evidence_dir}/uploads.tar.gz" --files-from /dev/null || die 'Could not record empty uploads evidence.'
+    printf 'missing\n' > "${evidence_dir}/uploads-status" || die 'Could not record uploads evidence status.'
+  fi
+  gzip -t "${evidence_dir}/uploads.tar.gz" || die 'Uploads evidence is unreadable.'
+  tar -tzf "${evidence_dir}/uploads.tar.gz" >/dev/null || die 'Uploads evidence is unreadable.'
+  tar -C "$evidence_dir" -czf "$evidence_tar" . || die 'Could not package emergency evidence.'
+  node "$crypto_helper" encrypt "$evidence_tar" "$encrypted" "$recovery_file" || die 'Could not encrypt emergency evidence.'
+  node "$crypto_helper" decrypt "$encrypted" "$verified" "$recovery_file" || die 'Emergency evidence authentication failed.'
+  cmp -s "$evidence_tar" "$verified" || die 'Emergency evidence read-back mismatch.'
+  mkdir -p "$BACKUP_DIR" || die 'Emergency evidence destination is unavailable.'
+  stamp="$(date -u +%Y%m%dT%H%M%SZ)" || die 'Could not timestamp emergency evidence.'
+  partial="$(mktemp "${BACKUP_DIR%/}/.pishkan-evidence-${stamp}-XXXXXXXX")" || die 'Could not reserve emergency evidence file.'
+  token="${partial##*-}"
+  final="${BACKUP_DIR%/}/pishkan-evidence-${stamp}-${token}.pishkan.enc"
+  cat "$encrypted" > "$partial" || die 'Could not write emergency evidence.'
+  cmp -s "$partial" "$encrypted" || die 'Emergency evidence destination read-back mismatch.'
+  digest="$(sha256sum "$partial" | awk '{print $1}')" || die 'Emergency evidence checksum failed.'
+  printf '%s  %s\n' "$digest" "$(basename "$final")" > "${partial}.sha256" || die 'Emergency evidence checksum could not be written.'
+  ln -- "$partial" "$final" || die 'Emergency evidence destination already exists.'
+  if ! ln -- "${partial}.sha256" "${final}.sha256"; then
+    rm -f -- "$final"
+    die 'Emergency evidence checksum could not be published.'
+  fi
+  warn "Encrypted emergency evidence preserved at ${final}. It is NOT a complete database backup."
+)
+
+# Optional preflight, not an atomic cut-over. A fresh unpredictable database is
+# created on the same server under the app role, tested, then dropped. CREATE DB
+# privilege is required. The live DB and files are not modified by this step.
+stage_postgres_dump() (
+  local dump="$1" staging created=0
+  staging="pishkan_restore_$(python3 -c 'import secrets; print(secrets.token_hex(12))')" || return 1
+  [[ "$staging" =~ ^pishkan_restore_[a-f0-9]{24}$ ]] || return 1
+  cleanup_staging() {
+    if [ "$created" = 1 ]; then
+      pishkan_pg_tool psql -v ON_ERROR_STOP=1 -c "DROP DATABASE \"${staging}\"" >/dev/null 2>&1 || warn "Temporary staging database ${staging} could not be removed; an administrator must inspect and remove it."
+    fi
+  }
+  trap cleanup_staging EXIT
+  if ! pishkan_pg_tool psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"${staging}\" TEMPLATE template0" >/dev/null 2>&1; then
+    warn 'Could not create a PostgreSQL staging database; check CREATEDB permission and connectivity.'
+    return 1
+  fi
+  created=1
+  if ! pishkan_pg_staging_tool "$staging" pg_restore --single-transaction --exit-on-error --no-owner --no-privileges "$dump" >/dev/null 2>&1; then
+    warn 'PostgreSQL staging restore failed; the live database was not changed.'
+    return 1
+  fi
+  if ! pishkan_pg_staging_tool "$staging" psql -v ON_ERROR_STOP=1 -c 'SELECT COUNT(*) FROM schema_migrations; SELECT COUNT(*) FROM users;' >/dev/null 2>&1; then
+    warn 'PostgreSQL staging schema checks failed; the live database was not changed.'
+    return 1
+  fi
+  if ! pishkan_pg_tool psql -v ON_ERROR_STOP=1 -c "DROP DATABASE \"${staging}\"" >/dev/null 2>&1; then
+    warn "Temporary staging database ${staging} could not be removed; restore is cancelled."
+    return 1
+  fi
+  created=0
+  ok 'PostgreSQL dump restored to an isolated temporary database and passed basic schema checks.'
+)
+
+cmd_restore() (
+  # Private temporary files are removed on normal shell exit, including ordinary
+  # failures; power loss or SIGKILL can leave plaintext behind.
+  umask 077
+  local workdir='' upload_stage='' sqlite_stage=''
+  trap '[ -z "$workdir" ] || rm -rf -- "$workdir"; [ -z "$upload_stage" ] || rm -rf -- "$upload_stage"; [ -z "$sqlite_stage" ] || rm -f -- "$sqlite_stage"' EXIT
   require_root
-  local file="" assume_yes=0
+  local file="" assume_yes=0 recovery_file="" encrypted=0 emergency=0 emergency_ack="" stage_postgres=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --yes) assume_yes=1 ;;
+      --stage-postgres) stage_postgres=1 ;;
+      --recovery-file) shift; recovery_file="${1:-}"; [ -n "$recovery_file" ] || die 'A recovery file path is required.' ;;
+      --emergency-no-db-backup) emergency=1 ;;
+      --ack-emergency) shift; emergency_ack="${1:-}" ;;
       -*) die "Unknown argument: $1" ;;
-      *) file="$1" ;;
+      *) [ -z "$file" ] || die 'Provide exactly one backup file.'; file="$1" ;;
     esac
     shift
   done
   [ -n "$file" ] || die "Provide the backup file path: pishkan restore /var/backups/pishkan/pishkan-backup-…tar.gz"
   [ -f "$file" ] || die "Backup file not found: $file"
+  if python3 - "$file" <<'PYMAGIC'
+import sys
+with open(sys.argv[1], 'rb') as source:
+    sys.exit(0 if source.read(8) == b'PSHBAK01' else 1)
+PYMAGIC
+  then
+    encrypted=1
+    [ -n "$recovery_file" ] || die 'This encrypted backup requires --recovery-file FILE.'
+  elif [ -n "$recovery_file" ] || [[ "$file" == *.pishkan.enc ]]; then
+    die 'Encrypted backup header is invalid; no restore was attempted.'
+  fi
+  if [ "$emergency" = 1 ]; then
+    [ "$encrypted" = 1 ] || die 'Emergency mode requires an authenticated encrypted backup and recovery file.'
+    [ "$emergency_ack" = 'NO_DATABASE_BACKUP' ] || die 'Emergency mode requires --ack-emergency NO_DATABASE_BACKUP; --yes alone is not enough.'
+  elif [ -n "$emergency_ack" ]; then
+    die 'The emergency acknowledgment requires --emergency-no-db-backup.'
+  fi
 
   if [ -f "${file}.sha256" ]; then
     log "Verifying backup archive…"
-    ( cd "$(dirname "$file")" && sha256sum -c "$(basename "$file").sha256" >/dev/null ) \
-      || die "Checksum mismatch. The backup is incomplete or was modified."
+    # A sidecar must authenticate this exact file, not another filename or a
+    # list of unrelated files accepted by `sha256sum -c`.
+    python3 - "$file" "${file}.sha256" <<'PYCHECKSUM' || die 'Checksum mismatch or invalid sidecar; restore cancelled.'
+import hashlib, os, re, sys
+source, sidecar = sys.argv[1:]
+with open(sidecar, 'rb') as f:
+    line = f.read(8193)
+match = re.fullmatch(rb'([0-9a-fA-F]{64}) [ *]([^\r\n]+)\n?', line)
+if not match or match.group(2) != os.fsencode(os.path.basename(source)):
+    raise SystemExit(1)
+hash_ = hashlib.sha256()
+with open(source, 'rb') as f:
+    for chunk in iter(lambda: f.read(1024 * 1024), b''): hash_.update(chunk)
+if hash_.hexdigest().lower().encode() != match.group(1).lower(): raise SystemExit(1)
+PYCHECKSUM
     ok "Checksum verified."
+  elif [ "$encrypted" = 1 ]; then
+    # A portable API export is a single encrypted file. GCM authentication below
+    # must succeed before any backup, service stop, or live-data replacement.
+    warn 'No checksum sidecar; encrypted backup authentication will be required before restore.'
   else
     die "Checksum file not found; restoring without integrity verification is not allowed."
   fi
 
   warn "Restore replaces the current data (customers, invoices, transactions, settings) with the contents of this backup."
+  if [ "$encrypted" = 1 ]; then warn 'The source application encryption key will replace the destination key; connection settings are preserved.'; fi
+  if [ "$emergency" = 1 ]; then
+    warn 'EMERGENCY: no restorable snapshot of the current database will be made. PostgreSQL data must be preserved separately; SQLite raw evidence may itself be corrupt.'
+  fi
   if [ "$assume_yes" != "1" ]; then
     confirm_phrase RESTORE "Type RESTORE to continue: " || die "Restore cancelled."
   fi
 
-  local workdir driver upload_previous
-  workdir="$(mktemp -d)"
-  safe_extract "$file" "$workdir" || { rm -rf "$workdir"; die "Safe extraction of the backup failed."; }
+  local driver upload_previous archive="$file" crypto_helper key_helper
+  workdir="$(mktemp -d)" || die 'Could not create a private restore workspace.'
+  if [ "$encrypted" = 1 ]; then
+    crypto_helper="$(backup_helper backup-crypto-cli.mjs)" || die 'Encryption helper is missing.'
+    key_helper="$(backup_helper restore-app-key.py)" || die 'Application key helper is missing.'
+    archive="${workdir}/decrypted.tar.gz"
+    node "$crypto_helper" decrypt "$file" "$archive" "$recovery_file" || die 'Encrypted backup authentication failed; nothing was replaced.'
+  fi
+  safe_extract "$archive" "$workdir" || { rm -rf "$workdir"; die "Safe extraction of the backup failed."; }
+  if [ "$encrypted" = 1 ]; then
+    [ -f "${workdir}/application-key" ] || die 'The encrypted backup has no application key; restore cancelled.'
+    python3 "$key_helper" check "$ENV_FILE" "${workdir}/application-key" || die 'Application key or destination configuration is incompatible; restore cancelled.'
+  fi
   [ -f "${workdir}/manifest.json" ] || { rm -rf "$workdir"; die "The backup file structure is invalid."; }
   if [ ! -f "${workdir}/database.dump" ] && [ ! -f "${workdir}/database.sqlite" ]; then
     rm -rf "$workdir"; die "The backup does not contain a database file."
+  fi
+  if [ -f "${workdir}/database.dump" ] && [ -f "${workdir}/database.sqlite" ]; then
+    die 'The backup contains more than one database file; restore cancelled.'
   fi
   [ -f "${workdir}/uploads.tar.gz" ] || { rm -rf "$workdir"; die "This backup has no file archive attached; full restore cancelled."; }
   python3 - "${workdir}/manifest.json" "$workdir" <<'PYMANIFEST' || { rm -rf "$workdir"; die "Backup manifest or component checksums are invalid."; }
@@ -334,6 +577,8 @@ database = manifest.get('databaseFile') or ('database.dump' if (root / 'database
 uploads = manifest.get('uploadsFile') or 'uploads.tar.gz'
 if database not in ('database.dump', 'database.sqlite') or uploads != 'uploads.tar.gz':
     raise SystemExit('Unexpected component filename')
+if not (root / database).is_file():
+    raise SystemExit('Manifest database file is missing')
 for filename, key in ((database, 'databaseChecksum'), (uploads, 'uploadsChecksum')):
     expected = manifest.get(key)
     if expected is not None:
@@ -344,20 +589,86 @@ for filename, key in ((database, 'databaseChecksum'), (uploads, 'uploadsChecksum
             for chunk in iter(lambda: component.read(1024 * 1024), b''): digest.update(chunk)
         if digest.hexdigest().lower() != expected.lower(): raise SystemExit('Component checksum mismatch')
 PYMANIFEST
-  mkdir -p "${workdir}/uploads-stage"
-  safe_extract "${workdir}/uploads.tar.gz" "${workdir}/uploads-stage" || { rm -rf "$workdir"; die "Safe extraction of files failed; nothing was replaced."; }
-
-  log "Creating a safety backup of the current state…"
-  cmd_backup --quiet || { rm -rf "$workdir"; die "Safety backup failed; restore cancelled."; }
-
   driver="$(read_env_value DB_DRIVER)"
   if [ -f "${workdir}/database.dump" ]; then
+    [ "$driver" != 'sqlite' ] || die 'This PostgreSQL backup cannot directly replace a SQLite database.'
+    validate_database_snapshot database.dump "${workdir}/database.dump" || die 'PostgreSQL dump cannot be read; restore cancelled.'
+  else
+    [ "$driver" = 'sqlite' ] || die 'This SQLite backup cannot directly replace PostgreSQL. Use pishkan migrate-sqlite instead.'
+    validate_database_snapshot database.sqlite "${workdir}/database.sqlite" || die 'SQLite snapshot failed integrity check; restore cancelled.'
+  fi
+  if [ "$stage_postgres" = 1 ]; then
+    [ -f "${workdir}/database.dump" ] || die '--stage-postgres requires a PostgreSQL backup.'
+    log 'Testing the PostgreSQL dump in an isolated temporary database…'
+    stage_postgres_dump "${workdir}/database.dump" || die 'PostgreSQL staging preflight failed; restore cancelled before live data was changed.'
+  fi
+  validate_upload_archive "${workdir}/uploads.tar.gz" || die 'Uploads archive is unsafe or unreadable; restore cancelled.'
+  local service_stopped=0 sqlite_target='' restore_guard="${CONFIG_DIR}/restore-in-progress"
+  if [ "$driver" = 'sqlite' ]; then sqlite_target="$(read_env_value SQLITE_FILE)"; fi
+  # Never replace a parent of the backup, environment, input archive or DB.
+  python3 - "$UPLOAD_DIR" "$BACKUP_DIR" "$workdir" "$ENV_FILE" "$sqlite_target" "$driver" "$file" "$restore_guard" <<'PYPATHS' || die 'Restore paths are unsafe; restore cancelled.'
+import os, pathlib, sys
+upload, backup, workspace, env, sqlite, driver, source, guard = sys.argv[1:]
+if not all(os.path.isabs(p) for p in (upload, backup, workspace, env, guard)) or os.path.islink(upload) or os.path.islink(backup):
+    raise SystemExit('Unsafe restore paths')
+u, b, w, e, s, g = (pathlib.Path(p).resolve() for p in (upload, backup, workspace, env, source, guard))
+def inside(path, parent):
+    try: path.relative_to(parent); return True
+    except ValueError: return False
+if u == pathlib.Path('/') or inside(b, u) or inside(w, u) or inside(e, u) or inside(s, u) or inside(g, u):
+    raise SystemExit('Unsafe restore paths')
+if driver == 'sqlite':
+    if not sqlite or not os.path.isabs(sqlite) or os.path.islink(sqlite): raise SystemExit('Unsafe SQLite target')
+    db = pathlib.Path(sqlite).resolve()
+    if db in (e, s, g) or inside(db, u) or inside(db, b) or inside(db, w): raise SystemExit('Unsafe SQLite target')
+PYPATHS
+  # Stage uploads on the destination filesystem: a cross-device mv silently
+  # becomes copy+delete and can expose an incomplete directory on failure.
+  mkdir -p "$(dirname "$UPLOAD_DIR")"
+  upload_stage="$(mktemp -d "${UPLOAD_DIR}.restore-stage.XXXXXXXX")" || die 'Cannot create uploads staging directory.'
+  safe_extract "${workdir}/uploads.tar.gz" "$upload_stage" || die 'Safe extraction of files failed; nothing was replaced.'
+  chown -R "$APP_USER:$APP_GROUP" "$upload_stage" || die 'Cannot prepare uploads ownership; nothing was replaced.'
+
+  # The default systemd unit refuses to start with this durable marker present.
+  # Exclusive creation also excludes another restore using the same config dir.
+  python3 - "$restore_guard" <<'PYGUARD' || die 'Restore guard exists or cannot be created. Inspect the previous restore before proceeding.'
+import os, sys
+p = sys.argv[1]
+fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+try:
+    os.write(fd, b'Incomplete restore: inspect DB, uploads and application key before clearing this marker.\n')
+    os.fsync(fd)
+finally: os.close(fd)
+d = os.open(os.path.dirname(p), os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
+try: os.fsync(d)
+finally: os.close(d)
+PYGUARD
+  log 'Stopping the service before capturing the current state…'
+  systemctl stop "$SERVICE_NAME" || die "Stopping the service failed; restore guard remains at ${restore_guard}."
+  local service_state
+  service_state="$(systemctl show --property=ActiveState --value "$SERVICE_NAME")" || die 'Cannot verify service state; restore guard remains.'
+  [ "$service_state" = 'inactive' ] || die 'Service is not confirmed inactive; restore guard remains.'
+  service_stopped=1
+  if [ "$emergency" = 1 ]; then
+    create_emergency_evidence "$workdir" "$recovery_file" "${driver:-postgres}" "$sqlite_target" || die 'Emergency evidence failed; service remains stopped and restore guard remains.'
+  else
+    log "Creating a safety backup of the stopped service's current state…"
+    if [ "$encrypted" = 1 ]; then
+      cmd_backup --quiet --recovery-file "$recovery_file" || die 'Encrypted safety backup failed; service remains stopped and restore guard remains.'
+    else
+      cmd_backup --quiet || die 'Safety backup failed; service remains stopped and restore guard remains.'
+    fi
+  fi
+
+  if [ -f "${workdir}/database.dump" ]; then
+    warn "PostgreSQL --clean replaces objects in the dump but may leave other existing objects. Prefer a clean, separately tested target database."
     log "Restoring the database…"
-    systemctl stop "$SERVICE_NAME" || die "Stopping the service failed; restore cancelled."
-    PGPASSWORD="$(read_env_value DB_PASSWORD)" pg_restore \
-      --host "$DB_HOST" --port "$DB_PORT" --username "$DB_USER" --dbname "$DB_NAME" \
-      --single-transaction --exit-on-error --clean --if-exists --no-owner --no-privileges "${workdir}/database.dump" \
-      || die "pg_restore failed; the restore transaction was rolled back and the service is stopped. Use the safety backup."
+    if [ "$service_stopped" != 1 ]; then systemctl stop "$SERVICE_NAME" || die "Stopping the service failed; restore cancelled."; fi
+    if ! pishkan_pg_tool pg_restore \
+      --single-transaction --exit-on-error --clean --if-exists --no-owner --no-privileges "${workdir}/database.dump"; then
+      if [ "$emergency" = 1 ]; then die 'pg_restore failed; service remains stopped. Emergency evidence is not a database backup; inspect the database before retrying.'; fi
+      die "pg_restore failed; the restore transaction was rolled back and the service is stopped. Use the safety backup."
+    fi
   elif [ -f "${workdir}/database.sqlite" ]; then
     # A SQLite snapshot is a file. If this server runs PostgreSQL, copying that
     # file somewhere changes nothing: the service keeps reading the (empty)
@@ -370,13 +681,14 @@ PYMANIFEST
       die "This backup is from a SQLite database, but this server runs on ${driver}. Direct restore is not possible; data will not be migrated. To migrate from the Windows edition to the server, use «pishkan migrate-sqlite <file>»."
     fi
     log "Restoring the SQLite database…"
-    systemctl stop "$SERVICE_NAME" || die "Stopping the service failed; restore cancelled."
-    local sqlite_target
-    sqlite_target="$(read_env_value SQLITE_FILE)"
+    if [ "$service_stopped" != 1 ]; then systemctl stop "$SERVICE_NAME" || die "Stopping the service failed; restore cancelled."; fi
+    sqlite_stage="$(mktemp "${sqlite_target}.restore-stage.XXXXXXXX")" || die 'Cannot create SQLite staging file; restore guard remains.'
+    cp "${workdir}/database.sqlite" "$sqlite_stage"
+    chown "$APP_USER:$APP_GROUP" "$sqlite_stage"
+    chmod 0600 "$sqlite_stage"
     rm -f "${sqlite_target}-wal" "${sqlite_target}-shm"
-    cp "${workdir}/database.sqlite" "$sqlite_target"
-    chown "$APP_USER:$APP_GROUP" "$sqlite_target"
-    chmod 0600 "$sqlite_target"
+    mv -f -- "$sqlite_stage" "$sqlite_target"
+    sqlite_stage=''
   else
     rm -rf "$workdir"
     die "No database found in the backup file."
@@ -386,24 +698,69 @@ PYMANIFEST
   mkdir -p "$(dirname "$UPLOAD_DIR")"
   upload_previous="${UPLOAD_DIR}.pre-restore-$(date -u +%Y%m%d%H%M%S)-$$"
   if [ -e "$UPLOAD_DIR" ] || [ -L "$UPLOAD_DIR" ]; then mv "$UPLOAD_DIR" "$upload_previous"; fi
-  if ! mv "${workdir}/uploads-stage" "$UPLOAD_DIR"; then
+  if ! mv -- "$upload_stage" "$UPLOAD_DIR"; then
     [ ! -e "$upload_previous" ] || mv "$upload_previous" "$UPLOAD_DIR"
     rm -rf "$workdir"
+    if [ "$emergency" = 1 ]; then die "Replacing uploads failed; service remains stopped. Emergency evidence is in ${BACKUP_DIR}, but is not a database backup."; fi
     die "Replacing the file archive did not happen; the safety backup is preserved in ${BACKUP_DIR}."
   fi
-  chown -R "$APP_USER:$APP_GROUP" "$UPLOAD_DIR"
+  upload_stage=''
+  if [ "$encrypted" = 1 ]; then
+    if ! python3 "$key_helper" apply "$ENV_FILE" "${workdir}/application-key"; then
+      if [ "$emergency" = 1 ]; then die "Application key update failed; service remains stopped. Evidence in ${BACKUP_DIR} is not a database backup."; fi
+      die "Application key update failed; the service remains stopped. Inspect the encrypted safety backup in ${BACKUP_DIR}."
+    fi
+  fi
+  # Flush restored local files and directory entries before removing the
+  # guard. This cannot guarantee remote DB or storage hardware durability.
+  python3 - "$UPLOAD_DIR" "$sqlite_target" <<'PYDURABLE' || die 'Could not sync restored files; service remains stopped and restore guard remains.'
+import os, stat, sys
+uploads, sqlite = sys.argv[1:]
+def sync_file(p):
+    fd = os.open(p, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode): raise ValueError('Not a regular file')
+        os.fsync(fd)
+    finally: os.close(fd)
+def sync_dir(p):
+    fd = os.open(p, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0) | getattr(os, 'O_NOFOLLOW', 0))
+    try: os.fsync(fd)
+    finally: os.close(fd)
+for root, dirs, files in os.walk(uploads, topdown=False, followlinks=False):
+    for name in files: sync_file(os.path.join(root, name))
+    for name in dirs: sync_dir(os.path.join(root, name))
+    sync_dir(root)
+sync_dir(os.path.dirname(uploads))
+if sqlite:
+    sync_file(sqlite)
+    sync_dir(os.path.dirname(sqlite))
+PYDURABLE
   rm -rf "$workdir"
 
-  systemctl start "$SERVICE_NAME"
+  # All components have been switched. Never clear the guard in an EXIT trap:
+  # failure/interruption before this point requires an operator to inspect.
+  python3 - "$restore_guard" <<'PYCLEAR' || die 'Cannot clear restore guard; service remains stopped.'
+import os, sys
+p = sys.argv[1]
+os.unlink(p)
+d = os.open(os.path.dirname(p), os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
+try: os.fsync(d)
+finally: os.close(d)
+PYCLEAR
+  if ! systemctl start "$SERVICE_NAME"; then
+    if [ "$emergency" = 1 ]; then die "Service start failed. Evidence is in ${BACKUP_DIR}; it is not a database backup. Previous uploads are in ${upload_previous}."; fi
+    die "Service start failed. The safety backup is in ${BACKUP_DIR} and previous uploads are in ${upload_previous}."
+  fi
   if wait_for_health 90; then
     [ ! -e "$upload_previous" ] || rm -rf "$upload_previous"
-    ok "Database and file archive restored successfully."
+    ok "Database dump and file archive restored; verify application data and schema before relying on this restore."
   else
+    if [ "$emergency" = 1 ]; then die "Service did not respond. Emergency evidence is in ${BACKUP_DIR}, previous files are in ${upload_previous}, and no full database backup was taken."; fi
     die "Service did not respond after restore. The safety backup is in ${BACKUP_DIR} and the previous files are in ${upload_previous}."
   fi
   [ "$driver" = "sqlite" ] && warn "On SQLite, WAL logs may require a restart."
   return 0
-}
+)
 
 # ---------------------------------------------------------------------------
 # update / rollback
@@ -669,6 +1026,7 @@ cmd_update() {
       install -m 0755 "${CURRENT_LINK}/scripts/mail/pishkan-mail" /usr/local/bin/pishkan-mail
       install -d -m 0755 /usr/local/share/pishkan
       install -m 0644 "${CURRENT_LINK}/scripts/mail/docker-compose.mail.yml" /usr/local/share/pishkan/docker-compose.mail.yml
+      install -m 0644 "${CURRENT_LINK}/scripts/mail/webmail-login.html" /usr/local/share/pishkan/webmail-login.html
       if ! bash "${CURRENT_LINK}/scripts/mail/install-helper.sh" "${CURRENT_LINK}"; then
         warn "Mail administration helper setup failed; existing SMTP is unaffected."
       fi
@@ -1856,7 +2214,20 @@ cmd_provision() {
 
   # --- 1. environment file: the API must agree with nginx -------------------
   log "Updating API settings…"
-  local changed=0
+  local changed=0 configured_backup
+  configured_backup="$(read_env_value BACKUP_DIR)"
+  # Only migrate the known installer default. Custom paths are administrator
+  # managed and must never be chowned or silently rewritten by an update.
+  case "$configured_backup" in
+    /var/backups/pishkan|/var/backups/pishkan/app)
+      ensure_api_backup_dir /var/backups/pishkan "$APP_USER" "$APP_GROUP" || die "Could not prepare the private API backup directory."
+      if [ "$configured_backup" = /var/backups/pishkan ]; then
+        set_env_value BACKUP_DIR /var/backups/pishkan/app
+        changed=1
+        ok "API backups moved to a private writable directory; existing backup records and files remain in place."
+      fi
+      ;;
+  esac
   if [ "$(read_env_value APP_URL)" != "$app_url" ]; then
     set_env_value APP_URL "$app_url"; set_env_value API_URL "$app_url"; changed=1
   fi

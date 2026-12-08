@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { listMigrations } from '../src/db/migrate.js';
+import { listMigrations, validateMigrationHistory } from '../src/db/migrate.js';
 
 describe('migration registry', () => {
+  it('accepts older history but rejects unknown or modified migrations before applying any changes', () => {
+    const available = listMigrations();
+    const older = available.slice(0, -1);
+    expect(() => validateMigrationHistory(available, older)).not.toThrow();
+    expect(() => validateMigrationHistory(available, [...older, { name: '999_future.sql', checksum: 'x' }])).toThrow('unknown migration');
+    expect(() => validateMigrationHistory(available, [...older, { ...available.at(-1)!, checksum: 'wrong' }])).toThrow('checksum mismatch');
+  });
+
   it('contains an ordered, unique, checksum-addressed migration for every current feature change', () => {
     const migrations = listMigrations();
     const names = migrations.map((migration) => migration.name);

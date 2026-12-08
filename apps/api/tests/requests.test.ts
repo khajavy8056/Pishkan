@@ -8,6 +8,7 @@ import { autoAssign, validateFormData } from '../src/modules/requests/service.js
 import { one, q, run } from '../src/db/index.js';
 import { id } from '../src/lib/crypto.js';
 import { login } from './helpers.js';
+import { saveSmsTemplate } from '../src/modules/sms/templates.js';
 
 async function serviceIdBySlug(slug: string) {
   const server = await app();
@@ -382,10 +383,12 @@ describe('request lifecycle', () => {
     const staffQueue = await request(server).get('/api/requests').set('Cookie', staff.cookie);
     expect(staffQueue.body.data.some((item: any) => item.id === created.body.data.id)).toBe(true);
 
+    await updateSettings({ 'sms.enabled': true, 'sms.notify_enabled': true, 'sms.provider': 'console' }, { id: 'system', name: 'test' });
+    await saveSmsTemplate({ eventCode: 'request_status', bodyId: '321', patternText: '{tracking_code} {status}', enabled: true }, { id: 'system' });
     const changed = await request(server)
       .patch(`/api/requests/${created.body.data.id}/status`)
       .set('Cookie', staff.cookie)
-      .send({ status: 'in_progress', note: 'بررسی آغاز شد' });
+      .send({ status: 'in_progress', note: 'بررسی آغاز شد', sendStatusSms: false });
     expect(changed.status).toBe(200);
 
     const customerDetail = await request(server)
@@ -393,6 +396,14 @@ describe('request lifecycle', () => {
       .set('Cookie', customer.cookie);
     expect(customerDetail.body.data.status).toBe('in_progress');
     expect(customerDetail.body.data.events.some((event: any) => event.type === 'status' && event.toStatus === 'in_progress')).toBe(true);
+    const requestId = created.body.data.id;
+    expect(await one<any>("SELECT event_type FROM notifications WHERE dedupe_key LIKE ? AND event_type='request_status_no_sms'", [`request:${requestId}:status:%`])).toMatchObject({ event_type: 'request_status_no_sms' });
+    expect(await one("SELECT id FROM sms_logs WHERE purpose='request_status' AND idempotency_key LIKE ?", [`request:${requestId}:status:%`])).toBeNull();
+    await request(server).patch(`/api/requests/${requestId}/status`).set('Cookie', staff.cookie)
+      .send({ status: 'waiting_documents', sendStatusSms: true }).expect(200);
+    expect(await one<any>("SELECT status FROM sms_logs WHERE purpose='request_status' AND idempotency_key LIKE ?", [`request:${requestId}:status:%`])).toMatchObject({ status: 'sent' });
+    await saveSmsTemplate({ eventCode: 'request_status', bodyId: '321', patternText: '{tracking_code} {status}', enabled: false }, { id: 'system' });
+
 
     await request(server).put(`/api/staff/meta/service-assignments/${service.id}`).set('Cookie', admin.cookie)
       .send({ staffIds: originalRule.rule?.staffIds ?? [], strategy: originalRule.rule?.strategy ?? 'least_loaded', maxLoad: originalRule.rule?.maxLoad ?? 0 }).expect(200);

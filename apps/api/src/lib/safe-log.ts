@@ -39,9 +39,14 @@ export function sanitizeLogText(value: unknown, maxLength = 2400): string {
   return message.slice(0, limit);
 }
 
+/** Unexpected exceptions can contain arbitrary SQL parameters, command lines,
+ * response bodies or customer content. Pattern matching is not a safe boundary.
+ * Only retain an allowlisted category and OS error code, never message/stack. */
 export function safeErrorText(error: unknown, maxLength = 2400): string {
-  const diagnostic = error instanceof Error
-    ? `${error.name}: ${error.message}\n${error.stack ?? ''}`
-    : String(error ?? 'Unknown error');
-  return sanitizeLogText(diagnostic, maxLength);
+  const names = new Set(['Error', 'TypeError', 'RangeError', 'SyntaxError', 'AbortError', 'TimeoutError']);
+  const codes = new Set(['EACCES', 'EPERM', 'ENOENT', 'ENOSPC', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'EEXIST', 'SQLITE_BUSY']);
+  const name = error instanceof Error && names.has(error.name) ? error.name : 'Error';
+  const rawCode = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined;
+  const code = typeof rawCode === 'string' && codes.has(rawCode) ? ` (${rawCode})` : '';
+  return `${name}${code}`.slice(0, Math.max(0, Number.isFinite(maxLength) ? Math.trunc(maxLength) : 2400));
 }

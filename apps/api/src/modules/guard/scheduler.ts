@@ -1,3 +1,4 @@
+import { safeErrorText } from '../../lib/safe-log.js';
 /**
  * Guard background scheduler: periodic integrity/uploads scans, dependency
  * checks and data retention. Started from index.ts only (never in tests).
@@ -30,7 +31,7 @@ async function tick() {
     void logEvent({
       level: 'WARNING', category: 'security', action: 'guard.scheduler', result: 'failure',
       message: 'اجرای دوره‌ای گارد ناموفق بود.',
-      details: { error: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200) },
+      details: { error: safeErrorText(error) },
     });
   } finally {
     running = false;

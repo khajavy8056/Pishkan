@@ -105,6 +105,25 @@ describe('FCM delivery behaviour', () => {
     resetAccessTokenCache();
   });
 
+  it('does not expose arbitrary token and push provider response text', async () => {
+    await configure();
+    const secret = 'sensitive-provider-sentinel';
+    const account = JSON.parse(await (await import('../src/modules/settings/service.js')).getSecret('push.fcm_service_account'));
+    tokenBehaviour = { status: 400, body: { error: secret } };
+    resetAccessTokenCache();
+    let message = '';
+    try { await accessToken(account, { force: true }); } catch (error) { message = String(error); }
+    expect(message).not.toContain(secret);
+    expect(JSON.stringify(await pushDiagnostics())).not.toContain(secret);
+    tokenBehaviour = { status: 200, body: { access_token: 'ya29.ok', expires_in: 3600 } };
+    sendBehaviour = { status: 403, body: { error: { status: secret, message: secret } } };
+    resetAccessTokenCache();
+    const result = await sendToToken(account, 'fcm-token-sensitive-fixture', { title: 't', body: 'b' }, { endpoint: base });
+    expect(JSON.stringify(result)).not.toContain(secret);
+    expect(result.errorCode).toBe('OTHER');
+    sendBehaviour = { status: 200, body: { name: 'ok' } };
+  });
+
   it('stores a device, sends to it, and records a successful delivery', async () => {
     await configure();
     const admin = await one<{ id: string }>("SELECT id FROM users WHERE username = 'testadmin'");

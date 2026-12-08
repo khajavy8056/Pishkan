@@ -57,7 +57,7 @@ export function LandingPreloader() {
   const [ready, setReady] = useState(isTestEnv);
   const [hidden, setHidden] = useState(isTestEnv);
 
-  const heroSrc = setting('landing.hero_image_url') || '/images/landing-hero-building-1024.webp';
+  const heroSrc = `${setting('landing.hero_image_url')}|${setting('landing.hero_slides')}`;
 
   useEffect(() => {
     if (isTestEnv || ready) return;

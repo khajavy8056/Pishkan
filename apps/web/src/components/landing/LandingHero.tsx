@@ -1,19 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Search, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Search, Sparkles, X } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useAuth, homeFor } from '../../lib/auth';
 import { useBrand } from '../../lib/brand';
 import { formatDuration, useSite, type Service } from '../../lib/site';
-import { faNum, rial } from '../../lib/format';
-
-const HERO_SRCSET =
-  '/images/landing-hero-building-640.webp 640w, /images/landing-hero-building-1024.webp 1024w, /images/landing-hero-building.webp 1536w';
+import { rial } from '../../lib/format';
+import { HeroSlider } from './HeroSlider';
 
 export function LandingHero() {
   const { user } = useAuth();
   const brand = useBrand();
-  const { site, setting } = useSite();
+  const { setting } = useSite();
 
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Service[]>([]);
@@ -37,8 +35,6 @@ export function LandingHero() {
     .map((s) => s.trim())
     .filter(Boolean);
 
-  const isDefaultHero = !setting('landing.hero_image_url');
-  const heroImage = setting('landing.hero_image_url') || '/images/landing-hero-building-1024.webp';
   const primaryLink = user ? homeFor(user) : '/login?next=%2Fapp%2Fservices';
 
   useEffect(() => {
@@ -80,7 +76,6 @@ export function LandingHero() {
     return () => document.removeEventListener('mousedown', onDown);
   }, []);
 
-  const stats = site?.stats;
 
   return (
     <section
@@ -222,42 +217,7 @@ export function LandingHero() {
 
         {/* ---------- visual column ---------- */}
         <div className="hero-piece-media min-w-0">
-          <div className="hero-media">
-            <div className="hero-media-frame">
-              <img
-                src={heroImage}
-                srcSet={isDefaultHero ? HERO_SRCSET : undefined}
-                sizes="(min-width: 1024px) 46rem, 100vw"
-                alt={brand.name}
-                width={1536}
-                height={1024}
-                fetchPriority="high"
-                decoding="async"
-                className="aspect-[4/4] w-full object-cover sm:aspect-[5/4.6]"
-              />
-            </div>
-
-            <div className="hero-media-tag">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-cyan-400 to-brand-600 text-white shadow-lg shadow-cyan-500/30">
-                    <ShieldCheck className="size-5" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs font-black text-text">دفتر رسمی با پیگیری دیجیتال</p>
-                    <p className="text-[11px] text-muted">
-                      {stats
-                        ? `${faNum(stats.services)}+ خدمت فعال · ${faNum(stats.completedRequests)}+ پرونده تکمیل‌شده`
-                        : 'ثبت آنی · ارجاع خودکار به کارشناس'}
-                    </p>
-                  </div>
-                </div>
-                <span className="hidden rounded-full bg-emerald-500/15 px-2.5 py-1 text-[10px] font-extrabold text-[#047857] ring-1 ring-emerald-500/35 dark:bg-emerald-400/20 dark:text-[#6ee7b7] sm:inline-flex">
-                  آنلاین ۲۴/۷
-                </span>
-              </div>
-            </div>
-          </div>
+          <HeroSlider brandName={brand.name} />
         </div>
       </div>
     </section>

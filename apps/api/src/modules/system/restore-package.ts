@@ -25,6 +25,7 @@ import { id } from '../../lib/crypto.js';
 import { invalidateSettingsCache } from '../settings/service.js';
 import { writeAudit } from '../audit/service.js';
 import { createBackup, type BackupRow } from './backup.js';
+import { prepareSqliteRestoreCandidate } from './sqlite-restore-preflight.js';
 
 export const PACKAGE_MAX_BYTES = 512 * 1024 * 1024;
 const PACKAGE_MAX_UNCOMPRESSED = 2 * 1024 * 1024 * 1024;
@@ -114,8 +115,8 @@ async function inspectSqlite(file: string): Promise<{ migrations: string[]; user
   let db: any;
   try {
     db = new DatabaseSync(file, { readOnly: true });
-  } catch (err: any) {
-    throw badRequest(`فایل پایگاه داده قابل باز کردن نیست: ${err?.message ?? ''}`);
+  } catch {
+    throw badRequest('فایل پایگاه داده قابل باز کردن نیست.');
   }
   try {
     const row = db.prepare('PRAGMA integrity_check').get() as any;
@@ -307,6 +308,7 @@ async function runRestore(job: RestoreJob): Promise<void> {
   let dbMoved = false;
   let dbInstalled = false;
   let uploadsMoved = false;
+  let ownsDbTemp = false;
   let safety: BackupRow | null = null;
 
   const rollback = async () => {
@@ -341,8 +343,12 @@ async function runRestore(job: RestoreJob): Promise<void> {
       job.safetyNote = `نسخه ایمنی فایلی «${stampName}» در پوشه پشتیبان ذخیره شد.`;
     }
 
-    setStage('swapping', 'جایگزینی پایگاه داده و مدارک…');
+    setStage('migrating', 'بررسی سازگاری و آماده‌سازی مهاجرت‌ها روی نسخهٔ موقت…');
+    fs.closeSync(fs.openSync(dbTemp, 'wx', 0o600));
+    ownsDbTemp = true;
     fs.copyFileSync(job.dbPath, dbTemp);
+    await prepareSqliteRestoreCandidate(dbTemp);
+    setStage('swapping', 'جایگزینی پایگاه داده و مدارک…');
     if (job.inspection.includesUploads) {
       fs.mkdirSync(uploadParent, { recursive: true });
       uploadStage = fs.mkdtempSync(path.join(uploadParent, '.pishkan-uploads-restore-'));
@@ -391,13 +397,15 @@ async function runRestore(job: RestoreJob): Promise<void> {
     try { if (fs.existsSync(dbPrevious)) fs.rmSync(dbPrevious, { force: true }); } catch { /* safety backup retained */ }
     try { if (fs.existsSync(uploadPrevious)) fs.rmSync(uploadPrevious, { recursive: true, force: true }); } catch { /* safety backup retained */ }
     setStage('done', 'بازیابی کامل شد. همه نشست‌ها بسته شدند؛ دوباره وارد شوید.');
-  } catch (error) {
+  } catch {
     if (dbInstalled || uploadsMoved) await rollback().catch(() => undefined);
     job.stage = 'failed';
-    job.error = error instanceof Error ? error.message : 'خطای ناشناخته هنگام بازیابی.';
+    job.error = 'بازیابی ناموفق بود؛ تنظیمات و سلامت بسته را بررسی کنید.';
     job.message = 'بازیابی ناموفق بود؛ داده‌های قبلی سر جای خود باقی ماندند.';
   } finally {
-    try { fs.rmSync(dbTemp, { force: true }); } catch { /* ignore */ }
+    if (ownsDbTemp) for (const suffix of ['', '-wal', '-shm']) {
+      try { fs.rmSync(`${dbTemp}${suffix}`, { force: true }); } catch { /* ignore */ }
+    }
     try { if (uploadStage) fs.rmSync(uploadStage, { recursive: true, force: true }); } catch { /* ignore */ }
     if (activeJobId === job.id) activeJobId = null;
     const timer = setTimeout(() => {

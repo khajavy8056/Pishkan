@@ -492,7 +492,7 @@ export async function verifyOtpAndLogin(
   if (!user) throw unauthorized('ورود ناموفق بود.');
   if (purpose === 'verify' && (!options.existingSession || options.existingSession.userId !== user.id)) throw forbidden('شماره متعلق به حساب جاری نیست.');
   if (user.kind === 'customer') {
-    try { await qualifyInvitation(user.id); } catch (error) { console.error('Referral qualification/payment needs retry', error); }
+    try { await qualifyInvitation(user.id); } catch (error) { console.error('Referral qualification/payment needs retry'); }
   }
   assertNotLocked(user);
   assertActive(user);

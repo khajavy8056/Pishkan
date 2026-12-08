@@ -147,7 +147,9 @@ async function tick() {
           details: { filename: backup.filename, schedule: expression },
         });
         const { maybeTransferBackup } = await import('./backup-external.js');
-        await maybeTransferBackup(backup.id);
+        const transfer = await maybeTransferBackup(backup.id);
+        if (transfer && transfer.failed > 0) lastError = 'نسخهٔ محلی ساخته شد، اما انتقال یا بازخوانی مقصد خارجی ناموفق بود.';
+        else if (transfer?.retentionError) lastError = transfer.retentionError;
       }
     }
 
@@ -165,11 +167,12 @@ async function tick() {
           details: { filename: dbBackup.filename, schedule: dbExpression },
         });
         const { maybeTransferBackup } = await import('./backup-external.js');
-        await maybeTransferBackup(dbBackup.id);
+        const transfer = await maybeTransferBackup(dbBackup.id);
+        if (transfer && transfer.failed > 0) lastError = 'نسخهٔ سریع محلی ساخته شد، اما انتقال یا بازخوانی مقصد خارجی ناموفق بود.';
       }
     }
-  } catch (error) {
-    lastError = error instanceof Error ? error.message : 'خطای ناشناخته در پشتیبان‌گیری خودکار';
+  } catch {
+    lastError = 'پشتیبان‌گیری خودکار ناموفق بود؛ تنظیمات، دسترسی و فضای دیسک را بررسی کنید.';
     await logEvent({
       level: 'ERROR', category: 'background', action: 'backup.auto', result: 'failure',
       actorId: SYSTEM_ACTOR.id, actorName: SYSTEM_ACTOR.name,

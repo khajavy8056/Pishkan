@@ -169,8 +169,8 @@ export async function accessToken(account: ServiceAccount, { force = false } = {
   });
   const payload: any = await response.json().catch(() => ({}));
   if (!response.ok || !payload?.access_token) {
-    // Never surface the assertion or the private key in the message.
-    throw new Error(`FCM token exchange failed (${response.status}): ${payload?.error ?? 'unknown'}`);
+    // OAuth responses are untrusted and can echo credentials or user data.
+    throw new Error(`FCM token exchange failed (${response.status})`);
   }
   tokenCache = {
     key: cacheKey,
@@ -309,13 +309,9 @@ export async function sendToToken(
       ?? error?.error?.status
       ?? `HTTP_${response.status}`,
     );
-    return {
-      ok: false,
-      errorCode: code,
-      errorText: String(error?.error?.message ?? '').slice(0, 300),
-    };
-  } catch (failure: any) {
-    return { ok: false, errorCode: 'NETWORK', errorText: String(failure?.message ?? failure).slice(0, 300) };
+    return { ok: false, errorCode: safePushErrorCode(code) ?? 'OTHER' };
+  } catch {
+    return { ok: false, errorCode: 'NETWORK' };
   }
 }
 
@@ -385,6 +381,14 @@ export async function deviceCount(userId: string): Promise<number> {
 
 const tail = (token: string) => (token.length > 6 ? token.slice(-6) : token);
 
+/** Provider responses and network errors can echo URLs, tokens, or customer
+ * data. Only retain a fixed set of machine codes, never arbitrary text. */
+export function safePushErrorCode(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const allowed = new Set(['UNREGISTERED', 'NOT_FOUND', 'INVALID_ARGUMENT', 'SENDER_ID_MISMATCH', 'QUOTA_EXCEEDED', 'UNAVAILABLE', 'INTERNAL', 'THIRD_PARTY_AUTH_ERROR', 'UNAUTHENTICATED', 'PERMISSION_DENIED', 'RESOURCE_EXHAUSTED', 'DEADLINE_EXCEEDED', 'NETWORK', 'TIMEOUT', 'NO_DEVICE']);
+  return allowed.has(value) || /^HTTP_[1-5][0-9]{2}$/.test(value) ? value : 'OTHER';
+}
+
 export async function logDelivery(entry: {
   userId: string;
   notificationId?: string;
@@ -403,7 +407,7 @@ export async function logDelivery(entry: {
         id('pdl'), entry.userId, entry.notificationId ?? null,
         entry.token ? tail(entry.token) : null, entry.platform ?? null,
         entry.channel, entry.ok ? 1 : 0,
-        entry.errorCode ?? null, (entry.errorText ?? '').slice(0, 300) || null,
+        safePushErrorCode(entry.errorCode), null,
         nowIso(),
       ],
     );
@@ -524,8 +528,8 @@ export async function pushDiagnostics(): Promise<Record<string, unknown>> {
     try {
       await accessToken(config.account, { force: true });
       tokenOk = true;
-    } catch (error: any) {
-      tokenError = String(error?.message ?? error).slice(0, 200);
+    } catch {
+      tokenError = 'FCM token exchange failed; verify credentials and network connectivity.';
     }
   }
   const counts = await one<{ devices: number; active: number; users: number }>(
@@ -544,7 +548,8 @@ export async function pushDiagnostics(): Promise<Record<string, unknown>> {
     credentialsOk: tokenOk,
     credentialsError: tokenError,
     webPushEnabled: enabledWeb,
-    endpointOverride: endpoint,
+    // Only indicate presence; a configured proxy URL may contain credentials.
+    endpointOverride: endpoint ? '[configured]' : '',
     devices: Number(counts?.devices ?? 0),
     activeDevices: Number(counts?.active ?? 0),
     users: Number(counts?.users ?? 0),

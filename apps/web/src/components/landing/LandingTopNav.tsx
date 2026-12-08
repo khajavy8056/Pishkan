@@ -4,6 +4,7 @@ import { ArrowLeft, LogIn, Menu, Monitor, Moon, ShieldCheck, Sun, Wrench, X } fr
 import { useAuth, homeFor } from '../../lib/auth';
 import { useBrand } from '../../lib/brand';
 import { useSite } from '../../lib/site';
+import { SiteAnnouncement } from '../SiteAnnouncement';
 import { useTheme, type ThemeMode } from '../../lib/theme';
 
 const SECTION_LINKS = [
@@ -93,7 +94,6 @@ export function LandingTopNav({
     };
   }, []);
 
-  const supportNotice = setting('site.support_notice');
   const tagline = brand.tagline || setting('site.tagline') || 'دفتر خدمات دولتی دیجیتال';
 
   return (
@@ -107,11 +107,7 @@ export function LandingTopNav({
       </a>
 
       <div className="pointer-events-none fixed inset-x-0 top-0 z-[60]">
-        {supportNotice ? (
-          <div className="pointer-events-auto border-b border-cyan-400/25 bg-gradient-to-l from-brand-700 via-brand-600 to-cyan-700 px-4 py-1.5 text-center text-xs font-bold text-white">
-            {supportNotice}
-          </div>
-        ) : null}
+        <div className="pointer-events-auto"><SiteAnnouncement /></div>
 
         {site?.maintenance ? (
           <div className="pointer-events-auto flex items-center justify-center gap-2 border-b border-amber-400/30 bg-amber-500/20 px-4 py-1.5 text-xs font-bold text-[#78350f] backdrop-blur dark:text-[#fef3c7]">

@@ -1,5 +1,5 @@
 import { one, q, run, nowIso } from '../../db/index.js';
-import { id } from '../../lib/crypto.js';
+import { decryptSecret, encryptSecret, id } from '../../lib/crypto.js';
 import { getBool } from '../settings/service.js';
 import { logEvent } from '../logging/service.js';
 
@@ -28,20 +28,26 @@ export async function ensureVapidKeys(): Promise<{ publicKey: string; privateKey
   if (keysCache) return keysCache;
   const existing = await one<any>('SELECT public_key, private_key FROM push_config WHERE id = 1');
   if (existing) {
-    keysCache = { publicKey: existing.public_key, privateKey: existing.private_key };
+    const privateKey = decryptSecret(existing.private_key);
+    if (!privateKey) throw new Error('Unable to decrypt VAPID key');
+    if (!existing.private_key.startsWith('v1:')) {
+      await run('UPDATE push_config SET private_key = ? WHERE id = 1 AND private_key = ?', [encryptSecret(privateKey), existing.private_key]);
+    }
+    keysCache = { publicKey: existing.public_key, privateKey };
     return keysCache;
   }
   const wp = await webpush();
   const generated = wp.generateVAPIDKeys();
   await run(
     'INSERT INTO push_config (id, public_key, private_key, created_at) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO NOTHING',
-    [generated.publicKey, generated.privateKey, nowIso()],
+    [generated.publicKey, encryptSecret(generated.privateKey), nowIso()],
   );
   const stored = await one<any>('SELECT public_key, private_key FROM push_config WHERE id = 1');
   keysCache = {
     publicKey: stored?.public_key ?? generated.publicKey,
-    privateKey: stored?.private_key ?? generated.privateKey,
+    privateKey: stored ? decryptSecret(stored.private_key) : generated.privateKey,
   };
+  if (!keysCache.privateKey) { keysCache = null; throw new Error('Unable to decrypt VAPID key'); }
   return keysCache;
 }
 
@@ -66,7 +72,7 @@ export async function subscribePush(
     `INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at)
      VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id, endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth`,
-    [id('psub'), userId, endpoint, p256dh, auth, nowIso()],
+    [id('psub'), userId, endpoint, p256dh, encryptSecret(auth), nowIso()],
   );
   return { subscribed: true };
 }
@@ -90,14 +96,18 @@ export async function hasPushSubscription(userId: string, endpoint: string): Pro
   return Boolean(row);
 }
 
-/** Send one notification to every device of the given users. Never throws. */
-export async function sendPushToUsers(
+export type WebPushResult = { sent: number; unconfirmed: number; skipped: string; unknown: boolean };
+
+/** Send to registered web devices. Counts are provider acceptance, not delivery. */
+export async function sendPushToUsersDetailed(
   userIds: string[],
   payload: { title: string; body: string; url?: string; tag?: string },
-): Promise<{ sent: number }> {
+): Promise<WebPushResult> {
+  let sent = 0;
+  let unconfirmed = 0;
   try {
-    if (!userIds.length) return { sent: 0 };
-    if (!(await getBool('sms.push_enabled'))) return { sent: 0 };
+    if (!userIds.length) return { sent, unconfirmed, skipped: 'no-users', unknown: false };
+    if (!(await getBool('sms.push_enabled'))) return { sent, unconfirmed, skipped: 'disabled', unknown: false };
     const keys = await ensureVapidKeys();
     const wp = await webpush();
     wp.setVapidDetails('mailto:support@pishkan.example', keys.publicKey, keys.privateKey);
@@ -105,17 +115,22 @@ export async function sendPushToUsers(
       `SELECT * FROM push_subscriptions WHERE user_id IN (${userIds.map(() => '?').join(',')})`,
       userIds,
     );
-    let sent = 0;
     const failures = { expired: 0, rejected: 0, upstream: 0, networkOrOther: 0 };
     for (const row of rows) {
       try {
+        const auth = decryptSecret(row.auth);
+        if (!auth) throw new Error('Unable to decrypt push subscription');
+        if (!row.auth.startsWith('v1:')) {
+          await run('UPDATE push_subscriptions SET auth = ? WHERE id = ? AND auth = ?', [encryptSecret(auth), row.id, row.auth]);
+        }
         await wp.sendNotification(
-          { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
+          { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth } },
           JSON.stringify(payload),
           { TTL: 3600 },
         );
         sent += 1;
       } catch (error: any) {
+        unconfirmed += 1;
         const status = Number(error?.statusCode);
         if (status === 404 || status === 410) {
           failures.expired += 1;
@@ -130,12 +145,23 @@ export async function sendPushToUsers(
       // contain device URLs. Counts help distinguish stale, rejected and
       // unreachable services without leaking subscription credentials.
       await logEvent({ level: 'WARNING', category: 'network', action: 'web_push.delivery_failed', result: 'failure',
-        message: 'ارسال Web Push به بعضی دستگاه‌ها ناموفق بود.', details: failures });
+        message: 'ارسال Web Push به بعضی دستگاه‌ها ناموفق بود.', details: failures }).catch(() => undefined);
     }
-    return { sent };
+    return { sent, unconfirmed, skipped: '', unknown: false };
   } catch {
     await logEvent({ level: 'WARNING', category: 'network', action: 'web_push.unavailable', result: 'failure',
-      message: 'سرویس ارسال Web Push آماده نشد.' });
-    return { sent: 0 };
+      message: 'سرویس ارسال Web Push آماده نشد.' }).catch(() => undefined);
+    // A failure after sending to some devices is not proof that no others were
+    // accepted. Keep known counts and flag the overall outcome as uncertain.
+    return { sent, unconfirmed, skipped: 'unavailable', unknown: true };
   }
+}
+
+/** Legacy callers intentionally receive the original best-effort shape. */
+export async function sendPushToUsers(
+  userIds: string[],
+  payload: { title: string; body: string; url?: string; tag?: string },
+): Promise<{ sent: number }> {
+  const result = await sendPushToUsersDetailed(userIds, payload);
+  return { sent: result.sent };
 }

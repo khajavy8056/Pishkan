@@ -107,8 +107,9 @@ export function observeHttpStatus(status: number, ip: string | null | undefined,
 }
 
 /** Rejected upload (bad extension/signature/active content). */
-export function observeUploadRejection(ip: string | null | undefined, reason: string, filename: string): void {
-  void observe('upload_reject', ip, { reason: String(reason).slice(0, 200), filename: String(filename).slice(0, 120) });
+export function observeUploadRejection(ip: string | null | undefined, _reason: string, _filename: string): void {
+  // Filenames and library exceptions can contain customer data or secrets.
+  void observe('upload_reject', ip, { reason: 'rejected' });
 }
 
 /** Suspicious single request to a known exploit path — immediate warning. */
@@ -124,14 +125,16 @@ export function isExploitPath(path: string): boolean {
 }
 
 export function observeRequestPath(ip: string | null | undefined, path: string, method: string): void {
-  if (!EXPLOIT_PATH.test(path)) return;
+  const match = path.match(EXPLOIT_PATH);
+  if (!match) return;
+  const probe = match[0].slice(0, 40);
   void (async () => {
     if (!(await getBool('guard.enabled'))) return;
     await raiseAlarm({
       severity: 'warning', kind: 'exploit_probe', sourceIp: normalizeIp(ip),
-      method, path: path.slice(0, 300),
-      message: `درخواست به مسیر شناخته‌شدهٔ حمله (${path.slice(0, 120)}) رد شد.`,
-      details: { path: path.slice(0, 300) },
+      method, path: probe,
+      message: `درخواست به مسیر شناخته‌شدهٔ حمله (${probe}) رد شد.`,
+      details: { path: probe },
       blockable: false,
     });
   })();

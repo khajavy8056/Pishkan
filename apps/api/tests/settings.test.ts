@@ -60,6 +60,22 @@ describe('admin settings', () => {
     await updateSettings({ 'sms.push_enabled': true, 'sms.notify_enabled': true, 'push.live_enabled': true, 'email.notify_payment': true }, actor);
   });
 
+  it('moves existing announcement settings into the broadcast group without rewriting values', async () => {
+    const server = await app();
+    const admin = await adminSession();
+    const actor = { id: 'system', name: 'test' };
+    await updateSettings({ 'site.support_notice': 'متن سایت', 'app.announcement': 'متن اپ', 'landing.announcements': '[]' }, actor);
+    await run("UPDATE settings SET group_name='android_app' WHERE key='app.announcement'");
+    const before = await one<any>("SELECT value, group_name, updated_at FROM settings WHERE key='app.announcement'");
+    await ensureSettingDefaults();
+    const response = await request(server).get('/api/settings/admin').set('Cookie', admin.cookie).expect(200);
+    for (const [key, value] of Object.entries({ 'site.support_notice': 'متن سایت', 'app.announcement': 'متن اپ', 'landing.announcements': '[]' })) {
+      expect(response.body.data.settings.find((item: any) => item.key === key)).toMatchObject({ group: 'broadcasts', value });
+    }
+    expect(await one<any>("SELECT value, group_name, updated_at FROM settings WHERE key='app.announcement'")).toEqual(before);
+    await updateSettings({ 'site.support_notice': '', 'app.announcement': '' }, actor);
+  });
+
   it('validates types and ranges', async () => {
     const admin = await adminSession();
     const server = await app();
@@ -69,6 +85,15 @@ describe('admin settings', () => {
       .send({ values: { 'site.primary_color': 'blue' } }).expect(400);
     await request(server).put('/api/settings/admin').set('Cookie', admin.cookie)
       .send({ values: { 'unknown.setting': 'x' } }).expect(400);
+    for (const link of ['//evil.example', '/\\evil.example', 'javascript:alert(1)']) {
+      await request(server).put('/api/settings/admin').set('Cookie', admin.cookie).send({ values: { 'broadcast.site_link': link } }).expect(400);
+    }
+    await request(server).put('/api/settings/admin').set('Cookie', admin.cookie).send({ values: { 'broadcast.app_link': '/app/not-supported' } }).expect(400);
+    await request(server).put('/api/settings/admin').set('Cookie', admin.cookie).send({ values: { 'broadcast.app_link': '/app/services', 'broadcast.app_color': '#abcdef', 'broadcast.app_button': 'خدمات', 'app.announcement': 'متن تست' } }).expect(200);
+    const appConfig = await request(server).get('/api/app/config').expect(200);
+    expect(appConfig.body.data).toMatchObject({ announcement: 'متن تست', announcementColor: '#abcdef', announcementLink: '/app/services', announcementButton: 'خدمات' });
+    await request(server).put('/api/settings/admin').set('Cookie', admin.cookie).send({ values: { 'broadcast.app_link': '', 'broadcast.app_color': '#12418a', 'broadcast.app_button': '', 'app.announcement': '' } }).expect(200);
+
   });
 
   it('never allows disabling every customer login method', async () => {
@@ -217,7 +242,8 @@ describe('admin settings', () => {
       fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ success: false, errorCode: 7, error: 'provider echoed 003456' })));
       const failedVoice = await request(server).post('/api/settings/sms/test-voice').set('Cookie', admin.cookie).send({ mobile: '09120000000', confirm: true }).expect(200);
       expect(failedVoice.body.data.ok).toBe(false);
-      expect(failedVoice.body.data.message).toContain('[redacted]');
+      expect(failedVoice.body.data.message).toContain('درخواست توسط سرویس پیام‌رسان رد شد');
+      expect(failedVoice.body.data.message).not.toContain('provider echoed');
       const logs = await request(server).get('/api/settings/sms/logs').set('Cookie', admin.cookie).expect(200);
       for (const code of ['001234', '005678', '009012', '003456']) {
         expect(JSON.stringify([sms1.body, sms2.body, voice.body, failedVoice.body, logs.body])).not.toContain(code);

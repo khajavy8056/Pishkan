@@ -63,7 +63,7 @@ class ProvisionReleaseTest(unittest.TestCase):
         self.state = self.root / 'state'
         self.state.mkdir()
 
-    def run_flow(self, script_dir, mode='provision', reject_nginx=False):
+    def run_flow(self, script_dir, mode='provision', reject_nginx=False, backup=''):
         sections = '\n\n'.join(function(n) for n in [
             'nginx_restore_backup', 'provision_source_dir', 'apply_nginx_config', 'cmd_provision',
         ])
@@ -86,7 +86,10 @@ config_blog_subdomain() { :; }; config_cors_origins() { echo http://site.test; }
 config_app_url() { echo http://site.test; }; config_tls_hosts() { :; }
 config_main_hosts() { echo site.test; }; api_port() { echo 3000; }
 nginx_fragment_listen_http() { printf "    listen 127.0.0.1:18180;\n"; }
-read_env_value() { case "$1" in APP_URL|API_URL|CORS_ORIGINS) echo http://site.test;; COOKIE_SECURE) echo false;; esac; }
+read_env_value() { case "$1" in APP_URL|API_URL|CORS_ORIGINS) echo http://site.test;; COOKIE_SECURE) echo false;; BACKUP_DIR) printf '%s' "$TEST_BACKUP_VALUE";; esac; }
+set_env_value() { printf '%s=%s\n' "$1" "$2" >> "$TEST_ROOT/environment-updates"; }
+ensure_api_backup_dir() { echo "$*" >> "$TEST_ROOT/backup-created"; }
+wait_for_health() { :; }
 maintenance_reconcile_auto_off() { :; }
 nginx() {
   test "$1" = '-t'
@@ -104,7 +107,7 @@ systemctl() { echo "$*" >> "$TEST_ROOT/systemctl.log"; }
         env = dict(os.environ, REPO=str(ROOT), TEST_ROOT=str(self.root), TEST_NGINX=str(self.nginx),
                    SCRIPT_DIR=str(script_dir), CURRENT_LINK=str(self.current), CONFIG_DIR=str(self.config),
                    STATE_DIR=str(self.state), APP_ROOT=str(self.root), APP_NAME='pishkan',
-                   SIMULATE_NGINX_REJECTION='1' if reject_nginx else '0')
+                   SIMULATE_NGINX_REJECTION='1' if reject_nginx else '0', TEST_BACKUP_VALUE=backup, APP_USER='pishkan', APP_GROUP='pishkan', SERVICE_NAME='pishkan-api')
         call = 'cmd_provision' if mode == 'provision' else f'apply_nginx_config "{self.new}" gate'
         return subprocess.run(['bash', '-c', setup + '\n' + sections + '\n' + call],
                               text=True, capture_output=True, env=env)
@@ -116,6 +119,18 @@ systemctl() { echo "$*" >> "$TEST_ROOT/systemctl.log"; }
         self.assertEqual((self.nginx / 'snippets/pishkan-static-security.conf').read_text(),
                          (self.new / 'deploy/nginx/snippets/pishkan-static-security.conf').read_text())
         self.assertIn('reload nginx', (self.root / 'systemctl.log').read_text())
+
+    def test_upgrades_default_backup_path_but_leaves_custom_paths_alone(self):
+        result = self.run_flow(self.new / 'scripts', backup='/var/backups/pishkan')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.root / 'backup-created').read_text().strip(), '/var/backups/pishkan pishkan pishkan')
+        self.assertEqual((self.root / 'environment-updates').read_text().strip(), 'BACKUP_DIR=/var/backups/pishkan/app')
+        (self.root / 'backup-created').unlink()
+        (self.root / 'environment-updates').unlink()
+        result = self.run_flow(self.new / 'scripts', backup='/custom/backups')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.root / 'backup-created').exists())
+        self.assertFalse((self.root / 'environment-updates').exists())
 
     def test_standalone_cli_uses_current(self):
         self.current.unlink()

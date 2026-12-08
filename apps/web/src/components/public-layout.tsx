@@ -13,6 +13,7 @@ import { Skyline } from './visual';
 import { AppStoreButtons } from './app-store-buttons';
 import { ChatWidget } from './ChatWidget';
 import { ThemeToggle } from '../lib/theme';
+import { SiteAnnouncement } from './SiteAnnouncement';
 
 const links = [
   { to: '/', label: 'خانه', end: true, icon: <House className="size-4" /> },
@@ -55,11 +56,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col">
       <PublicSeoExtras />
-      {setting('site.support_notice') && (
-        <div className="border-b border-shell-line bg-shell px-4 py-2 text-center text-xs leading-6 text-shell-fg">
-          {setting('site.support_notice')}
-        </div>
-      )}
+      <SiteAnnouncement />
 
       <header className="glass sticky top-0 z-30">
         <div className="mx-auto flex max-w-7xl items-center gap-2 px-4 py-3 sm:gap-3 sm:px-6">

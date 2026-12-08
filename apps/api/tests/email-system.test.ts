@@ -230,7 +230,7 @@ describe.skipIf(!hasPython)('email verification', () => {
     const username = `verify_flow_${Date.now()}`;
     const session = await createStaff('service_expert', { username, password: 'Verify#12345', fullName: 'کارمند تأیید' });
     const id = await staffIdOf(username);
-    await request(server).patch('/api/auth/profile').set('Cookie', session.cookie).send({ email: 'verify-me@test.local' }).expect(200);
+    await request(server).patch('/api/auth/profile').set('Cookie', session.cookie).send({ email: 'verify-me@test.local', currentPassword: 'Verify#12345' }).expect(200);
 
     const req1 = await request(server).post('/api/auth/email/verify/request').set('Cookie', session.cookie).send({});
     expect(req1.status).toBe(200);
@@ -244,7 +244,7 @@ describe.skipIf(!hasPython)('email verification', () => {
     expect(me.body.data.emailVerified).toBe(true);
 
     // Changing the address afterwards un-verifies it again.
-    await request(server).patch('/api/auth/profile').set('Cookie', session.cookie).send({ email: 'verify-other@test.local' }).expect(200);
+    await request(server).patch('/api/auth/profile').set('Cookie', session.cookie).send({ email: 'verify-other@test.local', currentPassword: 'Verify#12345' }).expect(200);
     const me2 = await request(server).get('/api/auth/me').set('Cookie', session.cookie);
     expect(me2.body.data.emailVerified).toBe(false);
     expect(id).toBeTruthy();

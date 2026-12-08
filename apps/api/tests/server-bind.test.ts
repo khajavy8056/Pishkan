@@ -72,6 +72,16 @@ describe('safe diagnostics', () => {
     expect(output).toContain('[redacted-home]');
   });
 
+  it('does not log arbitrary exception content even when it is not recognizable as a secret', () => {
+    const error = new Error('opaque-sensitive-customer-value from SQL row');
+    error.name = 'opaque-sensitive-name';
+    (error as Error & {code: string}).code = 'opaque-sensitive-code';
+    error.stack = 'opaque-sensitive-stack';
+    expect(safeErrorText(error)).toBe('Error');
+    (error as Error & {code: string}).code = 'EACCES';
+    expect(safeErrorText(error)).toBe('Error (EACCES)');
+    expect(safeErrorText('opaque-sensitive-value')).toBe('Error');
+  });
   it('sanitizes exception details before they are written to persistent logs', () => {
     const error = new Error('request failed password=super-secret\ncontact=user@example.com');
     const output = safeErrorText(error);

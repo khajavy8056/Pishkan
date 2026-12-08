@@ -26,6 +26,9 @@ class AppConfig {
         updateUrl = _str(_map(json['version'])['updateUrl']),
         forceUpdate = _bool(_map(json['version'])['forceUpdate']),
         announcement = _str(json['announcement']),
+        announcementColor = _str(json['announcementColor']),
+        announcementLink = _str(json['announcementLink']),
+        announcementButton = _str(json['announcementButton']),
         bannersEnabled = json['bannersEnabled'] != false,
         supportPhone = _str(json['supportPhone']),
         maintenance = _bool(json['maintenance']);
@@ -43,6 +46,9 @@ class AppConfig {
   final String updateUrl;
   final bool forceUpdate;
   final String announcement;
+  final String announcementColor;
+  final String announcementLink;
+  final String announcementButton;
   final bool bannersEnabled;
   final String supportPhone;
   final bool maintenance;

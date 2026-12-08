@@ -8,6 +8,7 @@ import { q, one, run, nowIso, closeDb } from '../../db/index.js';
 import { id } from '../../lib/crypto.js';
 import { getBool, getNumber, getString } from '../settings/service.js';
 import { badRequest, notFound } from '../../http/errors.js';
+import { prepareSqliteRestoreCandidate } from './sqlite-restore-preflight.js';
 
 const exec = promisify(execFile);
 
@@ -20,14 +21,20 @@ export interface BackupRow {
   uploads_filename?: string | null;
   uploads_size?: number;
   uploads_checksum?: string | null;
+  encryption_key_fingerprint?: string | null;
   status: string;
   note: string | null;
   created_at: string;
 }
 
 function backupDir(): string {
-  fs.mkdirSync(env.backupDir, { recursive: true });
-  return env.backupDir;
+  try {
+    fs.mkdirSync(env.backupDir, { recursive: true, mode: 0o700 });
+    fs.accessSync(env.backupDir, fs.constants.W_OK | fs.constants.X_OK);
+    return env.backupDir;
+  } catch {
+    throw badRequest('مسیر پشتیبان‌گیری برای سرویس قابل نوشتن نیست؛ مدیر سرور باید مالکیت و دسترسی مسیر پشتیبان را بررسی کند. هیچ تغییری اعمال نشد.');
+  }
 }
 
 function backupPath(filename: string, location = backupDir()): string {
@@ -39,8 +46,65 @@ function backupPath(filename: string, location = backupDir()): string {
   return target;
 }
 
+/** Keep old records readable after moving the default API directory. */
+export function backupStorageRoot(backup: Pick<BackupRow, 'filename' | 'location'>, current = env.backupDir, legacy = current === '/var/backups/pishkan/app' ? '/var/backups/pishkan' : ''): string {
+  if (backup.location) return backup.location;
+  if (legacy && !fs.existsSync(backupPath(backup.filename, current)) && fs.existsSync(backupPath(backup.filename, legacy))) return legacy;
+  return current;
+}
+
 function stamp(): string {
   return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+}
+
+/** Keep connection passwords out of command arguments and child-process errors. */
+function dumpConnection(raw: string): { url: string; variables: NodeJS.ProcessEnv } {
+  let uri: URL;
+  try { uri = new URL(raw); } catch { throw new Error('تنظیم اتصال پایگاه داده برای پشتیبان‌گیری معتبر نیست.'); }
+  if (!['postgres:', 'postgresql:'].includes(uri.protocol)) throw new Error('تنظیم اتصال پایگاه داده برای پشتیبان‌گیری معتبر نیست.');
+  const password = uri.searchParams.getAll('password').at(-1) ?? (uri.password ? decodeURIComponent(uri.password) : undefined);
+  const sslPassword = uri.searchParams.getAll('sslpassword').at(-1);
+  uri.password = '';
+  uri.searchParams.delete('password');
+  uri.searchParams.delete('sslpassword');
+  return { url: uri.toString(), variables: { ...process.env, ...(password !== undefined ? { PGPASSWORD: password } : {}), ...(sslPassword !== undefined ? { PGSSLPASSWORD: sslPassword } : {}) } };
+}
+
+/** Archive application code only, never the working directory wholesale.
+ * A deployment can also contain databases, customer uploads, .env files and
+ * private keys. Do not follow symlinks or include unknown file types. */
+export async function createCodeArchive(root: string, target: string): Promise<void> {
+  const files: string[] = [];
+  const visit = (relative: string) => {
+    const full = path.join(root, relative);
+    let stat: fs.Stats;
+    try { stat = fs.lstatSync(full); } catch { return; }
+    if (stat.isSymbolicLink()) return;
+    if (stat.isDirectory()) {
+      for (const name of fs.readdirSync(full)) {
+        if (!name.startsWith('.')) visit(path.join(relative, name));
+      }
+    } else if (stat.isFile() && /\.(?:ts|js|sql)$/.test(relative)) files.push(relative);
+  };
+  for (const directory of ['src', 'dist', 'migrations']) visit(directory);
+  for (const file of ['package.json', 'tsconfig.json']) {
+    try { if (fs.lstatSync(path.join(root, file)).isFile()) files.push(file); } catch { /* optional */ }
+  }
+  if (!files.length) throw new Error('No application code found');
+  fs.closeSync(fs.openSync(target, 'wx', 0o600));
+  try {
+    await exec('tar', ['-czf', target, '-C', root, '--', ...files], { timeout: 10 * 60_000 });
+    fs.chmodSync(target, 0o600);
+  } catch (error) {
+    try { fs.rmSync(target, { force: true }); } catch { /* best effort */ }
+    throw error;
+  }
+}
+
+/** Internal continuity marker only; not an assertion that all historical data
+ * in the snapshot was ever encrypted with this key. Never include it in DTOs. */
+export function backupKeyFingerprint(key: string): string | null {
+  return key.length >= 32 ? crypto.createHmac('sha256', key).update('pishkan-backup-key-continuity-v1').digest('hex') : null;
 }
 
 /** Create one database backup record with an optional paired uploads & code archive. */
@@ -51,6 +115,7 @@ export async function createBackup(
 ): Promise<BackupRow> {
   const dir = backupDir();
   const backupId = id('bak');
+  const keyFingerprint = backupKeyFingerprint(env.encryptionKey);
   const suffix = `${stamp()}-${crypto.randomBytes(4).toString('hex')}`;
   const filename = `pishkan-${suffix}.${env.dbDriver === 'postgres' ? 'dump' : 'db'}`;
   const target = backupPath(filename, dir);
@@ -63,11 +128,16 @@ export async function createBackup(
   let checksum: string | null = null;
   let uploadsSize = 0;
   let uploadsChecksum: string | null = null;
+  let ownsTarget = false;
+  let ownsUploads = false;
 
   try {
+    fs.closeSync(fs.openSync(target, 'wx', 0o600));
+    ownsTarget = true;
     if (env.dbDriver === 'postgres') {
       try {
-        await exec(env.pgDumpBin, ['--format=custom', `--file=${target}`, env.databaseUrl], { timeout: 10 * 60_000 });
+        const connection = dumpConnection(env.databaseUrl);
+        await exec(env.pgDumpBin, ['--format=custom', `--file=${target}`, '--no-password', `--dbname=${connection.url}`], { timeout: 10 * 60_000, env: connection.variables });
       } catch (error: any) {
         if (error?.code === 'ENOENT') {
           throw new Error('ابزار pg_dump روی سرور پیدا نشد. بسته postgresql-client هم‌نسخه با سرور را نصب کنید یا مسیر آن را در PG_DUMP_BIN تنظیم کنید.');
@@ -75,7 +145,10 @@ export async function createBackup(
         if (/server version mismatch|aborting because of server version/i.test(String(error?.stderr ?? error?.message ?? ''))) {
           throw new Error('نسخه pg_dump از نسخه سرور PostgreSQL قدیمی‌تر است. postgresql-client هم‌نسخه (یا جدیدتر) نصب کنید یا PG_DUMP_BIN را به باینری مناسب اشاره دهید.');
         }
-        throw error;
+        if (/permission denied|access is denied/i.test(String(error?.stderr ?? ''))) {
+          throw new Error('سرویس اجازه نوشتن در مسیر پشتیبان را ندارد؛ مدیر سرور باید دسترسی مسیر را اصلاح کند.');
+        }
+        throw new Error('پشتیبان پایگاه داده ساخته نشد. اتصال، فضای دیسک و دسترسی مسیر پشتیبان را در سرور بررسی کنید.');
       }
     } else {
       if (!fs.existsSync(env.sqliteFile)) throw new Error('فایل پایگاه داده پیدا نشد.');
@@ -88,6 +161,8 @@ export async function createBackup(
     if (includeUploads && uploadsTarget) {
       fs.mkdirSync(env.uploadDir, { recursive: true });
       try {
+        fs.closeSync(fs.openSync(uploadsTarget, 'wx', 0o600));
+        ownsUploads = true;
         await exec('tar', ['-czf', uploadsTarget, '-C', env.uploadDir, '.'], { timeout: 10 * 60_000 });
         uploadsSize = fs.statSync(uploadsTarget).size;
         uploadsChecksum = await hashFile(uploadsTarget);
@@ -97,61 +172,63 @@ export async function createBackup(
            VALUES (?, ?, ?, ?, ?, ?, 0, NULL, 'failed', ?, ?, ?)`,
           [backupId, filename, size, checksum, dir, uploadsFilename, note ?? null, actor.name, nowIso()],
         );
-        throw badRequest(`آرشیو مدارک ساخته یا بررسی نشد؛ نسخه پشتیبان کامل نیست و با وضعیت ناموفق ثبت شد. ${error?.message ?? ''}`);
+        throw badRequest('آرشیو مدارک ساخته یا بررسی نشد؛ نسخه پشتیبان کامل نیست و با وضعیت ناموفق ثبت شد. دسترسی و فضای دیسک را بررسی کنید.');
       }
     }
 
     if (!dbOnly && (await getBool('backup.include_code').catch(() => false))) {
       const codeTarget = backupPath(`pishkan-code-${suffix}.tar.gz`, dir);
       const codeRoot = path.resolve(process.cwd());
-      await exec(
-        'tar',
-        [
-          '-czf', codeTarget,
-          '--exclude=node_modules', '--exclude=.git', '--exclude=.venv',
-          '--exclude=dist', '--exclude=backups', '--exclude=uploads', '--exclude=*.log',
-          '-C', codeRoot, '.',
-        ],
-        { timeout: 10 * 60_000 },
-      ).catch(() => {
-        try { fs.rmSync(codeTarget, { force: true }); } catch { /* best effort */ }
-      });
+      await createCodeArchive(codeRoot, codeTarget).catch(() => undefined);
     }
 
     await run(
-      `INSERT INTO backups (id, filename, size, checksum, location, uploads_filename, uploads_size, uploads_checksum, status, note, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ok', ?, ?, ?)`,
-      [backupId, filename, size, checksum, dir, uploadsFilename, uploadsSize, uploadsChecksum, note ?? null, actor.name, nowIso()],
+      `INSERT INTO backups (id, filename, size, checksum, location, uploads_filename, uploads_size, uploads_checksum, status, note, created_by, created_at, encryption_key_fingerprint)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'verifying', ?, ?, ?, ?)`,
+      [backupId, filename, size, checksum, dir, uploadsFilename, uploadsSize, uploadsChecksum, note ?? null, actor.name, nowIso(), keyFingerprint],
     );
   } catch (error) {
     if (!(error instanceof Error && error.name === 'HttpError')) {
-      try { fs.rmSync(target, { force: true }); } catch { /* retain metadata if already recorded */ }
-      try { if (uploadsTarget) fs.rmSync(uploadsTarget, { force: true }); } catch { /* best effort */ }
-      throw badRequest(`پشتیبان‌گیری کامل نشد: ${error instanceof Error ? error.message : 'خطای ناشناخته'}`);
+      try { if (ownsTarget) fs.rmSync(target, { force: true }); } catch { /* retain metadata if already recorded */ }
+      try { if (ownsUploads && uploadsTarget) fs.rmSync(uploadsTarget, { force: true }); } catch { /* best effort */ }
+      // Do not expose raw system, subprocess or connection diagnostics to the
+      // browser. They may contain paths, SQL credentials or provider output.
+      const allowed = [
+        'ابزار pg_dump روی سرور پیدا نشد. بسته postgresql-client هم‌نسخه با سرور را نصب کنید یا مسیر آن را در PG_DUMP_BIN تنظیم کنید.',
+        'نسخه pg_dump از نسخه سرور PostgreSQL قدیمی‌تر است. postgresql-client هم‌نسخه (یا جدیدتر) نصب کنید یا PG_DUMP_BIN را به باینری مناسب اشاره دهید.',
+        'سرویس اجازه نوشتن در مسیر پشتیبان را ندارد؛ مدیر سرور باید دسترسی مسیر را اصلاح کند.',
+        'پشتیبان پایگاه داده ساخته نشد. اتصال، فضای دیسک و دسترسی مسیر پشتیبان را در سرور بررسی کنید.',
+        'فایل پایگاه داده پیدا نشد.',
+      ];
+      const message = error instanceof Error && allowed.includes(error.message) ? error.message : 'خطا در ساخت پشتیبان؛ دسترسی و فضای دیسک را بررسی کنید.';
+      throw badRequest(`پشتیبان‌گیری کامل نشد: ${message}`);
     }
     throw error;
   }
 
-  if (await getBool('backup.verify_after_backup')) {
-    // A deliberately database-only backup (the scheduled «پشتیبان سریع دیتابیس»
-    // and the pre-import safety snapshot) has no uploads archive by design, so
-    // the full verification — which demands one on 'ok' rows — can never pass
-    // for it. Verify exactly what the backup claims to contain instead.
+  // A backup is not restorable or transferable while verification is pending.
+  // Keep the old setting for compatibility, but do not let it disable checks.
+  // This verifies the produced artifacts, not a point-in-time DB/files match.
+  try {
     const verified = dbOnly ? await verifyDatabaseOnly(backupId) : await verifyBackup(backupId);
-    if (!verified.ok) {
-      await run('UPDATE backups SET status = ? WHERE id = ?', ['invalid', backupId]);
-      throw badRequest(`نسخه پشتیبان ساخته شد اما بررسی صحت شکست خورد: ${verified.message}`);
-    }
+    if (!verified.ok) throw badRequest(`نسخه پشتیبان ساخته شد اما بررسی صحت شکست خورد: ${verified.message}`);
+    await run('UPDATE backups SET status = ? WHERE id = ?', ['ok', backupId]);
+  } catch (error) {
+    await run('UPDATE backups SET status = ? WHERE id = ?', ['invalid', backupId]).catch(() => undefined);
+    if (error instanceof Error && error.name === 'HttpError') throw error;
+    throw badRequest('بررسی نسخه پشتیبان ناموفق بود؛ فایل‌ها برای بررسی حفظ شدند.');
   }
 
-  await pruneOldBackups();
+  // Do not automatically prune local history until every configured external
+  // destination can be read back and verified. Manual deletion remains explicit.
   return (await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]))!;
 }
 
 async function verifyDatabaseOnly(backupId: string): Promise<{ ok: boolean; message: string; checksum?: string }> {
   const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
   if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
-  const file = backupPath(backup.filename, backup.location ?? backupDir());
+  if (backup.status === 'verifying' && !backup.checksum) return { ok: false, message: 'مجموع کنترلی پایگاه داده ثبت نشده است.' };
+  const file = backupPath(backup.filename, backupStorageRoot(backup));
   if (!fs.existsSync(file)) return { ok: false, message: 'فایل پایگاه داده پشتیبان روی سرور موجود نیست.' };
 
   const checksum = await hashFile(file);
@@ -212,15 +289,16 @@ async function verifyDatabaseDump(filename: string, file: string): Promise<{ ok:
     db.close();
     const ok = row && (row.integrity_check === 'ok' || Object.values(row)[0] === 'ok');
     return { ok: Boolean(ok), message: ok ? 'یکپارچگی پایگاه داده تأیید شد.' : 'بررسی یکپارچگی پایگاه داده ناموفق بود.' };
-  } catch (err: any) {
-    return { ok: false, message: `فایل پایگاه داده قابل باز کردن نیست: ${err?.message ?? ''}` };
+  } catch {
+    return { ok: false, message: 'فایل پایگاه داده قابل باز کردن نیست.' };
   }
 }
 
 export async function verifyBackup(backupId: string): Promise<{ ok: boolean; message: string; checksum?: string }> {
   const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
   if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
-  const file = backupPath(backup.filename, backup.location ?? backupDir());
+  if (backup.status === 'verifying' && !backup.checksum) return { ok: false, message: 'مجموع کنترلی پایگاه داده ثبت نشده است.' };
+  const file = backupPath(backup.filename, backupStorageRoot(backup));
   if (!fs.existsSync(file)) return { ok: false, message: 'فایل پایگاه داده پشتیبان روی سرور موجود نیست.' };
 
   const checksum = await hashFile(file);
@@ -231,18 +309,30 @@ export async function verifyBackup(backupId: string): Promise<{ ok: boolean; mes
   if (!database.ok) return { ok: false, message: database.message, checksum };
 
   if (backup.uploads_filename) {
-    const uploads = backupPath(backup.uploads_filename, backup.location ?? backupDir());
+    const uploads = backupPath(backup.uploads_filename, backupStorageRoot(backup));
     if (!fs.existsSync(uploads)) return { ok: false, message: 'آرشیو مدارک مرتبط با این نسخه پشتیبان موجود نیست.', checksum };
     const uploadsChecksum = await hashFile(uploads);
     if (!backup.uploads_checksum || uploadsChecksum !== backup.uploads_checksum) {
       return { ok: false, message: 'مجموع کنترلی آرشیو مدارک مطابقت ندارد.', checksum };
     }
     try {
-      await exec('tar', ['-tzf', uploads], { timeout: 120_000, maxBuffer: 64 * 1024 * 1024 });
+      // Match the restore extractor's safety rules: an archive containing a
+      // link, special member or escaping path cannot be called restorable.
+      const validator = String.raw`import gzip, posixpath, sys, tarfile
+# Consume the entire gzip stream so the trailer and CRC are checked too.
+with gzip.open(sys.argv[1], 'rb') as stream:
+    while stream.read(1024 * 1024): pass
+with tarfile.open(sys.argv[1], 'r:gz') as archive:
+    for item in archive:
+        name = posixpath.normpath(item.name)
+        if not (item.isfile() or item.isdir()) or name.startswith('/') or name == '..' or name.startswith('../'):
+            raise SystemExit('Unsafe member')
+`;
+      await exec('python3', ['-c', validator, uploads], { timeout: 120_000 });
     } catch {
       return { ok: false, message: 'آرشیو مدارک خراب یا غیرقابل خواندن است.', checksum };
     }
-  } else if (backup.status === 'ok') {
+  } else if (backup.status === 'ok' || backup.status === 'verifying') {
     // New backups with uploads enabled must have a linked archive. Legacy rows
     // predate migration 013 and are explicitly reported as database-only.
     return { ok: false, message: 'این نسخه فقط پایگاه داده را دارد و آرشیو مدارک به آن متصل نیست.', checksum };
@@ -255,33 +345,10 @@ export async function listBackups(): Promise<BackupRow[]> {
 }
 
 async function removeBackupFiles(backup: BackupRow): Promise<void> {
-  const root = backup.location ?? backupDir();
+  const root = backupStorageRoot(backup);
   for (const name of [backup.filename, backup.uploads_filename].filter((value): value is string => Boolean(value))) {
     const file = backupPath(name, root);
     if (fs.existsSync(file)) fs.unlinkSync(file);
-  }
-}
-
-async function pruneOldBackups(): Promise<void> {
-  const retention = await getNumber('backup.retention_days');
-  const cutoff = new Date(Date.now() - retention * 86_400_000).toISOString();
-  // Safety floor: when backups are taken rarely, a pure age-based prune could
-  // delete *every* copy (e.g. retention 7 days + monthly backups). Always keep
-  // the newest N healthy backups regardless of age.
-  const minKeep = Math.max(1, Math.round(await getNumber('backup.retention_min_count').catch(() => 3)) || 3);
-  const protectedRows = await q<{ id: string }>(
-    "SELECT id FROM backups WHERE status = 'ok' ORDER BY created_at DESC LIMIT ?", [minKeep],
-  );
-  const protectedIds = new Set(protectedRows.map((row) => row.id));
-  const old = (await q<BackupRow>('SELECT * FROM backups WHERE created_at < ?', [cutoff]))
-    .filter((backup) => !protectedIds.has(backup.id));
-  for (const backup of old) {
-    try {
-      await removeBackupFiles(backup);
-      await run('DELETE FROM backups WHERE id = ?', [backup.id]);
-    } catch {
-      await run('UPDATE backups SET status = ? WHERE id = ?', ['cleanup_failed', backup.id]);
-    }
   }
 }
 
@@ -311,11 +378,14 @@ export async function restoreBackup(
   }
   if(env.isProd)throw badRequest('بازیابی روی API فعال ایمن نیست. سرویس را متوقف و از pishkan restore با تأیید صریح استفاده کنید.');
   if(env.dbDriver === 'postgres') throw badRequest('بازیابی PostgreSQL از API پشتیبانی نمی‌شود؛ از pishkan restore برای جایگزینی هماهنگ پایگاه داده و مدارک استفاده کنید.');
+  const pending = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
+  if (!pending) throw notFound('نسخه پشتیبان یافت نشد.');
+  if (pending.status === 'verifying') throw badRequest('بررسی نسخه پشتیبان هنوز کامل نشده است.');
   const verified=await verifyBackup(backupId);
   if(!verified.ok)throw badRequest('صحت نسخه پشتیبان تأیید نشد؛ بازیابی لغو شد.');
   const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
   if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
-  const file = backupPath(backup.filename, backup.location ?? backupDir());
+  const file = backupPath(backup.filename, backupStorageRoot(backup));
   if (!fs.existsSync(file)) throw badRequest('فایل پشتیبان موجود نیست.');
 
   const safety = await createBackup(actor, 'پشتیبان ایمنی پیش از بازیابی');
@@ -333,11 +403,17 @@ export async function restoreBackup(
   let dbMoved = false;
   let dbInstalled = false;
   let uploadsMoved = false;
+  let ownsDbTemp = false;
 
   try {
+    fs.closeSync(fs.openSync(dbTemp, 'wx', 0o600));
+    ownsDbTemp = true;
     fs.copyFileSync(file, dbTemp);
+    // Validate all applied checksums and migrate a disposable copy. A newer,
+    // incompatible or broken backup must never replace the current database.
+    await prepareSqliteRestoreCandidate(dbTemp);
     if (!backup.uploads_filename) throw badRequest('این نسخه پشتیبان آرشیو مدارک ندارد و برای بازیابی کامل قابل استفاده نیست.');
-    await extractUploadsSafely(backupPath(backup.uploads_filename, backup.location ?? backupDir()), uploadStage);
+    await extractUploadsSafely(backupPath(backup.uploads_filename, backupStorageRoot(backup)), uploadStage);
     await closeDb();
     for (const suffix of ['-wal', '-shm']) {
       const sidecar = `${current}${suffix}`;
@@ -348,14 +424,16 @@ export async function restoreBackup(
     dbInstalled = true;
     if (hadUploads) { fs.renameSync(env.uploadDir, uploadPrevious); uploadsMoved = true; }
     fs.renameSync(uploadStage, env.uploadDir);
-  } catch (error) {
+  } catch {
     try { if (fs.existsSync(current) && dbInstalled) fs.rmSync(current, { force: true }); } catch { /* keep recovery path */ }
     try { if (dbMoved && fs.existsSync(dbPrevious)) fs.renameSync(dbPrevious, current); } catch { /* safety backup remains */ }
     try { if (fs.existsSync(env.uploadDir) && uploadsMoved) fs.rmSync(env.uploadDir, { recursive: true, force: true }); } catch { /* keep recovery path */ }
     try { if (uploadsMoved && fs.existsSync(uploadPrevious)) fs.renameSync(uploadPrevious, env.uploadDir); } catch { /* safety backup remains */ }
-    throw badRequest(`بازیابی کامل انجام نشد؛ نسخه ایمنی ${safety.filename} حفظ شد. ${error instanceof Error ? error.message : ''}`);
+    throw badRequest(`بازیابی کامل انجام نشد؛ نسخه ایمنی ${safety.filename} حفظ شد.`);
   } finally {
-    try { fs.rmSync(dbTemp, { force: true }); } catch { /* ignore */ }
+    if (ownsDbTemp) for (const suffix of ['', '-wal', '-shm']) {
+      try { fs.rmSync(`${dbTemp}${suffix}`, { force: true }); } catch { /* ignore */ }
+    }
     try { fs.rmSync(uploadStage, { recursive: true, force: true }); } catch { /* ignore */ }
   }
   try { if (fs.existsSync(dbPrevious)) fs.rmSync(dbPrevious, { force: true }); } catch { /* safetyBackup is retained too */ }
@@ -417,7 +495,7 @@ export async function backupFilePath(backupId: string, part: 'db' | 'uploads'): 
   if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
   const filename = part === 'uploads' ? backup.uploads_filename : backup.filename;
   if (!filename) throw badRequest(part === 'uploads' ? 'این نسخه آرشیو مدارک ندارد.' : 'نام فایل پایگاه داده ثبت نشده است.');
-  const file = backupPath(filename, backup.location ?? backupDir());
+  const file = backupPath(filename, backupStorageRoot(backup));
   if (!fs.existsSync(file)) throw notFound('فایل نسخه پشتیبان روی سرور موجود نیست.');
   return { path: file, filename };
 }

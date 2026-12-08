@@ -165,7 +165,7 @@ export function errorHandler(err: any, req: Request, res: Response, _next: NextF
 
   if (status >= 500) {
     // req.path excludes query parameters (payment authorities/tokens may be there).
-    const routePath = sanitizeLogText(req.path || '/', 300);
+    const routePath = typeof req.route?.path === 'string' ? sanitizeLogText(req.route.path, 300) : '[unmatched]';
     console.error(sanitizeLogText(`[error] ${req.method} ${routePath} status=${status} code=${code}: ${safeErrorText(err)}`, 3200));
     void logEvent({
       level: 'ERROR', category: 'server', action: 'api.error', result: 'failure',
@@ -179,7 +179,7 @@ export function errorHandler(err: any, req: Request, res: Response, _next: NextF
       level: 'SECURITY', category: 'security', action: 'api.forbidden', result: 'denied',
       actorId: req.auth?.user.id, actorName: req.auth?.user.fullName, actorRole: req.auth?.user.roleCode,
       ip: req.ip, requestId: req.requestId, errorCode: code,
-      message: 'درخواست غیرمجاز رد شد.', details: { method: req.method, path: sanitizeLogText(req.path || '/', 200) },
+      message: 'درخواست غیرمجاز رد شد.', details: { method: req.method, path: typeof req.route?.path === 'string' ? sanitizeLogText(req.route.path, 200) : '[unmatched]' },
     });
   }
 

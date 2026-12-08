@@ -4,6 +4,10 @@ import ExcelJS from 'exceljs';
 import { adminSession, app, customerSession } from './helpers.js';
 import { buildServicesWorkbook } from '../src/modules/catalog/pricing-excel.js';
 import { one } from '../src/db/index.js';
+import { env } from '../src/env.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 /**
  * اکسل قیمت و زمان خدمات — قرارداد ورود/خروج
@@ -80,6 +84,46 @@ describe('services pricing excel', () => {
     expect(applied.status).toBe(200);
     expect(applied.body.data.applied).toBe(0);
     expect(applied.body.data.backupId).toBeNull();
+  });
+
+  it('refuses to apply an import when the safety backup path is not writable', async () => {
+    const before = await one<any>('SELECT base_fee FROM services WHERE id=?', [testServiceId]);
+    const file = await editWorkbook((sheet, rows) => { sheet.getCell(rows.get(testSlug)!, 4).value = Number(before.base_fee) + 1000; });
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'pishkan-backup-denied-'));
+    const blocked = path.join(temp, 'not-a-directory');
+    fs.writeFileSync(blocked, 'existing');
+    const previous = env.backupDir;
+    Object.assign(env, { backupDir: blocked });
+    try {
+      const response = await request(server).post('/api/catalog/admin/services/import?mode=apply').set('Cookie', admin.cookie).attach('file', file, 'services.xlsx');
+      expect(response.status).toBe(400);
+      expect(response.body.error.message).toContain('پشتیبان');
+      expect((await one<any>('SELECT base_fee FROM services WHERE id=?', [testServiceId])).base_fee).toBe(before.base_fee);
+    } finally {
+      Object.assign(env, { backupDir: previous });
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+  });
+
+  it('never exposes PostgreSQL connection secrets in a failed import', async () => {
+    const before = await one<any>('SELECT base_fee FROM services WHERE id=?', [testServiceId]);
+    const file = await editWorkbook((sheet, rows) => { sheet.getCell(rows.get(testSlug)!, 4).value = Number(before.base_fee) + 2000; });
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'pishkan-failed-dump-'));
+    const fake = path.join(temp, 'pg-dump');
+    fs.writeFileSync(fake, "#!/usr/bin/env node\nconsole.error('Permission denied synthetic-private-secret'); process.exit(1);\n", { mode: 0o700 });
+    const previous = { dbDriver: env.dbDriver, databaseUrl: env.databaseUrl, pgDumpBin: env.pgDumpBin, backupDir: env.backupDir };
+    Object.assign(env, { dbDriver: 'postgres', databaseUrl: 'postgres://user:synthetic-private-secret@127.0.0.1/db', pgDumpBin: fake, backupDir: temp });
+    try {
+      const response = await request(server).post('/api/catalog/admin/services/import?mode=apply').set('Cookie', admin.cookie).attach('file', file, 'services.xlsx');
+      expect(response.status).toBe(400);
+      expect(response.body.error.message).toContain('اجازه نوشتن');
+      expect(JSON.stringify(response.body)).not.toContain('synthetic-private-secret');
+      expect(JSON.stringify(response.body)).not.toContain('postgres://');
+      expect((await one<any>('SELECT base_fee FROM services WHERE id=?', [testServiceId])).base_fee).toBe(before.base_fee);
+    } finally {
+      Object.assign(env, previous);
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
   });
 
   it('round-trips pricing, duration and urgent parameters and leaves other sections untouched', async () => {

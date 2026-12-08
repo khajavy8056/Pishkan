@@ -82,7 +82,7 @@ async function begin(input: {
       ['شروع پرداخت در درگاه ناموفق بود.', nowIso(), payment.id]);
     await recordCallback({
       paymentId: payment.id, provider: provider.code, event: 'start', status: 'error',
-      detail: error instanceof Error ? error.message : 'start failed',
+      detail: 'gateway start failed',
     });
     throw error;
   }
@@ -229,7 +229,7 @@ export async function handleGatewayCallback(input: {
   } catch (error) {
     await recordCallback({
       paymentId: payment.id, provider: providerCode, event: 'verify', status: 'error',
-      detail: error instanceof Error ? error.message : 'verify failed', ip: input.ip,
+      detail: 'gateway verification failed', ip: input.ip,
     });
     await logEvent({
       level: 'ERROR', category: 'gateway', action: 'payment.verify.error', result: 'failure',

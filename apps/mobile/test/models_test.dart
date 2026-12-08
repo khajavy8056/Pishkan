@@ -99,6 +99,15 @@ void main() {
       expect(config.forceUpdate, isFalse);
     });
 
+    test('reads configured announcement presentation without breaking legacy responses', () {
+      final config = AppConfig.fromJson({'announcement': 'خبر', 'announcementColor': '#abcdef', 'announcementLink': '/app/services', 'announcementButton': 'خدمات'});
+      expect(config.announcement, 'خبر');
+      expect(config.announcementColor, '#abcdef');
+      expect(config.announcementLink, '/app/services');
+      expect(config.announcementButton, 'خدمات');
+      expect(AppConfig.fromJson({}).announcementLink, isEmpty);
+    });
+
     test('banners parse with their destination and keep an unusable kind safe', () {
       final service = AppBanner.fromJson({
         'id': 'b1',

@@ -17,6 +17,7 @@ import { requireCompleteProfile, requireCoverage, validNationalId } from '../pro
 import { commissionAmount, commissionPercentFor, cooperationType, earningsByRequest } from '../payroll/compensation.js';
 import { accrueCommissionsForRequest } from '../payroll/service.js';
 import { notifyUser, notifyRole } from '../notifications/service.js';
+import { sendEventNotificationSms } from '../sms/provider.js';
 import { normalizeCode, previewDiscount, redeemDiscount } from '../discounts/service.js';
 
 export const STATUSES = [
@@ -589,7 +590,7 @@ export async function previewRequestSubmission(
 }
 
 export async function createRequest(input: CreateRequestInput, actor?: { id: string; name: string; ip?: string }) {
- return tx(async()=>{
+ const outcome = await tx(async()=>{
   const idempotencyKey = input.idempotencyKey?.trim();
   let submissionHash: string | undefined;
   if (idempotencyKey) {
@@ -619,7 +620,7 @@ export async function createRequest(input: CreateRequestInput, actor?: { id: str
       if (prior.payload_hash !== submissionHash) throw conflict('این کلید ثبت قبلاً با اطلاعات دیگری استفاده شده است. فرم را بازبینی و دوباره تلاش کنید.');
       if (!prior.request_id) throw conflict('ثبت درخواست با این کلید هنوز نهایی نشده است؛ کمی بعد دوباره تلاش کنید.');
       const replay = await getRequest(prior.request_id, { actorId: input.customerId, isCustomer: true });
-      if (replay) return replay;
+      if (replay) return { request: replay, created: false };
       throw conflict('درخواست قبلی این کلید دیگر در دسترس نیست. برای درخواست جدید، فرم را دوباره ارسال کنید.');
     }
   }
@@ -887,8 +888,26 @@ export async function createRequest(input: CreateRequestInput, actor?: { id: str
       [requestId, input.customerId, idempotencyKey]);
   }
 
-  return getRequest(requestId, { actorId: input.customerId, isCustomer: true });
+  return { request: await getRequest(requestId, { actorId: input.customerId, isCustomer: true }), created: true };
  });
+ // Send only after the request transaction commits, never while it might roll back.
+ // The SMS ledger makes each recipient idempotent if a delivery is retried.
+ if (outcome.created && input.priority === 'high' && outcome.request) {
+   const request = outcome.request;
+   try {
+     const selected = jsonParse<unknown>(await getString('sms.urgent_recipients'), []);
+     const ids = Array.isArray(selected) ? selected.filter((x): x is string => typeof x === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(x)).slice(0, 200) : [];
+     const selectedClause = ids.length ? ` OR (u.kind='staff' AND u.id IN (${ids.map(() => '?').join(',')}))` : '';
+     const recipients = await q<{ id: string; mobile: string }>(
+       `SELECT DISTINCT u.id, u.mobile FROM users u LEFT JOIN roles r ON r.id=u.role_id
+        WHERE u.status='active' AND u.kind IN ('staff','admin') AND u.mobile_verified=1 AND u.mobile IS NOT NULL
+        AND (r.code IN ('super_admin','manager')${selectedClause})`, ids);
+     for (const recipient of recipients) {
+       await sendEventNotificationSms(recipient.mobile, { eventCode: 'urgent_request', variables: { tracking_code: request.trackingCode, service_title: request.serviceTitle } }, `urgent:${request.id}:${recipient.id}:sms`).catch(() => undefined);
+     }
+   } catch { /* Sending is best effort and cannot undo the committed request. */ }
+ }
+ return outcome.request;
 }
 
 /* ---------------------------------- read ----------------------------------- */
@@ -1136,6 +1155,7 @@ export async function changeStatus(
   toStatus: RequestStatus,
   actor: { id: string; name: string; ip?: string },
   note?: string,
+  sendStatusSms?: boolean,
 ) {
   return tx(async()=>{
   await run('UPDATE requests SET updated_at=updated_at WHERE id=?',[requestId]);
@@ -1196,7 +1216,9 @@ export async function changeStatus(
     body: `${serviceTitleOf(request)}: ${STATUS_LABELS[toStatus]}`,
     kind: 'info', link: `/app/requests/${requestId}`,
     idempotencyKey: `request:${requestId}:status:${ts}`,
-    sms: { eventCode: 'request_status', variables: { tracking_code: request.tracking_code, status: STATUS_LABELS[toStatus] } },
+    // An explicit opt-out also excludes this notice from delayed SMS fallback.
+    eventType: sendStatusSms === false ? 'request_status_no_sms' : 'request_status',
+    sms: sendStatusSms === false ? undefined : { eventCode: 'request_status', variables: { tracking_code: request.tracking_code, status: STATUS_LABELS[toStatus] } },
     email: { template: 'notification', variables: { link: `/app/requests/${requestId}` } },
   }).catch(() => undefined);
 

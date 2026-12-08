@@ -1,3 +1,4 @@
+import { safeErrorText } from '../../lib/safe-log.js';
 /**
  * Dependency vulnerability check via `npm audit --json`.
  *
@@ -87,7 +88,7 @@ export async function checkDependencies(triggeredBy: string): Promise<{ id: stri
   } catch (error) {
     report = {
       checkedAt: nowIso(), ok: false,
-      error: error instanceof Error ? error.message.slice(0, 300) : 'خطای نامشخص',
+      error: safeErrorText(error),
       total: 0, counts: {}, vulnerabilities: [],
     };
   }

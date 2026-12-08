@@ -1,3 +1,4 @@
+import { safeErrorText } from '../../lib/safe-log.js';
 /**
  * Upload-folder malware/heuristic scanner.
  *
@@ -171,7 +172,7 @@ export async function scanUploads(triggeredBy: string): Promise<{ id: string; st
     await setState('last_uploads_scan', nowIso());
     return { id: scanId, status: 'ok', summary, findings: findings.slice(0, MAX_FINDINGS) };
   } catch (error) {
-    const message = error instanceof Error ? error.message.slice(0, 300) : 'نامشخص';
+    const message = safeErrorText(error);
     await run('UPDATE guard_scans SET status = ?, finished_at = ?, summary = ? WHERE id = ?', ['failed', nowIso(), JSON.stringify({ error: message }), scanId]);
     return { id: scanId, status: 'failed', summary: { error: message }, findings: [] };
   }

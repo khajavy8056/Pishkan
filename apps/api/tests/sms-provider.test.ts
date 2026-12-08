@@ -46,6 +46,14 @@ describe('MeliPayamak REST contract', () => {
     expect(body.get('text')).toBe('کد ۱۲۳۴۵;تأیید');
   });
 
+  it('never echoes a nonnumeric response as an error code', async () => {
+    await configurePanelSms();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('opaque-provider-response-secret', { status: 200 })));
+    const result = await (await getProvider()).sendPattern({ to: '09121234567', bodyId: '12345', args: ['x'] });
+    expect(result.ok).toBe(false);
+    expect(JSON.stringify(result)).not.toContain('opaque-provider-response-secret');
+  });
+
   it('preserves compatibility with the earlier JSON response envelope', async () => {
     await configurePanelSms();
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ RetStatus: 1, Value: '123456' }), {
@@ -122,7 +130,8 @@ describe('SMS facade gates', () => {
     const result = await sendNotificationSms('09121234567', ['x'], 'scrub-probe');
     expect(result.ok).toBe(false);
     expect(result.error).not.toContain(token);
-    expect(result.error).toContain('[redacted]');
+    expect(result.error).toContain('HTTP 401');
+    expect(result.error).not.toContain('rejected for this account');
     const row = await one<any>('SELECT * FROM sms_logs WHERE purpose = ? ORDER BY created_at DESC LIMIT 1', ['scrub-probe']);
     expect(row.error).not.toContain(token);
   });
@@ -193,6 +202,18 @@ describe('Payam Resan v4', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(String(fetchMock.mock.calls[1][0]).endsWith('/SendVoiceOtp')).toBe(true);
     expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toMatchObject({ destination: 9121234567, code: '12345', repeat: false });
+  });
+
+  it('does not expose opaque provider error bodies or nonnumeric error codes', async () => {
+    await configure();
+    await updateSettings({ 'sms.payam_resan_voice_fallback': false }, actor);
+    const secret = 'opaque-provider-response-secret';
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: false, errorCode: secret, error: secret }))));
+    const result = await sendOtpSms('09121234567', '12345', 'payam-private-error');
+    expect(result).toMatchObject({ ok: false, errorCode: 'api_error' });
+    expect(JSON.stringify(result)).not.toContain(secret);
+    const row = await one<any>('SELECT error FROM sms_logs WHERE purpose = ? ORDER BY created_at DESC LIMIT 1', ['payam-private-error']);
+    expect(JSON.stringify(row)).not.toContain(secret);
   });
 
   it('never makes a second send on ambiguous transport failure', async () => {

@@ -63,12 +63,9 @@ export function maskEmail(email: string): string {
   return `${head}***@${domain}`;
 }
 
-function scrubError(error: unknown, cfg: EmailConfig): string {
-  let safe = String(error instanceof Error ? error.message : error ?? '').slice(0, 400);
-  for (const value of [cfg.password, cfg.user, process.env.APP_ENCRYPTION_KEY]) {
-    if (value && value.length >= 4) safe = safe.split(value).join('[redacted]');
-  }
-  return safe;
+function scrubError(_error: unknown, _cfg: EmailConfig): string {
+  // SMTP servers may echo the message, recipient, or credentials.
+  return 'ارتباط یا ارسال ایمیل ناموفق بود؛ تنظیمات و دسترسی سرویس ایمیل را بررسی کنید.';
 }
 
 /* ------------------------------- transports ------------------------------- */

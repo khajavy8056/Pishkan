@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { CUSTOM_VALIDATORS } from '../modules/settings/custom-validators.js';
 import { asyncRoute, rateLimit, requireAuth, requirePermission } from '../http/middleware.js';
 import { badRequest, forbidden } from '../http/errors.js';
 import { ok } from '../http/respond.js';
@@ -11,7 +12,7 @@ import {
 } from '../modules/settings/service.js';
 import { sendTestSms, sendTestVoiceSms, smsConfig, smsLogs, smsReady, testConnection } from '../modules/sms/provider.js';
 import { writeAudit } from '../modules/audit/service.js';
-import { one, q } from '../db/index.js';
+import { one, q, jsonParse } from '../db/index.js';
 import { listSmsTemplates, saveSmsTemplate } from '../modules/sms/templates.js';
 import { campaignDetails, campaignIssues, createCampaign, listCampaigns, previewCampaign, setCampaignState } from '../modules/sms/campaigns.js';
 import { findUserById } from '../modules/auth/service.js';
@@ -52,6 +53,17 @@ settingsRouter.put('/admin', requirePermission('settings.edit'), asyncRoute(asyn
   ok(res, { updated: result.updated, message: 'تنظیمات ذخیره شد.' });
 }));
 
+/** Validate an optional JSON import without publishing or modifying settings. */
+settingsRouter.post('/admin/validate-hero-slides', requirePermission('settings.edit'), asyncRoute(async (req, res) => {
+  const body = z.object({ value: z.string().max(200_000) }).parse(req.body);
+  try {
+    const value = CUSTOM_VALIDATORS['landing.hero_slides']!(body.value);
+    ok(res, { value });
+  } catch (error) {
+    throw badRequest(error instanceof Error ? error.message : 'فهرست اسلایدها معتبر نیست.');
+  }
+}));
+
 settingsRouter.post('/admin/reset', requirePermission('settings.edit'), asyncRoute(async (req, res) => {
   const body = z.object({ key: z.string().min(3) }).parse(req.body);
   await resetSetting(body.key, { id: req.auth!.user.id, name: req.auth!.user.fullName });
@@ -66,6 +78,73 @@ const requireCampaignAdmin = asyncRoute(async (req, _res, next) => {
   next();
 });
 const campaignActor = (req: any) => ({id:req.auth.user.id, name:req.auth.user.fullName, ip:req.ip});
+
+const broadcastPushSchema = z.object({
+    requestKey: z.string().uuid(), title: z.string().trim().min(1).max(100), body: z.string().trim().min(1).max(500),
+    audience: z.enum(['customers', 'staff', 'all']), web: z.boolean(), app: z.boolean(),
+    webLink: z.string().trim().max(300).refine((value) => !value || (value.startsWith('/') && !value.startsWith('//') && !/[\\\\\u0000-\u0020]/.test(value))),
+    appLink: z.enum(['', '/app', '/app/services', '/app/requests', '/app/documents', '/app/wallet', '/app/payments', '/app/support', '/app/notifications', '/app/profile']),
+    password: z.string().min(1).max(200), confirm: z.literal(true),
+  }).strict();
+
+/** Push-only broadcast: separate channels, never the shared inbox or retry loop. */
+settingsRouter.post('/broadcasts/push', requireCampaignAdmin, rateLimit({ windowMs: 60_000, max: 10, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
+  const body = broadcastPushSchema.parse(req.body);
+  const user = await findUserById(req.auth!.user.id);
+  if (!user || user.status !== 'active' || !await verifyPassword(body.password, user.password_hash)) throw badRequest('رمز عبور مدیر کل صحیح نیست.');
+  const { password: _password, confirm: _confirm, ...input } = body;
+  const { sendBroadcastPush } = await import('../modules/notifications/broadcast.js');
+  const result = await sendBroadcastPush(req.auth!.user.id, input);
+  await writeAudit({ actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'broadcast.push', entityType: 'broadcast', entityId: input.requestKey,
+    after: { audience: input.audience, web: input.web, app: input.app, users: result.users, webAccepted: result.web.accepted,
+      webUnconfirmed: result.web.unconfirmed ?? 0, webUnknown: result.web.unknown ?? false,
+      appAccepted: result.app.accepted, appFailed: result.app.failed, appUnknown: result.app.unknown ?? false, repeated: result.repeated }, ip: req.ip });
+  ok(res, result);
+}));
+/** Inspect the original actor's attempt without sending again or exposing message contents. */
+settingsRouter.get('/broadcasts/push/:requestKey', requireCampaignAdmin, rateLimit({ windowMs: 60_000, max: 30, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
+  const requestKey = z.string().uuid().parse(param(req, 'requestKey'));
+  const { broadcastPushStatus } = await import('../modules/notifications/broadcast.js');
+  ok(res, await broadcastPushStatus(req.auth!.user.id, requestKey));
+}));
+/** Durable push queue: confirm a fresh task count before snapshotting recipients. */
+settingsRouter.post('/broadcasts/queue/preview', requireCampaignAdmin, asyncRoute(async (req, res) => {
+  const input = z.object({ audience: z.enum(['customers', 'staff', 'all']), web: z.boolean(), app: z.boolean() }).strict().parse(req.body);
+  const { previewBroadcastQueue } = await import('../modules/notifications/broadcast-queue.js');
+  ok(res, await previewBroadcastQueue(input));
+}));
+settingsRouter.get('/broadcasts/queue', requireCampaignAdmin, asyncRoute(async (req, res) => {
+  const { listBroadcastQueue } = await import('../modules/notifications/broadcast-queue.js');
+  ok(res, await listBroadcastQueue(req.auth!.user.id));
+}));
+settingsRouter.get('/broadcasts/queue/:requestKey', requireCampaignAdmin, asyncRoute(async (req, res) => {
+  const key = z.string().uuid().parse(param(req, 'requestKey'));
+  const { broadcastQueueDetails } = await import('../modules/notifications/broadcast-queue.js');
+  ok(res, await broadcastQueueDetails(req.auth!.user.id, key));
+}));
+settingsRouter.post('/broadcasts/queue', requireCampaignAdmin, rateLimit({ windowMs: 60_000, max: 10, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
+  const body = broadcastPushSchema.extend({ confirmedTasks: z.number().int().min(1).max(20_000) }).parse(req.body);
+  const user = await findUserById(req.auth!.user.id);
+  if (!user || user.status !== 'active' || !await verifyPassword(body.password, user.password_hash)) throw badRequest('رمز عبور مدیر کل صحیح نیست.');
+  const { password: _password, confirm: _confirm, confirmedTasks, ...input } = body;
+  const { createBroadcastQueue } = await import('../modules/notifications/broadcast-queue.js');
+  const result = await createBroadcastQueue(req.auth!.user.id, input, confirmedTasks);
+  await writeAudit({ actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'broadcast.queue_create', entityType: 'broadcast', entityId: input.requestKey,
+    after: { audience: input.audience, web: input.web, app: input.app, tasks: result.total, repeated: result.repeated }, ip: req.ip });
+  ok(res, result);
+}));
+settingsRouter.post('/broadcasts/queue/:requestKey/control', requireCampaignAdmin, rateLimit({ windowMs: 60_000, max: 15, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
+  const key = z.string().uuid().parse(param(req, 'requestKey'));
+  const body = z.object({ action: z.enum(['pause', 'resume', 'cancel']), channel: z.enum(['web', 'app']).optional(),
+    password: z.string().min(1).max(200), confirm: z.literal(true) }).strict().parse(req.body);
+  const user = await findUserById(req.auth!.user.id);
+  if (!user || user.status !== 'active' || !await verifyPassword(body.password, user.password_hash)) throw badRequest('رمز عبور مدیر کل صحیح نیست.');
+  const { controlBroadcastQueue } = await import('../modules/notifications/broadcast-queue.js');
+  const result = await controlBroadcastQueue(req.auth!.user.id, key, body.action, body.channel);
+  await writeAudit({ actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: `broadcast.queue_${body.action}`,
+    entityType: 'broadcast', entityId: key, after: { channel: body.channel ?? null, status: result.status }, ip: req.ip });
+  ok(res, result);
+}));
 settingsRouter.get('/sms/campaigns/preview', requireCampaignAdmin, asyncRoute(async (_req,res) => { ok(res,await previewCampaign()); }));
 settingsRouter.get('/sms/campaigns', requireCampaignAdmin, asyncRoute(async (_req,res) => { ok(res,await listCampaigns()); }));
 settingsRouter.get('/sms/campaigns/:id/issues', requireCampaignAdmin, asyncRoute(async (req,res) => { ok(res,await campaignIssues(param(req,'id'),Number(req.query.offset ?? 0))); }));
@@ -86,6 +165,23 @@ settingsRouter.post('/sms/campaigns/:id/:action', requireCampaignAdmin, rateLimi
 }));
 
 /* ---------------------------------- SMS ----------------------------------- */
+
+settingsRouter.get('/sms/urgent-recipients', requirePermission('settings.view'), asyncRoute(async (_req, res) => {
+  const users = await q<{ id: string; full_name: string }>("SELECT id, full_name FROM users WHERE kind='staff' AND status='active' ORDER BY full_name");
+  const selected = jsonParse<unknown>(await getString('sms.urgent_recipients'), []);
+  const available = new Set(users.map((user) => user.id));
+  ok(res, { users: users.map((user) => ({ id: user.id, name: user.full_name })), selected: Array.isArray(selected) ? selected.filter((id) => typeof id === 'string' && available.has(id)) : [] });
+}));
+settingsRouter.put('/sms/urgent-recipients', requirePermission('settings.edit'), asyncRoute(async (req, res) => {
+  const body = z.object({ selected: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,80}$/)).max(200) }).parse(req.body);
+  const selected = [...new Set(body.selected)];
+  if (selected.length) {
+    const users = await q<{ id: string }>(`SELECT id FROM users WHERE kind='staff' AND status='active' AND id IN (${selected.map(() => '?').join(',')})`, selected);
+    if (users.length !== selected.length) throw badRequest('یک یا چند کارمند انتخاب‌شده فعال نیستند.');
+  }
+  await updateSettings({ 'sms.urgent_recipients': JSON.stringify(selected) }, { id: req.auth!.user.id, name: req.auth!.user.fullName, ip: req.ip });
+  ok(res, { selected });
+}));
 
 settingsRouter.get('/sms/templates', requirePermission('settings.view'), asyncRoute(async (req, res) => {
   const provider = z.enum(['melipayamak', 'payam_resan']).default('melipayamak').parse(req.query.provider);

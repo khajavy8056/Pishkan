@@ -4,6 +4,7 @@
  * Keys here are validated (and for Enamad, rewritten to a safe canonical
  * form) at write time, so everything stored is already safe to serve.
  */
+import { z } from 'zod';
 import { sanitizeEnamadSetting } from './enamad.js';
 
 type Validator = (value: string) => string;
@@ -15,6 +16,45 @@ function fail(message: string): never {
 }
 
 export const CUSTOM_VALIDATORS: Record<string, Validator> = {
+  'backup.sftp_host_fingerprint': (value) => {
+    const v = value.trim();
+    if (v && (!/^SHA256:[A-Za-z0-9+/]{43}=?$/.test(v) || Buffer.from(v.slice(7), 'base64').length !== 32)) fail('اثر انگشت باید SHA256 معتبر کلید میزبان SFTP باشد.');
+    return v.replace(/=$/, '');
+  },
+  'sms.urgent_recipients': (value) => {
+    let parsed: unknown;
+    try { parsed = JSON.parse(value); } catch { return fail('فهرست گیرندگان معتبر نیست.'); }
+    if (!Array.isArray(parsed) || parsed.length > 200 || parsed.some((id) => typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(id))) return fail('فهرست گیرندگان معتبر نیست.');
+    return JSON.stringify([...new Set(parsed)]);
+  },
+  'broadcast.site_link': (value) => {
+    const v = value.trim();
+    if (v && (!v.startsWith('/') || v.startsWith('//') || /[\\\u0000-\u0020]/.test(v))) fail('مقصد اطلاعیه باید مسیر داخلی امن سایت باشد.');
+    return v;
+  },
+  'broadcast.app_link': (value) => {
+    const allowed = ['', '/app/services', '/app/requests', '/app/documents', '/app/wallet', '/app/payments', '/app/support', '/app/notifications', '/app/profile'];
+    if (!allowed.includes(value)) fail('مقصد اطلاعیه در اپ پشتیبانی نمی‌شود.');
+    return value;
+  },
+  'landing.hero_slides': (value) => {
+    if (value.length > 200000) return fail('فهرست اسلایدها بیش از ۲۰۰ هزار نویسه است.');
+    let parsed: unknown;
+    try { parsed = JSON.parse(value); } catch { return fail('فهرست اسلایدها معتبر نیست.'); }
+    if (parsed === null) return 'null';
+    const safeUrl = (v: string) => {
+      if (!v) return true;
+      if ((v.startsWith('/') && !v.startsWith('//') && !v.includes('\\') || v.startsWith('#')) && !/[\u0000-\u0020]/.test(v)) return true;
+      try { const u = new URL(v); return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password; } catch { return false; }
+    };
+    const button = z.object({ label: z.string().max(50), kind: z.enum(['url', 'direct', 'bazaar', 'myket']), url: z.string().max(1000).refine(safeUrl), enabled: z.boolean() }).strict();
+    const layer = z.object({ id: z.string().min(1).max(80), imageUrl: z.string().max(1000).refine(safeUrl), x: z.number().min(0).max(100), y: z.number().min(0).max(100), size: z.number().min(5).max(100), rotation: z.number().min(-180).max(180), style: z.enum(['original', 'glow', 'glass']).optional(), effect: z.enum(['none', 'float', 'drift', 'pulse']) }).strict();
+    const slide = z.object({ downloadLabel: z.string().max(50).optional(), imageMode: z.enum(['cutout', 'photo', 'layers']).optional(), layers: z.array(layer).max(6).refine((items) => new Set(items.map((item) => item.id)).size === items.length).optional(), id: z.string().min(1).max(80), imageUrl: z.string().max(1000).refine(safeUrl), title: z.string().max(100), description: z.string().max(240), enabled: z.boolean(), buttons: z.array(button).max(5) }).strict();
+    const result = z.array(slide).safeParse(parsed);
+    if (!result.success || new Set(result.data.map((s) => s.id)).size !== result.data.length) return fail('اسلایدها، دکمه‌ها یا نشانی‌های آنها معتبر نیستند.');
+    return JSON.stringify(result.data);
+  },
+
   'site.enamad_code': (value) => {
     try {
       return sanitizeEnamadSetting(value);

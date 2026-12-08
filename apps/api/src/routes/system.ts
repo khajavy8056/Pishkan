@@ -4,8 +4,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import multer from 'multer';
 import { z } from 'zod';
-import { asyncRoute, requireAuth, requirePermission } from '../http/middleware.js';
-import { badRequest } from '../http/errors.js';
+import { asyncRoute, rateLimit, requireAuth, requirePermission } from '../http/middleware.js';
+import { badRequest, conflict } from '../http/errors.js';
 import { ok } from '../http/respond.js';
 import { env } from '../env.js';
 import { one, q, run, nowIso } from '../db/index.js';
@@ -158,20 +158,41 @@ systemRouter.get('/backups/transfers', requirePermission('backup.view'), asyncRo
   ok(res, await listTransfers(backupId));
 }));
 
-/** Test the configured external destination without writing anything. */
-systemRouter.post('/backups/external/test', requirePermission('backup.create'), asyncRoute(async (_req, res) => {
-  const { testExternalTarget } = await import('../modules/system/backup-external.js');
-  ok(res, await testExternalTarget());
+/** Ambiguous or interrupted automatic deletions require operator review. */
+systemRouter.get('/backups/retention/incidents', requirePermission('backup.view'), asyncRoute(async (_req, res) => {
+  const { listRetentionIncidents } = await import('../modules/system/backup-retention.js');
+  ok(res, await listRetentionIncidents());
 }));
 
-/** Manually (re)send one existing successful backup to the external target. */
+systemRouter.post('/backups/retention/incidents/:id/review', requirePermission('backup.delete'), rateLimit({ windowMs: 60_000, max: 5, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
+  const body = z.object({ confirmation: z.literal('REVIEWED'), password: z.string().min(1).max(200) }).strict().parse(req.body);
+  const { findUserById } = await import('../modules/auth/service.js');
+  const { verifyPassword } = await import('../lib/crypto.js');
+  const user = await findUserById(req.auth!.user.id);
+  if (!user?.password_hash || !(await verifyPassword(body.password, user.password_hash))) throw badRequest('رمز عبور شما صحیح نیست.');
+  const { acknowledgeRetentionIncident } = await import('../modules/system/backup-retention.js');
+  await acknowledgeRetentionIncident(param(req, 'id'));
+  await writeAudit({ actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'backup.retention_review',
+    entityType: 'backup_retention_batch', entityId: param(req, 'id'), ip: req.ip });
+  ok(res, { message: 'بررسی ثبت شد؛ هیچ فایلی با این تأیید حذف یا بازیابی نشد.' });
+}));
+
+/** Test the saved destination with a random temporary probe and read-back. */
+systemRouter.post('/backups/external/test', requirePermission('backup.create'), asyncRoute(async (req, res) => {
+  const { testExternalTarget } = await import('../modules/system/backup-external.js');
+  const body = z.object({ target: z.enum(['sftp', 'ftp', 'gdrive']).optional() }).strict().parse(req.body ?? {});
+  ok(res, await testExternalTarget(body.target));
+}));
+
+/** Manually (re)send one existing successful backup to every configured target. */
 systemRouter.post('/backups/:id/transfer', requirePermission('backup.create'), asyncRoute(async (req, res) => {
-  const { transferBackup } = await import('../modules/system/backup-external.js');
-  const summary = await transferBackup(param(req, 'id'));
+  const { transferBackupToConfiguredTargets } = await import('../modules/system/backup-external.js');
+  const summary = await transferBackupToConfiguredTargets(param(req, 'id'));
   await writeAudit({
     actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'backup.external_transfer',
     entityType: 'backup', entityId: param(req, 'id'),
-    after: { target: summary.target, uploaded: summary.uploaded, failed: summary.failed }, ip: req.ip,
+    after: { target: summary.target, uploaded: summary.uploaded, failed: summary.failed,
+      targets: summary.targets.map(({ target, uploaded, failed }) => ({ target, uploaded, failed })) }, ip: req.ip,
   });
   ok(res, summary);
 }));
@@ -198,6 +219,39 @@ systemRouter.get('/backups/:id/download', requirePermission('backup.export'), as
     stream.on('end', resolve);
     stream.pipe(res);
   });
+}));
+
+/** Export a complete authenticated envelope; the existing local backup and
+ * external transfers remain unchanged. Recovery uses the offline CLI. */
+let portableExportBusy = false; // Per process; protects temporary disk and scrypt memory.
+systemRouter.post('/backups/:id/portable-export', requirePermission('backup.export'), rateLimit({ windowMs: 60_000, max: 3, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res, next) => {
+  if (env.isProd && !req.secure) throw badRequest('صدور بسته رمزگذاری‌شده فقط از طریق HTTPS مجاز است.');
+  const body = z.object({ recoveryPhrase: z.string().max(1024), password: z.string().min(1).max(200), confirm: z.literal(true) }).strict().parse(req.body);
+  const { findUserById } = await import('../modules/auth/service.js');
+  const { verifyPassword } = await import('../lib/crypto.js');
+  const user = await findUserById(req.auth!.user.id);
+  if (!user || user.status !== 'active' || !await verifyPassword(body.password, user.password_hash)) throw badRequest('رمز عبور شما صحیح نیست.');
+  if (portableExportBusy) throw conflict('ساخت یا دانلود بستهٔ دیگری در حال انجام است؛ بعداً تلاش کنید.');
+  portableExportBusy = true;
+  let pkg: Awaited<ReturnType<typeof import('../modules/system/portable-backup.js').createPortableBackup>> | undefined;
+  let released = false;
+  const cleanup = () => { if (released) return; released = true; pkg?.cleanup(); portableExportBusy = false; };
+  try {
+    const { createPortableBackup } = await import('../modules/system/portable-backup.js');
+    pkg = await createPortableBackup(param(req, 'id'), body.recoveryPhrase);
+    if (res.destroyed) { cleanup(); return; }
+    await writeAudit({ actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'backup.portable_export',
+      entityType: 'backup', entityId: param(req, 'id'), after: { format: 'encrypted-portable' }, ip: req.ip });
+    if (res.destroyed) { cleanup(); return; }
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${pkg.filename}"`);
+    res.setHeader('Content-Length', fs.statSync(pkg.path).size);
+    const stream = fs.createReadStream(pkg.path);
+    res.once('close', () => { stream.destroy(); cleanup(); });
+    stream.once('error', () => { cleanup(); if (res.headersSent) res.destroy(); else next(badRequest('دانلود بسته ناموفق بود.')); });
+    stream.pipe(res);
+  } catch (error) { cleanup(); throw error; }
 }));
 
 systemRouter.post('/backups/:id/verify', requirePermission('backup.view'), asyncRoute(async (req, res) => {
@@ -324,30 +378,20 @@ systemRouter.post('/backups/package', requirePermission('backup.export'), asyncR
 
 /* ---------------------------------- logs ---------------------------------- */
 
-const LOG_FILE = process.env.LOG_FILE ?? '/var/log/pishkan/api.log';
-
-/** Tail of the technical log with credentials and tokens redacted. */
+/** Raw historical logs can contain arbitrary secrets and cannot be reliably
+ * made safe by regex. Keep them on disk for incident handling, but do not send
+ * them over HTTP. The structured event/audit views remain available. */
 systemRouter.get('/logs', requirePermission('system.view'), asyncRoute(async (req, res) => {
-  const lines = Math.min(500, Math.max(10, Number(req.query.lines ?? 200)));
-  if (!fs.existsSync(LOG_FILE)) {
-    const recentErrors = await q<any>(
-      `SELECT action, actor_name, entity_type, created_at FROM audit_logs
-       WHERE action LIKE '%failed%' OR action LIKE '%error%' ORDER BY created_at DESC LIMIT ?`, [lines],
-    ).catch(() => []);
-    return ok(res, {
-      available: false,
-      path: LOG_FILE,
-      message: 'فایل لاگ فنی روی این سرور یافت نشد. از تاریخچه عملیات استفاده کنید یا LOG_FILE را در فایل محیطی تنظیم کنید.',
-      auditSample: recentErrors,
-    });
-  }
-
-  const content = fs.readFileSync(LOG_FILE, 'utf8').split('\n').slice(-lines);
-  const redacted = content.map((line) => line
-    .replace(/("?(password|token|api[_-]?key|secret)"?\s*[:=]\s*"?)[^"\s,}]+/gi, '$1[REDACTED]')
-    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]'));
-
-  ok(res, { available: true, path: LOG_FILE, lines: redacted });
+  const lines = Math.min(500, Math.max(10, Number(req.query.lines ?? 200) || 200));
+  const recentErrors = await q<any>(
+    `SELECT action, actor_name, entity_type, created_at FROM audit_logs
+     WHERE action LIKE '%failed%' OR action LIKE '%error%' ORDER BY created_at DESC LIMIT ?`, [lines],
+  ).catch(() => []);
+  ok(res, {
+    available: false,
+    message: 'نمایش فایل لاگ خام برای جلوگیری از افشای اطلاعات غیرفعال است؛ از رویدادهای ساختاریافته و تاریخچه عملیات استفاده کنید.',
+    auditSample: recentErrors,
+  });
 }));
 
 /* -------------------------------- utilities ------------------------------- */

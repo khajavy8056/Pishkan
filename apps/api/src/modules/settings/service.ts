@@ -33,6 +33,7 @@ function validate(def: SettingDef, value: Value): string {
   if (def.type === 'number') {
     const n = Number(str === '' ? def.default : str);
     if (!Number.isFinite(n)) throw badRequest(`«${def.label}» باید عدد باشد.`);
+    if (['backup.external_retention', 'backup.external_retention_days'].includes(def.key) && !Number.isInteger(n)) throw badRequest(`«${def.label}» باید عدد صحیح باشد.`);
     if (def.min !== undefined && n < def.min) throw badRequest(`«${def.label}» نباید کمتر از ${def.min} باشد.`);
     if (def.max !== undefined && n > def.max) throw badRequest(`«${def.label}» نباید بیشتر از ${def.max} باشد.`);
     return String(n);
@@ -46,7 +47,12 @@ function validate(def: SettingDef, value: Value): string {
     } catch {
       throw badRequest(`«${def.label}» باید JSON معتبر باشد.`);
     }
-    return str === '' ? 'null' : str;
+    const normalized = str === '' ? 'null' : str;
+    const custom = ['landing.hero_slides', 'sms.urgent_recipients'].includes(def.key) ? CUSTOM_VALIDATORS[def.key] : undefined;
+    if (custom) {
+      try { return custom(normalized); } catch (error: any) { throw badRequest(error?.message ?? `«${def.label}» معتبر نیست.`); }
+    }
+    return normalized;
   }
   if (def.type === 'url' && str) {
     if (!/^https?:\/\/[^\s]+$/i.test(str)) throw badRequest(`«${def.label}» باید نشانی معتبر با http یا https باشد.`);

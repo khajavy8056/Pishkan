@@ -868,3 +868,11 @@ body[data-chat-open='true'] .scroll-top-fab {
 @media (prefers-reduced-motion: reduce) {
   .scroll-top-fab { transition: none; }
 }
+
+@keyframes site-announcement-arrow {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(-4px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .site-announcement-arrow { animation: site-announcement-arrow 1.3s ease-in-out infinite; }
+}

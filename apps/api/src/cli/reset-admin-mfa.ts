@@ -1,3 +1,4 @@
+import { safeErrorText } from '../lib/safe-log.js';
 import { closeDb } from '../db/index.js';
 import { resetSuperAdminMfaFromConsole } from '../modules/auth/console-recovery.js';
 
@@ -10,7 +11,7 @@ try {
   const reset = await resetSuperAdminMfaFromConsole(username);
   console.log(`[mfa] Reset for ${reset}; all sessions revoked. If policy requires MFA, enrollment is mandatory at next login.`);
 } catch (error) {
-  console.error(`[mfa] Reset failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+  console.error(`[mfa] Reset failed: ${safeErrorText(error)}`);
   process.exitCode = 1;
 } finally {
   await closeDb();

@@ -263,12 +263,13 @@ requestsRouter.patch('/:id/status', requirePermission('requests.edit'), asyncRou
   const body = z.object({
     status: z.enum(STATUSES),
     note: z.string().max(2000).optional(),
+    sendStatusSms: z.boolean().optional(),
   }).parse(req.body);
   const request = await requireManagerClaim(param(req, 'id'), req);
   if (['completed', 'ready'].includes(body.status) && (!officeScope(req.auth!) || !hasPermission(req.auth!.permissions, 'requests.approve'))) {
     throw forbidden('برای این تغییر وضعیت دسترسی تأیید لازم است.');
   }
-  await changeStatus(param(req, 'id'), body.status, { id: req.auth!.user.id, name: req.auth!.user.fullName, ip: req.ip }, body.note);
+  await changeStatus(param(req, 'id'), body.status, { id: req.auth!.user.id, name: req.auth!.user.fullName, ip: req.ip }, body.note, body.sendStatusSms);
   ok(res, await safeRequest(req, param(req, 'id')));
 }));
 

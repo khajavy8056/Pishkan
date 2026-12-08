@@ -10,6 +10,9 @@ describe('backup, audit and system status', () => {
   it('does not expose public status or the installed version', async () => {
     const server = await app();
     await request(server).get('/api/public/status').expect(404);
+    const health = await request(server).get('/api/health').expect(200);
+    expect(health.body).toEqual({ ok: true, status: 'ok', service: 'pishkan' });
+    expect((await request(server).get('/api/health/live').expect(200)).body).toEqual({ ok: true });
     await request(server).get('/api/system/status').expect(401);
     const customer = await customerSession();
     await request(server).get('/api/system/status').set('Cookie', customer.cookie).expect(403);

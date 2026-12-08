@@ -33,7 +33,7 @@ export type SettingGroupCode =
   | 'general' | 'landing' | 'domain' | 'auth' | 'sms' | 'notifications' | 'email' | 'security' | 'services'
   | 'accounting' | 'wallet' | 'workforce' | 'payroll' | 'assistant' | 'files' | 'backup'
   | 'maintenance' | 'monitoring' | 'multibranch' | 'support' | 'android_app' | 'tours'
-  | 'guard' | 'seo';
+  | 'guard' | 'seo' | 'broadcasts';
 
 export const SETTING_GROUPS: {
   code: SettingGroupCode;
@@ -62,9 +62,10 @@ export const SETTING_GROUPS: {
   { code: 'monitoring', title: 'مانیتورینگ و لاگ', description: 'نمونه‌برداری شاخص‌ها، آستانه هشدارها و نگهداری لاگ فنی', icon: 'activity', order: 18 },
   { code: 'multibranch', title: 'چنددفتره', description: 'آماده‌سازی برای مدیریت چند دفتر مستقل (آزمایشی)', icon: 'building', order: 19 },
   { code: 'support', title: 'پشتیبانی و تیکت‌ها', description: 'فعال‌سازی میز پشتیبانی مشتریان و متن راهنمای آن', icon: 'life-buoy', order: 20 },
-  { code: 'android_app', title: 'اپ اندروید مشتریان', description: 'نسخه‌بندی و سیاست به‌روزرسانی اپ، نوار اطلاعیه و روشن/خاموش بودن بنرها — مدیریت کامل بنرها در بخش «اپ اندروید» پنل مدیر کل است', icon: 'smartphone', order: 21 },
+  { code: 'android_app', title: 'اپ اندروید مشتریان', description: 'نسخه‌بندی و سیاست به‌روزرسانی اپ و روشن/خاموش بودن بنرها — مدیریت کامل بنرها در بخش «اپ اندروید» پنل مدیر کل است', icon: 'smartphone', order: 21 },
   { code: 'tours', title: 'راهنمای تصویری سامانه', description: 'گام‌به‌گام آموزش پنل مشتری و کارکنان، و راهنمای‌های کوتاهِ موقعیتی که پس از تکرار یک اشتباه نشان داده می‌شوند', icon: 'compass', order: 22 },
   { code: 'guard', title: 'گارد تک پیشخوان', description: 'تشخیص حمله، مسدودسازی موقت IP، اسکن یکپارچگی فایل‌ها و آپلودها، بررسی آسیب‌پذیری وابستگی‌ها و پیامک هشدار امنیتی', icon: 'shield', order: 23 },
+  { code: 'broadcasts', title: 'اطلاعیه‌ها همگانی', description: 'اطلاعیه سایت و اپ، اطلاعیه‌های داشبورد و پیامک گروهی', icon: 'bell', order: 25 },
   { code: 'seo', title: 'سئو، اینماد و گوگل', description: 'عنوان و توضیحات متا، تصویر اشتراک‌گذاری، Canonical، اینماد، Search Console، Analytics و Tag Manager', icon: 'globe', order: 24 },
 ];
 
@@ -111,7 +112,15 @@ export const SETTINGS: SettingDef[] = [
   { key: 'site.terms', group: 'general', type: 'textarea', label: 'شرایط استفاده', hint: 'در صفحه‌ای مستقل برای مشتریان نمایش داده می‌شود.', default: '' },
   { key: 'site.privacy', group: 'general', type: 'textarea', label: 'سیاست حریم خصوصی', default: '' },
   { key: 'site.social_links', group: 'general', type: 'json', label: 'شبکه‌های اجتماعی', hint: 'آرایه JSON از {title,url}', default: '[]', public: true },
-  { key: 'site.support_notice', group: 'general', type: 'textarea', label: 'اطلاعیه بالای سایت', hint: 'اگر مقدار داشته باشد به‌صورت نوار اطلاعیه نمایش داده می‌شود.', default: '', public: true },
+  { key: 'site.support_notice', group: 'broadcasts', type: 'textarea', label: 'اطلاعیه بالای سایت', hint: 'اگر مقدار داشته باشد به‌صورت نوار اطلاعیه نمایش داده می‌شود.', default: '', public: true },
+  { key: 'broadcast.site_color', group: 'broadcasts', type: 'color', label: 'رنگ پس‌زمینه اطلاعیه سایت', default: '#155e75', public: true },
+  { key: 'broadcast.site_link', group: 'broadcasts', type: 'text', label: 'مسیر اطلاعیه سایت', hint: 'مسیر داخلی سایت، مانند /services؛ خالی یعنی بدون پیوند.', default: '', public: true },
+  { key: 'broadcast.site_button', group: 'broadcasts', type: 'text', label: 'متن دکمه اختیاری اطلاعیه سایت', hint: 'در صورت خالی بودن، متن اطلاعیه خود پیوند است.', default: '', public: true },
+  { key: 'broadcast.app_color', group: 'broadcasts', type: 'color', label: 'رنگ پس‌زمینه اطلاعیه اپ', default: '#12418a', public: true },
+  { key: 'broadcast.app_link', group: 'broadcasts', type: 'select', label: 'مقصد اطلاعیه اپ', hint: 'فقط صفحه‌های پشتیبانی‌شده در اپ.', default: '', public: true, options: [
+    {value: '', label: 'بدون مقصد'}, {value: '/app/services', label: 'خدمات'}, {value: '/app/requests', label: 'درخواست‌های من'}, {value: '/app/documents', label: 'مدارک'}, {value: '/app/wallet', label: 'کیف پول'}, {value: '/app/payments', label: 'پرداخت‌ها'}, {value: '/app/support', label: 'پشتیبانی'}, {value: '/app/notifications', label: 'اعلان‌ها'}, {value: '/app/profile', label: 'پروفایل'},
+  ] },
+  { key: 'broadcast.app_button', group: 'broadcasts', type: 'text', label: 'متن دکمه اختیاری اطلاعیه اپ', hint: 'در صورت خالی بودن و تعیین مقصد، خود کارت قابل لمس است.', default: '', public: true },
   { key: 'site.calendar', group: 'general', type: 'select', label: 'تقویم نمایش تاریخ', options: [{ value: 'jalali', label: 'شمسی' }, { value: 'gregorian', label: 'میلادی' }], default: 'jalali', public: true },
   { key: 'site.currency_label', group: 'general', type: 'text', label: 'واحد پول نمایشی', default: 'ریال', public: true },
 
@@ -123,6 +132,8 @@ export const SETTINGS: SettingDef[] = [
   { key: 'landing.hero_title', group: 'landing', type: 'text', label: 'عنوان بزرگ صفحهٔ اصلی', hint: 'خالی یعنی همان «نام سامانه» از تنظیمات عمومی. به این ترتیب با تغییر نام سامانه، عنوان صفحهٔ اصلی هم خودکار عوض می‌شود.', default: 'خدمات اداری را آنلاین، ساده و مطمئن انجام دهید', public: true },
   { key: 'landing.hero_subtitle', group: 'landing', type: 'text', label: 'زیرعنوان صفحهٔ اصلی', default: 'همراه شما در انجام امور اداری و خدمات دولتی', public: true },
   { key: 'landing.hero_text', group: 'landing', type: 'textarea', label: 'متن معرفی زیر عنوان', default: 'به‌سادگی درخواست خود را ثبت کنید و در کوتاه‌ترین زمان از خدمات دولتی بهره‌مند شوید؛ همهٔ مراحل، از ثبت تا تحویل، شفاف و قابل پیگیری است.', public: true },
+  { key: 'landing.hero_slides', group: 'landing', type: 'json', label: 'اسلایدهای تصویر اصلی', hint: 'مدیریت اسلایدها از ویرایشگر اسلایدر صفحهٔ اصلی.', default: 'null', public: true },
+  { key: 'landing.hero_slide_interval', group: 'landing', type: 'number', label: 'زمان تعویض اسلاید (ثانیه)', hint: 'بین ۴ تا ۳۰ ثانیه؛ در حالت کاهش حرکت، پخش خودکار فقط با انتخاب پخش توسط کاربر شروع می‌شود.', default: 7, min: 4, max: 30, public: true },
   { key: 'landing.hero_image_url', group: 'landing', type: 'text', label: 'تصویر اصلی (هیرو)', hint: 'نشانی کامل تصویر یا مسیر داخلی. خالی یعنی تصویر پیش‌فرض سامانه.', default: '', public: true },
   { key: 'landing.panel_hero_url', group: 'landing', type: 'text', label: 'تصویر بنر داشبورد مشتری', hint: 'بنر بالای داشبورد مشتری. خالی یعنی تصویر اصلی (هیرو) و اگر آن هم خالی باشد، بنر پیش‌فرض سامانه.', default: '', public: true },
   { key: 'landing.primary_cta_label', group: 'landing', type: 'text', label: 'متن دکمهٔ اصلی', default: 'ثبت درخواست خدمت', public: true },
@@ -144,7 +155,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'landing.app_myket_url', group: 'landing', type: 'url', label: 'پیوند مایکت', hint: 'نشانی صفحهٔ اپ در مایکت، مثل https://myket.ir/app/ir.example.app — خالی یعنی «به‌زودی».', default: '', public: true },
   { key: 'landing.app_coming_soon', group: 'landing', type: 'boolean', label: 'نمایش «به‌زودی» روی فروشگاه‌های بدون پیوند', hint: 'اگر خاموش باشد، دکمهٔ فروشگاهی که پیوند ندارد اصلاً نمایش داده نمی‌شود.', default: bool(true), public: true },
   { key: 'landing.mascot_url', group: 'landing', type: 'text', label: 'تصویر ربات پشتیبانی (ماسکات)', hint: 'در منوی پنل مشتری نمایش داده می‌شود. خالی یعنی تصویر پیش‌فرض سامانه.', default: '', public: true },
-  { key: 'landing.announcements', group: 'landing', type: 'json', label: 'اطلاعیه‌های داشبورد مشتری', hint: 'آرایهٔ JSON از {title, date, link}؛ در کارت «آخرین اطلاعیه‌ها»ی داشبورد مشتری نمایش داده می‌شود. اگر خالی باشد، اعلان‌های خود مشتری نشان داده می‌شوند.', default: '[]', public: true },
+  { key: 'landing.announcements', group: 'broadcasts', type: 'json', label: 'اطلاعیه‌های داشبورد مشتری', hint: 'آرایهٔ JSON از {title, date, link}؛ در کارت «آخرین اطلاعیه‌ها»ی داشبورد مشتری نمایش داده می‌شود. اگر خالی باشد، اعلان‌های خود مشتری نشان داده می‌شوند.', default: '[]', public: true },
   { key: 'landing.custom_html', group: 'landing', type: 'textarea', label: 'HTML سفارشی صفحهٔ اصلی', hint: 'کد HTML خام که پیش از فوتر در صفحهٔ اصلی درج می‌شود (بنر، ویدیو، فرم خارجی و…). فقط اگر به کد آن مطمئن هستید استفاده کنید؛ اسکریپت‌ها نیز اجرا می‌شوند.', default: '', public: true },
 
   /* -------------------------------- domain -------------------------------- */
@@ -199,6 +210,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'sms.otp_template_body', group: 'sms', type: 'text', label: 'متن الگوی کد ورود', hint: 'نام پارامتر کد را با همین متن مشخص کنید. مثال: کد ورود شما {0} است', default: 'کد ورود شما {0} است' },
   { key: 'sms.otp_param_name', group: 'sms', type: 'text', label: 'نام پارامتر کد در الگو', hint: 'مطابق الگوی ثبت‌شده در ملی پیامک.', default: '0' },
   { key: 'sms.notify_template_id', group: 'sms', type: 'text', label: 'شناسه الگوی پیامک عمومی', hint: 'برای هشدارهای امنیتی/عملیاتی گارد (۳ متغیر: نام سامانه، شدت، متن) و پیامک پشتیبان اعلان‌ها وقتی الگوی جدا ندارند. رویدادهای مشتریان و کارکنان در «الگوهای پیامک رویدادها» جداگانه تنظیم می‌شوند.', default: '' },
+  { key: 'sms.urgent_recipients', group: 'sms', type: 'json', label: 'گیرندگان پیامک درخواست فوری', hint: 'انتخاب کارکنان در کارت الگوی درخواست فوری انجام می‌شود؛ مدیران فعال نیز دریافت می‌کنند.', default: '[]' },
   { key: 'sms.notify_enabled', group: 'notifications', type: 'boolean', label: 'ارسال پیامک اعلان رویدادها', default: bool(true) },
   { key: 'sms.daily_limit', group: 'sms', type: 'number', label: 'سقف ارسال روزانه سامانه', hint: 'برای جلوگیری از مصرف ناخواسته اعتبار.', default: 500, min: 1, max: 100000 },
   { key: 'sms.log_body', group: 'sms', type: 'boolean', label: 'ثبت متن پیامک در لاگ داخلی', hint: 'برای حریم خصوصی مشتریان بهتر است خاموش باشد.', default: bool(false) },
@@ -410,13 +422,13 @@ export const SETTINGS: SettingDef[] = [
   { key: 'backup.schedule_cron', group: 'backup', type: 'cron', label: 'زمان‌بندی پشتیبان‌گیری', hint: 'قالب cron؛ مثال: 0 2 * * * برای هر روز ساعت ۲ بامداد.', default: '0 2 * * *' },
   { key: 'backup.db_enabled', group: 'backup', type: 'boolean', label: 'پشتیبان‌گیری سریع دیتابیس (ساعتی) فعال', hint: 'فقط از دیتابیس نسخه می‌گیرد (بدون فایل‌های مدارک) و در صورت فعال بودن مقصد خارجی، آن را ارسال می‌کند.', default: bool(false) },
   { key: 'backup.db_schedule_cron', group: 'backup', type: 'cron', label: 'زمان‌بندی پشتیبان سریع دیتابیس', hint: 'قالب cron؛ مثال: 0 * * * * برای هر ساعت.', default: '0 * * * *' },
-  { key: 'backup.retention_days', group: 'backup', type: 'number', label: 'نگهداری نسخه‌های پشتیبان (روز)', default: 30, min: 1, max: 365 },
-  { key: 'backup.retention_min_count', group: 'backup', type: 'number', label: 'حداقل تعداد نسخهٔ سالم نگه‌داشته‌شده', hint: 'حتی اگر از مهلت نگهداری گذشته باشند، این تعداد از تازه‌ترین نسخه‌های سالم هرگز خودکار حذف نمی‌شوند.', default: 3, min: 1, max: 50 },
-  { key: 'backup.destination', group: 'backup', type: 'select', label: 'مقصد ذخیره', options: [{ value: 'local', label: 'پوشه محلی سرور' }, { value: 'remote', label: 'مقصد خارجی (rclone/S3)' }], default: 'local' },
-  { key: 'backup.remote_config', group: 'backup', type: 'password', secret: true, label: 'تنظیمات مقصد خارجی', hint: 'JSON ابزار rclone یا اعتبارنامه S3؛ رمزنگاری‌شده ذخیره می‌شود.', default: '' },
+  { key: 'backup.retention_days', group: 'backup', type: 'number', label: 'نگهداری نسخه‌های پشتیبان (روز)', hint: 'فعلاً حذف خودکار محلی غیرفعال است؛ این تنظیم نسخه‌ای را پاک نمی‌کند. فضای دیسک را پایش کنید.', default: 30, min: 1, max: 365 },
+  { key: 'backup.retention_min_count', group: 'backup', type: 'number', label: 'حداقل تعداد نسخهٔ سالم نگه‌داشته‌شده', hint: 'فعلاً هیچ نسخه‌ای به‌صورت خودکار بر اساس این تنظیم حذف نمی‌شود.', default: 3, min: 1, max: 50 },
+  { key: 'backup.destination', group: 'backup', type: 'select', label: 'مقصد قدیمی (غیرفعال)', hint: 'این تنظیم انتقال S3 یا rclone انجام نمی‌دهد. از تنظیمات مقصد خارجی استفاده کنید.', options: [{ value: 'local', label: 'پوشه محلی سرور' }, { value: 'remote', label: 'قدیمی؛ بدون انتقال' }], default: 'local' },
+  { key: 'backup.remote_config', group: 'backup', type: 'password', secret: true, label: 'تنظیمات قدیمی مقصد (غیرفعال)', hint: 'این تنظیم به هیچ انتقالی متصل نیست.', default: '' },
   { key: 'backup.include_uploads', group: 'backup', type: 'boolean', label: 'شامل فایل‌های مدارک', default: bool(true) },
-  { key: 'backup.include_code', group: 'backup', type: 'boolean', label: 'شامل آخرین نسخهٔ کد برنامه در بکاپ کامل', hint: 'در بکاپ‌های کامل، یک آرشیو از کد برنامه (بدون node_modules) هم ساخته و به مقصد خارجی ارسال می‌شود.', default: bool(true) },
-  { key: 'backup.verify_after_backup', group: 'backup', type: 'boolean', label: 'بررسی صحت نسخه پشتیبان پس از ایجاد', default: bool(true) },
+  { key: 'backup.include_code', group: 'backup', type: 'boolean', label: 'آرشیو محدود کد API در بکاپ کامل', hint: 'فقط فایل‌های مجاز کد API ذخیره می‌شوند؛ این آرشیو نسخهٔ کامل پروژه نیست.', default: bool(true) },
+  { key: 'backup.verify_after_backup', group: 'backup', type: 'boolean', label: 'تنظیم قدیمی بررسی پشتیبان', hint: 'بررسی ساختار و بازخوانی همواره الزامی است و مقدار این تنظیم قدیمی نادیده گرفته می‌شود؛ این بررسی جایگزین بازیابی آزمایشی نیست.', default: bool(true) },
   { key: 'backup.require_restore_confirmation', group: 'backup', type: 'boolean', label: 'الزام تأیید متنی برای بازیابی', default: bool(true) },
   { key: 'support.enabled', group: 'support', type: 'boolean', label: 'میز پشتیبانی (تیکت) فعال', hint: 'با خاموش‌کردن، مشتری نمی‌تواند تیکت جدید باز کند؛ تیکت‌های قبلی همچنان دیده می‌شوند.', default: bool(true) },
   { key: 'support.intro', group: 'support', type: 'textarea', label: 'متن راهنمای بالای صفحهٔ پشتیبانی مشتری', hint: 'مثلاً ساعات پاسخ‌گویی و زمان تقریبی پاسخ.', default: 'معمولاً در ساعات کاری حداکثر تا چند ساعت پاسخ می‌دهیم. برای پیگیری یک پروندهٔ مشخص، شماره پیگیری آن را در متن پیام بنویسید یا از فهرست انتخاب کنید.', public: true },
@@ -435,12 +447,12 @@ export const SETTINGS: SettingDef[] = [
   { key: 'multibranch.allow_cross_branch_reports', group: 'multibranch', type: 'boolean', label: 'گزارش تلفیقی بین دفاتر', default: bool(false) },
 
   /* --------------------------- Android customer app --------------------------- */
-  { key: 'app.latest_version', group: 'android_app', type: 'text', label: 'آخرین نسخه منتشرشده اپ', hint: 'آخرین نسخه‌ای که منتشر کرده‌اید. اپ اگر قدیمی‌تر باشد پیام به‌روزرسانی نشان می‌دهد؛ پس این مقدار باید با نسخه‌ای که واقعاً منتشر شده برابر باشد، وگرنه همهٔ کاربران پیام «نسخهٔ تازه موجود است» می‌بینند. قاعدهٔ شماره‌گذاری سامانه ۱.۰.x است که x همان شمارهٔ ساخت است و با هر انتشار یکی اضافه می‌شود (docs/UPDATING-FOR-DEVELOPERS.md); ابزار tools/checks/version_consistency.py بررسی می‌کند این مقدار با نسخهٔ واقعی اپ یکی باشد.', default: '1.0.1229', public: true },
+  { key: 'app.latest_version', group: 'android_app', type: 'text', label: 'آخرین نسخه منتشرشده اپ', hint: 'آخرین نسخه‌ای که منتشر کرده‌اید. اپ اگر قدیمی‌تر باشد پیام به‌روزرسانی نشان می‌دهد؛ پس این مقدار باید با نسخه‌ای که واقعاً منتشر شده برابر باشد، وگرنه همهٔ کاربران پیام «نسخهٔ تازه موجود است» می‌بینند. قاعدهٔ شماره‌گذاری سامانه ۱.۰.x است که x همان شمارهٔ ساخت است و با هر انتشار یکی اضافه می‌شود (docs/UPDATING-FOR-DEVELOPERS.md); ابزار tools/checks/version_consistency.py بررسی می‌کند این مقدار با نسخهٔ واقعی اپ یکی باشد.', default: '1.0.1236', public: true },
   { key: 'app.min_version', group: 'android_app', type: 'text', label: 'حداقل نسخه مجاز', hint: 'نسخه‌های قدیمی‌تر از این نمی‌توانند ادامه دهند و باید به‌روزرسانی شوند. پایین نگه داشتنش یعنی هیچ کاربری به‌خاطر نسخه از اپ بیرون نمی‌ماند.', default: '1.0.0', public: true },
   { key: 'app.update_url', group: 'android_app', type: 'url', label: 'پیوند دریافت نسخه تازه', hint: 'لینک مستقیم APK یا صفحه فروشگاه؛ خالی یعنی از «پیوند دانلود اپلیکیشن اندروید» صفحه فرود استفاده شود.', default: '', public: true },
   { key: 'app.force_update', group: 'android_app', type: 'boolean', label: 'به‌روزرسانی اجباری', hint: 'وقتی روشن است، کاربر قدیمی بدون به‌روزرسانی نمی‌تواند وارد اپ شود.', default: bool(false), public: true },
   { key: 'app.banners_enabled', group: 'android_app', type: 'boolean', label: 'نمایش بنرها در اپ', hint: 'وقتی خاموش باشد، ریل بنرها در صفحهٔ اصلی اپ پنهان می‌شود؛ بنرها پاک نمی‌شوند.', default: bool(true), public: true },
-  { key: 'app.announcement', group: 'android_app', type: 'textarea', label: 'اطلاعیه سراسری داخل اپ', hint: 'وقتی پر باشد، بالای صفحه اصلی اپ به همه مشتری‌ها نشان داده می‌شود.', default: '', public: true },
+  { key: 'app.announcement', group: 'broadcasts', type: 'textarea', label: 'اطلاعیه سراسری داخل اپ', hint: 'وقتی پر باشد، بالای صفحه اصلی اپ به همه مشتری‌ها نشان داده می‌شود.', default: '', public: true },
   { key: 'app.welcome_title', group: 'android_app', type: 'text', label: 'عنوان خوشامد اپ', hint: 'خالی یعنی نام سامانه.', default: '', public: true },
 
   /* ------------------------- Takh Pishkhan Guard ------------------------- */
@@ -487,11 +499,19 @@ export const SETTINGS: SettingDef[] = [
   { key: 'site.enamad_code', group: 'seo', type: 'textarea', label: 'کد رسمی اینماد', hint: 'کد دریافتی از trustseal.enamad.ir را کامل اینجا بچسبانید. فقط پیوند/تصویر/iframe روی دامنهٔ enamad.ir پذیرفته می‌شود؛ هر اسکریپت یا دامنهٔ دیگر رد می‌شود.', default: '', public: true },
 
   /* ------------------------------ External backup ------------------------------ */
-  { key: 'backup.external_enabled', group: 'backup', type: 'boolean', label: 'ذخیرهٔ نسخهٔ پشتیبان خارج از سرور', hint: 'پس از هر بکاپ موفق (دستی یا خودکار)، فایل‌ها به مقصد خارجی هم فرستاده می‌شوند.', default: bool(false) },
-  { key: 'backup.external_target', group: 'backup', type: 'select', label: 'مقصد خارجی', options: [{ value: 'sftp', label: 'SFTP (SSH)' }, { value: 'ftp', label: 'FTP / FTPS' }, { value: 'gdrive', label: 'Google Drive' }], default: 'sftp' },
+  { key: 'backup.external_enabled', group: 'backup', type: 'boolean', label: 'ذخیرهٔ نسخهٔ پشتیبان خارج از سرور', hint: 'فقط نسخه‌های جدید API خودکار منتقل می‌شوند؛ بکاپ CLI و نسخه‌های قبلی منتقل نمی‌شوند.', default: bool(false) },
+  { key: 'backup.external_encrypted_only', group: 'backup', type: 'boolean', label: 'فقط انتقال خارجی رمزگذاری‌شده', hint: 'فقط بستهٔ کامل رمزگذاری‌شده ارسال می‌شود. مدیر سرور باید فایل عبارت مستقل PISHKAN_API_BACKUP_RECOVERY_FILE را امن تنظیم کند؛ در خطا انتقال plaintext انجام نمی‌شود. بکاپ محلی همچنان plaintext است.', default: bool(false), critical: true },
+  { key: 'backup.external_target', group: 'backup', type: 'select', label: 'مقصد تکی و مقصد پیش‌فرض آزمون', hint: 'وقتی حالت چند مقصد خاموش است، انتقال به همین مقصد انجام می‌شود.', options: [{ value: 'sftp', label: 'SFTP (SSH)' }, { value: 'ftp', label: 'FTP / FTPS' }, { value: 'gdrive', label: 'Google Drive' }], default: 'sftp' },
+  { key: 'backup.external_multi_enabled', group: 'backup', type: 'boolean', label: 'ارسال به چند مقصد مستقل', hint: 'با فعال‌شدن، به‌جای مقصد تکی از گزینه‌های زیر استفاده می‌شود. دست‌کم یک مقصد را انتخاب کنید.', default: bool(false) },
+  { key: 'backup.external_sftp_enabled', group: 'backup', type: 'boolean', label: 'ارسال به SFTP در حالت چند مقصد', default: bool(false) },
+  { key: 'backup.external_ftp_enabled', group: 'backup', type: 'boolean', label: 'ارسال به FTPS در حالت چند مقصد', default: bool(false) },
+  { key: 'backup.external_gdrive_enabled', group: 'backup', type: 'boolean', label: 'ارسال به Google Drive در حالت چند مقصد', default: bool(false) },
   { key: 'backup.external_path', group: 'backup', type: 'text', label: 'پوشهٔ مقصد (SFTP/FTP)', hint: 'مسیر نسبی یا مطلق روی سرور مقصد؛ ساخته می‌شود اگر نبود.', default: 'pishkan-backups' },
-  { key: 'backup.external_retention', group: 'backup', type: 'number', label: 'تعداد نسخهٔ نگهداری‌شده در مقصد خارجی', hint: 'پس از هر انتقال موفق، نسخه‌های قدیمی‌تر از این تعداد از مقصد پاک می‌شوند (فقط فایل‌های pishkan-*).', default: 14, min: 1, max: 120 },
+  { key: 'backup.external_prune_enabled', group: 'backup', type: 'boolean', label: 'حذف خودکار نسخه‌های قدیمی مقصد خارجی', hint: 'پیش‌فرض خاموش؛ فقط پس از انتقال کامل و بازخوانی همهٔ مقصدها و بر اساس تعداد و سن زیر. نسخه‌های قدیمی بدون سابقهٔ قابل تأیید حذف نمی‌شوند. بکاپ محلی حذف نمی‌شود.', default: bool(false), critical: true },
+  { key: 'backup.external_retention', group: 'backup', type: 'number', label: 'حداقل تعداد بکاپ کامل در مقصدهای خارجی', hint: 'آخرین نسخه‌های کامل مستقل از سن حفظ می‌شوند؛ هر نسخه باید روی همهٔ مقصدهای فعلی تأیید شده باشد.', default: 14, min: 1, max: 120 },
+  { key: 'backup.external_retention_days', group: 'backup', type: 'number', label: 'حداقل سن حذف نسخه خارجی (روز)', hint: 'فقط نسخه‌ای که هم قدیمی‌تر از این سن و هم خارج از حداقل تعداد باشد، ممکن است حذف شود.', default: 30, min: 1, max: 3650 },
   { key: 'backup.sftp_host', group: 'backup', type: 'text', label: 'میزبان SFTP', default: '' },
+  { key: 'backup.sftp_host_fingerprint', group: 'backup', type: 'text', label: 'اثر انگشت کلید میزبان SFTP (SHA256)', hint: 'در تولید الزامی است. مقدار SHA256 را از مدیر مقصد از مسیر مستقل و مورد اعتماد بگیرید؛ با تغییر کلید مقصد باید دوباره تأیید شود.', default: '' },
   { key: 'backup.sftp_port', group: 'backup', type: 'number', label: 'پورت SFTP', default: 22, min: 1, max: 65535 },
   { key: 'backup.sftp_username', group: 'backup', type: 'text', label: 'نام کاربری SFTP', default: '' },
   { key: 'backup.sftp_password', group: 'backup', type: 'password', label: 'رمز SFTP', default: '', secret: true },
@@ -501,7 +521,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'backup.ftp_port', group: 'backup', type: 'number', label: 'پورت FTP', default: 21, min: 1, max: 65535 },
   { key: 'backup.ftp_username', group: 'backup', type: 'text', label: 'نام کاربری FTP', default: '' },
   { key: 'backup.ftp_password', group: 'backup', type: 'password', label: 'رمز FTP', default: '', secret: true },
-  { key: 'backup.ftp_secure', group: 'backup', type: 'boolean', label: 'FTP روی TLS (FTPS)', hint: 'روشن پیشنهاد می‌شود؛ خاموش فقط برای هاست‌های قدیمی بدون TLS.', default: bool(true) },
+  { key: 'backup.ftp_secure', group: 'backup', type: 'boolean', label: 'FTP روی TLS (FTPS)', hint: 'در محیط تولید، انتقال بدون TLS برای محافظت از رمز و پشتیبان مجاز نیست.', default: bool(true) },
   { key: 'backup.gdrive_client_id', group: 'backup', type: 'text', label: 'Google OAuth Client ID', default: '' },
   { key: 'backup.gdrive_client_secret', group: 'backup', type: 'password', label: 'Google OAuth Client Secret', default: '', secret: true },
   { key: 'backup.gdrive_refresh_token', group: 'backup', type: 'password', label: 'Google OAuth Refresh Token', hint: 'با دسترسی drive.file؛ راهنمای دریافت در docs/BACKUP-EXTERNAL-FA.md.', default: '', secret: true },
