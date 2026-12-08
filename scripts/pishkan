@@ -64,6 +64,7 @@ Pishkan — install lifecycle management
   pishkan check-update [--json]  check the repository for a newer version (no changes, no root)
   pishkan system-upgrade         interactively review and upgrade safe-looking apt packages
   pishkan backup [--dest DIR] [--recovery-file FILE]  back up database and files
+  pishkan backup-test local|sftp|ftp|gdrive  run isolated full backup and restore drill
   pishkan restore FILE [--yes] [--recovery-file FILE] [--stage-postgres] restore (confirmation required)
   pishkan restore FILE --recovery-file FILE --emergency-no-db-backup --ack-emergency NO_DATABASE_BACKUP
   pishkan migrate                run versioned migrations
@@ -188,6 +189,20 @@ cmd_restart() {
 # ---------------------------------------------------------------------------
 # backup / restore
 # ---------------------------------------------------------------------------
+
+cmd_backup_test() (
+  require_root
+  [ "$#" = 1 ] || die 'Use: pishkan backup-test local|sftp|ftp|gdrive'
+  case "$1" in local|sftp|ftp|gdrive) ;; *) die 'Use: pishkan backup-test local|sftp|ftp|gdrive' ;; esac
+  local api="${CURRENT_LINK}/apps/api" user="${APP_USER:-pishkan}"
+  [ -f "${api}/dist/cli/backup-drill.js" ] || die 'Installed release does not include the backup drill.'
+  [ -f "$ENV_FILE" ] || die 'Application environment file is missing.'
+  command -v runuser >/dev/null || die 'runuser is required to run the drill as the API service user.'
+  cd "$api"
+  # Read the same configuration as systemd, under the same unprivileged user.
+  # No credentials are passed in arguments; no production service is stopped.
+  runuser -u "$user" -- env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/var/lib/pishkan NODE_ENV=production PISHKAN_ENV_FILE="$ENV_FILE" node dist/cli/backup-drill.js "$1"
+)
 
 backup_helper() {
   local name="$1" candidate="${SCRIPT_DIR}/lib/${1}"
@@ -2388,6 +2403,7 @@ case "$CMD" in
   upgrade)  cmd_update "$@" ;;
   rollback) cmd_rollback "$@" ;;
   backup)   require_root; cmd_backup "$@" ;;
+  backup-test) cmd_backup_test "$@" ;;
   restore)  cmd_restore "$@" ;;
   migrate)  cmd_migrate ;;
   seed)     cmd_seed "$@" ;;

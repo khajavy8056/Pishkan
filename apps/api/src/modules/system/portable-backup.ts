@@ -119,3 +119,32 @@ async function preparePortableBackup(backupId: string, phrase: string): Promise<
     throw badRequest('ساخت یا بازخوانی بسته رمزگذاری‌شده ناموفق بود؛ سلامت نسخه، دسترسی و فضای دیسک را بررسی کنید.');
   }
 }
+
+/** Authenticate before publishing any plaintext. Used only inside a private
+ * disposable drill directory; the caller owns and removes all intermediates. */
+export async function decryptPortableForDrill(source: string, destination: string, phrase: string): Promise<void> {
+  const input = fs.openSync(source, 'r');
+  let output: number | undefined;
+  let key: Buffer | undefined;
+  const partial = `${destination}.partial`;
+  try {
+    const size = fs.fstatSync(input).size;
+    if (size <= HEADER + TAG) throw new Error('Invalid encrypted package');
+    const header = Buffer.alloc(HEADER), tag = Buffer.alloc(TAG);
+    if (fs.readSync(input, header, 0, HEADER, 0) !== HEADER || !header.subarray(0, 8).equals(MAGIC) ||
+        fs.readSync(input, tag, 0, TAG, size - TAG) !== TAG) throw new Error('Invalid encrypted package');
+    key = await scryptKey(phrase, header.subarray(8, 24));
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, header.subarray(24, 36));
+    decipher.setAAD(header); decipher.setAuthTag(tag);
+    output = fs.openSync(partial, 'wx', 0o600);
+    await pipeline(fs.createReadStream(source, { fd: input, autoClose: false, start: HEADER, end: size - TAG - 1 }), decipher,
+      fs.createWriteStream(partial, { fd: output, autoClose: false }));
+    fs.fsyncSync(output); fs.closeSync(output); output = undefined;
+    fs.linkSync(partial, destination); fs.unlinkSync(partial);
+  } finally {
+    key?.fill(0);
+    if (output !== undefined) try { fs.closeSync(output); } catch { /* best effort */ }
+    fs.closeSync(input);
+    try { fs.unlinkSync(partial); } catch { /* absent */ }
+  }
+}

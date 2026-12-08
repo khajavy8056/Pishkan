@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Save, RotateCcw, TestTube2, ShieldAlert, CheckCircle2, XCircle, AlertTriangle, KeyRound,
   MessageSquare, Globe, Loader2, Info, Eye, EyeOff, Search, BellRing,
@@ -18,7 +18,7 @@ import { MailboxesCard } from '../../components/MailboxesCard';
 import { SmsCampaigns } from '../../components/SmsCampaigns';
 import { BroadcastPush } from '../../components/BroadcastPush';
 import { BroadcastQueue } from '../../components/BroadcastQueue';
-import { BackupStorageGuide } from '../../components/BackupStorageGuide';
+import { BackupStorageGuide, type BackupStorageGuideHandle, type BackupDrillTarget } from '../../components/BackupStorageGuide';
 import { useAuth } from '../../lib/auth';
 import { faDateTime, faNum } from '../../lib/format';
 import { Link } from 'react-router-dom';
@@ -64,6 +64,7 @@ export function SettingsCenter() {
   // that turns a five-minute setup into a support thread.
   const [pushState, setPushState] = useState<any>(null);
   const [pushBusy, setPushBusy] = useState(false);
+  const backupGuide = useRef<BackupStorageGuideHandle>(null);
 
   const load = () => {
     setLoading(true);
@@ -303,12 +304,12 @@ export function SettingsCenter() {
               <RotateCcw className="size-4 text-navy-500" />
             </div>
 
-            {activeGroup === 'backup' && <BackupStorageGuide unsaved={dirtyKeys.some((key) => key.startsWith('backup.'))} />}
+            {activeGroup === 'backup' && <BackupStorageGuide ref={backupGuide} unsaved={dirtyKeys.some((key) => key.startsWith('backup.'))} />}
             <div className="space-y-5">
               {activeGroup === 'landing' && <HeroSlidesEditor value={String(draft['landing.hero_slides'] ?? 'null')} onChange={(value) => setDraft((prev) => ({ ...prev, 'landing.hero_slides': value }))} onImageUploaded={(id, url, layerId) => setDraft((prev) => ({ ...prev, 'landing.hero_slides': JSON.stringify(parseHeroSlides(String(prev['landing.hero_slides'] ?? 'null')).map((slide) => slide.id !== id ? slide : layerId ? { ...slide, layers: (slide.layers ?? []).map((layer) => layer.id === layerId ? { ...layer, imageUrl: url } : layer) } : { ...slide, imageUrl: url })) }))} />}
               {groupSettings.filter((item) => !item.key.startsWith('push.sms_fallback_event_') && !item.key.startsWith('sms.payam_event_') && item.key !== 'push.sms_fallback_kinds' && item.key !== 'landing.hero_slides' && item.key !== 'sms.urgent_recipients' && item.key !== 'backup.destination' && item.key !== 'backup.remote_config' && item.key !== 'backup.verify_after_backup').map((item) => (
+                <Fragment key={item.key}>
                 <SettingRow
-                  key={item.key}
                   item={item}
                   value={draft[item.key]}
                   revealed={Boolean(revealed[item.key])}
@@ -317,6 +318,17 @@ export function SettingsCenter() {
                   onReset={() => reset(item)}
                   dirty={dirtyKeys.includes(item.key)}
                 />
+                {activeGroup === 'backup' && ({ 'backup.sftp_passphrase': 'sftp', 'backup.ftp_secure': 'ftp', 'backup.gdrive_folder_id': 'gdrive' } as Record<string, BackupDrillTarget>)[item.key] && (() => {
+                  const target = ({ 'backup.sftp_passphrase': 'sftp', 'backup.ftp_secure': 'ftp', 'backup.gdrive_folder_id': 'gdrive' } as Record<string, Exclude<BackupDrillTarget, 'local'>>)[item.key]!;
+                  const disabled = dirtyKeys.some(key => key.startsWith('backup.'));
+                  const label = target === 'gdrive' ? 'Google Drive' : target === 'sftp' ? 'SFTP' : 'FTPS';
+                  const showResult = () => document.getElementById('backup-test-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  return <div className="flex flex-wrap gap-2 rounded-xl bg-brand-50 p-3">
+                    <Button size="sm" variant="ghost" disabled={disabled} onClick={() => { backupGuide.current?.test(target); showResult(); }}>آزمایش اتصال {label}</Button>
+                    <Button size="sm" variant="ghost" disabled={disabled} onClick={() => { backupGuide.current?.runDrill(target); showResult(); }}>تست کامل {label}</Button>
+                  </div>;
+                })()}
+                </Fragment>
               ))}
               {groupSettings.length === 0 && <EmptyState title="گزینه‌ای در این بخش نیست" />}
             </div>

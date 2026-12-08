@@ -164,6 +164,13 @@ systemRouter.post('/backups/jobs', requirePermission('backup.create'), asyncRout
   ok(res, { id: jobId });
 }));
 
+systemRouter.post('/backups/drills', requirePermission('backup.create'), rateLimit({ windowMs: 60_000, max: 3, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
+  const body = z.object({ target: z.enum(['local', 'sftp', 'ftp', 'gdrive']) }).strict().parse(req.body ?? {});
+  const { startBackupDrill } = await import('../modules/system/backup-drill.js');
+  const jobId = await startBackupDrill(body.target, { id: req.auth!.user.id, name: req.auth!.user.fullName }, req.ip);
+  ok(res, { id: jobId });
+}));
+
 systemRouter.get('/backups/jobs/:id', requirePermission('backup.create'), asyncRoute(async (req, res) => {
   const { readBackupJob } = await import('../modules/system/backup-job.js');
   const job = await readBackupJob(param(req, 'id'), req.auth!.user.id);

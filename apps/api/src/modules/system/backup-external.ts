@@ -62,6 +62,8 @@ export interface ExternalAdapter {
   upload(localFile: string, remoteName: string): Promise<UploadedPart>;
   /** Read the uploaded bytes back and compare with the local SHA-256 and size. */
   verify(remotePath: string, checksum: string, size: number): Promise<void>;
+  /** Download a probe into a private local path for a real restore. */
+  downloadProbe(remotePath: string, localFile: string): Promise<void>;
   /** Delete only the exact, random connection-test object created by this call. */
   removeProbe(remotePath: string): Promise<void>;
   /** Remove a previously recorded backup object, never a directory or probe. */
@@ -166,6 +168,10 @@ async function sftpAdapter(): Promise<ExternalAdapter> {
       await pipeline(sftp.createReadStream(remotePath), verifier.sink, { signal: AbortSignal.timeout(10 * 60_000) });
       verifier.assertMatch();
     },
+    async downloadProbe(remotePath, localFile) {
+      if (!isProbeName(path.posix.basename(remotePath)) || path.posix.dirname(remotePath) !== (cursor || '.')) throw new Error('Invalid probe path');
+      await pipeline(sftp.createReadStream(remotePath), fs.createWriteStream(localFile, { flags: 'wx', mode: 0o600 }), { signal: AbortSignal.timeout(30 * 60_000) });
+    },
     async removeProbe(remotePath) {
       if (!isProbeName(path.posix.basename(remotePath)) || path.posix.dirname(remotePath) !== (cursor || '.')) throw new Error('Invalid probe path');
       await call<void>((cb) => sftp.unlink(remotePath, cb));
@@ -220,6 +226,12 @@ async function ftpAdapter(): Promise<ExternalAdapter> {
       const verifier = verificationSink(checksum, size);
       await client.downloadTo(verifier.sink, path.posix.basename(remotePath));
       verifier.assertMatch();
+    },
+    async downloadProbe(remotePath, localFile) {
+      const name = path.posix.basename(remotePath);
+      if (!isProbeName(name) || path.posix.dirname(remotePath) !== path.posix.dirname(path.posix.join(remoteDir, 'probe'))) throw new Error('Invalid probe path');
+      const stream = fs.createWriteStream(localFile, { flags: 'wx', mode: 0o600 });
+      try { await client.downloadTo(stream, name); } finally { stream.destroy(); }
     },
     async removeProbe(remotePath) {
       const name = path.posix.basename(remotePath);
@@ -327,6 +339,14 @@ async function gdriveAdapter(): Promise<ExternalAdapter> {
         verifier.sink.end();
         verifier.assertMatch();
       } finally { reader.releaseLock(); }
+    },
+    async downloadProbe(remotePath, localFile) {
+      const fileId = remotePath.startsWith('gdrive:') ? remotePath.slice(7) : '';
+      if (!/^[A-Za-z0-9_-]+$/.test(fileId) || !probes.has(remotePath)) throw new Error('Invalid Google Drive probe');
+      const response = await driveFetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`, {}, 30 * 60_000);
+      if (!response.ok || !response.body) throw new Error('Google Drive download failed');
+      const { Readable } = await import('node:stream');
+      await pipeline(Readable.fromWeb(response.body as any), fs.createWriteStream(localFile, { flags: 'wx', mode: 0o600 }));
     },
     async removeProbe(remotePath) {
       const fileId = remotePath.startsWith('gdrive:') ? remotePath.slice(7) : '';
