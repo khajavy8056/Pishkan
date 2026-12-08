@@ -4,8 +4,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import multer from 'multer';
 import { z } from 'zod';
-import { asyncRoute, requireAuth, requirePermission } from '../http/middleware.js';
-import { badRequest } from '../http/errors.js';
+import { asyncRoute, rateLimit, requireAuth, requirePermission } from '../http/middleware.js';
+import { badRequest, conflict } from '../http/errors.js';
 import { ok } from '../http/respond.js';
 import { env } from '../env.js';
 import { one, q, run, nowIso } from '../db/index.js';
@@ -200,6 +200,39 @@ systemRouter.get('/backups/:id/download', requirePermission('backup.export'), as
     stream.on('end', resolve);
     stream.pipe(res);
   });
+}));
+
+/** Export a complete authenticated envelope; the existing local backup and
+ * external transfers remain unchanged. Recovery uses the offline CLI. */
+let portableExportBusy = false; // Per process; protects temporary disk and scrypt memory.
+systemRouter.post('/backups/:id/portable-export', requirePermission('backup.export'), rateLimit({ windowMs: 60_000, max: 3, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res, next) => {
+  if (env.isProd && !req.secure) throw badRequest('صدور بسته رمزگذاری‌شده فقط از طریق HTTPS مجاز است.');
+  const body = z.object({ recoveryPhrase: z.string().max(1024), password: z.string().min(1).max(200), confirm: z.literal(true) }).strict().parse(req.body);
+  const { findUserById } = await import('../modules/auth/service.js');
+  const { verifyPassword } = await import('../lib/crypto.js');
+  const user = await findUserById(req.auth!.user.id);
+  if (!user || user.status !== 'active' || !await verifyPassword(body.password, user.password_hash)) throw badRequest('رمز عبور شما صحیح نیست.');
+  if (portableExportBusy) throw conflict('ساخت یا دانلود بستهٔ دیگری در حال انجام است؛ بعداً تلاش کنید.');
+  portableExportBusy = true;
+  let pkg: Awaited<ReturnType<typeof import('../modules/system/portable-backup.js').createPortableBackup>> | undefined;
+  let released = false;
+  const cleanup = () => { if (released) return; released = true; pkg?.cleanup(); portableExportBusy = false; };
+  try {
+    const { createPortableBackup } = await import('../modules/system/portable-backup.js');
+    pkg = await createPortableBackup(param(req, 'id'), body.recoveryPhrase);
+    if (res.destroyed) { cleanup(); return; }
+    await writeAudit({ actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'backup.portable_export',
+      entityType: 'backup', entityId: param(req, 'id'), after: { format: 'encrypted-portable' }, ip: req.ip });
+    if (res.destroyed) { cleanup(); return; }
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${pkg.filename}"`);
+    res.setHeader('Content-Length', fs.statSync(pkg.path).size);
+    const stream = fs.createReadStream(pkg.path);
+    res.once('close', () => { stream.destroy(); cleanup(); });
+    stream.once('error', () => { cleanup(); if (res.headersSent) res.destroy(); else next(badRequest('دانلود بسته ناموفق بود.')); });
+    stream.pipe(res);
+  } catch (error) { cleanup(); throw error; }
 }));
 
 systemRouter.post('/backups/:id/verify', requirePermission('backup.view'), asyncRoute(async (req, res) => {

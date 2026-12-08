@@ -33,6 +33,18 @@ class ConnectionTests(unittest.TestCase):
             self.assertEqual(result.stdout, b'')
             self.assertNotIn(b'secret', result.stderr)
 
+    def test_staging_override_is_strict_and_cannot_target_the_original(self):
+        uri = 'postgres://person:secret@db.example:5432/production?sslmode=require'
+        name = 'pishkan_restore_' + 'a' * 24
+        result = subprocess.run(['python3', str(HELPER), name], input=uri.encode(), capture_output=True)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.decode().split('\0')[0], f'postgres://person@db.example:5432/{name}?sslmode=require')
+        for target in ('production', 'pishkan_restore_123', name + ';DROP', name):
+            original = uri if target != name else f'postgres://person:secret@db.example/{name}'
+            result = subprocess.run(['python3', str(HELPER), target], input=original.encode(), capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn(b'secret', result.stderr)
+
     def test_shell_tool_passes_secret_in_environment_not_command_arguments(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -115,7 +115,16 @@ with tarfile.open(target,'w:gz') as tar:
     assert.equal(fs.readFileSync(path.join(dstUploads, 'old.txt'), 'utf8'), 'destination-document');
     assert.equal(fs.readdirSync(backups).filter((f) => f.endsWith('.tar.gz')).length, 1);
     assert.deepEqual(fs.readdirSync(temporary), []);
-    runCli(destEnv, dstUploads, 'cmd_restore', sourceFile, '--yes');
+    // Optional staging must fail closed without CREATEDB permission, before a
+    // safety backup, service stop or modification of the destination.
+    assert.throws(() => runCli(destEnv, dstUploads, 'cmd_restore', sourceFile, '--yes', '--stage-postgres'), /failed/);
+    assert.equal((await dest.query('SELECT value FROM recovery_fixture')).rows[0].value, 'target-row');
+    assert.equal(fs.readFileSync(path.join(dstUploads, 'old.txt'), 'utf8'), 'destination-document');
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM pg_database WHERE datname LIKE 'pishkan_restore_%'")).rows[0].n, 0);
+    await admin.query(`ALTER ROLE ${q(dstRole)} CREATEDB`);
+    runCli(destEnv, dstUploads, 'cmd_restore', sourceFile, '--yes', '--stage-postgres');
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM pg_database WHERE datname LIKE 'pishkan_restore_%'")).rows[0].n, 0);
+    await admin.query(`ALTER ROLE ${q(dstRole)} NOCREATEDB`);
     runMigration(targetUrl(dst, dstRole, dstPassword));
     assert.equal((await dest.query("SELECT name FROM schema_migrations WHERE name = '055_payam_event_templates.sql'")).rows.length, 1);
     assert.equal((await dest.query("SELECT to_regclass('public.payam_event_templates') AS name")).rows[0].name, 'payam_event_templates');

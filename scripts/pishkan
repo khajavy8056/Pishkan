@@ -64,7 +64,7 @@ Pishkan — install lifecycle management
   pishkan check-update [--json]  check the repository for a newer version (no changes, no root)
   pishkan system-upgrade         interactively review and upgrade safe-looking apt packages
   pishkan backup [--dest DIR] [--recovery-file FILE]  back up database and files
-  pishkan restore FILE [--yes] [--recovery-file FILE] restore (confirmation required)
+  pishkan restore FILE [--yes] [--recovery-file FILE] [--stage-postgres] restore (confirmation required)
   pishkan restore FILE --recovery-file FILE --emergency-no-db-backup --ack-emergency NO_DATABASE_BACKUP
   pishkan migrate                run versioned migrations
   pishkan seed [--catalog-only]  load/refresh the sample catalogue
@@ -439,6 +439,40 @@ create_emergency_evidence() (
   warn "Encrypted emergency evidence preserved at ${final}. It is NOT a complete database backup."
 )
 
+# Optional preflight, not an atomic cut-over. A fresh unpredictable database is
+# created on the same server under the app role, tested, then dropped. CREATE DB
+# privilege is required. The live DB and files are not modified by this step.
+stage_postgres_dump() (
+  local dump="$1" staging created=0
+  staging="pishkan_restore_$(python3 -c 'import secrets; print(secrets.token_hex(12))')" || return 1
+  [[ "$staging" =~ ^pishkan_restore_[a-f0-9]{24}$ ]] || return 1
+  cleanup_staging() {
+    if [ "$created" = 1 ]; then
+      pishkan_pg_tool psql -v ON_ERROR_STOP=1 -c "DROP DATABASE \"${staging}\"" >/dev/null 2>&1 || warn "Temporary staging database ${staging} could not be removed; an administrator must inspect and remove it."
+    fi
+  }
+  trap cleanup_staging EXIT
+  if ! pishkan_pg_tool psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"${staging}\" TEMPLATE template0" >/dev/null 2>&1; then
+    warn 'Could not create a PostgreSQL staging database; check CREATEDB permission and connectivity.'
+    return 1
+  fi
+  created=1
+  if ! pishkan_pg_staging_tool "$staging" pg_restore --single-transaction --exit-on-error --no-owner --no-privileges "$dump" >/dev/null 2>&1; then
+    warn 'PostgreSQL staging restore failed; the live database was not changed.'
+    return 1
+  fi
+  if ! pishkan_pg_staging_tool "$staging" psql -v ON_ERROR_STOP=1 -c 'SELECT COUNT(*) FROM schema_migrations; SELECT COUNT(*) FROM users;' >/dev/null 2>&1; then
+    warn 'PostgreSQL staging schema checks failed; the live database was not changed.'
+    return 1
+  fi
+  if ! pishkan_pg_tool psql -v ON_ERROR_STOP=1 -c "DROP DATABASE \"${staging}\"" >/dev/null 2>&1; then
+    warn "Temporary staging database ${staging} could not be removed; restore is cancelled."
+    return 1
+  fi
+  created=0
+  ok 'PostgreSQL dump restored to an isolated temporary database and passed basic schema checks.'
+)
+
 cmd_restore() (
   # Private temporary files are removed on normal shell exit, including ordinary
   # failures; power loss or SIGKILL can leave plaintext behind.
@@ -446,10 +480,11 @@ cmd_restore() (
   local workdir=''
   trap '[ -z "$workdir" ] || rm -rf -- "$workdir"' EXIT
   require_root
-  local file="" assume_yes=0 recovery_file="" encrypted=0 emergency=0 emergency_ack=""
+  local file="" assume_yes=0 recovery_file="" encrypted=0 emergency=0 emergency_ack="" stage_postgres=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --yes) assume_yes=1 ;;
+      --stage-postgres) stage_postgres=1 ;;
       --recovery-file) shift; recovery_file="${1:-}"; [ -n "$recovery_file" ] || die 'A recovery file path is required.' ;;
       --emergency-no-db-backup) emergency=1 ;;
       --ack-emergency) shift; emergency_ack="${1:-}" ;;
@@ -480,9 +515,26 @@ PYMAGIC
 
   if [ -f "${file}.sha256" ]; then
     log "Verifying backup archive…"
-    ( cd "$(dirname "$file")" && sha256sum -c "$(basename "$file").sha256" >/dev/null ) \
-      || die "Checksum mismatch. The backup is incomplete or was modified."
+    # A sidecar must authenticate this exact file, not another filename or a
+    # list of unrelated files accepted by `sha256sum -c`.
+    python3 - "$file" "${file}.sha256" <<'PYCHECKSUM' || die 'Checksum mismatch or invalid sidecar; restore cancelled.'
+import hashlib, os, re, sys
+source, sidecar = sys.argv[1:]
+with open(sidecar, 'rb') as f:
+    line = f.read(8193)
+match = re.fullmatch(rb'([0-9a-fA-F]{64}) [ *]([^\r\n]+)\n?', line)
+if not match or match.group(2) != os.fsencode(os.path.basename(source)):
+    raise SystemExit(1)
+hash_ = hashlib.sha256()
+with open(source, 'rb') as f:
+    for chunk in iter(lambda: f.read(1024 * 1024), b''): hash_.update(chunk)
+if hash_.hexdigest().lower().encode() != match.group(1).lower(): raise SystemExit(1)
+PYCHECKSUM
     ok "Checksum verified."
+  elif [ "$encrypted" = 1 ]; then
+    # A portable API export is a single encrypted file. GCM authentication below
+    # must succeed before any backup, service stop, or live-data replacement.
+    warn 'No checksum sidecar; encrypted backup authentication will be required before restore.'
   else
     die "Checksum file not found; restoring without integrity verification is not allowed."
   fi
@@ -544,6 +596,11 @@ PYMANIFEST
   else
     [ "$driver" = 'sqlite' ] || die 'This SQLite backup cannot directly replace PostgreSQL. Use pishkan migrate-sqlite instead.'
     validate_database_snapshot database.sqlite "${workdir}/database.sqlite" || die 'SQLite snapshot failed integrity check; restore cancelled.'
+  fi
+  if [ "$stage_postgres" = 1 ]; then
+    [ -f "${workdir}/database.dump" ] || die '--stage-postgres requires a PostgreSQL backup.'
+    log 'Testing the PostgreSQL dump in an isolated temporary database…'
+    stage_postgres_dump "${workdir}/database.dump" || die 'PostgreSQL staging preflight failed; restore cancelled before live data was changed.'
   fi
   validate_upload_archive "${workdir}/uploads.tar.gz" || die 'Uploads archive is unsafe or unreadable; restore cancelled.'
   mkdir -p "${workdir}/uploads-stage"

@@ -299,6 +299,11 @@ export function AdminSystem() {
   const [restoreModal, setRestoreModal] = useState<any>(null);
   const [restoreConfirm, setRestoreConfirm] = useState('');
   const [restorePassword, setRestorePassword] = useState('');
+  const [portableBackup, setPortableBackup] = useState<any>(null);
+  const [portablePhrase, setPortablePhrase] = useState('');
+  const [portableRepeat, setPortableRepeat] = useState('');
+  const [portablePassword, setPortablePassword] = useState('');
+  const [portableBusy, setPortableBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   // off-server transfers
   const [transfers, setTransfers] = useState<any[]>([]);
@@ -381,6 +386,23 @@ export function AdminSystem() {
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'خطا در انتقال', 'error');
     } finally { setTransferBusy(null); }
+  };
+
+  const closePortable = () => { setPortableBackup(null); setPortablePhrase(''); setPortableRepeat(''); setPortablePassword(''); };
+  const exportPortable = async () => {
+    if (!portableBackup || portableBusy || Array.from(portablePhrase).length < 32 || portablePhrase !== portableRepeat || !portablePassword) return;
+    setPortableBusy(true);
+    try {
+      const blob = await api.post<Blob>(`/api/system/backups/${encodeURIComponent(portableBackup.id)}/portable-export`, { recoveryPhrase: portablePhrase, password: portablePassword, confirm: true });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = `pishkan-portable-${new Date().toISOString().slice(0, 10)}.pishkan.enc`;
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+      closePortable();
+      notify('بسته رمزگذاری‌شده دانلود شد؛ عبارت بازیابی را جداگانه و امن نگهداری کنید.', 'success');
+    } catch (err) {
+      setPortablePassword('');
+      notify(err instanceof ApiFailure ? err.message : 'ساخت بسته رمزگذاری‌شده ناموفق بود.', 'error');
+    } finally { setPortableBusy(false); }
   };
 
   const verifyBackup = async (backup: any) => {
@@ -741,6 +763,7 @@ export function AdminSystem() {
                         <>
                           <a className="btn-ghost btn-sm" href={`/api/system/backups/${backup.id}/download?part=db`}><Download className="size-3.5" /> پایگاه داده</a>
                           {backup.uploadsFilename && <a className="btn-ghost btn-sm" href={`/api/system/backups/${backup.id}/download?part=uploads`}><Download className="size-3.5" /> آرشیو مدارک</a>}
+                          {backup.uploadsFilename && backup.status === 'ok' && <Button size="sm" variant="ghost" onClick={() => { closePortable(); setPortableBackup(backup); }}><Download className="size-3.5" /> خروجی رمزگذاری‌شده قابل بازیابی</Button>}
                         </>
                       )}
                       <Button size="sm" variant="ghost" onClick={() => { setRestoreModal(backup); setRestoreConfirm(''); setRestorePassword(''); }}>بازیابی</Button>
@@ -889,6 +912,16 @@ export function AdminSystem() {
           </div>
         </>
       )}
+
+      <Modal open={Boolean(portableBackup)} onClose={() => { if (!portableBusy) closePortable(); }} title="خروجی رمزگذاری‌شده قابل بازیابی"
+        footer={<><Button variant="ghost" disabled={portableBusy} onClick={closePortable}>انصراف</Button><Button loading={portableBusy} disabled={Array.from(portablePhrase).length < 32 || portablePhrase !== portableRepeat || !portablePassword} onClick={() => void exportPortable()}>ساخت و دانلود</Button></>}>
+        <div className="space-y-3">
+          <p className="rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-900">عبارت بازیابی مستقل و قوی انتخاب و جدا از فایل نگهداری کنید؛ در صورت گم‌شدن آن بازیابی ممکن نیست. برای خروجی، نسخهٔ کامل تازه با کلید فعلی لازم است. خروجی شامل کلید رمزگذاری برنامه است و با CLI بازیابی می‌شود، نه با فرم بازیابی فایل پنل. فایل‌های اصلی API و انتقال‌های قبلی رمزگذاری نمی‌شوند؛ هنگام ساخت، فایل موقت plaintext روی سرور ایجاد می‌شود. فقط از HTTPS و دیسک موقت رمزگذاری‌شده استفاده کنید.</p>
+          <Field label="عبارت بازیابی مستقل (حداقل ۳۲ نویسه)" required><Input type="password" autoComplete="new-password" value={portablePhrase} onChange={(e) => setPortablePhrase(e.target.value)} dir="ltr" /></Field>
+          <Field label="تکرار عبارت بازیابی" required><Input type="password" autoComplete="new-password" value={portableRepeat} onChange={(e) => setPortableRepeat(e.target.value)} dir="ltr" /></Field>
+          <Field label="رمز عبور حساب شما" required><Input type="password" autoComplete="current-password" value={portablePassword} onChange={(e) => setPortablePassword(e.target.value)} dir="ltr" /></Field>
+        </div>
+      </Modal>
 
       <Modal open={Boolean(restoreModal)} onClose={() => setRestoreModal(null)} title="بازیابی از نسخه پشتیبان"
         footer={<><Button variant="ghost" onClick={() => setRestoreModal(null)}>انصراف</Button><Button variant="danger" loading={busy} onClick={restore} disabled={restoreConfirm !== 'RESTORE' || restorePassword.length < 1}>بازیابی</Button></>}>

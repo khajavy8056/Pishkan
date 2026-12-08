@@ -167,9 +167,15 @@ read_env_value() {
 # Run pg_dump/pg_restore against the database configured for this installation.
 # Secrets are handed to libpq via environment, never in its command arguments.
 # A URI we cannot safely interpret is an error, not a reason to target defaults.
-pishkan_pg_tool() (
-  local tool="$1" uri helper
-  shift
+pishkan_pg_tool() { pishkan_pg_tool_internal '' "$@"; }
+# Internal staging target must be a freshly generated identifier, not a URI.
+pishkan_pg_staging_tool() { pishkan_pg_tool_internal "$@"; }
+pishkan_pg_tool_internal() (
+  local override="$1" tool="$2" uri helper
+  shift 2
+  if [ -n "$override" ] && [[ ! "$override" =~ ^pishkan_restore_[a-f0-9]{24}$ ]]; then
+    die 'Invalid PostgreSQL staging database identifier.'
+  fi
   uri="$(read_env_value DATABASE_URL)"
   unset PGPASSWORD PGSSLPASSWORD
   if [ -n "$uri" ]; then
@@ -177,7 +183,11 @@ pishkan_pg_tool() (
     [ -f "$helper" ] || helper="${CURRENT_LINK}/scripts/lib/pg-connection.py"
     [ -f "$helper" ] || die 'PostgreSQL connection helper is missing.'
     local -a fields=()
-    mapfile -d '' -t fields < <(printf '%s' "$uri" | python3 "$helper")
+    if [ -n "$override" ]; then
+      mapfile -d '' -t fields < <(printf '%s' "$uri" | python3 "$helper" "$override")
+    else
+      mapfile -d '' -t fields < <(printf '%s' "$uri" | python3 "$helper")
+    fi
     [ "${#fields[@]}" -eq 5 ] || die 'PostgreSQL connection configuration is invalid or unsupported; no default database was selected.'
     if [ "${fields[2]}" = 1 ]; then export PGPASSWORD="${fields[1]}"; fi
     if [ "${fields[4]}" = 1 ]; then export PGSSLPASSWORD="${fields[3]}"; fi
@@ -186,8 +196,9 @@ pishkan_pg_tool() (
     # Compatibility for installations predating DATABASE_URL. Avoid libpq's
     # special connection-string expansion for a purported database name.
     [[ "$DB_NAME" =~ ^[A-Za-z0-9_-]+$ ]] || die 'Legacy database name is invalid; configure DATABASE_URL instead.'
+    if [ -n "$override" ] && [ "$override" = "$DB_NAME" ]; then die 'Staging database must differ from the live database.'; fi
     export PGPASSWORD="$(read_env_value DB_PASSWORD)"
-    "$tool" --no-password --host "$DB_HOST" --port "$DB_PORT" --username "$DB_USER" --dbname "$DB_NAME" "$@"
+    "$tool" --no-password --host "$DB_HOST" --port "$DB_PORT" --username "$DB_USER" --dbname "${override:-$DB_NAME}" "$@"
   fi
 )
 

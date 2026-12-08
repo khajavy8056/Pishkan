@@ -21,6 +21,7 @@ export interface BackupRow {
   uploads_filename?: string | null;
   uploads_size?: number;
   uploads_checksum?: string | null;
+  encryption_key_fingerprint?: string | null;
   status: string;
   note: string | null;
   created_at: string;
@@ -100,6 +101,12 @@ export async function createCodeArchive(root: string, target: string): Promise<v
   }
 }
 
+/** Internal continuity marker only; not an assertion that all historical data
+ * in the snapshot was ever encrypted with this key. Never include it in DTOs. */
+export function backupKeyFingerprint(key: string): string | null {
+  return key.length >= 32 ? crypto.createHmac('sha256', key).update('pishkan-backup-key-continuity-v1').digest('hex') : null;
+}
+
 /** Create one database backup record with an optional paired uploads & code archive. */
 export async function createBackup(
   actor: { id: string; name: string },
@@ -108,6 +115,7 @@ export async function createBackup(
 ): Promise<BackupRow> {
   const dir = backupDir();
   const backupId = id('bak');
+  const keyFingerprint = backupKeyFingerprint(env.encryptionKey);
   const suffix = `${stamp()}-${crypto.randomBytes(4).toString('hex')}`;
   const filename = `pishkan-${suffix}.${env.dbDriver === 'postgres' ? 'dump' : 'db'}`;
   const target = backupPath(filename, dir);
@@ -175,9 +183,9 @@ export async function createBackup(
     }
 
     await run(
-      `INSERT INTO backups (id, filename, size, checksum, location, uploads_filename, uploads_size, uploads_checksum, status, note, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'verifying', ?, ?, ?)`,
-      [backupId, filename, size, checksum, dir, uploadsFilename, uploadsSize, uploadsChecksum, note ?? null, actor.name, nowIso()],
+      `INSERT INTO backups (id, filename, size, checksum, location, uploads_filename, uploads_size, uploads_checksum, status, note, created_by, created_at, encryption_key_fingerprint)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'verifying', ?, ?, ?, ?)`,
+      [backupId, filename, size, checksum, dir, uploadsFilename, uploadsSize, uploadsChecksum, note ?? null, actor.name, nowIso(), keyFingerprint],
     );
   } catch (error) {
     if (!(error instanceof Error && error.name === 'HttpError')) {

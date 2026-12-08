@@ -184,6 +184,38 @@ cmd_backup --quiet "$@"
             self.assertEqual(len(list(self.backups.glob('*.pishkan.enc'))), 1)
             self.assertEqual(list(self.temp.iterdir()), [])
 
+    def test_sidecar_must_describe_the_exact_backup_not_an_unrelated_file(self):
+        archive = self.package()
+        other = self.root / 'different-file'
+        other.write_bytes(b'unrelated known content')
+        Path(str(archive) + '.sha256').write_text(f'{hashlib.sha256(other.read_bytes()).hexdigest()}  {other.name}\n')
+        result = self.run_restore(archive)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.value(), 'old-data')
+        self.assertEqual((self.uploads / 'old.txt').read_text(), 'old-document')
+        self.assertFalse((self.root / 'service-events').exists())
+
+    def test_single_file_encrypted_restore_requires_authentication_without_sidecar(self):
+        self.assertEqual(self.run_encrypted_backup().returncode, 0)
+        archive = next(self.backups.glob('*.pishkan.enc'))
+        Path(str(archive) + '.sha256').unlink()
+        original = archive.read_bytes()
+        wrong = self.root / 'wrong-recovery'
+        wrong.write_text('incorrect-recovery-phrase-with-many-characters\n')
+        wrong.chmod(0o600)
+        for recovery, data in ((wrong, original), (self.recovery, original[:-1] + bytes([original[-1] ^ 1]))):
+            archive.write_bytes(data)
+            result = self.run_restore(archive, recovery_file=recovery)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(self.value(), 'old-data')
+            self.assertEqual((self.uploads / 'old.txt').read_text(), 'old-document')
+            self.assertFalse((self.root / 'service-events').exists())
+            self.assertEqual(list(self.temp.iterdir()), [])
+        archive.write_bytes(original)
+        with sqlite3.connect(self.database) as db: db.execute("UPDATE sample SET value='changed'")
+        self.assertEqual(self.run_restore(archive, recovery_file=self.recovery).returncode, 0)
+        self.assertEqual(self.value(), 'old-data')
+
     def test_unsafe_recovery_file_rejected_without_publishing(self):
         self.recovery.chmod(0o644)
         result = self.run_encrypted_backup()
