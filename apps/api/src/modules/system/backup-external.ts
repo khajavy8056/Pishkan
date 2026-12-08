@@ -27,6 +27,23 @@ import { badRequest, notFound } from '../../http/errors.js';
 import { backupStorageRoot, type BackupRow } from './backup.js';
 
 export type ExternalTarget = 'sftp' | 'ftp' | 'gdrive';
+const EXTERNAL_TARGETS: readonly ExternalTarget[] = ['sftp', 'ftp', 'gdrive'];
+
+function checkedTarget(value: string): ExternalTarget {
+  if (!EXTERNAL_TARGETS.includes(value as ExternalTarget)) throw badRequest('مقصد خارجی نامعتبر است.');
+  return value as ExternalTarget;
+}
+
+/** Preserve existing single-target settings until multi-target is explicitly enabled. */
+export async function configuredExternalTargets(): Promise<ExternalTarget[]> {
+  if (!(await getBool('backup.external_multi_enabled'))) {
+    return [checkedTarget(await getString('backup.external_target'))];
+  }
+  const flags = await Promise.all(EXTERNAL_TARGETS.map((target) => getBool(`backup.external_${target}_enabled`)));
+  const targets = EXTERNAL_TARGETS.filter((_target, index) => flags[index]);
+  if (targets.length === 0) throw badRequest('در حالت چند مقصد باید دست‌کم یک مقصد خارجی انتخاب شود.');
+  return targets;
+}
 
 export interface TransferRow {
   id: string; backup_id: string; target: string; filename: string; remote_path: string;
@@ -324,8 +341,8 @@ function localPath(filename: string, root: string): string {
 }
 
 /** Verify credentials, folder, write, full read-back and removal of a random probe. */
-export async function testExternalTarget(): Promise<{ ok: boolean; target: string; message: string }> {
-  const target = (await getString('backup.external_target')) as ExternalTarget;
+export async function testExternalTarget(requestedTarget?: ExternalTarget): Promise<{ ok: boolean; target: string; message: string }> {
+  const target = checkedTarget(requestedTarget ?? await getString('backup.external_target'));
   let adapter: ExternalAdapter | null = null;
   try {
     adapter = await openAdapter(target);
@@ -368,11 +385,11 @@ export interface TransferSummary {
  * enabled. Never throws for transfer problems — each part's outcome is
  * recorded, and admins are notified once per backup on failure.
  */
-export async function transferBackup(backupId: string): Promise<TransferSummary> {
+export async function transferBackup(backupId: string, requestedTarget?: ExternalTarget): Promise<TransferSummary> {
   const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
   if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
   if (backup.status !== 'ok') throw badRequest('فقط نسخهٔ پشتیبان موفق قابل انتقال به مقصد خارجی است.');
-  const target = (await getString('backup.external_target')) as ExternalTarget;
+  const target = checkedTarget(requestedTarget ?? await getString('backup.external_target'));
   const summary: TransferSummary = { backupId, target, uploaded: 0, failed: 0, pruned: 0, errors: [] };
 
   const root = backupStorageRoot(backup);
@@ -424,7 +441,7 @@ export async function transferBackup(backupId: string): Promise<TransferSummary>
 
   } catch (error) {
     const message = 'اتصال به مقصد خارجی ناموفق بود؛ تنظیمات و دسترسی را بررسی کنید.';
-    summary.failed += parts.length - summary.uploaded;
+    summary.failed += Math.max(0, parts.length - summary.uploaded - summary.failed);
     summary.errors.push(message);
     await run(
       `INSERT INTO backup_transfers (id, backup_id, target, filename, remote_path, size, checksum, status, error, created_at)
@@ -449,19 +466,57 @@ export async function transferBackup(backupId: string): Promise<TransferSummary>
     await notifyRole(['super_admin'], {
       title: 'انتقال پشتیبان به مقصد خارجی ناموفق بود',
       sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'ثبت شد' } },
-      body: `نسخهٔ ${backup.filename} به ${target} منتقل نشد: ${summary.errors[0] ?? ''} — نسخهٔ محلی سالم است؛ تنظیمات مقصد خارجی را بررسی کنید.`,
+      body: `نسخهٔ ${backup.filename} به ${target} کامل منتقل و بازخوانی نشد: ${summary.errors[0] ?? ''} — نسخهٔ محلی خودکار حذف نشده است؛ تنظیمات مقصد را بررسی کنید.`,
       kind: 'error', link: '/admin/operations?tab=backup',
-      idempotencyKey: `backup-external-failed:${backupId}`,
+      idempotencyKey: `backup-external-failed:${backupId}:${target}`,
     }).catch(() => undefined);
   }
   return summary;
 }
 
+export interface ConfiguredTransferSummary extends TransferSummary {
+  targets: TransferSummary[];
+}
+
+/** Attempt every configured target independently; no destination failure deletes a copy. */
+export async function transferBackupToConfiguredTargets(backupId: string): Promise<ConfiguredTransferSummary> {
+  // Reject a missing or unverified backup before starting any external writes.
+  const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
+  if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
+  if (backup.status !== 'ok') throw badRequest('فقط نسخهٔ پشتیبان موفق قابل انتقال به مقصد خارجی است.');
+  const selected = await configuredExternalTargets();
+  const results: TransferSummary[] = [];
+  for (const target of selected) {
+    try {
+      results.push(await transferBackup(backupId, target));
+    } catch {
+      // A database/logging failure can leave the remote outcome unknown. Never
+      // assume failure means nothing was uploaded and do not retry implicitly.
+      const message = 'نتیجهٔ انتقال این مقصد نامشخص است؛ تاریخچه و مقصد را بررسی کنید.';
+      results.push({ backupId, target, uploaded: 0, failed: 1, pruned: 0, errors: [message] });
+      await logEvent({ level: 'ERROR', category: 'backup', action: 'backup.external_transfer', result: 'failure',
+        entityType: 'backup', entityId: backupId, message, details: { target } }).catch(() => undefined);
+      await notifyRole(['super_admin'], {
+        title: 'نتیجهٔ انتقال پشتیبان نامشخص است', body: `${target}: ${message}`,
+        sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'ثبت شد' } },
+        kind: 'error', link: '/admin/operations?tab=backup', idempotencyKey: `backup-external-failed:${backupId}:${target}`,
+      }).catch(() => undefined);
+    }
+  }
+  return {
+    backupId, target: selected.length === 1 ? selected[0]! : 'multiple',
+    uploaded: results.reduce((sum, result) => sum + result.uploaded, 0),
+    failed: results.reduce((sum, result) => sum + result.failed, 0), pruned: 0,
+    errors: results.flatMap((result) => result.errors.map((error) => `${result.target}: ${error}`)),
+    targets: results,
+  };
+}
+
 /** Post-backup hook: transfer when enabled; a transfer failure never fails the backup itself. */
 export async function maybeTransferBackup(backupId: string): Promise<TransferSummary | null> {
-  if (!(await getBool('backup.external_enabled').catch(() => false))) return null;
   try {
-    return await transferBackup(backupId);
+    if (!(await getBool('backup.external_enabled'))) return null;
+    return await transferBackupToConfiguredTargets(backupId);
   } catch (error) {
     await logEvent({
       level: 'ERROR', category: 'backup', action: 'backup.external_transfer', result: 'failure',
@@ -469,8 +524,8 @@ export async function maybeTransferBackup(backupId: string): Promise<TransferSum
       message: 'انتقال خارجی پشتیبان اجرا نشد.',
       details: { error: safeErrorText(error) },
     }).catch(() => undefined);
-    const target = await getString('backup.external_target').catch(() => 'unknown');
-    const message = 'انتقال خارجی اجرا نشد؛ نسخهٔ محلی حفظ شد. تنظیمات و دسترسی را بررسی کنید.';
+    const target = 'unknown';
+    const message = 'انتقال خارجی اجرا نشد؛ نسخهٔ محلی خودکار حذف نشده است. تنظیمات و دسترسی را بررسی کنید.';
     await notifyRole(['super_admin'], {
       title: 'انتقال پشتیبان به مقصد خارجی ناموفق بود', body: message,
       sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'ثبت شد' } },

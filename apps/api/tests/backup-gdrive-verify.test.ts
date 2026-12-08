@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { updateSettings } from '../src/modules/settings/service.js';
 import { createBackup } from '../src/modules/system/backup.js';
-import { testExternalTarget, transferBackup } from '../src/modules/system/backup-external.js';
+import { testExternalTarget, transferBackup, transferBackupToConfiguredTargets } from '../src/modules/system/backup-external.js';
 import { app } from './helpers.js';
 
 const actor = { id: 'test', name: 'drive-test' };
@@ -70,6 +70,25 @@ describe('Google Drive read-back protocol (mocked)', () => {
     expect(result.pruned).toBe(0);
     expect(mock.files.size).toBe(1);
     expect(mock.fetchMock.mock.calls.some(([url]) => String(url).includes('alt=media'))).toBe(true);
+  }, 60_000);
+
+  it('continues to mocked Drive when an earlier configured SFTP destination fails', async () => {
+    await configure();
+    await updateSettings({ 'backup.external_multi_enabled': true, 'backup.external_sftp_enabled': true,
+      'backup.external_ftp_enabled': false, 'backup.external_gdrive_enabled': true,
+      'backup.sftp_host': '', 'backup.sftp_username': '' }, actor, { confirmCritical: true });
+    const mock = mockDrive();
+    try {
+      const backup = await createBackup(actor, 'drive-multi-test', { dbOnly: true });
+      const result = await transferBackupToConfiguredTargets(backup.id);
+      expect(result.failed).toBeGreaterThan(0);
+      expect(result.targets[0]).toMatchObject({ target: 'sftp', uploaded: 0 });
+      expect(result.targets[1]).toMatchObject({ target: 'gdrive', uploaded: 1, failed: 0 });
+      expect(mock.files.size).toBe(1);
+    } finally {
+      await updateSettings({ 'backup.external_multi_enabled': false, 'backup.external_sftp_enabled': false,
+        'backup.external_gdrive_enabled': false }, actor, { confirmCritical: true });
+    }
   }, 60_000);
 
   it('rejects same-size corrupted remote bytes and preserves the local backup', async () => {

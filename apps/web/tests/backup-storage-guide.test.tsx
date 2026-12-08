@@ -12,7 +12,7 @@ const show = (unsaved = false) => render(<MemoryRouter><BackupStorageGuide unsav
 describe('external backup setup guide', () => {
   it('provides safe official Google links and warns about unsupported destinations', () => {
     show();
-    expect(screen.getByText(/هم‌زمان چند مقصد/)).toBeTruthy();
+    expect(screen.getByText(/هم‌زمان SFTP/)).toBeTruthy();
     expect(screen.getByText(/رمزگذاری نشده/)).toBeTruthy();
     const google = screen.getByRole('link', { name: /Google Cloud Console/ });
     expect(google.getAttribute('href')).toBe('https://console.cloud.google.com/');
@@ -22,12 +22,20 @@ describe('external backup setup guide', () => {
 
   it('requires saved settings and shows the probe result', async () => {
     const rendered = show(true);
-    const button = screen.getByRole('button', { name: /آزمایش مقصد ذخیره‌شده/ });
+    const button = screen.getByRole('button', { name: /آزمایش مقصد تکی ذخیره‌شده/ });
     expect(button.hasAttribute('disabled')).toBe(true);
     rendered.rerender(<MemoryRouter><BackupStorageGuide unsaved={false} /></MemoryRouter>);
     vi.mocked(api.post).mockResolvedValueOnce({ data: { ok: true, message: 'بازخوانی موفق' } } as never);
     fireEvent.click(button);
     expect((await screen.findByRole('status')).textContent).toContain('بازخوانی موفق');
     expect(api.post).toHaveBeenCalledWith('/api/system/backups/external/test');
+  });
+
+  it('tests each saved destination explicitly', async () => {
+    show();
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { ok: true, target: 'gdrive', message: 'بازخوانی موفق' } } as never);
+    fireEvent.click(screen.getByRole('button', { name: 'آزمایش Google Drive' }));
+    expect((await screen.findByRole('status')).textContent).toContain('gdrive');
+    expect(api.post).toHaveBeenCalledWith('/api/system/backups/external/test', { target: 'gdrive' });
   });
 });

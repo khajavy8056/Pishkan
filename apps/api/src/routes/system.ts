@@ -159,19 +159,21 @@ systemRouter.get('/backups/transfers', requirePermission('backup.view'), asyncRo
 }));
 
 /** Test the saved destination with a random temporary probe and read-back. */
-systemRouter.post('/backups/external/test', requirePermission('backup.create'), asyncRoute(async (_req, res) => {
+systemRouter.post('/backups/external/test', requirePermission('backup.create'), asyncRoute(async (req, res) => {
   const { testExternalTarget } = await import('../modules/system/backup-external.js');
-  ok(res, await testExternalTarget());
+  const body = z.object({ target: z.enum(['sftp', 'ftp', 'gdrive']).optional() }).strict().parse(req.body ?? {});
+  ok(res, await testExternalTarget(body.target));
 }));
 
-/** Manually (re)send one existing successful backup to the external target. */
+/** Manually (re)send one existing successful backup to every configured target. */
 systemRouter.post('/backups/:id/transfer', requirePermission('backup.create'), asyncRoute(async (req, res) => {
-  const { transferBackup } = await import('../modules/system/backup-external.js');
-  const summary = await transferBackup(param(req, 'id'));
+  const { transferBackupToConfiguredTargets } = await import('../modules/system/backup-external.js');
+  const summary = await transferBackupToConfiguredTargets(param(req, 'id'));
   await writeAudit({
     actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'backup.external_transfer',
     entityType: 'backup', entityId: param(req, 'id'),
-    after: { target: summary.target, uploaded: summary.uploaded, failed: summary.failed }, ip: req.ip,
+    after: { target: summary.target, uploaded: summary.uploaded, failed: summary.failed,
+      targets: summary.targets.map(({ target, uploaded, failed }) => ({ target, uploaded, failed })) }, ip: req.ip,
   });
   ok(res, summary);
 }));

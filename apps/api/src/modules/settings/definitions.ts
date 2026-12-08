@@ -499,8 +499,12 @@ export const SETTINGS: SettingDef[] = [
   { key: 'site.enamad_code', group: 'seo', type: 'textarea', label: 'کد رسمی اینماد', hint: 'کد دریافتی از trustseal.enamad.ir را کامل اینجا بچسبانید. فقط پیوند/تصویر/iframe روی دامنهٔ enamad.ir پذیرفته می‌شود؛ هر اسکریپت یا دامنهٔ دیگر رد می‌شود.', default: '', public: true },
 
   /* ------------------------------ External backup ------------------------------ */
-  { key: 'backup.external_enabled', group: 'backup', type: 'boolean', label: 'ذخیرهٔ نسخهٔ پشتیبان خارج از سرور', hint: 'نسخه‌های جدید API به یک مقصد انتخاب‌شده فرستاده می‌شوند؛ بکاپ CLI و نسخه‌های قبلی خودکار منتقل نمی‌شوند.', default: bool(false) },
-  { key: 'backup.external_target', group: 'backup', type: 'select', label: 'مقصد خارجی', options: [{ value: 'sftp', label: 'SFTP (SSH)' }, { value: 'ftp', label: 'FTP / FTPS' }, { value: 'gdrive', label: 'Google Drive' }], default: 'sftp' },
+  { key: 'backup.external_enabled', group: 'backup', type: 'boolean', label: 'ذخیرهٔ نسخهٔ پشتیبان خارج از سرور', hint: 'فقط نسخه‌های جدید API خودکار منتقل می‌شوند؛ بکاپ CLI و نسخه‌های قبلی منتقل نمی‌شوند.', default: bool(false) },
+  { key: 'backup.external_target', group: 'backup', type: 'select', label: 'مقصد تکی و مقصد پیش‌فرض آزمون', hint: 'وقتی حالت چند مقصد خاموش است، انتقال به همین مقصد انجام می‌شود.', options: [{ value: 'sftp', label: 'SFTP (SSH)' }, { value: 'ftp', label: 'FTP / FTPS' }, { value: 'gdrive', label: 'Google Drive' }], default: 'sftp' },
+  { key: 'backup.external_multi_enabled', group: 'backup', type: 'boolean', label: 'ارسال به چند مقصد مستقل', hint: 'با فعال‌شدن، به‌جای مقصد تکی از گزینه‌های زیر استفاده می‌شود. دست‌کم یک مقصد را انتخاب کنید.', default: bool(false) },
+  { key: 'backup.external_sftp_enabled', group: 'backup', type: 'boolean', label: 'ارسال به SFTP در حالت چند مقصد', default: bool(false) },
+  { key: 'backup.external_ftp_enabled', group: 'backup', type: 'boolean', label: 'ارسال به FTPS در حالت چند مقصد', default: bool(false) },
+  { key: 'backup.external_gdrive_enabled', group: 'backup', type: 'boolean', label: 'ارسال به Google Drive در حالت چند مقصد', default: bool(false) },
   { key: 'backup.external_path', group: 'backup', type: 'text', label: 'پوشهٔ مقصد (SFTP/FTP)', hint: 'مسیر نسبی یا مطلق روی سرور مقصد؛ ساخته می‌شود اگر نبود.', default: 'pishkan-backups' },
   { key: 'backup.external_retention', group: 'backup', type: 'number', label: 'تعداد نسخهٔ نگهداری‌شده در مقصد خارجی', hint: 'فعلاً حذف خودکار در مقصد غیرفعال است؛ ظرفیت مقصد را پایش کنید.', default: 14, min: 1, max: 120 },
   { key: 'backup.sftp_host', group: 'backup', type: 'text', label: 'میزبان SFTP', default: '' },

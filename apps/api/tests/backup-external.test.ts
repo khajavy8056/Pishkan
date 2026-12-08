@@ -195,6 +195,42 @@ describe.skipIf(!hasPython)('external backup transfers (real SFTP/FTP servers)',
     }
   }, 60_000);
 
+  it('independently sends to both real SFTP and FTP and continues after a destination failure', async () => {
+    await updateSettings({
+      'backup.external_multi_enabled': true,
+      'backup.external_sftp_enabled': true, 'backup.external_ftp_enabled': true, 'backup.external_gdrive_enabled': false,
+      'backup.external_path': 'multi-offsite', 'backup.sftp_password': 'SftpTest#123',
+    } as any, actor, { confirmCritical: true });
+    try {
+      for (const target of ['sftp', 'ftp']) {
+        const probe = await request(server).post('/api/system/backups/external/test').set('Cookie', admin.cookie).send({ target }).expect(200);
+        expect(probe.body.data).toMatchObject({ ok: true, target });
+      }
+      const sent = await request(server).post(`/api/system/backups/${backupId}/transfer`).set('Cookie', admin.cookie).expect(200);
+      expect(sent.body.data).toMatchObject({ target: 'multiple', uploaded: 6, failed: 0, pruned: 0 });
+      expect(sent.body.data.targets.map((t: any) => [t.target, t.uploaded, t.failed])).toEqual([['sftp', 3, 0], ['ftp', 3, 0]]);
+      const rows = await q<any>("SELECT * FROM backup_transfers WHERE backup_id = ? AND status = 'verified' AND remote_path LIKE '%multi-offsite%'", [backupId]);
+      expect(rows.length).toBe(6);
+      for (const row of rows) expect(sha256(path.join(row.target === 'sftp' ? sftpRoot : ftpRoot, row.remote_path))).toBe(row.checksum);
+      await updateSettings({ 'backup.sftp_password': 'WrongPassword#1' } as any, actor, { confirmCritical: true });
+      const partial = await request(server).post(`/api/system/backups/${backupId}/transfer`).set('Cookie', admin.cookie).expect(200);
+      expect(partial.body.data.target).toBe('multiple');
+      expect(partial.body.data.failed).toBeGreaterThan(0);
+      expect(partial.body.data.targets[0]).toMatchObject({ target: 'sftp', uploaded: 0 });
+      expect(partial.body.data.targets[1]).toMatchObject({ target: 'ftp', uploaded: 3, failed: 0 });
+      expect((await request(server).get('/api/system/backups').set('Cookie', admin.cookie)).body.data.find((b: any) => b.id === backupId).status).toBe('ok');
+      await updateSettings({ 'backup.external_enabled': true } as any, actor, { confirmCritical: true });
+      const automatic = await request(server).post('/api/system/backups').set('Cookie', admin.cookie).send({ note: 'external-test' }).expect(200);
+      expect(automatic.body.data.status).toBe('ok');
+      expect(automatic.body.data.transfer.failed).toBeGreaterThan(0);
+      expect(automatic.body.data.transfer.targets[1]).toMatchObject({ target: 'ftp', uploaded: 3, failed: 0 });
+      expect(automatic.body.data.message).toContain('ناقص');
+    } finally {
+      await updateSettings({ 'backup.external_enabled': false, 'backup.external_multi_enabled': false, 'backup.external_sftp_enabled': false,
+        'backup.external_ftp_enabled': false, 'backup.sftp_password': 'SftpTest#123' } as any, actor, { confirmCritical: true });
+    }
+  }, 90_000);
+
   it('preserves all remote files regardless of retention, including unrelated pishkan-prefixed files', async () => {
     // Seed the remote with old pishkan-* files and one foreign file.
     const remoteDir = path.join(sftpRoot, 'offsite/nested');
@@ -234,6 +270,20 @@ describe.skipIf(!hasPython)('external backup transfers (real SFTP/FTP servers)',
     expect(history.body.data.length).toBe(3);
     expect(history.body.data.every((t: any) => t.status === 'verified')).toBe(true);
     await updateSettings({ 'backup.external_enabled': false } as any, actor, { confirmCritical: true });
+  }, 90_000);
+
+  it('fails closed when multi-target mode has no selected destination', async () => {
+    await updateSettings({ 'backup.external_enabled': true, 'backup.external_multi_enabled': true,
+      'backup.external_sftp_enabled': false, 'backup.external_ftp_enabled': false, 'backup.external_gdrive_enabled': false } as any, actor, { confirmCritical: true });
+    try {
+      await request(server).post(`/api/system/backups/${backupId}/transfer`).set('Cookie', admin.cookie).expect(400);
+      const created = await request(server).post('/api/system/backups').set('Cookie', admin.cookie).send({ note: 'external-test' }).expect(200);
+      expect(created.body.data.status).toBe('ok');
+      expect(created.body.data.transfer.failed).toBeGreaterThan(0);
+      expect(created.body.data.message).toContain('ناقص');
+    } finally {
+      await updateSettings({ 'backup.external_multi_enabled': false, 'backup.external_enabled': false } as any, actor, { confirmCritical: true });
+    }
   }, 90_000);
 
   it('google drive without credentials fails honestly, not silently', async () => {

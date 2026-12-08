@@ -303,6 +303,7 @@ export function AdminSystem() {
   // off-server transfers
   const [transfers, setTransfers] = useState<any[]>([]);
   const [transferBusy, setTransferBusy] = useState<string | null>(null);
+  const [lastTransfer, setLastTransfer] = useState<{ backupId: string; targets: { target: string; uploaded: number; failed: number; errors: string[] }[] } | null>(null);
   const [externalTest, setExternalTest] = useState<{ ok: boolean; message: string } | null>(null);
   const [externalTesting, setExternalTesting] = useState(false);
   // one-file restore from an uploaded package
@@ -344,9 +345,11 @@ export function AdminSystem() {
 
   const createBackup = async () => {
     setBusy(true);
+    setLastTransfer(null);
     try {
-      await api.post('/api/system/backups', { note: 'پشتیبان دستی از پنل مدیریت' });
-      notify('نسخه پشتیبان ایجاد شد.', 'success');
+      const res = await api.post<{ data: { message?: string; transfer?: { backupId: string; failed: number; targets?: { target: string; uploaded: number; failed: number; errors: string[] }[] } | null } }>('/api/system/backups', { note: 'پشتیبان دستی از پنل مدیریت' });
+      if (res.data.transfer?.targets) setLastTransfer({ backupId: res.data.transfer.backupId, targets: res.data.transfer.targets });
+      notify(res.data.message ?? 'نسخه پشتیبان ایجاد شد.', res.data.transfer && res.data.transfer.failed > 0 ? 'error' : 'success');
       load();
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'خطا', 'error');
@@ -367,11 +370,13 @@ export function AdminSystem() {
 
   const transferBackupNow = async (backup: any) => {
     setTransferBusy(backup.id);
+    setLastTransfer(null);
     try {
       const res = await api.post<{ data: any }>(`/api/system/backups/${backup.id}/transfer`);
       const s = res.data;
+      if (Array.isArray(s.targets)) setLastTransfer({ backupId: s.backupId, targets: s.targets });
       if (s.failed > 0) notify(`انتقال ناقص: ${faNum(s.uploaded)} موفق، ${faNum(s.failed)} ناموفق — ${s.errors?.[0] ?? ''}`, 'error');
-      else notify(`${faNum(s.uploaded)} فایل به مقصد ${s.target} منتقل شد.`, 'success');
+      else notify(`${faNum(s.uploaded)} فایل در مقصدهای انتخاب‌شده بازخوانی و تأیید شد.`, 'success');
       load();
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'خطا در انتقال', 'error');
@@ -596,7 +601,7 @@ export function AdminSystem() {
 
               <div className="mb-3 flex flex-wrap gap-2">
                 <Button size="sm" loading={busy} onClick={createBackup} disabled={!can('backup.create')}>ایجاد نسخه پشتیبان</Button>
-                <Button size="sm" variant="ghost" loading={externalTesting} onClick={testExternal} disabled={!can('backup.create')}>آزمایش مقصد خارجی</Button>
+                <Button size="sm" variant="ghost" loading={externalTesting} onClick={testExternal} disabled={!can('backup.create')}>آزمایش مقصد تکی پیش‌فرض</Button>
                 <span className="self-center text-[11px] text-navy-500">
                   {backups.status?.lastBackupAt ? `آخرین نسخه: ${relative(backups.status.lastBackupAt)}` : 'هنوز نسخه‌ای ایجاد نشده است.'}
                 </span>
@@ -605,6 +610,15 @@ export function AdminSystem() {
                 <p className={clsx('mb-3 rounded-lg p-2 text-[11px] leading-5 ring-1', externalTest.ok ? 'bg-emerald-50 text-emerald-900 ring-emerald-200' : 'bg-rose-50 text-rose-900 ring-rose-200')}>
                   {externalTest.message}
                 </p>
+              )}
+              {lastTransfer && (
+                <div role="status" className="mb-3 rounded-lg bg-surface-3 p-2 text-[11px] leading-6">
+                  <p>نتیجهٔ آخرین انتقال برای نسخهٔ <span dir="ltr">{lastTransfer.backupId}</span>:</p>
+                  {lastTransfer.targets.map((result) => <p key={result.target} className={result.failed ? 'text-rose-700' : 'text-emerald-700'}>
+                    <span dir="ltr">{result.target}</span> — {faNum(result.uploaded)} بازخوانی‌شده، {faNum(result.failed)} ناموفق یا نامشخص
+                    {result.failed > 0 && result.errors[0] ? ` — ${result.errors[0]}` : ''}
+                  </p>)}
+                </div>
               )}
               {can('backup.restore') && (
                 <div className="mb-4 rounded-2xl border-2 border-dashed border-navy-200 bg-surface/75 p-3"
@@ -732,7 +746,7 @@ export function AdminSystem() {
                       <Button size="sm" variant="ghost" onClick={() => { setRestoreModal(backup); setRestoreConfirm(''); setRestorePassword(''); }}>بازیابی</Button>
                       {can('backup.create') && backup.status === 'ok' && (
                         <Button size="sm" variant="ghost" loading={transferBusy === backup.id} onClick={() => transferBackupNow(backup)}>
-                          <Upload className="size-3.5" /> انتقال به مقصد خارجی
+                          <Upload className="size-3.5" /> انتقال به مقصدهای انتخاب‌شده
                         </Button>
                       )}
                       {can('backup.delete') && <Button size="sm" variant="ghost" onClick={() => deleteBackup(backup)}><Trash2 className="size-3.5" /> حذف</Button>}
