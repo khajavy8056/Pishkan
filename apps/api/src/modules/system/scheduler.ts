@@ -149,6 +149,7 @@ async function tick() {
         const { maybeTransferBackup } = await import('./backup-external.js');
         const transfer = await maybeTransferBackup(backup.id);
         if (transfer && transfer.failed > 0) lastError = 'نسخهٔ محلی ساخته شد، اما انتقال یا بازخوانی مقصد خارجی ناموفق بود.';
+        else if (transfer?.retentionError) lastError = transfer.retentionError;
       }
     }
 

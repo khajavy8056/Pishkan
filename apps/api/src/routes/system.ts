@@ -158,6 +158,25 @@ systemRouter.get('/backups/transfers', requirePermission('backup.view'), asyncRo
   ok(res, await listTransfers(backupId));
 }));
 
+/** Ambiguous or interrupted automatic deletions require operator review. */
+systemRouter.get('/backups/retention/incidents', requirePermission('backup.view'), asyncRoute(async (_req, res) => {
+  const { listRetentionIncidents } = await import('../modules/system/backup-retention.js');
+  ok(res, await listRetentionIncidents());
+}));
+
+systemRouter.post('/backups/retention/incidents/:id/review', requirePermission('backup.delete'), rateLimit({ windowMs: 60_000, max: 5, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
+  const body = z.object({ confirmation: z.literal('REVIEWED'), password: z.string().min(1).max(200) }).strict().parse(req.body);
+  const { findUserById } = await import('../modules/auth/service.js');
+  const { verifyPassword } = await import('../lib/crypto.js');
+  const user = await findUserById(req.auth!.user.id);
+  if (!user?.password_hash || !(await verifyPassword(body.password, user.password_hash))) throw badRequest('رمز عبور شما صحیح نیست.');
+  const { acknowledgeRetentionIncident } = await import('../modules/system/backup-retention.js');
+  await acknowledgeRetentionIncident(param(req, 'id'));
+  await writeAudit({ actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'backup.retention_review',
+    entityType: 'backup_retention_batch', entityId: param(req, 'id'), ip: req.ip });
+  ok(res, { message: 'بررسی ثبت شد؛ هیچ فایلی با این تأیید حذف یا بازیابی نشد.' });
+}));
+
 /** Test the saved destination with a random temporary probe and read-back. */
 systemRouter.post('/backups/external/test', requirePermission('backup.create'), asyncRoute(async (req, res) => {
   const { testExternalTarget } = await import('../modules/system/backup-external.js');

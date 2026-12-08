@@ -308,9 +308,14 @@ export function AdminSystem() {
   // off-server transfers
   const [transfers, setTransfers] = useState<any[]>([]);
   const [transferBusy, setTransferBusy] = useState<string | null>(null);
-  const [lastTransfer, setLastTransfer] = useState<{ backupId: string; targets: { target: string; uploaded: number; failed: number; errors: string[] }[] } | null>(null);
+  const [lastTransfer, setLastTransfer] = useState<{ backupId: string; targets: { target: string; uploaded: number; failed: number; errors: string[] }[]; pruned?: number; retentionError?: string } | null>(null);
   const [externalTest, setExternalTest] = useState<{ ok: boolean; message: string } | null>(null);
   const [externalTesting, setExternalTesting] = useState(false);
+  const [retentionIncidents, setRetentionIncidents] = useState<{ id: string; backup_id: string; status: string; parts: { target: string; remote_path: string; status: string }[] }[]>([]);
+  const [retentionUnavailable, setRetentionUnavailable] = useState(false);
+  const [reviewIncident, setReviewIncident] = useState<string | null>(null);
+  const [reviewPassword, setReviewPassword] = useState('');
+  const [reviewBusy, setReviewBusy] = useState(false);
   // one-file restore from an uploaded package
   const [pkgFile, setPkgFile] = useState<File | null>(null);
   const [pkgProgress, setPkgProgress] = useState<number | null>(null);
@@ -336,13 +341,16 @@ export function AdminSystem() {
       api.get<{ data: any }>('/api/files/media/diagnostics').catch(() => null),
       api.get<{ data: any }>('/api/system/lan').catch(() => null),
       api.get<{ data: any[] }>('/api/system/backups/transfers').catch(() => ({ data: [] as any[] })),
-    ]).then(([st, hl, bk, ss, dm, md, mdg, lanInfo, tr]) => {
+      api.get<{ data: typeof retentionIncidents }>('/api/system/backups/retention/incidents').catch(() => null),
+    ]).then(([st, hl, bk, ss, dm, md, mdg, lanInfo, tr, incidents]) => {
       setStatus(st.data); setHealth(hl?.data ?? null);
       setBackups({ items: bk.data, status: (bk as any).meta ?? null });
       setSessions(ss.data); setDomain(dm?.data ?? null);
       setMedia(md?.data ?? null); setMediaDiagnostics(mdg?.data ?? null);
       setLan(lanInfo?.data ?? null);
       setTransfers(tr.data);
+      setRetentionIncidents(incidents?.data ?? []);
+      setRetentionUnavailable(!incidents);
     }).catch((err) => setError(err instanceof ApiFailure ? err.message : 'خطا در دریافت وضعیت'))
       .finally(() => setLoading(false));
   };
@@ -352,13 +360,25 @@ export function AdminSystem() {
     setBusy(true);
     setLastTransfer(null);
     try {
-      const res = await api.post<{ data: { message?: string; transfer?: { backupId: string; failed: number; targets?: { target: string; uploaded: number; failed: number; errors: string[] }[] } | null } }>('/api/system/backups', { note: 'پشتیبان دستی از پنل مدیریت' });
-      if (res.data.transfer?.targets) setLastTransfer({ backupId: res.data.transfer.backupId, targets: res.data.transfer.targets });
-      notify(res.data.message ?? 'نسخه پشتیبان ایجاد شد.', res.data.transfer && res.data.transfer.failed > 0 ? 'error' : 'success');
+      const res = await api.post<{ data: { message?: string; transfer?: { backupId: string; failed: number; pruned?: number; retentionError?: string; targets?: { target: string; uploaded: number; failed: number; errors: string[] }[] } | null } }>('/api/system/backups', { note: 'پشتیبان دستی از پنل مدیریت' });
+      if (res.data.transfer?.targets) setLastTransfer({ backupId: res.data.transfer.backupId, targets: res.data.transfer.targets, pruned: res.data.transfer.pruned, retentionError: res.data.transfer.retentionError });
+      notify(res.data.message ?? 'نسخه پشتیبان ایجاد شد.', res.data.transfer && (res.data.transfer.failed > 0 || Boolean(res.data.transfer.retentionError)) ? 'error' : 'success');
       load();
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'خطا', 'error');
     } finally { setBusy(false); }
+  };
+
+  const reviewRetention = async () => {
+    if (!reviewIncident) return;
+    setReviewBusy(true);
+    try {
+      await api.post(`/api/system/backups/retention/incidents/${encodeURIComponent(reviewIncident)}/review`, { confirmation: 'REVIEWED', password: reviewPassword });
+      setReviewIncident(null); setReviewPassword('');
+      notify('بررسی ثبت شد؛ فایلی حذف یا بازیابی نشد.', 'success');
+      load();
+    } catch (err) { notify(err instanceof ApiFailure ? err.message : 'ثبت بررسی ناموفق بود.', 'error'); }
+    finally { setReviewBusy(false); }
   };
 
   const testExternal = async () => {
@@ -379,8 +399,9 @@ export function AdminSystem() {
     try {
       const res = await api.post<{ data: any }>(`/api/system/backups/${backup.id}/transfer`);
       const s = res.data;
-      if (Array.isArray(s.targets)) setLastTransfer({ backupId: s.backupId, targets: s.targets });
+      if (Array.isArray(s.targets)) setLastTransfer({ backupId: s.backupId, targets: s.targets, pruned: s.pruned, retentionError: s.retentionError });
       if (s.failed > 0) notify(`انتقال ناقص: ${faNum(s.uploaded)} موفق، ${faNum(s.failed)} ناموفق — ${s.errors?.[0] ?? ''}`, 'error');
+      else if (s.retentionError) notify(s.retentionError, 'error');
       else notify(`${faNum(s.uploaded)} فایل در مقصدهای انتخاب‌شده بازخوانی و تأیید شد.`, 'success');
       load();
     } catch (err) {
@@ -633,6 +654,15 @@ export function AdminSystem() {
                   {externalTest.message}
                 </p>
               )}
+              {retentionUnavailable && <p role="alert" className="mb-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-950">وضعیت حذف‌های نیازمند بررسی دریافت نشد؛ سلامت اتصال و مجوز را بررسی کنید.</p>}
+              {retentionIncidents.length > 0 && <div className="mb-3 space-y-2 rounded-lg bg-amber-50 p-3 text-xs leading-6 text-amber-950" role="alert">
+                <p>حذف خودکار متوقف یا ناتمام مانده است. هر فایل و مقصد را دستی بررسی کنید؛ بازخوانی مجدد یا حذف خودکار این مجموعه انجام نمی‌شود.</p>
+                {retentionIncidents.map((incident) => <div key={incident.id} className="border-t border-amber-200 pt-2">
+                  <p>نسخه: <span dir="ltr">{incident.backup_id}</span></p>
+                  {incident.parts.map((part, index) => <p key={`${part.target}-${index}`} dir="ltr" className="break-all">{part.target}: {part.remote_path} — {part.status}</p>)}
+                  {can('backup.delete') && <Button size="sm" variant="ghost" onClick={() => { setReviewPassword(''); setReviewIncident(incident.id); }}>ثبت بررسی دستی</Button>}
+                </div>)}
+              </div>}
               {lastTransfer && (
                 <div role="status" className="mb-3 rounded-lg bg-surface-3 p-2 text-[11px] leading-6">
                   <p>نتیجهٔ آخرین انتقال برای نسخهٔ <span dir="ltr">{lastTransfer.backupId}</span>:</p>
@@ -640,6 +670,8 @@ export function AdminSystem() {
                     <span dir="ltr">{result.target}</span> — {faNum(result.uploaded)} بازخوانی‌شده، {faNum(result.failed)} ناموفق یا نامشخص
                     {result.failed > 0 && result.errors[0] ? ` — ${result.errors[0]}` : ''}
                   </p>)}
+                  {Boolean(lastTransfer.pruned) && <p>{faNum(lastTransfer.pruned!)} فایل قدیمی از مقصدها حذف شد.</p>}
+                  {lastTransfer.retentionError && <p className="text-rose-700">{lastTransfer.retentionError}</p>}
                 </div>
               )}
               {can('backup.restore') && (
@@ -791,7 +823,7 @@ export function AdminSystem() {
                       <div key={t.id} className="rounded-lg bg-surface-3 px-2.5 py-1.5 text-[10px] leading-5">
                         <div className="flex flex-wrap items-center justify-between gap-1">
                           <span dir="ltr" className="max-w-[60%] truncate text-navy-800">{t.filename || t.remote_path || '—'}</span>
-                          <Badge tone={t.status === 'verified' ? 'success' : t.status === 'ok' ? 'warning' : 'danger'}>{t.status === 'verified' ? 'بازخوانی و تأیید شد' : t.status === 'ok' ? 'قدیمی؛ بازخوانی نامشخص' : 'ناموفق'}</Badge>
+                          <Badge tone={t.status === 'verified' ? 'success' : ['ok', 'pruned', 'deleting'].includes(t.status) ? 'warning' : 'danger'}>{t.status === 'verified' ? 'بازخوانی و تأیید شد' : t.status === 'pruned' ? 'طبق سیاست حذف شد' : t.status === 'deleting' || t.status === 'delete_unknown' ? 'نتیجهٔ حذف نامشخص؛ بررسی شود' : t.status === 'ok' ? 'قدیمی؛ بازخوانی نامشخص' : 'ناموفق'}</Badge>
                         </div>
                         <p className="text-navy-500">
                           {faDateTime(t.created_at)} • مقصد: <span dir="ltr">{t.target}</span>
@@ -912,6 +944,12 @@ export function AdminSystem() {
           </div>
         </>
       )}
+
+      <Modal open={Boolean(reviewIncident)} onClose={() => { if (!reviewBusy) { setReviewIncident(null); setReviewPassword(''); } }} title="تأیید بررسی حذف ناتمام"
+        footer={<><Button variant="ghost" disabled={reviewBusy} onClick={() => { setReviewIncident(null); setReviewPassword(''); }}>انصراف</Button><Button loading={reviewBusy} disabled={!reviewPassword} onClick={() => void reviewRetention()}>ثبت بررسی</Button></>}>
+        <div className="space-y-3"><p className="rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-900">فقط پس از بررسی دستی تمام مقصدها و فایل‌های این مجموعه تأیید کنید. این کار هیچ فایلی را حذف یا بازیابی نمی‌کند؛ مجموعه برای حذف خودکار مجدد انتخاب نمی‌شود و اجرای بعدی می‌تواند ادامه یابد.</p>
+          <Field label="رمز عبور حساب شما" required><Input type="password" autoComplete="current-password" value={reviewPassword} onChange={(e) => setReviewPassword(e.target.value)} dir="ltr" /></Field></div>
+      </Modal>
 
       <Modal open={Boolean(portableBackup)} onClose={() => { if (!portableBusy) closePortable(); }} title="خروجی رمزگذاری‌شده قابل بازیابی"
         footer={<><Button variant="ghost" disabled={portableBusy} onClick={closePortable}>انصراف</Button><Button loading={portableBusy} disabled={Array.from(portablePhrase).length < 32 || portablePhrase !== portableRepeat || !portablePassword} onClick={() => void exportPortable()}>ساخت و دانلود</Button></>}>

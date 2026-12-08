@@ -7,8 +7,8 @@
  * logged. Failures are recorded and surfaced to admins — a failed transfer
  * never deletes or invalidates the local copy.
  *
- * Automatic remote pruning is disabled until full multi-destination
- * verification and ownership-safe retention are implemented.
+ * Retention is optional and operates only on recorded, complete verified
+ * transfer batches; it never lists or guesses ownership from remote names.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -64,11 +64,17 @@ export interface ExternalAdapter {
   verify(remotePath: string, checksum: string, size: number): Promise<void>;
   /** Delete only the exact, random connection-test object created by this call. */
   removeProbe(remotePath: string): Promise<void>;
+  /** Remove a previously recorded backup object, never a directory or probe. */
+  removeBackup(remotePath: string): Promise<void>;
   close(): Promise<void>;
 }
 
 function isProbeName(name: string): boolean {
   return /^pishkan-connection-test-[a-f0-9]{32}\.tmp$/.test(name);
+}
+
+function isRecordedBackupName(name: string): boolean {
+  return /^pishkan-[a-f0-9]{32}-pishkan-[A-Za-z0-9_.-]+$/.test(name);
 }
 
 function verificationSink(expectedChecksum: string, expectedSize: number) {
@@ -164,6 +170,16 @@ async function sftpAdapter(): Promise<ExternalAdapter> {
       if (!isProbeName(path.posix.basename(remotePath)) || path.posix.dirname(remotePath) !== (cursor || '.')) throw new Error('Invalid probe path');
       await call<void>((cb) => sftp.unlink(remotePath, cb));
     },
+    async removeBackup(remotePath) {
+      if (!isRecordedBackupName(path.posix.basename(remotePath)) || path.posix.dirname(remotePath) !== (cursor || '.')) throw new Error('Invalid recorded backup path');
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          call<void>((cb) => sftp.unlink(remotePath, cb)),
+          new Promise<never>((_resolve, reject) => { timer = setTimeout(() => { conn.destroy(); reject(new Error('SFTP deletion timed out')); }, 30_000); }),
+        ]);
+      } finally { if (timer) clearTimeout(timer); }
+    },
     async close() { conn.end(); },
   };
 }
@@ -208,6 +224,11 @@ async function ftpAdapter(): Promise<ExternalAdapter> {
     async removeProbe(remotePath) {
       const name = path.posix.basename(remotePath);
       if (!isProbeName(name) || path.posix.dirname(remotePath) !== path.posix.dirname(path.posix.join(remoteDir, 'probe'))) throw new Error('Invalid probe path');
+      await client.remove(name);
+    },
+    async removeBackup(remotePath) {
+      const name = path.posix.basename(remotePath);
+      if (!isRecordedBackupName(name) || path.posix.dirname(remotePath) !== path.posix.dirname(path.posix.join(remoteDir, 'probe'))) throw new Error('Invalid recorded backup path');
       await client.remove(name);
     },
     async close() { client.close(); },
@@ -314,6 +335,12 @@ async function gdriveAdapter(): Promise<ExternalAdapter> {
       if (!result.ok) throw new Error('Google Drive test cleanup failed');
       probes.delete(remotePath);
     },
+    async removeBackup(remotePath) {
+      const fileId = remotePath.startsWith('gdrive:') ? remotePath.slice(7) : '';
+      if (!/^[A-Za-z0-9_-]+$/.test(fileId)) throw new Error('Invalid Google Drive backup ID');
+      const result = await driveFetch(`https://www.googleapis.com/drive/v3/files/${fileId}`, { method: 'DELETE' });
+      if (!result.ok) throw new Error('Google Drive backup deletion failed');
+    },
     async close() { /* stateless HTTP */ },
   };
 }
@@ -378,7 +405,7 @@ export async function testExternalTarget(requestedTarget?: ExternalTarget): Prom
 }
 
 export interface TransferSummary {
-  backupId: string; target: string; uploaded: number; failed: number; pruned: number; errors: string[];
+  backupId: string; target: string; uploaded: number; failed: number; pruned: number; errors: string[]; retentionError?: string;
 }
 
 /**
@@ -388,6 +415,7 @@ export interface TransferSummary {
  * recorded, and admins are notified once per backup on failure.
  */
 type EncryptedPart = { filename: string; path: string; checksum: string; cleanup: () => void };
+export type RecordedOffsitePart = { transferId: string; target: ExternalTarget; remotePath: string; size: number; checksum: string };
 
 async function makeEncryptedPart(backupId: string): Promise<EncryptedPart> {
   const phrase = readApiBackupRecoveryPhrase();
@@ -405,7 +433,7 @@ export async function transferBackup(backupId: string, requestedTarget?: Externa
   } finally { encrypted?.cleanup(); }
 }
 
-async function transferPreparedBackup(backupId: string, requestedTarget?: ExternalTarget, encrypted?: EncryptedPart): Promise<TransferSummary> {
+async function transferPreparedBackup(backupId: string, requestedTarget?: ExternalTarget, encrypted?: EncryptedPart, recorded?: RecordedOffsitePart[]): Promise<TransferSummary> {
   const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
   if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
   if (backup.status !== 'ok') throw badRequest('فقط نسخهٔ پشتیبان موفق قابل انتقال به مقصد خارجی است.');
@@ -444,6 +472,7 @@ async function transferPreparedBackup(backupId: string, requestedTarget?: Extern
            VALUES (?, ?, ?, ?, ?, ?, ?, 'verified', NULL, ?)`,
           [transferId, backupId, target, part.filename, uploaded.remotePath, uploaded.size, checksum, nowIso()],
         );
+        recorded?.push({ transferId, target, remotePath: uploaded.remotePath, size: uploaded.size, checksum });
         summary.uploaded += 1;
       } catch (error) {
         const message = 'انتقال فایل ناموفق بود؛ دسترسی، اتصال و فضای مقصد را بررسی کنید.';
@@ -456,10 +485,6 @@ async function transferPreparedBackup(backupId: string, requestedTarget?: Extern
         ).catch(() => undefined);
       }
     }
-
-    // Do not automatically delete remote history. Filename prefixes do not
-    // establish ownership, and a partially uploaded backup is not sufficient
-    // evidence that an older copy can be discarded.
 
   } catch (error) {
     const message = 'اتصال به مقصد خارجی ناموفق بود؛ تنظیمات و دسترسی را بررسی کنید.';
@@ -498,6 +523,7 @@ async function transferPreparedBackup(backupId: string, requestedTarget?: Extern
 
 export interface ConfiguredTransferSummary extends TransferSummary {
   targets: TransferSummary[];
+  retentionError?: string;
 }
 
 /** Attempt every configured target independently; no destination failure deletes a copy. */
@@ -507,12 +533,18 @@ export async function transferBackupToConfiguredTargets(backupId: string): Promi
   if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
   if (backup.status !== 'ok') throw badRequest('فقط نسخهٔ پشتیبان موفق قابل انتقال به مقصد خارجی است.');
   const selected = await configuredExternalTargets();
+  const full = Boolean(backup.uploads_filename && backup.uploads_checksum && backup.checksum);
+  const retention = await import('./backup-retention.js');
+  // Snapshot before connecting; on any ambiguity transfers still run, but no
+  // provenance is recorded and no automatic deletion can be attempted.
+  const before = full ? await retention.snapshotOffsiteDestinations(selected).catch(() => null) : null;
   const encrypted = await apiExternalEncryptionRequired() ? await makeEncryptedPart(backupId) : undefined;
   const results: TransferSummary[] = [];
+  const recorded: RecordedOffsitePart[] = [];
   try {
     for (const target of selected) {
       try {
-        results.push(await transferPreparedBackup(backupId, target, encrypted));
+        results.push(await transferPreparedBackup(backupId, target, encrypted, recorded));
       } catch {
         // A database/logging failure can leave the remote outcome unknown. Never
         // assume failure means nothing was uploaded and do not retry implicitly.
@@ -528,11 +560,29 @@ export async function transferBackupToConfiguredTargets(backupId: string): Promi
       }
     }
   } finally { encrypted?.cleanup(); }
+  let pruned = 0;
+  let retentionError: string | undefined;
+  if (full && results.length === selected.length && results.every((result) => result.failed === 0 && result.uploaded > 0)) {
+    try {
+      const after = await retention.snapshotOffsiteDestinations(selected);
+      if (!before || before !== after || recorded.length !== results.reduce((sum, result) => sum + result.uploaded, 0) || selected.some((target) => !recorded.some((part) => part.target === target))) throw new Error('Transfer provenance unavailable');
+      const batch = await retention.recordOffsiteBatch(backup, after, recorded);
+      const outcome = await retention.pruneOffsiteBackups(selected, after, batch);
+      pruned = outcome.pruned;
+      retentionError = outcome.error;
+    } catch {
+      if (await getBool('backup.external_prune_enabled').catch(() => false)) {
+        retentionError = 'حذف خودکار متوقف شد؛ ثبت تاریخچهٔ کامل یا تنظیمات مقصد قابل تأیید نیست.';
+        await logEvent({ level: 'ERROR', category: 'backup', action: 'backup.external_retention', result: 'failure', entityType: 'backup', entityId: backupId, message: retentionError }).catch(() => undefined);
+      }
+    }
+  }
   return {
     backupId, target: selected.length === 1 ? selected[0]! : 'multiple',
     uploaded: results.reduce((sum, result) => sum + result.uploaded, 0),
-    failed: results.reduce((sum, result) => sum + result.failed, 0), pruned: 0,
+    failed: results.reduce((sum, result) => sum + result.failed, 0), pruned,
     errors: results.flatMap((result) => result.errors.map((error) => `${result.target}: ${error}`)),
+    ...(retentionError ? { retentionError } : {}),
     targets: results,
   };
 }

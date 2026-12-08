@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { env } from '../src/env.js';
-import { maybeTransferBackup, openAdapter, transferBackup } from '../src/modules/system/backup-external.js';
+import { maybeTransferBackup, openAdapter, transferBackup, transferBackupToConfiguredTargets } from '../src/modules/system/backup-external.js';
 import { createBackup } from '../src/modules/system/backup.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
@@ -322,6 +322,62 @@ describe.skipIf(!hasPython)('external backup transfers (real SFTP/FTP servers)',
         'backup.external_sftp_enabled': false, 'backup.external_ftp_enabled': false } as any, actor, { confirmCritical: true });
     }
   }, 90_000);
+
+  it('prunes only recorded complete old sets after both actual destinations succeed and retained copies are re-read', async () => {
+    const setting = { 'backup.external_multi_enabled': true, 'backup.external_sftp_enabled': true, 'backup.external_ftp_enabled': true,
+      'backup.external_gdrive_enabled': false, 'backup.external_prune_enabled': false, 'backup.external_retention': 2, 'backup.external_retention_days': 1,
+      'backup.external_path': 'retention-real', 'backup.sftp_host': '127.0.0.1', 'backup.sftp_port': sftpPort,
+      'backup.sftp_username': 'backupuser', 'backup.sftp_password': 'SftpTest#123', 'backup.sftp_private_key': '',
+      'backup.ftp_host': '127.0.0.1', 'backup.ftp_port': ftpPort, 'backup.ftp_username': 'backupuser', 'backup.ftp_password': 'FtpTest#123',
+      'backup.ftp_secure': false, 'backup.include_uploads': true, 'backup.include_code': false };
+    await updateSettings(setting as any, actor, { confirmCritical: true });
+    const ids: string[] = [];
+    const make = async (ageHours: number) => {
+      const backup = await createBackup(actor, 'retention-real-test'); ids.push(backup.id);
+      await run('UPDATE backups SET created_at = ? WHERE id = ?', [new Date(Date.now() - ageHours * 3600_000).toISOString(), backup.id]);
+      const result = await transferBackupToConfiguredTargets(backup.id);
+      expect(result).toMatchObject({ failed: 0, pruned: 0 });
+      expect(result.retentionError).toBeUndefined();
+      return backup.id;
+    };
+    try {
+      const oldest = await make(240), older = await make(192), young = await make(4), recent = await make(2);
+      for (const dir of [sftpRoot, ftpRoot]) fs.writeFileSync(path.join(dir, 'retention-real', 'pishkan-unrelated.txt'), 'do not delete');
+      // A failed selected destination must never trigger deletion.
+      await updateSettings({ 'backup.external_prune_enabled': true, 'backup.sftp_password': 'WrongPassword#1' } as any, actor, { confirmCritical: true });
+      const partial = await transferBackupToConfiguredTargets(recent);
+      expect(partial.failed).toBeGreaterThan(0); expect(partial.pruned).toBe(0);
+      expect((await q<any>("SELECT status FROM backup_offsite_batches WHERE backup_id = ?", [oldest])).every((b) => b.status === 'verified')).toBe(true);
+      await updateSettings({ 'backup.sftp_password': 'SftpTest#123' } as any, actor, { confirmCritical: true });
+      const current = await createBackup(actor, 'retention-real-test'); ids.push(current.id);
+      const complete = await transferBackupToConfiguredTargets(current.id);
+      expect(complete).toMatchObject({ failed: 0, pruned: 8 }); // two backups × db/uploads × two destinations
+      expect(complete.retentionError).toBeUndefined();
+      for (const old of [oldest, older]) {
+        const batch = (await q<any>('SELECT * FROM backup_offsite_batches WHERE backup_id = ?', [old]))[0];
+        expect(batch.status).toBe('deleted');
+        const parts = await q<any>('SELECT * FROM backup_offsite_parts WHERE batch_id = ?', [batch.id]);
+        expect(parts).toHaveLength(4);
+        for (const part of parts) {
+          expect(part.status).toBe('deleted');
+          expect(fs.existsSync(path.join(part.target === 'sftp' ? sftpRoot : ftpRoot, part.remote_path))).toBe(false);
+        }
+      }
+      for (const survivor of [young, recent, current.id]) {
+        const batch = (await q<any>("SELECT * FROM backup_offsite_batches WHERE backup_id = ? AND status = 'verified'", [survivor]))[0];
+        expect(batch).toBeTruthy();
+        for (const part of await q<any>('SELECT * FROM backup_offsite_parts WHERE batch_id = ?', [batch.id])) {
+          expect(fs.existsSync(path.join(part.target === 'sftp' ? sftpRoot : ftpRoot, part.remote_path))).toBe(true);
+        }
+      }
+      for (const dir of [sftpRoot, ftpRoot]) expect(fs.readFileSync(path.join(dir, 'retention-real', 'pishkan-unrelated.txt'), 'utf8')).toBe('do not delete');
+      expect((await q<any>("SELECT * FROM backup_transfers WHERE backup_id = ? AND status = 'pruned'", [oldest]))).toHaveLength(4);
+    } finally {
+      await updateSettings({ 'backup.external_prune_enabled': false, 'backup.external_multi_enabled': false,
+        'backup.external_sftp_enabled': false, 'backup.external_ftp_enabled': false, 'backup.include_code': true,
+        'backup.sftp_password': 'SftpTest#123' } as any, actor, { confirmCritical: true });
+    }
+  }, 180_000);
 
   it('preserves all remote files regardless of retention, including unrelated pishkan-prefixed files', async () => {
     // Seed the remote with old pishkan-* files and one foreign file.
