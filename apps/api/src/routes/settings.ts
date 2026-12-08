@@ -78,6 +78,25 @@ const requireCampaignAdmin = asyncRoute(async (req, _res, next) => {
   next();
 });
 const campaignActor = (req: any) => ({id:req.auth.user.id, name:req.auth.user.fullName, ip:req.ip});
+
+/** Push-only broadcast: separate channels, never the shared inbox or retry loop. */
+settingsRouter.post('/broadcasts/push', requireCampaignAdmin, rateLimit({ windowMs: 60_000, max: 10, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
+  const body = z.object({
+    requestKey: z.string().uuid(), title: z.string().trim().min(1).max(100), body: z.string().trim().min(1).max(500),
+    audience: z.enum(['customers', 'staff', 'all']), web: z.boolean(), app: z.boolean(),
+    webLink: z.string().trim().max(300).refine((value) => !value || (value.startsWith('/') && !value.startsWith('//') && !/[\\\\\u0000-\u0020]/.test(value))),
+    appLink: z.enum(['', '/app', '/app/services', '/app/requests', '/app/documents', '/app/wallet', '/app/payments', '/app/support', '/app/notifications', '/app/profile']),
+    password: z.string().min(1).max(200), confirm: z.literal(true),
+  }).strict().parse(req.body);
+  const user = await findUserById(req.auth!.user.id);
+  if (!user || user.status !== 'active' || !await verifyPassword(body.password, user.password_hash)) throw badRequest('رمز عبور مدیر کل صحیح نیست.');
+  const { password: _password, confirm: _confirm, ...input } = body;
+  const { sendBroadcastPush } = await import('../modules/notifications/broadcast.js');
+  const result = await sendBroadcastPush(req.auth!.user.id, input);
+  await writeAudit({ actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'broadcast.push', entityType: 'broadcast', entityId: input.requestKey,
+    after: { audience: input.audience, web: input.web, app: input.app, users: result.users, webAccepted: result.web.accepted, appAccepted: result.app.accepted, repeated: result.repeated }, ip: req.ip });
+  ok(res, result);
+}));
 settingsRouter.get('/sms/campaigns/preview', requireCampaignAdmin, asyncRoute(async (_req,res) => { ok(res,await previewCampaign()); }));
 settingsRouter.get('/sms/campaigns', requireCampaignAdmin, asyncRoute(async (_req,res) => { ok(res,await listCampaigns()); }));
 settingsRouter.get('/sms/campaigns/:id/issues', requireCampaignAdmin, asyncRoute(async (req,res) => { ok(res,await campaignIssues(param(req,'id'),Number(req.query.offset ?? 0))); }));
