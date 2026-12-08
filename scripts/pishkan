@@ -477,8 +477,8 @@ cmd_restore() (
   # Private temporary files are removed on normal shell exit, including ordinary
   # failures; power loss or SIGKILL can leave plaintext behind.
   umask 077
-  local workdir=''
-  trap '[ -z "$workdir" ] || rm -rf -- "$workdir"' EXIT
+  local workdir='' upload_stage='' sqlite_stage=''
+  trap '[ -z "$workdir" ] || rm -rf -- "$workdir"; [ -z "$upload_stage" ] || rm -rf -- "$upload_stage"; [ -z "$sqlite_stage" ] || rm -f -- "$sqlite_stage"' EXIT
   require_root
   local file="" assume_yes=0 recovery_file="" encrypted=0 emergency=0 emergency_ack="" stage_postgres=0
   while [ $# -gt 0 ]; do
@@ -603,44 +603,60 @@ PYMANIFEST
     stage_postgres_dump "${workdir}/database.dump" || die 'PostgreSQL staging preflight failed; restore cancelled before live data was changed.'
   fi
   validate_upload_archive "${workdir}/uploads.tar.gz" || die 'Uploads archive is unsafe or unreadable; restore cancelled.'
-  mkdir -p "${workdir}/uploads-stage"
-  safe_extract "${workdir}/uploads.tar.gz" "${workdir}/uploads-stage" || { rm -rf "$workdir"; die "Safe extraction of files failed; nothing was replaced."; }
-
-  local service_stopped=0 sqlite_target=''
+  local service_stopped=0 sqlite_target='' restore_guard="${CONFIG_DIR}/restore-in-progress"
   if [ "$driver" = 'sqlite' ]; then sqlite_target="$(read_env_value SQLITE_FILE)"; fi
-  if [ "$emergency" = 1 ]; then
-    # Do not archive into the uploads being replaced, or replace a database
-    # located inside uploads, backups, the env file or the input archive.
-    python3 - "$UPLOAD_DIR" "$BACKUP_DIR" "$workdir" "$ENV_FILE" "$sqlite_target" "$driver" "$file" <<'PYPATHS' || die 'Emergency paths are unsafe; restore cancelled.'
+  # Never replace a parent of the backup, environment, input archive or DB.
+  python3 - "$UPLOAD_DIR" "$BACKUP_DIR" "$workdir" "$ENV_FILE" "$sqlite_target" "$driver" "$file" "$restore_guard" <<'PYPATHS' || die 'Restore paths are unsafe; restore cancelled.'
 import os, pathlib, sys
-upload, backup, workspace, env, sqlite, driver, source = sys.argv[1:]
-if not all(os.path.isabs(p) for p in (upload, backup, workspace, env)) or os.path.islink(upload) or os.path.islink(backup):
-    raise SystemExit('Unsafe emergency paths')
-u, b, w, e, s = (pathlib.Path(p).resolve() for p in (upload, backup, workspace, env, source))
+upload, backup, workspace, env, sqlite, driver, source, guard = sys.argv[1:]
+if not all(os.path.isabs(p) for p in (upload, backup, workspace, env, guard)) or os.path.islink(upload) or os.path.islink(backup):
+    raise SystemExit('Unsafe restore paths')
+u, b, w, e, s, g = (pathlib.Path(p).resolve() for p in (upload, backup, workspace, env, source, guard))
 def inside(path, parent):
     try: path.relative_to(parent); return True
     except ValueError: return False
-if u == pathlib.Path('/') or inside(b, u) or inside(w, u) or inside(e, u) or inside(s, u):
-    raise SystemExit('Unsafe emergency paths')
+if u == pathlib.Path('/') or inside(b, u) or inside(w, u) or inside(e, u) or inside(s, u) or inside(g, u):
+    raise SystemExit('Unsafe restore paths')
 if driver == 'sqlite':
     if not sqlite or not os.path.isabs(sqlite) or os.path.islink(sqlite): raise SystemExit('Unsafe SQLite target')
     db = pathlib.Path(sqlite).resolve()
-    if db in (e, s) or inside(db, u) or inside(db, b) or inside(db, w): raise SystemExit('Unsafe SQLite target')
+    if db in (e, s, g) or inside(db, u) or inside(db, b) or inside(db, w): raise SystemExit('Unsafe SQLite target')
 PYPATHS
-    log 'Stopping the service before emergency evidence capture…'
-    systemctl stop "$SERVICE_NAME" || die 'Stopping the service failed; restore cancelled.'
-    # An error querying systemd must not be mistaken for an inactive service.
-    local service_state
-    service_state="$(systemctl show --property=ActiveState --value "$SERVICE_NAME")" || die 'Cannot verify service state; restore cancelled.'
-    [ "$service_state" = 'inactive' ] || die 'Service is not confirmed inactive; restore cancelled.'
-    service_stopped=1
-    create_emergency_evidence "$workdir" "$recovery_file" "${driver:-postgres}" "$sqlite_target" || die 'Emergency evidence failed; service remains stopped and restore is cancelled.'
+  # Stage uploads on the destination filesystem: a cross-device mv silently
+  # becomes copy+delete and can expose an incomplete directory on failure.
+  mkdir -p "$(dirname "$UPLOAD_DIR")"
+  upload_stage="$(mktemp -d "${UPLOAD_DIR}.restore-stage.XXXXXXXX")" || die 'Cannot create uploads staging directory.'
+  safe_extract "${workdir}/uploads.tar.gz" "$upload_stage" || die 'Safe extraction of files failed; nothing was replaced.'
+  chown -R "$APP_USER:$APP_GROUP" "$upload_stage" || die 'Cannot prepare uploads ownership; nothing was replaced.'
+
+  # The default systemd unit refuses to start with this durable marker present.
+  # Exclusive creation also excludes another restore using the same config dir.
+  python3 - "$restore_guard" <<'PYGUARD' || die 'Restore guard exists or cannot be created. Inspect the previous restore before proceeding.'
+import os, sys
+p = sys.argv[1]
+fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+try:
+    os.write(fd, b'Incomplete restore: inspect DB, uploads and application key before clearing this marker.\n')
+    os.fsync(fd)
+finally: os.close(fd)
+d = os.open(os.path.dirname(p), os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
+try: os.fsync(d)
+finally: os.close(d)
+PYGUARD
+  log 'Stopping the service before capturing the current state…'
+  systemctl stop "$SERVICE_NAME" || die "Stopping the service failed; restore guard remains at ${restore_guard}."
+  local service_state
+  service_state="$(systemctl show --property=ActiveState --value "$SERVICE_NAME")" || die 'Cannot verify service state; restore guard remains.'
+  [ "$service_state" = 'inactive' ] || die 'Service is not confirmed inactive; restore guard remains.'
+  service_stopped=1
+  if [ "$emergency" = 1 ]; then
+    create_emergency_evidence "$workdir" "$recovery_file" "${driver:-postgres}" "$sqlite_target" || die 'Emergency evidence failed; service remains stopped and restore guard remains.'
   else
-    log "Creating a safety backup of the current state…"
+    log "Creating a safety backup of the stopped service's current state…"
     if [ "$encrypted" = 1 ]; then
-      cmd_backup --quiet --recovery-file "$recovery_file" || die 'Encrypted safety backup failed; restore cancelled.'
+      cmd_backup --quiet --recovery-file "$recovery_file" || die 'Encrypted safety backup failed; service remains stopped and restore guard remains.'
     else
-      cmd_backup --quiet || { rm -rf "$workdir"; die "Safety backup failed; restore cancelled."; }
+      cmd_backup --quiet || die 'Safety backup failed; service remains stopped and restore guard remains.'
     fi
   fi
 
@@ -666,10 +682,13 @@ PYPATHS
     fi
     log "Restoring the SQLite database…"
     if [ "$service_stopped" != 1 ]; then systemctl stop "$SERVICE_NAME" || die "Stopping the service failed; restore cancelled."; fi
+    sqlite_stage="$(mktemp "${sqlite_target}.restore-stage.XXXXXXXX")" || die 'Cannot create SQLite staging file; restore guard remains.'
+    cp "${workdir}/database.sqlite" "$sqlite_stage"
+    chown "$APP_USER:$APP_GROUP" "$sqlite_stage"
+    chmod 0600 "$sqlite_stage"
     rm -f "${sqlite_target}-wal" "${sqlite_target}-shm"
-    cp "${workdir}/database.sqlite" "$sqlite_target"
-    chown "$APP_USER:$APP_GROUP" "$sqlite_target"
-    chmod 0600 "$sqlite_target"
+    mv -f -- "$sqlite_stage" "$sqlite_target"
+    sqlite_stage=''
   else
     rm -rf "$workdir"
     die "No database found in the backup file."
@@ -679,21 +698,55 @@ PYPATHS
   mkdir -p "$(dirname "$UPLOAD_DIR")"
   upload_previous="${UPLOAD_DIR}.pre-restore-$(date -u +%Y%m%d%H%M%S)-$$"
   if [ -e "$UPLOAD_DIR" ] || [ -L "$UPLOAD_DIR" ]; then mv "$UPLOAD_DIR" "$upload_previous"; fi
-  if ! mv "${workdir}/uploads-stage" "$UPLOAD_DIR"; then
+  if ! mv -- "$upload_stage" "$UPLOAD_DIR"; then
     [ ! -e "$upload_previous" ] || mv "$upload_previous" "$UPLOAD_DIR"
     rm -rf "$workdir"
     if [ "$emergency" = 1 ]; then die "Replacing uploads failed; service remains stopped. Emergency evidence is in ${BACKUP_DIR}, but is not a database backup."; fi
     die "Replacing the file archive did not happen; the safety backup is preserved in ${BACKUP_DIR}."
   fi
-  chown -R "$APP_USER:$APP_GROUP" "$UPLOAD_DIR"
+  upload_stage=''
   if [ "$encrypted" = 1 ]; then
     if ! python3 "$key_helper" apply "$ENV_FILE" "${workdir}/application-key"; then
       if [ "$emergency" = 1 ]; then die "Application key update failed; service remains stopped. Evidence in ${BACKUP_DIR} is not a database backup."; fi
       die "Application key update failed; the service remains stopped. Inspect the encrypted safety backup in ${BACKUP_DIR}."
     fi
   fi
+  # Flush restored local files and directory entries before removing the
+  # guard. This cannot guarantee remote DB or storage hardware durability.
+  python3 - "$UPLOAD_DIR" "$sqlite_target" <<'PYDURABLE' || die 'Could not sync restored files; service remains stopped and restore guard remains.'
+import os, stat, sys
+uploads, sqlite = sys.argv[1:]
+def sync_file(p):
+    fd = os.open(p, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode): raise ValueError('Not a regular file')
+        os.fsync(fd)
+    finally: os.close(fd)
+def sync_dir(p):
+    fd = os.open(p, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0) | getattr(os, 'O_NOFOLLOW', 0))
+    try: os.fsync(fd)
+    finally: os.close(fd)
+for root, dirs, files in os.walk(uploads, topdown=False, followlinks=False):
+    for name in files: sync_file(os.path.join(root, name))
+    for name in dirs: sync_dir(os.path.join(root, name))
+    sync_dir(root)
+sync_dir(os.path.dirname(uploads))
+if sqlite:
+    sync_file(sqlite)
+    sync_dir(os.path.dirname(sqlite))
+PYDURABLE
   rm -rf "$workdir"
 
+  # All components have been switched. Never clear the guard in an EXIT trap:
+  # failure/interruption before this point requires an operator to inspect.
+  python3 - "$restore_guard" <<'PYCLEAR' || die 'Cannot clear restore guard; service remains stopped.'
+import os, sys
+p = sys.argv[1]
+os.unlink(p)
+d = os.open(os.path.dirname(p), os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
+try: os.fsync(d)
+finally: os.close(d)
+PYCLEAR
   if ! systemctl start "$SERVICE_NAME"; then
     if [ "$emergency" = 1 ]; then die "Service start failed. Evidence is in ${BACKUP_DIR}; it is not a database backup. Previous uploads are in ${upload_previous}."; fi
     die "Service start failed. The safety backup is in ${BACKUP_DIR} and previous uploads are in ${upload_previous}."

@@ -277,9 +277,9 @@ describe.skipIf(!hasPython)('external backup transfers (real SFTP/FTP servers)',
         fs.writeFileSync(path.join(bin, 'sqlite3'), `#!/usr/bin/env python3\nimport re,sqlite3,sys\nm=re.fullmatch(r"\\.backup '([^']+)'",sys.argv[2])\nif not m: raise SystemExit(1)\nwith sqlite3.connect(sys.argv[1]) as a, sqlite3.connect(m.group(1)) as b: a.backup(b)\n`, { mode: 0o700 });
         const source = fs.readFileSync(path.join(repoRoot, 'scripts/pishkan'), 'utf8');
         const funcs = source.slice(source.indexOf('backup_helper() {'), source.indexOf('\n# ---------------------------------------------------------------------------\n# update / rollback'));
-        const script = `set -Eeuo pipefail\nSCRIPT_DIR="$PWD/scripts"\n. scripts/lib/common.sh\n${funcs}\nrequire_root(){ :; }\nsystemctl(){ :; }\nwait_for_health(){ :; }\ncmd_restore "$1" --yes --recovery-file "$2"\n`;
+        const script = `set -Eeuo pipefail\nSCRIPT_DIR="$PWD/scripts"\n. scripts/lib/common.sh\n${funcs}\nrequire_root(){ :; }\nsystemctl(){ if [ "$1" = show ]; then echo inactive; fi; }\nwait_for_health(){ :; }\ncmd_restore "$1" --yes --recovery-file "$2"\n`;
         const group = execFileSync('id', ['-gn'], { encoding: 'utf8' }).trim();
-        execFileSync('bash', ['-c', script, 'test', destination, recovery], { cwd: repoRoot, env: { ...process.env, ENV_FILE: envFile, BACKUP_DIR: backups, UPLOAD_DIR: uploads, TMPDIR: tmp, APP_USER: os.userInfo().username, APP_GROUP: group, PATH: `${bin}:${process.env.PATH}` } });
+        execFileSync('bash', ['-c', script, 'test', destination, recovery], { cwd: repoRoot, env: { ...process.env, ENV_FILE: envFile, CONFIG_DIR: dest, BACKUP_DIR: backups, UPLOAD_DIR: uploads, TMPDIR: tmp, APP_USER: os.userInfo().username, APP_GROUP: group, PATH: `${bin}:${process.env.PATH}` } });
         const restored = new DatabaseSync(database, { readOnly: true });
         try { expect(restored.prepare('SELECT COUNT(*) AS n FROM users').get()!.n).toBeGreaterThan(0); } finally { restored.close(); }
         expect(fs.readFileSync(envFile, 'utf8')).toContain(`APP_ENCRYPTION_KEY=${env.encryptionKey}`);

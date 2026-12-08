@@ -31,7 +31,10 @@ class RestorePreflight(unittest.TestCase):
         self.make_db(self.database, 'old-data')
         sqlite_cmd = self.bin / 'sqlite3'
         sqlite_cmd.write_text('''#!/usr/bin/env python3
-import re, sqlite3, sys
+import os, re, sqlite3, sys
+if os.environ.get('REQUIRE_STOP_BEFORE_BACKUP') == '1':
+    with open(os.environ['EVENT_LOG']) as events:
+        if events.read().splitlines() != ['stop', 'show']: raise SystemExit('backup before confirmed stop')
 match = re.fullmatch(r"\\.backup '([^']+)'", sys.argv[2])
 if not match: raise SystemExit(1)
 with sqlite3.connect(sys.argv[1]) as source, sqlite3.connect(match.group(1)) as dest:
@@ -84,7 +87,7 @@ with sqlite3.connect(sys.argv[1]) as source, sqlite3.connect(match.group(1)) as 
         (self.root / 'source.tar.gz.sha256').write_text(f'{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n')
         return archive
 
-    def run_restore(self, archive, stop_failure=False, recovery_file=None, extra=(), active_after_stop=False):
+    def run_restore(self, archive, stop_failure=False, recovery_file=None, extra=(), active_after_stop=False, fail_upload_move=False, kill_upload_move=False, require_stopped_backup=False):
         script = '''set -Eeuo pipefail
 SCRIPT_DIR="$PWD/scripts"
 . scripts/lib/common.sh
@@ -101,13 +104,22 @@ systemctl() {
   return 0
 }
 wait_for_health() { return 0; }
+mv() {
+  if [[ "$*" == *'.restore-stage.'* ]] && [[ "$*" == *'/uploads' ]]; then
+    if [ "${KILL_UPLOAD_MOVE:-0}" = 1 ]; then kill -KILL "$BASHPID"; fi
+    if [ "${FAIL_UPLOAD_MOVE:-0}" = 1 ]; then return 1; fi
+  fi
+  command mv "$@"
+}
 cmd_restore "$TEST_ARCHIVE" --yes "$@"
 '''
-        env = dict(os.environ, ENV_FILE=str(self.envfile), BACKUP_DIR=str(self.backups), UPLOAD_DIR=str(self.uploads),
+        env = dict(os.environ, ENV_FILE=str(self.envfile), CONFIG_DIR=str(self.root), BACKUP_DIR=str(self.backups), UPLOAD_DIR=str(self.uploads),
                    TEST_RELEASE=str(self.root), TEST_ARCHIVE=str(archive), TMPDIR=str(self.temp),
                    PATH=f'{self.bin}:{os.environ["PATH"]}', APP_USER=subprocess.check_output(['id', '-un'], text=True).strip(),
                    APP_GROUP=subprocess.check_output(['id', '-gn'], text=True).strip(), STOP_FAIL='1' if stop_failure else '0',
-                   ACTIVE_AFTER_STOP='error' if active_after_stop == 'error' else ('1' if active_after_stop else '0'), EVENT_LOG=str(self.root / 'service-events'))
+                   ACTIVE_AFTER_STOP='error' if active_after_stop == 'error' else ('1' if active_after_stop else '0'),
+                   FAIL_UPLOAD_MOVE='1' if fail_upload_move else '0', KILL_UPLOAD_MOVE='1' if kill_upload_move else '0',
+                   REQUIRE_STOP_BEFORE_BACKUP='1' if require_stopped_backup else '0', EVENT_LOG=str(self.root / 'service-events'))
         args = (['--recovery-file', str(recovery_file)] if recovery_file else []) + list(extra)
         return subprocess.run(['bash', '-c', script, 'test-cli', *args], cwd=ROOT, env=env, text=True, capture_output=True)
 
@@ -129,13 +141,45 @@ cmd_backup --quiet "$@"
         with sqlite3.connect(self.database) as db: return db.execute('SELECT value FROM sample').fetchone()[0]
 
     def test_real_sqlite_restore_with_safety_backup(self):
-        result = self.run_restore(self.package())
+        result = self.run_restore(self.package(), require_stopped_backup=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.value(), 'restored-data')
         self.assertEqual((self.uploads / 'new.txt').read_text(), 'new-document')
         self.assertFalse((self.uploads / 'old.txt').exists())
         self.assertEqual(len(list(self.backups.glob('*.tar.gz'))), 1)
+        self.assertFalse((self.root / 'restore-in-progress').exists())
+        self.assertEqual((self.root / 'service-events').read_text().splitlines(), ['stop', 'show', 'start'])
         self.assertEqual(list(self.temp.iterdir()), [])
+
+    def test_interrupted_partial_restore_leaves_guard_and_blocks_retry(self):
+        archive = self.package()
+        result = self.run_restore(archive, fail_upload_move=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.value(), 'restored-data')  # DB was switched before injected failure
+        self.assertEqual((self.uploads / 'old.txt').read_text(), 'old-document')
+        self.assertTrue((self.root / 'restore-in-progress').exists())
+        self.assertEqual((self.root / 'service-events').read_text().splitlines(), ['stop', 'show'])
+        self.assertEqual(len(list(self.backups.glob('*.tar.gz'))), 1)
+        self.assertEqual(list(self.temp.iterdir()), [])
+        self.assertEqual(list(self.root.glob('uploads.restore-stage.*')), [])
+        result = self.run_restore(archive)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((self.root / 'service-events').read_text().splitlines(), ['stop', 'show'])
+        self.assertIn('ConditionPathExists=!/etc/pishkan/restore-in-progress', (ROOT / 'deploy/systemd/pishkan-api.service').read_text())
+
+    def test_sigkill_during_switch_retains_guard_and_evidence(self):
+        archive = self.package()
+        result = self.run_restore(archive, kill_upload_move=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue((self.root / 'restore-in-progress').exists())
+        self.assertEqual(self.value(), 'restored-data')
+        previous = list(self.root.glob('uploads.pre-restore-*'))
+        self.assertEqual(len(previous), 1)
+        self.assertEqual((previous[0] / 'old.txt').read_text(), 'old-document')
+        self.assertEqual((self.root / 'service-events').read_text().splitlines(), ['stop', 'show'])
+        self.assertTrue(list(self.root.glob('uploads.restore-stage.*')))  # SIGKILL bypasses cleanup
+        self.assertNotEqual(self.run_restore(archive).returncode, 0)
+        self.assertEqual((self.root / 'service-events').read_text().splitlines(), ['stop', 'show'])
 
     def test_encrypted_backup_and_restore_with_independent_phrase_and_application_key(self):
         created = self.run_encrypted_backup()
@@ -366,6 +410,8 @@ cmd_backup --quiet "$@"
         self.assertEqual((self.root / 'service-events').read_text().splitlines(), ['stop', 'show'])
         self.assertEqual(list(self.backups.glob('pishkan-evidence-*')), [])
         (self.root / 'service-events').unlink()
+        self.assertTrue((self.root / 'restore-in-progress').exists())
+        (self.root / 'restore-in-progress').unlink()  # operator inspected the stopped test instance
         self.backups.chmod(0o500)
         try:
             result = self.run_restore(backup, recovery_file=self.recovery, extra=ack)
@@ -400,6 +446,7 @@ cmd_backup --quiet "$@"
         for args, events in [({'stop_failure': True}, ['stop']), ({'active_after_stop': 'error'}, ['stop', 'show'])]:
             event_log = self.root / 'service-events'
             event_log.unlink(missing_ok=True)
+            (self.root / 'restore-in-progress').unlink(missing_ok=True)  # each case simulates a separately reviewed incident
             result = self.run_restore(backup, recovery_file=self.recovery, extra=ack, **args)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(event_log.read_text().splitlines(), events)
@@ -444,7 +491,8 @@ cmd_backup --quiet "$@"
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.value(), 'old-data')
         self.assertEqual((self.uploads / 'old.txt').read_text(), 'old-document')
-        self.assertEqual(len(list(self.backups.glob('*.tar.gz'))), 1)
+        self.assertEqual(len(list(self.backups.glob('*.tar.gz'))), 0)
+        self.assertTrue((self.root / 'restore-in-progress').exists())
         self.assertEqual(list(self.temp.iterdir()), [])
 
 

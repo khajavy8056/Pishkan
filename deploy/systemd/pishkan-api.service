@@ -4,6 +4,9 @@ Documentation=https://github.com/khajavy8056/Pishkan/blob/main/docs/INSTALL.md
 After=network-online.target postgresql.service
 Wants=network-online.target
 Requires=postgresql.service
+# An interrupted restore may have replaced only part of DB/uploads/key.
+# The operator must inspect and explicitly resolve it before starting the API.
+ConditionPathExists=!/etc/pishkan/restore-in-progress
 
 [Service]
 Type=simple

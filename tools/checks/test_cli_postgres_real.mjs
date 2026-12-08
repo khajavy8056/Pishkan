@@ -55,7 +55,7 @@ test('CLI backs up and restores a real PostgreSQL into a different database and 
   fs.writeFileSync(path.join(dstUploads, 'old.txt'), 'destination-document');
   const group = execFileSync('id', ['-gn'], { encoding: 'utf8' }).trim();
   const runCli = (envPath, uploads, ...args) => execFileSync('bash', ['-c', harness, 'test-cli', ...args], {
-    cwd: repo, encoding: 'utf8', env: { ...process.env, SCRIPT_DIR: path.join(repo, 'scripts'), ENV_FILE: envPath,
+    cwd: repo, encoding: 'utf8', env: { ...process.env, SCRIPT_DIR: path.join(repo, 'scripts'), ENV_FILE: envPath, CONFIG_DIR: root,
       BACKUP_DIR: backups, UPLOAD_DIR: uploads, TMPDIR: temporary, APP_USER: os.userInfo().username, APP_GROUP: group,
       PATH: `${wrappers}:${tools}:${process.env.PATH}`, LD_LIBRARY_PATH: libs,
       DB_NAME: 'incorrect_default', DB_USER: 'incorrect_default', DB_HOST: '127.0.0.1', DB_PORT: '1' },
@@ -169,6 +169,8 @@ with tarfile.open(target,'w:gz') as tar:
       assert.throws(() => runCli(destEnv, dstUploads, 'cmd_restore', path.join(backups, encrypted), '--yes', '--recovery-file', recovery), /failed/);
       assert.equal((await dest.query('SELECT value FROM recovery_fixture')).rows[0].value, 'emergency-current-row');
       assert.equal(fs.readFileSync(path.join(dstUploads, 'evidence.txt'), 'utf8'), 'emergency-current-document');
+      assert(fs.existsSync(path.join(root, 'restore-in-progress')));
+      fs.unlinkSync(path.join(root, 'restore-in-progress')); // test operator reviewed the unchanged destination
       runCli(destEnv, dstUploads, 'cmd_restore', path.join(backups, encrypted), '--yes', '--recovery-file', recovery, '--emergency-no-db-backup', '--ack-emergency', 'NO_DATABASE_BACKUP');
     } finally { delete process.env.PISHKAN_TEST_FAIL_DUMP; }
     assert.equal((await dest.query('SELECT value FROM recovery_fixture')).rows[0].value, 'source-row');
