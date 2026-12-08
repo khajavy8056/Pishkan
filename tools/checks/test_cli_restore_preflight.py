@@ -87,7 +87,7 @@ with sqlite3.connect(sys.argv[1]) as source, sqlite3.connect(match.group(1)) as 
         (self.root / 'source.tar.gz.sha256').write_text(f'{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n')
         return archive
 
-    def run_restore(self, archive, stop_failure=False, recovery_file=None, extra=(), active_after_stop=False, fail_upload_move=False, kill_upload_move=False, require_stopped_backup=False):
+    def run_restore(self, archive, stop_failure=False, recovery_file=None, extra=(), active_after_stop=False, fail_upload_move=False, kill_upload_move=False, require_stopped_backup=False, use_override=True):
         script = '''set -Eeuo pipefail
 SCRIPT_DIR="$PWD/scripts"
 . scripts/lib/common.sh
@@ -120,6 +120,8 @@ cmd_restore "$TEST_ARCHIVE" --yes "$@"
                    ACTIVE_AFTER_STOP='error' if active_after_stop == 'error' else ('1' if active_after_stop else '0'),
                    FAIL_UPLOAD_MOVE='1' if fail_upload_move else '0', KILL_UPLOAD_MOVE='1' if kill_upload_move else '0',
                    REQUIRE_STOP_BEFORE_BACKUP='1' if require_stopped_backup else '0', EVENT_LOG=str(self.root / 'service-events'))
+        if not use_override:
+            env.pop('UPLOAD_DIR', None)
         args = (['--recovery-file', str(recovery_file)] if recovery_file else []) + list(extra)
         return subprocess.run(['bash', '-c', script, 'test-cli', *args], cwd=ROOT, env=env, text=True, capture_output=True)
 
@@ -150,6 +152,29 @@ cmd_backup --quiet "$@"
         self.assertFalse((self.root / 'restore-in-progress').exists())
         self.assertEqual((self.root / 'service-events').read_text().splitlines(), ['stop', 'show', 'start'])
         self.assertEqual(list(self.temp.iterdir()), [])
+
+    def test_restore_uses_configured_custom_upload_path(self):
+        other = self.root / 'custom-uploads'
+        other.mkdir()
+        (other / 'old-custom.txt').write_text('custom-before-restore')
+        self.envfile.write_text(self.envfile.read_text() + f'UPLOAD_DIR={other}\n')
+        result = self.run_restore(self.package(), use_override=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((other / 'new.txt').read_text(), 'new-document')
+        self.assertFalse((other / 'old-custom.txt').exists())
+        self.assertEqual((self.uploads / 'old.txt').read_text(), 'old-document')
+        self.assertEqual(self.value(), 'restored-data')
+
+    def test_restore_rejects_conflicting_upload_path_before_service_stop(self):
+        other = self.root / 'other-uploads'
+        other.mkdir()
+        self.envfile.write_text(self.envfile.read_text() + f'UPLOAD_DIR={other}\n')
+        result = self.run_restore(self.package())
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('differs from the API configuration', result.stderr)
+        self.assertEqual(self.value(), 'old-data')
+        self.assertEqual((self.uploads / 'old.txt').read_text(), 'old-document')
+        self.assertFalse((self.root / 'service-events').exists())
 
     def test_interrupted_partial_restore_leaves_guard_and_blocks_retry(self):
         archive = self.package()

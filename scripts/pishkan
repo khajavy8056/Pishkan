@@ -221,8 +221,16 @@ cmd_backup() (
   if [ "$recovery_configured" = 1 ] && [ -z "$recovery_file" ]; then
     die 'BACKUP_RECOVERY_FILE is configured but empty; refusing an unencrypted backup.'
   fi
+  select_backup_upload_dir || die 'Could not determine the application upload directory.'
+  [ "$UPLOAD_DIR" != / ] && [ ! -L "$UPLOAD_DIR" ] && [ -d "$UPLOAD_DIR" ] || die 'The configured upload directory is missing or unsafe; refusing to publish an incomplete backup.'
   dest="${dest:-$BACKUP_DIR}"
   mkdir -p "$dest"
+  python3 - "$UPLOAD_DIR" "$dest" <<'PYNESTED' || die 'Backup destination must not be inside the upload tree.'
+import os, sys
+uploads, dest = (os.path.realpath(value) for value in sys.argv[1:])
+if os.path.commonpath([uploads, dest]) == uploads:
+    sys.exit(1)
+PYNESTED
 
   local stamp file workdir driver database_file database_checksum uploads_checksum partial token digest
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -264,7 +272,9 @@ cmd_backup() (
   fi
 
   [ "$quiet" = "1" ] || log "Backing up uploaded files…"
-  mkdir -p "$UPLOAD_DIR"
+  # A vanished/missing mount must not be recreated and mistaken for a complete
+  # empty uploads tree. Recheck after the database snapshot, before archiving.
+  [ ! -L "$UPLOAD_DIR" ] && [ -d "$UPLOAD_DIR" ] || die 'The configured upload directory disappeared; backup cancelled.'
   tar -C "$UPLOAD_DIR" -czf "${workdir}/uploads.tar.gz" . || die "File archive incomplete; backup failed."
   database_checksum="$(sha256sum "${workdir}/${database_file}" | awk '{print $1}')" || die 'Database checksum failed.'
   uploads_checksum="$(sha256sum "${workdir}/uploads.tar.gz" | awk '{print $1}')" || die 'Uploads checksum failed.'
@@ -480,6 +490,7 @@ cmd_restore() (
   local workdir='' upload_stage='' sqlite_stage=''
   trap '[ -z "$workdir" ] || rm -rf -- "$workdir"; [ -z "$upload_stage" ] || rm -rf -- "$upload_stage"; [ -z "$sqlite_stage" ] || rm -f -- "$sqlite_stage"' EXIT
   require_root
+  select_backup_upload_dir || die 'Could not determine the application upload directory.'
   local file="" assume_yes=0 recovery_file="" encrypted=0 emergency=0 emergency_ack="" stage_postgres=0
   while [ $# -gt 0 ]; do
     case "$1" in

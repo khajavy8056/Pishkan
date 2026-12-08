@@ -426,11 +426,14 @@ async function makeEncryptedPart(backupId: string): Promise<EncryptedPart> {
 
 /** Standalone transfer uses the same encryption policy as multi-target calls. */
 export async function transferBackup(backupId: string, requestedTarget?: ExternalTarget): Promise<TransferSummary> {
-  let encrypted: EncryptedPart | undefined;
-  try {
-    if (await apiExternalEncryptionRequired()) encrypted = await makeEncryptedPart(backupId);
-    return await transferPreparedBackup(backupId, requestedTarget, encrypted);
-  } finally { encrypted?.cleanup(); }
+  const { withLocalBackupLease } = await import('./backup-local-retention.js');
+  return withLocalBackupLease(async () => {
+    let encrypted: EncryptedPart | undefined;
+    try {
+      if (await apiExternalEncryptionRequired()) encrypted = await makeEncryptedPart(backupId);
+      return await transferPreparedBackup(backupId, requestedTarget, encrypted);
+    } finally { encrypted?.cleanup(); }
+  });
 }
 
 async function transferPreparedBackup(backupId: string, requestedTarget?: ExternalTarget, encrypted?: EncryptedPart, recorded?: RecordedOffsitePart[]): Promise<TransferSummary> {
@@ -528,6 +531,11 @@ export interface ConfiguredTransferSummary extends TransferSummary {
 
 /** Attempt every configured target independently; no destination failure deletes a copy. */
 export async function transferBackupToConfiguredTargets(backupId: string): Promise<ConfiguredTransferSummary> {
+  const { withLocalBackupLease } = await import('./backup-local-retention.js');
+  return withLocalBackupLease(() => transferBackupToConfiguredTargetsUnlocked(backupId));
+}
+
+async function transferBackupToConfiguredTargetsUnlocked(backupId: string): Promise<ConfiguredTransferSummary> {
   // Reject a missing or unverified backup before starting any external writes.
   const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
   if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');

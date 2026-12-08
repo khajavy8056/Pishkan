@@ -79,7 +79,9 @@ beforeAll(async () => {
   await startServer('sftp_server.py', [String(sftpPort), sftpRoot, 'backupuser', 'SftpTest#123', hostKey]);
   await startServer('ftp_server.py', [String(ftpPort), ftpRoot, 'backupuser', 'FtpTest#123']);
 
-  await updateSettings({ 'backup.include_uploads': true, 'backup.verify_after_backup': false } as any, actor, { confirmCritical: true });
+  // This suite reuses its initial fixture across many transfer tests; keep all
+  // local fixtures so automatic retention does not remove that shared backup.
+  await updateSettings({ 'backup.include_uploads': true, 'backup.verify_after_backup': false, 'backup.retention_min_count': 50 } as any, actor, { confirmCritical: true });
   fs.mkdirSync(env.uploadDir, { recursive: true });
   fs.writeFileSync(path.join(env.uploadDir, 'external-recovery-test.txt'), 'recovered remote document');
   const created = await request(server).post('/api/system/backups').set('Cookie', admin.cookie).send({ note: 'external-test' }).expect(200);

@@ -135,7 +135,7 @@ async function tick() {
       } else if (minuteKey !== lastFiredMinute && cronMatches(cron, now)) {
         lastFiredMinute = minuteKey;
         lastRunAt = now.toISOString();
-        const backup = await createBackup(SYSTEM_ACTOR, 'پشتیبان خودکار زمان‌بندی‌شده');
+        const backup = await createBackup(SYSTEM_ACTOR, 'پشتیبان خودکار زمان‌بندی‌شده', { deferRetention: true });
         lastBackupId = backup.id;
         lastSuccessAt = new Date().toISOString();
         lastError = null;
@@ -148,8 +148,15 @@ async function tick() {
         });
         const { maybeTransferBackup } = await import('./backup-external.js');
         const transfer = await maybeTransferBackup(backup.id);
+        const { run } = await import('../../db/index.js');
+        await run("UPDATE backup_local_managed SET state = 'verified' WHERE backup_id = ? AND state = 'pending'", [backup.id]);
         if (transfer && transfer.failed > 0) lastError = 'نسخهٔ محلی ساخته شد، اما انتقال یا بازخوانی مقصد خارجی ناموفق بود.';
         else if (transfer?.retentionError) lastError = transfer.retentionError;
+        else {
+          const { pruneLocalBackups } = await import('./backup-local-retention.js');
+          const local = await pruneLocalBackups(backup.id);
+          if (local.error) lastError = local.error;
+        }
       }
     }
 

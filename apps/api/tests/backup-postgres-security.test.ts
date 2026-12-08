@@ -70,9 +70,9 @@ describe.skipIf(!isSqlite)('PostgreSQL backup process security', () => {
       expect(args).toContain('sslmode=require');
       // Verification is mandatory even when the legacy setting says false.
       process.env.PGRESTORE_TEST_FAIL = 'yes';
-      await expect(createBackup({ id: 'test', name: 'test' }, 'invalid dump', { dbOnly: true })).rejects.toThrow('بررسی صحت شکست خورد');
-      const { one } = await import('../src/db/index.js');
-      expect((await one<{ status: string }>('SELECT status FROM backups WHERE note = ?', ['invalid dump']))?.status).toBe('invalid');
+      await expect(createBackup({ id: 'test', name: 'test' }, 'invalid dump', { dbOnly: true })).rejects.toThrow('پس از دو تلاش ناموفق');
+      const { q } = await import('../src/db/index.js');
+      expect((await q<{ status: string }>('SELECT status FROM backups WHERE note = ?', ['invalid dump'])).map(row => row.status)).toEqual(['invalid', 'invalid']);
       delete process.env.PGRESTORE_TEST_FAIL;
       process.env.PGDUMP_TEST_FAIL = 'yes';
       let message = '';
