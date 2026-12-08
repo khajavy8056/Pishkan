@@ -444,6 +444,54 @@ describe.skipIf(!hasPython)('external backup transfers (real SFTP/FTP servers)',
     await updateSettings({ 'backup.external_target': 'sftp' } as any, actor, { confirmCritical: true });
   });
 
+  it.each(['sftp', 'ftp'] as const)('runs a real full restore drill through local %s server', async target => {
+    const { runBackupDrill } = await import('../src/modules/system/backup-drill.js');
+    const recovery = path.join(root, 'recovery');
+    fs.writeFileSync(recovery, 'test only independent recovery phrase 0123456789', { mode: 0o600 });
+    const previous = process.env.PISHKAN_API_BACKUP_RECOVERY_FILE;
+    process.env.PISHKAN_API_BACKUP_RECOVERY_FILE = recovery;
+    await updateSettings({ 'backup.external_path': 'drill', 'backup.include_code': false,
+      'backup.sftp_host': '127.0.0.1', 'backup.sftp_port': sftpPort, 'backup.sftp_username': 'backupuser',
+      'backup.sftp_password': 'SftpTest#123', 'backup.sftp_host_fingerprint': '',
+      'backup.ftp_host': '127.0.0.1', 'backup.ftp_port': ftpPort, 'backup.ftp_username': 'backupuser',
+      'backup.ftp_password': 'FtpTest#123', 'backup.ftp_secure': false } as any, actor, { confirmCritical: true });
+    const remoteDir = path.join(target === 'sftp' ? sftpRoot : ftpRoot, 'drill');
+    fs.mkdirSync(remoteDir, { recursive: true });
+    fs.writeFileSync(path.join(remoteDir, 'unrelated'), 'keep me');
+    try {
+      const result = await runBackupDrill(target, actor);
+      expect(result, JSON.stringify(result)).toMatchObject({ ok: true, target });
+      expect(fs.readdirSync(remoteDir)).toEqual(['unrelated']);
+      expect(fs.readFileSync(path.join(remoteDir, 'unrelated'), 'utf8')).toBe('keep me');
+    } finally {
+      if (previous === undefined) delete process.env.PISHKAN_API_BACKUP_RECOVERY_FILE;
+      else process.env.PISHKAN_API_BACKUP_RECOVERY_FILE = previous;
+    }
+  }, 120_000);
+
+  it.skipIf(!process.env.PISHKAN_TEST_FTPS_CERT || !process.env.PISHKAN_TEST_FTPS_KEY)('runs a full encrypted drill over actual certificate-validated FTPS', async () => {
+    const { runBackupDrill } = await import('../src/modules/system/backup-drill.js');
+    const ftpsRoot = path.join(root, 'ftps-root'), port = await freePort();
+    await startServer('ftps_server.py', [String(port), ftpsRoot, 'backupuser', 'FtpTest#123', process.env.PISHKAN_TEST_FTPS_CERT!, process.env.PISHKAN_TEST_FTPS_KEY!]);
+    const recovery = path.join(root, 'recovery-ftps');
+    fs.writeFileSync(recovery, 'test only independent recovery phrase 0123456789', { mode: 0o600 });
+    const previous = process.env.PISHKAN_API_BACKUP_RECOVERY_FILE, oldProd = env.isProd;
+    process.env.PISHKAN_API_BACKUP_RECOVERY_FILE = recovery;
+    try {
+      await updateSettings({ 'backup.external_path': 'ftps-drill', 'backup.include_code': false,
+        'backup.ftp_host': '127.0.0.1', 'backup.ftp_port': port, 'backup.ftp_username': 'backupuser',
+        'backup.ftp_password': 'FtpTest#123', 'backup.ftp_secure': true } as any, actor, { confirmCritical: true });
+      env.isProd = true;
+      const result = await runBackupDrill('ftp', actor);
+      expect(result, JSON.stringify(result)).toMatchObject({ ok: true, target: 'ftp' });
+      expect(fs.readdirSync(path.join(ftpsRoot, 'ftps-drill'))).toHaveLength(0);
+    } finally {
+      env.isProd = oldProd;
+      if (previous === undefined) delete process.env.PISHKAN_API_BACKUP_RECOVERY_FILE;
+      else process.env.PISHKAN_API_BACKUP_RECOVERY_FILE = previous;
+    }
+  }, 120_000);
+
   it('requires backup permissions for transfer endpoints', async () => {
     await request(server).post('/api/system/backups/external/test').expect(401);
     await request(server).get('/api/system/backups/transfers').expect(401);
