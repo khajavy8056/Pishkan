@@ -65,6 +65,7 @@ Pishkan — install lifecycle management
   pishkan system-upgrade         interactively review and upgrade safe-looking apt packages
   pishkan backup [--dest DIR] [--recovery-file FILE]  back up database and files
   pishkan restore FILE [--yes] [--recovery-file FILE] restore (confirmation required)
+  pishkan restore FILE --recovery-file FILE --emergency-no-db-backup --ack-emergency NO_DATABASE_BACKUP
   pishkan migrate                run versioned migrations
   pishkan seed [--catalog-only]  load/refresh the sample catalogue
   pishkan reset-admin            new password for the super-admin (shown once)
@@ -385,6 +386,59 @@ with tarfile.open(archive, 'r:gz') as tar:
 PYARCHIVE
 }
 
+# Capture best-effort forensic evidence when the current database cannot be
+# snapshotted. This is deliberately NOT a database backup and never qualifies
+# as one. It is encrypted, authenticated, read back and published before any
+# database, upload or application key replacement is attempted.
+create_emergency_evidence() (
+  umask 077
+  local workspace="$1" recovery_file="$2" driver="$3" sqlite_file="$4"
+  local helper crypto_helper evidence_dir evidence_tar encrypted verified partial='' final stamp token digest
+  trap '[ -z "$partial" ] || rm -f -- "$partial" "${partial}.sha256"' EXIT
+  helper="$(backup_helper emergency-evidence.py)" || die 'Emergency evidence helper is missing.'
+  crypto_helper="$(backup_helper backup-crypto-cli.mjs)" || die 'Encryption helper is missing.'
+  evidence_dir="${workspace}/emergency-evidence"
+  evidence_tar="${workspace}/emergency-evidence.tar.gz"
+  encrypted="${workspace}/emergency-evidence.encrypted"
+  verified="${workspace}/emergency-evidence-verified.tar.gz"
+  python3 "$helper" "$evidence_dir" "$ENV_FILE" "$driver" "$sqlite_file" || die 'Emergency evidence capture failed; restore cancelled and service remains stopped.'
+  if [ -L "$UPLOAD_DIR" ] || { [ -e "$UPLOAD_DIR" ] && [ ! -d "$UPLOAD_DIR" ]; }; then
+    die 'The uploads path is not a safe directory; restore cancelled and service remains stopped.'
+  fi
+  if [ -d "$UPLOAD_DIR" ]; then
+    tar -C "$UPLOAD_DIR" -czf "${evidence_dir}/uploads.tar.gz" . || die 'Uploads evidence incomplete; restore cancelled and service remains stopped.'
+    # Re-read the source tree, not just the compressed output. This catches
+    # changes during capture, but cannot prevent writes after the check.
+    tar -C "$UPLOAD_DIR" -czf "${workspace}/uploads-evidence-recheck.tar.gz" . || die 'Uploads evidence recheck failed; service remains stopped.'
+    cmp -s "${evidence_dir}/uploads.tar.gz" "${workspace}/uploads-evidence-recheck.tar.gz" || die 'Uploads changed during emergency capture; service remains stopped.'
+    printf 'present\n' > "${evidence_dir}/uploads-status" || die 'Could not record uploads evidence status.'
+  else
+    tar -C "$evidence_dir" -czf "${evidence_dir}/uploads.tar.gz" --files-from /dev/null || die 'Could not record empty uploads evidence.'
+    printf 'missing\n' > "${evidence_dir}/uploads-status" || die 'Could not record uploads evidence status.'
+  fi
+  gzip -t "${evidence_dir}/uploads.tar.gz" || die 'Uploads evidence is unreadable.'
+  tar -tzf "${evidence_dir}/uploads.tar.gz" >/dev/null || die 'Uploads evidence is unreadable.'
+  tar -C "$evidence_dir" -czf "$evidence_tar" . || die 'Could not package emergency evidence.'
+  node "$crypto_helper" encrypt "$evidence_tar" "$encrypted" "$recovery_file" || die 'Could not encrypt emergency evidence.'
+  node "$crypto_helper" decrypt "$encrypted" "$verified" "$recovery_file" || die 'Emergency evidence authentication failed.'
+  cmp -s "$evidence_tar" "$verified" || die 'Emergency evidence read-back mismatch.'
+  mkdir -p "$BACKUP_DIR" || die 'Emergency evidence destination is unavailable.'
+  stamp="$(date -u +%Y%m%dT%H%M%SZ)" || die 'Could not timestamp emergency evidence.'
+  partial="$(mktemp "${BACKUP_DIR%/}/.pishkan-evidence-${stamp}-XXXXXXXX")" || die 'Could not reserve emergency evidence file.'
+  token="${partial##*-}"
+  final="${BACKUP_DIR%/}/pishkan-evidence-${stamp}-${token}.pishkan.enc"
+  cat "$encrypted" > "$partial" || die 'Could not write emergency evidence.'
+  cmp -s "$partial" "$encrypted" || die 'Emergency evidence destination read-back mismatch.'
+  digest="$(sha256sum "$partial" | awk '{print $1}')" || die 'Emergency evidence checksum failed.'
+  printf '%s  %s\n' "$digest" "$(basename "$final")" > "${partial}.sha256" || die 'Emergency evidence checksum could not be written.'
+  ln -- "$partial" "$final" || die 'Emergency evidence destination already exists.'
+  if ! ln -- "${partial}.sha256" "${final}.sha256"; then
+    rm -f -- "$final"
+    die 'Emergency evidence checksum could not be published.'
+  fi
+  warn "Encrypted emergency evidence preserved at ${final}. It is NOT a complete database backup."
+)
+
 cmd_restore() (
   # Private temporary files are removed on normal shell exit, including ordinary
   # failures; power loss or SIGKILL can leave plaintext behind.
@@ -392,13 +446,15 @@ cmd_restore() (
   local workdir=''
   trap '[ -z "$workdir" ] || rm -rf -- "$workdir"' EXIT
   require_root
-  local file="" assume_yes=0 recovery_file="" encrypted=0
+  local file="" assume_yes=0 recovery_file="" encrypted=0 emergency=0 emergency_ack=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --yes) assume_yes=1 ;;
       --recovery-file) shift; recovery_file="${1:-}"; [ -n "$recovery_file" ] || die 'A recovery file path is required.' ;;
+      --emergency-no-db-backup) emergency=1 ;;
+      --ack-emergency) shift; emergency_ack="${1:-}" ;;
       -*) die "Unknown argument: $1" ;;
-      *) file="$1" ;;
+      *) [ -z "$file" ] || die 'Provide exactly one backup file.'; file="$1" ;;
     esac
     shift
   done
@@ -415,6 +471,12 @@ PYMAGIC
   elif [ -n "$recovery_file" ] || [[ "$file" == *.pishkan.enc ]]; then
     die 'Encrypted backup header is invalid; no restore was attempted.'
   fi
+  if [ "$emergency" = 1 ]; then
+    [ "$encrypted" = 1 ] || die 'Emergency mode requires an authenticated encrypted backup and recovery file.'
+    [ "$emergency_ack" = 'NO_DATABASE_BACKUP' ] || die 'Emergency mode requires --ack-emergency NO_DATABASE_BACKUP; --yes alone is not enough.'
+  elif [ -n "$emergency_ack" ]; then
+    die 'The emergency acknowledgment requires --emergency-no-db-backup.'
+  fi
 
   if [ -f "${file}.sha256" ]; then
     log "Verifying backup archive…"
@@ -427,6 +489,9 @@ PYMAGIC
 
   warn "Restore replaces the current data (customers, invoices, transactions, settings) with the contents of this backup."
   if [ "$encrypted" = 1 ]; then warn 'The source application encryption key will replace the destination key; connection settings are preserved.'; fi
+  if [ "$emergency" = 1 ]; then
+    warn 'EMERGENCY: no restorable snapshot of the current database will be made. PostgreSQL data must be preserved separately; SQLite raw evidence may itself be corrupt.'
+  fi
   if [ "$assume_yes" != "1" ]; then
     confirm_phrase RESTORE "Type RESTORE to continue: " || die "Restore cancelled."
   fi
@@ -484,21 +549,53 @@ PYMANIFEST
   mkdir -p "${workdir}/uploads-stage"
   safe_extract "${workdir}/uploads.tar.gz" "${workdir}/uploads-stage" || { rm -rf "$workdir"; die "Safe extraction of files failed; nothing was replaced."; }
 
-  log "Creating a safety backup of the current state…"
-  if [ "$encrypted" = 1 ]; then
-    cmd_backup --quiet --recovery-file "$recovery_file" || die 'Encrypted safety backup failed; restore cancelled.'
+  local service_stopped=0 sqlite_target=''
+  if [ "$driver" = 'sqlite' ]; then sqlite_target="$(read_env_value SQLITE_FILE)"; fi
+  if [ "$emergency" = 1 ]; then
+    # Do not archive into the uploads being replaced, or replace a database
+    # located inside uploads, backups, the env file or the input archive.
+    python3 - "$UPLOAD_DIR" "$BACKUP_DIR" "$workdir" "$ENV_FILE" "$sqlite_target" "$driver" "$file" <<'PYPATHS' || die 'Emergency paths are unsafe; restore cancelled.'
+import os, pathlib, sys
+upload, backup, workspace, env, sqlite, driver, source = sys.argv[1:]
+if not all(os.path.isabs(p) for p in (upload, backup, workspace, env)) or os.path.islink(upload) or os.path.islink(backup):
+    raise SystemExit('Unsafe emergency paths')
+u, b, w, e, s = (pathlib.Path(p).resolve() for p in (upload, backup, workspace, env, source))
+def inside(path, parent):
+    try: path.relative_to(parent); return True
+    except ValueError: return False
+if u == pathlib.Path('/') or inside(b, u) or inside(w, u) or inside(e, u) or inside(s, u):
+    raise SystemExit('Unsafe emergency paths')
+if driver == 'sqlite':
+    if not sqlite or not os.path.isabs(sqlite) or os.path.islink(sqlite): raise SystemExit('Unsafe SQLite target')
+    db = pathlib.Path(sqlite).resolve()
+    if db in (e, s) or inside(db, u) or inside(db, b) or inside(db, w): raise SystemExit('Unsafe SQLite target')
+PYPATHS
+    log 'Stopping the service before emergency evidence capture…'
+    systemctl stop "$SERVICE_NAME" || die 'Stopping the service failed; restore cancelled.'
+    # An error querying systemd must not be mistaken for an inactive service.
+    local service_state
+    service_state="$(systemctl show --property=ActiveState --value "$SERVICE_NAME")" || die 'Cannot verify service state; restore cancelled.'
+    [ "$service_state" = 'inactive' ] || die 'Service is not confirmed inactive; restore cancelled.'
+    service_stopped=1
+    create_emergency_evidence "$workdir" "$recovery_file" "${driver:-postgres}" "$sqlite_target" || die 'Emergency evidence failed; service remains stopped and restore is cancelled.'
   else
-    cmd_backup --quiet || { rm -rf "$workdir"; die "Safety backup failed; restore cancelled."; }
+    log "Creating a safety backup of the current state…"
+    if [ "$encrypted" = 1 ]; then
+      cmd_backup --quiet --recovery-file "$recovery_file" || die 'Encrypted safety backup failed; restore cancelled.'
+    else
+      cmd_backup --quiet || { rm -rf "$workdir"; die "Safety backup failed; restore cancelled."; }
+    fi
   fi
 
-  driver="$(read_env_value DB_DRIVER)"
   if [ -f "${workdir}/database.dump" ]; then
     warn "PostgreSQL --clean replaces objects in the dump but may leave other existing objects. Prefer a clean, separately tested target database."
     log "Restoring the database…"
-    systemctl stop "$SERVICE_NAME" || die "Stopping the service failed; restore cancelled."
-    pishkan_pg_tool pg_restore \
-      --single-transaction --exit-on-error --clean --if-exists --no-owner --no-privileges "${workdir}/database.dump" \
-      || die "pg_restore failed; the restore transaction was rolled back and the service is stopped. Use the safety backup."
+    if [ "$service_stopped" != 1 ]; then systemctl stop "$SERVICE_NAME" || die "Stopping the service failed; restore cancelled."; fi
+    if ! pishkan_pg_tool pg_restore \
+      --single-transaction --exit-on-error --clean --if-exists --no-owner --no-privileges "${workdir}/database.dump"; then
+      if [ "$emergency" = 1 ]; then die 'pg_restore failed; service remains stopped. Emergency evidence is not a database backup; inspect the database before retrying.'; fi
+      die "pg_restore failed; the restore transaction was rolled back and the service is stopped. Use the safety backup."
+    fi
   elif [ -f "${workdir}/database.sqlite" ]; then
     # A SQLite snapshot is a file. If this server runs PostgreSQL, copying that
     # file somewhere changes nothing: the service keeps reading the (empty)
@@ -511,9 +608,7 @@ PYMANIFEST
       die "This backup is from a SQLite database, but this server runs on ${driver}. Direct restore is not possible; data will not be migrated. To migrate from the Windows edition to the server, use «pishkan migrate-sqlite <file>»."
     fi
     log "Restoring the SQLite database…"
-    systemctl stop "$SERVICE_NAME" || die "Stopping the service failed; restore cancelled."
-    local sqlite_target
-    sqlite_target="$(read_env_value SQLITE_FILE)"
+    if [ "$service_stopped" != 1 ]; then systemctl stop "$SERVICE_NAME" || die "Stopping the service failed; restore cancelled."; fi
     rm -f "${sqlite_target}-wal" "${sqlite_target}-shm"
     cp "${workdir}/database.sqlite" "$sqlite_target"
     chown "$APP_USER:$APP_GROUP" "$sqlite_target"
@@ -530,19 +625,27 @@ PYMANIFEST
   if ! mv "${workdir}/uploads-stage" "$UPLOAD_DIR"; then
     [ ! -e "$upload_previous" ] || mv "$upload_previous" "$UPLOAD_DIR"
     rm -rf "$workdir"
+    if [ "$emergency" = 1 ]; then die "Replacing uploads failed; service remains stopped. Emergency evidence is in ${BACKUP_DIR}, but is not a database backup."; fi
     die "Replacing the file archive did not happen; the safety backup is preserved in ${BACKUP_DIR}."
   fi
   chown -R "$APP_USER:$APP_GROUP" "$UPLOAD_DIR"
   if [ "$encrypted" = 1 ]; then
-    python3 "$key_helper" apply "$ENV_FILE" "${workdir}/application-key" || die "Application key update failed; the service remains stopped. Inspect the encrypted safety backup in ${BACKUP_DIR}."
+    if ! python3 "$key_helper" apply "$ENV_FILE" "${workdir}/application-key"; then
+      if [ "$emergency" = 1 ]; then die "Application key update failed; service remains stopped. Evidence in ${BACKUP_DIR} is not a database backup."; fi
+      die "Application key update failed; the service remains stopped. Inspect the encrypted safety backup in ${BACKUP_DIR}."
+    fi
   fi
   rm -rf "$workdir"
 
-  systemctl start "$SERVICE_NAME"
+  if ! systemctl start "$SERVICE_NAME"; then
+    if [ "$emergency" = 1 ]; then die "Service start failed. Evidence is in ${BACKUP_DIR}; it is not a database backup. Previous uploads are in ${upload_previous}."; fi
+    die "Service start failed. The safety backup is in ${BACKUP_DIR} and previous uploads are in ${upload_previous}."
+  fi
   if wait_for_health 90; then
     [ ! -e "$upload_previous" ] || rm -rf "$upload_previous"
     ok "Database dump and file archive restored; verify application data and schema before relying on this restore."
   else
+    if [ "$emergency" = 1 ]; then die "Service did not respond. Emergency evidence is in ${BACKUP_DIR}, previous files are in ${upload_previous}, and no full database backup was taken."; fi
     die "Service did not respond after restore. The safety backup is in ${BACKUP_DIR} and the previous files are in ${upload_previous}."
   fi
   [ "$driver" = "sqlite" ] && warn "On SQLite, WAL logs may require a restart."

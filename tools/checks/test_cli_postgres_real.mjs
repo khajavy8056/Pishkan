@@ -28,7 +28,7 @@ test('CLI backs up and restores a real PostgreSQL into a different database and 
   const clients = [];
   const shellText = fs.readFileSync('scripts/pishkan', 'utf8');
   const funcs = shellText.slice(shellText.indexOf('backup_helper() {'), shellText.indexOf('\n# ---------------------------------------------------------------------------\n# update / rollback'));
-  const harness = `set -Eeuo pipefail\nSCRIPT_DIR="$PWD/scripts"\n. scripts/lib/common.sh\n${funcs}\nrequire_root() { :; }\nsystemctl() { :; }\nwait_for_health() { :; }\n"$@"\n`;
+  const harness = `set -Eeuo pipefail\nSCRIPT_DIR="$PWD/scripts"\n. scripts/lib/common.sh\n${funcs}\nrequire_root() { :; }\nsystemctl() { if [ "$1" = show ]; then echo inactive; fi; return 0; }\nwait_for_health() { :; }\n"$@"\n`;
   const base = new URL(adminUrl);
   const targetUrl = (name, user, pass) => {
     const u = new URL(base);
@@ -47,6 +47,8 @@ test('CLI backs up and restores a real PostgreSQL into a different database and 
   };
   const backups = path.join(root, 'backups'); fs.mkdirSync(backups);
   const temporary = path.join(root, 'tmp'); fs.mkdirSync(temporary);
+  const wrappers = path.join(root, 'wrappers'); fs.mkdirSync(wrappers);
+  fs.writeFileSync(path.join(wrappers, 'pg_dump'), `#!/bin/sh\nif [ "\${PISHKAN_TEST_FAIL_DUMP:-0}" = 1 ]; then exit 1; fi\nexec ${JSON.stringify(path.join(tools, 'pg_dump'))} "$@"\n`, { mode: 0o700 });
   const srcUploads = path.join(root, 'src-uploads'); const dstUploads = path.join(root, 'dst-uploads');
   fs.mkdirSync(srcUploads); fs.mkdirSync(dstUploads);
   fs.writeFileSync(path.join(srcUploads, 'evidence.txt'), 'source-document');
@@ -55,7 +57,7 @@ test('CLI backs up and restores a real PostgreSQL into a different database and 
   const runCli = (envPath, uploads, ...args) => execFileSync('bash', ['-c', harness, 'test-cli', ...args], {
     cwd: repo, encoding: 'utf8', env: { ...process.env, SCRIPT_DIR: path.join(repo, 'scripts'), ENV_FILE: envPath,
       BACKUP_DIR: backups, UPLOAD_DIR: uploads, TMPDIR: temporary, APP_USER: os.userInfo().username, APP_GROUP: group,
-      PATH: `${tools}:${process.env.PATH}`, LD_LIBRARY_PATH: libs,
+      PATH: `${wrappers}:${tools}:${process.env.PATH}`, LD_LIBRARY_PATH: libs,
       DB_NAME: 'incorrect_default', DB_USER: 'incorrect_default', DB_HOST: '127.0.0.1', DB_PORT: '1' },
   });
   try {
@@ -145,6 +147,34 @@ with tarfile.open(target,'w:gz') as tar:
     decipher.setAuthTag(Buffer.from(storedTag, 'base64url'));
     assert.equal(Buffer.concat([decipher.update(Buffer.from(storedData, 'base64url')), decipher.final()]).toString(), 'recovered-secret-fixture');
     assert(fs.readdirSync(backups).filter((f) => f.endsWith('.pishkan.enc')).length >= 2); // encrypted safety snapshot
+    assert.deepEqual(fs.readdirSync(temporary), []);
+
+    // Simulate a broken database snapshot tool. Ordinary restore must stop;
+    // the explicitly acknowledged emergency path can still restore to the
+    // reachable real destination, after saving encrypted non-DB evidence.
+    await dest.query("UPDATE recovery_fixture SET value='emergency-current-row'");
+    fs.writeFileSync(path.join(dstUploads, 'evidence.txt'), 'emergency-current-document');
+    const emergencyEnv = fs.readFileSync(destEnv, 'utf8');
+    process.env.PISHKAN_TEST_FAIL_DUMP = '1';
+    try {
+      assert.throws(() => runCli(destEnv, dstUploads, 'cmd_restore', path.join(backups, encrypted), '--yes', '--recovery-file', recovery), /failed/);
+      assert.equal((await dest.query('SELECT value FROM recovery_fixture')).rows[0].value, 'emergency-current-row');
+      assert.equal(fs.readFileSync(path.join(dstUploads, 'evidence.txt'), 'utf8'), 'emergency-current-document');
+      runCli(destEnv, dstUploads, 'cmd_restore', path.join(backups, encrypted), '--yes', '--recovery-file', recovery, '--emergency-no-db-backup', '--ack-emergency', 'NO_DATABASE_BACKUP');
+    } finally { delete process.env.PISHKAN_TEST_FAIL_DUMP; }
+    assert.equal((await dest.query('SELECT value FROM recovery_fixture')).rows[0].value, 'source-row');
+    assert.equal(fs.readFileSync(path.join(dstUploads, 'evidence.txt'), 'utf8'), 'source-document');
+    const evidenceFile = fs.readdirSync(backups).find((f) => f.startsWith('pishkan-evidence-') && f.endsWith('.pishkan.enc'));
+    assert(evidenceFile);
+    const evidenceArchive = path.join(root, 'emergency-evidence.tar.gz');
+    execFileSync('node', ['scripts/lib/backup-crypto-cli.mjs', 'decrypt', path.join(backups, evidenceFile), evidenceArchive, recovery], { cwd: repo });
+    const evidenceManifest = JSON.parse(execFileSync('tar', ['-xOzf', evidenceArchive, './evidence.json'], { encoding: 'utf8' }));
+    assert.equal(evidenceManifest.databaseBackup, false);
+    assert.equal(evidenceManifest.driver, 'postgres');
+    assert.equal(execFileSync('tar', ['-xOzf', evidenceArchive, './environment.env'], { encoding: 'utf8' }), emergencyEnv);
+    const uploadEvidence = path.join(root, 'old-uploads.tar.gz');
+    fs.writeFileSync(uploadEvidence, execFileSync('tar', ['-xOzf', evidenceArchive, './uploads.tar.gz']));
+    assert.equal(execFileSync('tar', ['-xOzf', uploadEvidence, './evidence.txt'], { encoding: 'utf8' }), 'emergency-current-document');
     assert.deepEqual(fs.readdirSync(temporary), []);
 
     const invalid = envFile('invalid', `${targetUrl(src, srcRole, srcPassword)}?dbname=${dst}`);

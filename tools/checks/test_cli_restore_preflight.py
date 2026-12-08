@@ -84,22 +84,31 @@ with sqlite3.connect(sys.argv[1]) as source, sqlite3.connect(match.group(1)) as 
         (self.root / 'source.tar.gz.sha256').write_text(f'{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n')
         return archive
 
-    def run_restore(self, archive, stop_failure=False, recovery_file=None):
+    def run_restore(self, archive, stop_failure=False, recovery_file=None, extra=(), active_after_stop=False):
         script = '''set -Eeuo pipefail
 SCRIPT_DIR="$PWD/scripts"
 . scripts/lib/common.sh
 ''' + FUNCTIONS + '''
 require_root() { :; }
 current_release() { printf '%s' "$TEST_RELEASE"; }
-systemctl() { if [ "$1" = stop ] && [ "${STOP_FAIL:-0}" = 1 ]; then return 1; fi; return 0; }
+systemctl() {
+  printf '%s\n' "$1" >> "$EVENT_LOG"
+  if [ "$1" = stop ] && [ "${STOP_FAIL:-0}" = 1 ]; then return 1; fi
+  if [ "$1" = show ]; then
+    if [ "${ACTIVE_AFTER_STOP:-0}" = error ]; then return 1; fi
+    if [ "${ACTIVE_AFTER_STOP:-0}" = 1 ]; then echo active; else echo inactive; fi
+  fi
+  return 0
+}
 wait_for_health() { return 0; }
 cmd_restore "$TEST_ARCHIVE" --yes "$@"
 '''
         env = dict(os.environ, ENV_FILE=str(self.envfile), BACKUP_DIR=str(self.backups), UPLOAD_DIR=str(self.uploads),
                    TEST_RELEASE=str(self.root), TEST_ARCHIVE=str(archive), TMPDIR=str(self.temp),
                    PATH=f'{self.bin}:{os.environ["PATH"]}', APP_USER=subprocess.check_output(['id', '-un'], text=True).strip(),
-                   APP_GROUP=subprocess.check_output(['id', '-gn'], text=True).strip(), STOP_FAIL='1' if stop_failure else '0')
-        args = ['--recovery-file', str(recovery_file)] if recovery_file else []
+                   APP_GROUP=subprocess.check_output(['id', '-gn'], text=True).strip(), STOP_FAIL='1' if stop_failure else '0',
+                   ACTIVE_AFTER_STOP='error' if active_after_stop == 'error' else ('1' if active_after_stop else '0'), EVENT_LOG=str(self.root / 'service-events'))
+        args = (['--recovery-file', str(recovery_file)] if recovery_file else []) + list(extra)
         return subprocess.run(['bash', '-c', script, 'test-cli', *args], cwd=ROOT, env=env, text=True, capture_output=True)
 
     def run_encrypted_backup(self, recovery_file=None, automatic=False):
@@ -256,6 +265,146 @@ cmd_backup --quiet "$@"
         self.assertEqual(self.database.read_bytes(), b'corrupt current database')
         self.assertEqual((self.uploads / 'old.txt').read_text(), 'old-document')
         self.assertEqual(list(self.backups.iterdir()), [])
+        self.assertEqual(list(self.temp.iterdir()), [])
+
+    def test_emergency_recovers_corrupt_sqlite_after_encrypted_forensic_capture(self):
+        created = self.run_encrypted_backup()
+        self.assertEqual(created.returncode, 0, created.stderr)
+        backup = next(self.backups.glob('pishkan-backup-*.pishkan.enc'))
+        self.database.write_bytes(b'corrupt-db-evidence')
+        Path(str(self.database) + '-wal').write_bytes(b'current-wal')
+        Path(str(self.database) + '-shm').write_bytes(b'current-shm')
+        (self.uploads / 'old.txt').write_text('important-current-upload')
+        (self.uploads / 'outside-link').symlink_to(self.envfile)
+        previous_key = 'b' * 64
+        self.envfile.write_text(self.envfile.read_text().replace(self.source_key, previous_key))
+        old_env = self.envfile.read_bytes()
+        result = self.run_restore(backup, recovery_file=self.recovery, extra=('--emergency-no-db-backup', '--ack-emergency', 'NO_DATABASE_BACKUP'))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.value(), 'old-data')
+        self.assertEqual((self.uploads / 'old.txt').read_text(), 'old-document')
+        self.assertIn('APP_ENCRYPTION_KEY=' + self.source_key, self.envfile.read_text())
+        evidence = list(self.backups.glob('pishkan-evidence-*.pishkan.enc'))
+        self.assertEqual(len(evidence), 1)
+        self.assertNotIn(b'corrupt-db-evidence', evidence[0].read_bytes())
+        self.assertNotIn(previous_key.encode(), evidence[0].read_bytes())
+        decoded = self.root / 'evidence.tar.gz'
+        decrypt = subprocess.run(['node', 'scripts/lib/backup-crypto-cli.mjs', 'decrypt', str(evidence[0]), str(decoded), str(self.recovery)], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(decrypt.returncode, 0, decrypt.stderr)
+        with tarfile.open(decoded, 'r:gz') as tar:
+            self.assertEqual(tar.extractfile('./database.sqlite').read(), b'corrupt-db-evidence')
+            self.assertEqual(tar.extractfile('./database.sqlite-wal').read(), b'current-wal')
+            self.assertEqual(tar.extractfile('./database.sqlite-shm').read(), b'current-shm')
+            self.assertEqual(tar.extractfile('./environment.env').read(), old_env)
+            manifest = json.load(tar.extractfile('./evidence.json'))
+            self.assertFalse(manifest['databaseBackup'])
+            self.assertTrue(manifest['files']['database.sqlite']['present'])
+            uploads = io.BytesIO(tar.extractfile('./uploads.tar.gz').read())
+        with tarfile.open(fileobj=uploads, mode='r:gz') as tar:
+            self.assertEqual(tar.extractfile('./old.txt').read(), b'important-current-upload')
+            self.assertTrue(tar.getmember('./outside-link').issym())
+        self.assertEqual((self.root / 'service-events').read_text().splitlines(), ['stop', 'show', 'start'])
+        self.assertEqual(list(self.temp.iterdir()), [])
+
+    def test_emergency_requires_explicit_ack_and_an_encrypted_input(self):
+        created = self.run_encrypted_backup()
+        self.assertEqual(created.returncode, 0, created.stderr)
+        backup = next(self.backups.glob('pishkan-backup-*.pishkan.enc'))
+        self.database.write_bytes(b'corrupt-db-evidence')
+        for args in [('--emergency-no-db-backup',), ('--emergency-no-db-backup', '--ack-emergency', 'wrong'), ('--ack-emergency', 'NO_DATABASE_BACKUP')]:
+            result = self.run_restore(backup, recovery_file=self.recovery, extra=args)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(self.database.read_bytes(), b'corrupt-db-evidence')
+            self.assertFalse((self.root / 'service-events').exists())
+            self.assertEqual(list(self.backups.glob('pishkan-evidence-*')), [])
+        plaintext = self.package()
+        result = self.run_restore(plaintext, extra=('--emergency-no-db-backup', '--ack-emergency', 'NO_DATABASE_BACKUP'))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / 'service-events').exists())
+
+    def test_emergency_stops_if_service_remains_active_or_evidence_cannot_be_published(self):
+        created = self.run_encrypted_backup()
+        self.assertEqual(created.returncode, 0, created.stderr)
+        backup = next(self.backups.glob('pishkan-backup-*.pishkan.enc'))
+        self.database.write_bytes(b'corrupt-db-evidence')
+        ack = ('--emergency-no-db-backup', '--ack-emergency', 'NO_DATABASE_BACKUP')
+        result = self.run_restore(backup, recovery_file=self.recovery, extra=ack, active_after_stop=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.database.read_bytes(), b'corrupt-db-evidence')
+        self.assertEqual((self.root / 'service-events').read_text().splitlines(), ['stop', 'show'])
+        self.assertEqual(list(self.backups.glob('pishkan-evidence-*')), [])
+        (self.root / 'service-events').unlink()
+        self.backups.chmod(0o500)
+        try:
+            result = self.run_restore(backup, recovery_file=self.recovery, extra=ack)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(self.database.read_bytes(), b'corrupt-db-evidence')
+            self.assertEqual((self.uploads / 'old.txt').read_text(), 'old-document')
+            self.assertEqual((self.root / 'service-events').read_text().splitlines(), ['stop', 'show'])
+            self.assertEqual(list(self.backups.glob('pishkan-evidence-*')), [])
+        finally: self.backups.chmod(0o700)
+        self.assertEqual(list(self.temp.iterdir()), [])
+
+    def test_emergency_missing_sqlite_is_recorded_and_recovered(self):
+        self.assertEqual(self.run_encrypted_backup().returncode, 0)
+        backup = next(self.backups.glob('pishkan-backup-*.pishkan.enc'))
+        self.database.unlink()
+        result = self.run_restore(backup, recovery_file=self.recovery, extra=('--emergency-no-db-backup', '--ack-emergency', 'NO_DATABASE_BACKUP'))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.value(), 'old-data')
+        evidence = next(self.backups.glob('pishkan-evidence-*.pishkan.enc'))
+        decoded = self.root / 'evidence.tar.gz'
+        subprocess.run(['node', 'scripts/lib/backup-crypto-cli.mjs', 'decrypt', str(evidence), str(decoded), str(self.recovery)], cwd=ROOT, check=True, capture_output=True)
+        with tarfile.open(decoded, 'r:gz') as tar:
+            manifest = json.load(tar.extractfile('./evidence.json'))
+            self.assertFalse(manifest['files']['database.sqlite']['present'])
+
+    def test_emergency_stop_or_state_query_failure_never_replaces_data(self):
+        self.assertEqual(self.run_encrypted_backup().returncode, 0)
+        backup = next(self.backups.glob('pishkan-backup-*.pishkan.enc'))
+        self.database.write_bytes(b'corrupt-db')
+        old_env = self.envfile.read_bytes()
+        ack = ('--emergency-no-db-backup', '--ack-emergency', 'NO_DATABASE_BACKUP')
+        for args, events in [({'stop_failure': True}, ['stop']), ({'active_after_stop': 'error'}, ['stop', 'show'])]:
+            event_log = self.root / 'service-events'
+            event_log.unlink(missing_ok=True)
+            result = self.run_restore(backup, recovery_file=self.recovery, extra=ack, **args)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(event_log.read_text().splitlines(), events)
+            self.assertEqual(self.database.read_bytes(), b'corrupt-db')
+            self.assertEqual(self.envfile.read_bytes(), old_env)
+            self.assertEqual((self.uploads / 'old.txt').read_text(), 'old-document')
+            self.assertEqual(list(self.backups.glob('pishkan-evidence-*')), [])
+            self.assertEqual(list(self.temp.iterdir()), [])
+
+    def test_emergency_rejects_unsafe_sqlite_wal_evidence(self):
+        self.assertEqual(self.run_encrypted_backup().returncode, 0)
+        backup = next(self.backups.glob('pishkan-backup-*.pishkan.enc'))
+        self.database.write_bytes(b'corrupt-db')
+        Path(str(self.database) + '-wal').symlink_to(self.envfile)
+        old_env = self.envfile.read_bytes()
+        result = self.run_restore(backup, recovery_file=self.recovery, extra=('--emergency-no-db-backup', '--ack-emergency', 'NO_DATABASE_BACKUP'))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.database.read_bytes(), b'corrupt-db')
+        self.assertEqual(self.envfile.read_bytes(), old_env)
+        self.assertTrue(Path(str(self.database) + '-wal').is_symlink())
+        self.assertEqual(list(self.backups.glob('pishkan-evidence-*')), [])
+        self.assertEqual((self.root / 'service-events').read_text().splitlines(), ['stop', 'show'])
+        self.assertEqual(list(self.temp.iterdir()), [])
+
+    def test_emergency_rejects_source_backup_in_uploads(self):
+        self.assertEqual(self.run_encrypted_backup().returncode, 0)
+        original = next(self.backups.glob('pishkan-backup-*.pishkan.enc'))
+        backup = self.uploads / original.name
+        backup.write_bytes(original.read_bytes())
+        Path(str(backup) + '.sha256').write_text(f'{hashlib.sha256(backup.read_bytes()).hexdigest()}  {backup.name}\n')
+        before = backup.read_bytes()
+        result = self.run_restore(backup, recovery_file=self.recovery, extra=('--emergency-no-db-backup', '--ack-emergency', 'NO_DATABASE_BACKUP'))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(backup.read_bytes(), before)
+        self.assertEqual(self.value(), 'old-data')
+        self.assertFalse((self.root / 'service-events').exists())
+        self.assertEqual(list(self.backups.glob('pishkan-evidence-*')), [])
         self.assertEqual(list(self.temp.iterdir()), [])
 
     def test_service_stop_failure_cleans_private_workspace_and_keeps_data(self):
