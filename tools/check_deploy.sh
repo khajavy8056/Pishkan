@@ -57,6 +57,11 @@ err() { :; }
 die() { return 1; }
 
 # ---------------------------------------------------------------------------
+section "backup: executable safety regression tests"
+check "CLI backup readback and unsafe uploads" python3 "$REPO_ROOT/tools/checks/test_cli_backup_safety.py"
+check "CLI SQLite restore preflight and failure cleanup" python3 "$REPO_ROOT/tools/checks/test_cli_restore_preflight.py"
+check "PostgreSQL connection parsing and secret handling" python3 "$REPO_ROOT/tools/checks/test_pg_connection.py"
+
 section "config: parsing"
 # ---------------------------------------------------------------------------
 

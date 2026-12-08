@@ -45,6 +45,7 @@ test('CLI backs up and restores a real PostgreSQL into a different database and 
     return f;
   };
   const backups = path.join(root, 'backups'); fs.mkdirSync(backups);
+  const temporary = path.join(root, 'tmp'); fs.mkdirSync(temporary);
   const srcUploads = path.join(root, 'src-uploads'); const dstUploads = path.join(root, 'dst-uploads');
   fs.mkdirSync(srcUploads); fs.mkdirSync(dstUploads);
   fs.writeFileSync(path.join(srcUploads, 'evidence.txt'), 'source-document');
@@ -52,7 +53,7 @@ test('CLI backs up and restores a real PostgreSQL into a different database and 
   const group = execFileSync('id', ['-gn'], { encoding: 'utf8' }).trim();
   const runCli = (envPath, uploads, ...args) => execFileSync('bash', ['-c', harness, 'test-cli', ...args], {
     cwd: repo, encoding: 'utf8', env: { ...process.env, SCRIPT_DIR: path.join(repo, 'scripts'), ENV_FILE: envPath,
-      BACKUP_DIR: backups, UPLOAD_DIR: uploads, APP_USER: os.userInfo().username, APP_GROUP: group,
+      BACKUP_DIR: backups, UPLOAD_DIR: uploads, TMPDIR: temporary, APP_USER: os.userInfo().username, APP_GROUP: group,
       PATH: `${tools}:${process.env.PATH}`, LD_LIBRARY_PATH: libs,
       DB_NAME: 'incorrect_default', DB_USER: 'incorrect_default', DB_HOST: '127.0.0.1', DB_PORT: '1' },
   });
@@ -82,6 +83,27 @@ test('CLI backs up and restores a real PostgreSQL into a different database and 
     const sourceFile = path.join(backups, backup);
     const before = (await dest.query('SELECT value FROM recovery_fixture')).rows[0].value;
     assert.equal(before, 'target-row');
+    // A malformed dump with consistent outer and component checksums must not
+    // reach safety backup, service stop or database/file replacement.
+    const invalidArchive = path.join(root, 'invalid.tar.gz');
+    execFileSync('python3', ['-c', `import hashlib,io,json,sys,tarfile
+source,target=sys.argv[1:]
+with tarfile.open(source,'r:gz') as tar:
+    components={m.name.lstrip('./'):tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
+components['database.dump']=b'not a postgres dump'
+manifest=json.loads(components['manifest.json'])
+manifest['databaseChecksum']=hashlib.sha256(components['database.dump']).hexdigest()
+components['manifest.json']=json.dumps(manifest).encode()
+with tarfile.open(target,'w:gz') as tar:
+    for name,data in components.items():
+        member=tarfile.TarInfo('./'+name);member.size=len(data);tar.addfile(member,io.BytesIO(data))
+`, sourceFile, invalidArchive]);
+    fs.writeFileSync(`${invalidArchive}.sha256`, `${crypto.createHash('sha256').update(fs.readFileSync(invalidArchive)).digest('hex')}  ${path.basename(invalidArchive)}\n`);
+    assert.throws(() => runCli(destEnv, dstUploads, 'cmd_restore', invalidArchive, '--yes'), /failed/);
+    assert.equal((await dest.query('SELECT value FROM recovery_fixture')).rows[0].value, 'target-row');
+    assert.equal(fs.readFileSync(path.join(dstUploads, 'old.txt'), 'utf8'), 'destination-document');
+    assert.equal(fs.readdirSync(backups).filter((f) => f.endsWith('.tar.gz')).length, 1);
+    assert.deepEqual(fs.readdirSync(temporary), []);
     runCli(destEnv, dstUploads, 'cmd_restore', sourceFile, '--yes');
     runMigration(targetUrl(dst, dstRole, dstPassword));
     assert.equal((await dest.query("SELECT name FROM schema_migrations WHERE name = '055_payam_event_templates.sql'")).rows.length, 1);

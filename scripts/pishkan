@@ -237,7 +237,8 @@ cmd_backup() (
   tar -C "$UPLOAD_DIR" -czf "${workdir}/uploads.tar.gz" . || die "File archive incomplete; backup failed."
   database_checksum="$(sha256sum "${workdir}/${database_file}" | awk '{print $1}')" || die 'Database checksum failed.'
   uploads_checksum="$(sha256sum "${workdir}/uploads.tar.gz" | awk '{print $1}')" || die 'Uploads checksum failed.'
-  tar -tzf "${workdir}/uploads.tar.gz" >/dev/null || die 'Uploads archive is unreadable.'
+  validate_upload_archive "${workdir}/uploads.tar.gz" || die 'Uploads archive is unsafe or unreadable; backup cancelled.'
+  validate_database_snapshot "$database_file" "${workdir}/${database_file}" || die 'Database snapshot is unreadable; backup cancelled.'
 
   cat >"${workdir}/manifest.json" <<EOF || die 'Could not write backup manifest.'
 {
@@ -285,6 +286,36 @@ EOF
   fi
 )
 
+# Check the complete compressed stream and the same member types accepted by
+# safe_extract; a readable tar listing alone is not a restorable archive.
+validate_upload_archive() {
+  python3 - "$1" <<'PYVALIDATE'
+import gzip, posixpath, sys, tarfile
+with gzip.open(sys.argv[1], 'rb') as stream:
+    while stream.read(1024 * 1024): pass
+with tarfile.open(sys.argv[1], 'r:gz') as archive:
+    for member in archive:
+        name = posixpath.normpath(member.name)
+        if not (member.isfile() or member.isdir()) or name.startswith('/') or name == '..' or name.startswith('../'):
+            raise SystemExit('Unsafe archive member')
+PYVALIDATE
+}
+
+validate_database_snapshot() {
+  case "$1" in
+    database.dump) pg_restore --list "$2" >/dev/null ;;
+    database.sqlite) python3 - "$2" <<'PYSQLITE'
+import pathlib, sqlite3, sys
+uri = pathlib.Path(sys.argv[1]).resolve().as_uri() + '?mode=ro'
+with sqlite3.connect(uri, uri=True) as connection:
+    if connection.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
+        raise SystemExit('SQLite integrity check failed')
+PYSQLITE
+      ;;
+    *) return 1 ;;
+  esac
+}
+
 safe_extract() {
   command -v python3 >/dev/null 2>&1 || die "python3 is required to validate the archive."
   python3 - "$1" "$2" <<'PYARCHIVE'
@@ -309,7 +340,12 @@ with tarfile.open(archive, 'r:gz') as tar:
 PYARCHIVE
 }
 
-cmd_restore() {
+cmd_restore() (
+  # Private temporary files are removed on normal shell exit, including ordinary
+  # failures; power loss or SIGKILL can leave plaintext behind.
+  umask 077
+  local workdir=''
+  trap '[ -z "$workdir" ] || rm -rf -- "$workdir"' EXIT
   require_root
   local file="" assume_yes=0
   while [ $# -gt 0 ]; do
@@ -337,12 +373,15 @@ cmd_restore() {
     confirm_phrase RESTORE "Type RESTORE to continue: " || die "Restore cancelled."
   fi
 
-  local workdir driver upload_previous
-  workdir="$(mktemp -d)"
+  local driver upload_previous
+  workdir="$(mktemp -d)" || die 'Could not create a private restore workspace.'
   safe_extract "$file" "$workdir" || { rm -rf "$workdir"; die "Safe extraction of the backup failed."; }
   [ -f "${workdir}/manifest.json" ] || { rm -rf "$workdir"; die "The backup file structure is invalid."; }
   if [ ! -f "${workdir}/database.dump" ] && [ ! -f "${workdir}/database.sqlite" ]; then
     rm -rf "$workdir"; die "The backup does not contain a database file."
+  fi
+  if [ -f "${workdir}/database.dump" ] && [ -f "${workdir}/database.sqlite" ]; then
+    die 'The backup contains more than one database file; restore cancelled.'
   fi
   [ -f "${workdir}/uploads.tar.gz" ] || { rm -rf "$workdir"; die "This backup has no file archive attached; full restore cancelled."; }
   python3 - "${workdir}/manifest.json" "$workdir" <<'PYMANIFEST' || { rm -rf "$workdir"; die "Backup manifest or component checksums are invalid."; }
@@ -353,6 +392,8 @@ database = manifest.get('databaseFile') or ('database.dump' if (root / 'database
 uploads = manifest.get('uploadsFile') or 'uploads.tar.gz'
 if database not in ('database.dump', 'database.sqlite') or uploads != 'uploads.tar.gz':
     raise SystemExit('Unexpected component filename')
+if not (root / database).is_file():
+    raise SystemExit('Manifest database file is missing')
 for filename, key in ((database, 'databaseChecksum'), (uploads, 'uploadsChecksum')):
     expected = manifest.get(key)
     if expected is not None:
@@ -363,6 +404,15 @@ for filename, key in ((database, 'databaseChecksum'), (uploads, 'uploadsChecksum
             for chunk in iter(lambda: component.read(1024 * 1024), b''): digest.update(chunk)
         if digest.hexdigest().lower() != expected.lower(): raise SystemExit('Component checksum mismatch')
 PYMANIFEST
+  driver="$(read_env_value DB_DRIVER)"
+  if [ -f "${workdir}/database.dump" ]; then
+    [ "$driver" != 'sqlite' ] || die 'This PostgreSQL backup cannot directly replace a SQLite database.'
+    validate_database_snapshot database.dump "${workdir}/database.dump" || die 'PostgreSQL dump cannot be read; restore cancelled.'
+  else
+    [ "$driver" = 'sqlite' ] || die 'This SQLite backup cannot directly replace PostgreSQL. Use pishkan migrate-sqlite instead.'
+    validate_database_snapshot database.sqlite "${workdir}/database.sqlite" || die 'SQLite snapshot failed integrity check; restore cancelled.'
+  fi
+  validate_upload_archive "${workdir}/uploads.tar.gz" || die 'Uploads archive is unsafe or unreadable; restore cancelled.'
   mkdir -p "${workdir}/uploads-stage"
   safe_extract "${workdir}/uploads.tar.gz" "${workdir}/uploads-stage" || { rm -rf "$workdir"; die "Safe extraction of files failed; nothing was replaced."; }
 
@@ -422,7 +472,7 @@ PYMANIFEST
   fi
   [ "$driver" = "sqlite" ] && warn "On SQLite, WAL logs may require a restart."
   return 0
-}
+)
 
 # ---------------------------------------------------------------------------
 # update / rollback

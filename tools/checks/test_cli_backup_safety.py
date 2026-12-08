@@ -27,6 +27,7 @@ class CliBackupSafety(unittest.TestCase):
         self.release.mkdir()
         (self.release / '.release-commit').write_text('testcommit')
         self.executable('date', '#!/bin/sh\necho 20260101T000000Z\n')
+        self.executable('pg_restore', '#!/bin/sh\n[ "${FAIL_RESTORE_LIST:-0}" != 1 ]\n')
         self.executable('pg_dump', '''#!/bin/sh
 for arg in "$@"; do case "$arg" in --file) shift;; esac; done
 while [ "$#" -gt 0 ]; do
@@ -68,6 +69,18 @@ if cmd_backup --quiet --dest "$TEST_DEST"; then exit 0; else exit 9; fi
 
     def test_dump_failure_even_in_conditional_publishes_nothing(self):
         result = self.run_backup(fail=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(list(self.dest.iterdir()), [])
+
+    def test_symlink_upload_cannot_produce_a_successful_backup(self):
+        (self.uploads / 'link').symlink_to('client.txt')
+        result = self.run_backup()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(list(self.dest.iterdir()), [])
+
+    def test_unreadable_dump_cannot_produce_a_successful_backup(self):
+        self.executable('pg_restore', '#!/bin/sh\nexit 1\n')
+        result = self.run_backup()
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(list(self.dest.iterdir()), [])
 
