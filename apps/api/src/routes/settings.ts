@@ -79,15 +79,17 @@ const requireCampaignAdmin = asyncRoute(async (req, _res, next) => {
 });
 const campaignActor = (req: any) => ({id:req.auth.user.id, name:req.auth.user.fullName, ip:req.ip});
 
-/** Push-only broadcast: separate channels, never the shared inbox or retry loop. */
-settingsRouter.post('/broadcasts/push', requireCampaignAdmin, rateLimit({ windowMs: 60_000, max: 10, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
-  const body = z.object({
+const broadcastPushSchema = z.object({
     requestKey: z.string().uuid(), title: z.string().trim().min(1).max(100), body: z.string().trim().min(1).max(500),
     audience: z.enum(['customers', 'staff', 'all']), web: z.boolean(), app: z.boolean(),
     webLink: z.string().trim().max(300).refine((value) => !value || (value.startsWith('/') && !value.startsWith('//') && !/[\\\\\u0000-\u0020]/.test(value))),
     appLink: z.enum(['', '/app', '/app/services', '/app/requests', '/app/documents', '/app/wallet', '/app/payments', '/app/support', '/app/notifications', '/app/profile']),
     password: z.string().min(1).max(200), confirm: z.literal(true),
-  }).strict().parse(req.body);
+  }).strict();
+
+/** Push-only broadcast: separate channels, never the shared inbox or retry loop. */
+settingsRouter.post('/broadcasts/push', requireCampaignAdmin, rateLimit({ windowMs: 60_000, max: 10, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
+  const body = broadcastPushSchema.parse(req.body);
   const user = await findUserById(req.auth!.user.id);
   if (!user || user.status !== 'active' || !await verifyPassword(body.password, user.password_hash)) throw badRequest('رمز عبور مدیر کل صحیح نیست.');
   const { password: _password, confirm: _confirm, ...input } = body;
@@ -104,6 +106,44 @@ settingsRouter.get('/broadcasts/push/:requestKey', requireCampaignAdmin, rateLim
   const requestKey = z.string().uuid().parse(param(req, 'requestKey'));
   const { broadcastPushStatus } = await import('../modules/notifications/broadcast.js');
   ok(res, await broadcastPushStatus(req.auth!.user.id, requestKey));
+}));
+/** Durable push queue: confirm a fresh task count before snapshotting recipients. */
+settingsRouter.post('/broadcasts/queue/preview', requireCampaignAdmin, asyncRoute(async (req, res) => {
+  const input = z.object({ audience: z.enum(['customers', 'staff', 'all']), web: z.boolean(), app: z.boolean() }).strict().parse(req.body);
+  const { previewBroadcastQueue } = await import('../modules/notifications/broadcast-queue.js');
+  ok(res, await previewBroadcastQueue(input));
+}));
+settingsRouter.get('/broadcasts/queue', requireCampaignAdmin, asyncRoute(async (req, res) => {
+  const { listBroadcastQueue } = await import('../modules/notifications/broadcast-queue.js');
+  ok(res, await listBroadcastQueue(req.auth!.user.id));
+}));
+settingsRouter.get('/broadcasts/queue/:requestKey', requireCampaignAdmin, asyncRoute(async (req, res) => {
+  const key = z.string().uuid().parse(param(req, 'requestKey'));
+  const { broadcastQueueDetails } = await import('../modules/notifications/broadcast-queue.js');
+  ok(res, await broadcastQueueDetails(req.auth!.user.id, key));
+}));
+settingsRouter.post('/broadcasts/queue', requireCampaignAdmin, rateLimit({ windowMs: 60_000, max: 10, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
+  const body = broadcastPushSchema.extend({ confirmedTasks: z.number().int().min(1).max(20_000) }).parse(req.body);
+  const user = await findUserById(req.auth!.user.id);
+  if (!user || user.status !== 'active' || !await verifyPassword(body.password, user.password_hash)) throw badRequest('رمز عبور مدیر کل صحیح نیست.');
+  const { password: _password, confirm: _confirm, confirmedTasks, ...input } = body;
+  const { createBroadcastQueue } = await import('../modules/notifications/broadcast-queue.js');
+  const result = await createBroadcastQueue(req.auth!.user.id, input, confirmedTasks);
+  await writeAudit({ actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'broadcast.queue_create', entityType: 'broadcast', entityId: input.requestKey,
+    after: { audience: input.audience, web: input.web, app: input.app, tasks: result.total, repeated: result.repeated }, ip: req.ip });
+  ok(res, result);
+}));
+settingsRouter.post('/broadcasts/queue/:requestKey/control', requireCampaignAdmin, rateLimit({ windowMs: 60_000, max: 15, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
+  const key = z.string().uuid().parse(param(req, 'requestKey'));
+  const body = z.object({ action: z.enum(['pause', 'resume', 'cancel']), channel: z.enum(['web', 'app']).optional(),
+    password: z.string().min(1).max(200), confirm: z.literal(true) }).strict().parse(req.body);
+  const user = await findUserById(req.auth!.user.id);
+  if (!user || user.status !== 'active' || !await verifyPassword(body.password, user.password_hash)) throw badRequest('رمز عبور مدیر کل صحیح نیست.');
+  const { controlBroadcastQueue } = await import('../modules/notifications/broadcast-queue.js');
+  const result = await controlBroadcastQueue(req.auth!.user.id, key, body.action, body.channel);
+  await writeAudit({ actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: `broadcast.queue_${body.action}`,
+    entityType: 'broadcast', entityId: key, after: { channel: body.channel ?? null, status: result.status }, ip: req.ip });
+  ok(res, result);
 }));
 settingsRouter.get('/sms/campaigns/preview', requireCampaignAdmin, asyncRoute(async (_req,res) => { ok(res,await previewCampaign()); }));
 settingsRouter.get('/sms/campaigns', requireCampaignAdmin, asyncRoute(async (_req,res) => { ok(res,await listCampaigns()); }));

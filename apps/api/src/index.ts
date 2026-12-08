@@ -17,6 +17,7 @@ import { startBackupScheduler, stopBackupScheduler } from './modules/system/sche
 import { startDeliverySweeper, stopDeliverySweeper } from './modules/notifications/sweeper.js';
 import { startGuardScheduler, stopGuardScheduler } from './modules/guard/scheduler.js';
 import { startCampaignWorker, stopCampaignWorker } from './modules/sms/campaigns.js';
+import { startBroadcastQueueWorker, stopBroadcastQueueWorker } from './modules/notifications/broadcast-queue.js';
 import { setMinimumLevel } from './modules/logging/service.js';
 import { getString } from './modules/settings/service.js';
 
@@ -129,6 +130,7 @@ async function bootstrap() {
   // retention. Cheap when nothing is due (a settings read + timestamp check).
   startGuardScheduler();
   startCampaignWorker();
+  await startBroadcastQueueWorker();
   await evaluateAlerts({ notify: true }).catch((error) => {
     console.error(`[boot] alert evaluation failed: ${safeErrorText(error)}`);
   });
@@ -156,6 +158,7 @@ async function bootstrap() {
     stopDeliverySweeper();
     stopGuardScheduler();
     stopCampaignWorker();
+    stopBroadcastQueueWorker();
     // Open notification streams would otherwise hold `server.close()` open until the
     // forced-exit timer; ending them lets a restart finish in milliseconds and
     // tells each client to reconnect to the new process.
