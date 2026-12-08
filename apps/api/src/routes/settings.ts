@@ -94,8 +94,16 @@ settingsRouter.post('/broadcasts/push', requireCampaignAdmin, rateLimit({ window
   const { sendBroadcastPush } = await import('../modules/notifications/broadcast.js');
   const result = await sendBroadcastPush(req.auth!.user.id, input);
   await writeAudit({ actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'broadcast.push', entityType: 'broadcast', entityId: input.requestKey,
-    after: { audience: input.audience, web: input.web, app: input.app, users: result.users, webAccepted: result.web.accepted, appAccepted: result.app.accepted, repeated: result.repeated }, ip: req.ip });
+    after: { audience: input.audience, web: input.web, app: input.app, users: result.users, webAccepted: result.web.accepted,
+      webUnconfirmed: result.web.unconfirmed ?? 0, webUnknown: result.web.unknown ?? false,
+      appAccepted: result.app.accepted, appFailed: result.app.failed, appUnknown: result.app.unknown ?? false, repeated: result.repeated }, ip: req.ip });
   ok(res, result);
+}));
+/** Inspect the original actor's attempt without sending again or exposing message contents. */
+settingsRouter.get('/broadcasts/push/:requestKey', requireCampaignAdmin, rateLimit({ windowMs: 60_000, max: 30, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
+  const requestKey = z.string().uuid().parse(param(req, 'requestKey'));
+  const { broadcastPushStatus } = await import('../modules/notifications/broadcast.js');
+  ok(res, await broadcastPushStatus(req.auth!.user.id, requestKey));
 }));
 settingsRouter.get('/sms/campaigns/preview', requireCampaignAdmin, asyncRoute(async (_req,res) => { ok(res,await previewCampaign()); }));
 settingsRouter.get('/sms/campaigns', requireCampaignAdmin, asyncRoute(async (_req,res) => { ok(res,await listCampaigns()); }));

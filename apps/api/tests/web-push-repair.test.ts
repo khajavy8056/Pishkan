@@ -3,7 +3,7 @@ import request from 'supertest';
 import { adminSession, app, customerSession } from './helpers.js';
 import { one, q, run } from '../src/db/index.js';
 import { getBool, updateSettings } from '../src/modules/settings/service.js';
-import { sendPushToUsers } from '../src/modules/notifications/push.js';
+import { sendPushToUsers, sendPushToUsersDetailed } from '../src/modules/notifications/push.js';
 
 const transport = vi.hoisted(() => ({
   generateVAPIDKeys: vi.fn(() => ({ publicKey: 'public-test-key', privateKey: 'private-test-key' })),
@@ -67,5 +67,20 @@ describe('web push actual routes, storage, and transport contract', () => {
     expect(logs.some((log) => JSON.parse(log.details).expired === 1)).toBe(true);
     expect(JSON.stringify(logs)).not.toContain(endpoint);
     expect(JSON.stringify(logs)).not.toContain(subscription.keys.auth);
+  });
+
+  it('reports disabled and unconfirmed web sends separately from acceptance', async () => {
+    await updateSettings({ 'sms.push_enabled': false }, { id: 'test', name: 'web-push' });
+    expect(await sendPushToUsersDetailed([customerId], { title: 'test', body: 'test' })).toEqual({ sent: 0, unconfirmed: 0, skipped: 'disabled', unknown: false });
+    await updateSettings({ 'sms.push_enabled': true }, { id: 'test', name: 'web-push' });
+    transport.sendNotification.mockRejectedValueOnce({ statusCode: 503 });
+    expect(await sendPushToUsersDetailed([customerId], { title: 'test', body: 'test' })).toEqual({ sent: 0, unconfirmed: 1, skipped: '', unknown: false });
+    expect(await sendPushToUsersDetailed([customerId], { title: 'test', body: 'test' })).toEqual({ sent: 1, unconfirmed: 0, skipped: '', unknown: false });
+    const otherEndpoint = 'https://push.example.test/other-device';
+    try {
+      await request(server).post('/api/push/subscribe').set('Cookie', customerCookie).send({ ...subscription, endpoint: otherEndpoint }).expect(200);
+      transport.sendNotification.mockRejectedValueOnce(new Error('arbitrary provider secret'));
+      expect(await sendPushToUsersDetailed([customerId], { title: 'test', body: 'test' })).toEqual({ sent: 1, unconfirmed: 1, skipped: '', unknown: false });
+    } finally { await run('DELETE FROM push_subscriptions WHERE endpoint = ?', [otherEndpoint]); }
   });
 });

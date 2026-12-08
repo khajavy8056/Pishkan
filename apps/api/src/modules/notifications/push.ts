@@ -96,14 +96,18 @@ export async function hasPushSubscription(userId: string, endpoint: string): Pro
   return Boolean(row);
 }
 
-/** Send one notification to every device of the given users. Never throws. */
-export async function sendPushToUsers(
+export type WebPushResult = { sent: number; unconfirmed: number; skipped: string; unknown: boolean };
+
+/** Send to registered web devices. Counts are provider acceptance, not delivery. */
+export async function sendPushToUsersDetailed(
   userIds: string[],
   payload: { title: string; body: string; url?: string; tag?: string },
-): Promise<{ sent: number }> {
+): Promise<WebPushResult> {
+  let sent = 0;
+  let unconfirmed = 0;
   try {
-    if (!userIds.length) return { sent: 0 };
-    if (!(await getBool('sms.push_enabled'))) return { sent: 0 };
+    if (!userIds.length) return { sent, unconfirmed, skipped: 'no-users', unknown: false };
+    if (!(await getBool('sms.push_enabled'))) return { sent, unconfirmed, skipped: 'disabled', unknown: false };
     const keys = await ensureVapidKeys();
     const wp = await webpush();
     wp.setVapidDetails('mailto:support@pishkan.example', keys.publicKey, keys.privateKey);
@@ -111,7 +115,6 @@ export async function sendPushToUsers(
       `SELECT * FROM push_subscriptions WHERE user_id IN (${userIds.map(() => '?').join(',')})`,
       userIds,
     );
-    let sent = 0;
     const failures = { expired: 0, rejected: 0, upstream: 0, networkOrOther: 0 };
     for (const row of rows) {
       try {
@@ -127,6 +130,7 @@ export async function sendPushToUsers(
         );
         sent += 1;
       } catch (error: any) {
+        unconfirmed += 1;
         const status = Number(error?.statusCode);
         if (status === 404 || status === 410) {
           failures.expired += 1;
@@ -141,12 +145,23 @@ export async function sendPushToUsers(
       // contain device URLs. Counts help distinguish stale, rejected and
       // unreachable services without leaking subscription credentials.
       await logEvent({ level: 'WARNING', category: 'network', action: 'web_push.delivery_failed', result: 'failure',
-        message: 'ارسال Web Push به بعضی دستگاه‌ها ناموفق بود.', details: failures });
+        message: 'ارسال Web Push به بعضی دستگاه‌ها ناموفق بود.', details: failures }).catch(() => undefined);
     }
-    return { sent };
+    return { sent, unconfirmed, skipped: '', unknown: false };
   } catch {
     await logEvent({ level: 'WARNING', category: 'network', action: 'web_push.unavailable', result: 'failure',
-      message: 'سرویس ارسال Web Push آماده نشد.' });
-    return { sent: 0 };
+      message: 'سرویس ارسال Web Push آماده نشد.' }).catch(() => undefined);
+    // A failure after sending to some devices is not proof that no others were
+    // accepted. Keep known counts and flag the overall outcome as uncertain.
+    return { sent, unconfirmed, skipped: 'unavailable', unknown: true };
   }
+}
+
+/** Legacy callers intentionally receive the original best-effort shape. */
+export async function sendPushToUsers(
+  userIds: string[],
+  payload: { title: string; body: string; url?: string; tag?: string },
+): Promise<{ sent: number }> {
+  const result = await sendPushToUsersDetailed(userIds, payload);
+  return { sent: result.sent };
 }
