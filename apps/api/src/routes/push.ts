@@ -8,7 +8,7 @@ import {
   hasPushSubscription, pushPublicKey, pushSubscriptionCount, subscribePush, unsubscribePush,
 } from '../modules/notifications/push.js';
 import {
-  deviceCount, pushDiagnostics, pushToUsers, recentDeliveries, registerDevice, unregisterDevice,
+  deviceCount, pushDiagnostics, pushToUsers, recentDeliveries, registerDevice, unregisterDevice, safePushErrorCode,
 } from '../modules/notifications/fcm.js';
 
 /**
@@ -164,8 +164,10 @@ pushRouter.get('/diagnostics', requirePermission('settings.view'), asyncRoute(as
       userId: row.user_id,
       channel: row.channel,
       ok: Boolean(row.ok),
-      errorCode: row.error_code,
-      errorText: row.error_text,
+      // Old logs may contain arbitrary provider text and credentials; never
+      // expose those historical values in the diagnostics response either.
+      errorCode: safePushErrorCode(row.error_code),
+      errorText: null,
       tokenTail: row.device_token_tail,
       at: row.created_at,
     })),
