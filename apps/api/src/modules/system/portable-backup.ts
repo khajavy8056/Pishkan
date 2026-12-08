@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { env } from '../../env.js';
 import { one } from '../../db/index.js';
-import { badRequest, notFound } from '../../http/errors.js';
+import { badRequest, conflict, notFound } from '../../http/errors.js';
 import { backupKeyFingerprint, backupStorageRoot, verifyBackup, type BackupRow } from './backup.js';
 
 const exec = promisify(execFile);
@@ -71,7 +71,14 @@ async function sealAndVerify(source: string, target: string, verify: string, phr
 /** Build a CLI-compatible encrypted export of an already verified full backup.
  * This does NOT encrypt or delete the original API backup, its paired files,
  * or previous transfers. Plaintext temporary files require encrypted storage. */
+let preparingPortable = false; // Per-process disk/CPU budget; not a distributed lock.
 export async function createPortableBackup(backupId: string, phrase: string): Promise<{ path: string; filename: string; cleanup: () => void }> {
+  if (preparingPortable) throw conflict('ساخت بستهٔ رمزگذاری‌شده دیگری در حال انجام است؛ بعداً تلاش کنید.');
+  preparingPortable = true;
+  try { return await preparePortableBackup(backupId, phrase); } finally { preparingPortable = false; }
+}
+
+async function preparePortableBackup(backupId: string, phrase: string): Promise<{ path: string; filename: string; cleanup: () => void }> {
   if (!validRecoveryPhrase(phrase)) throw badRequest('عبارت بازیابی باید حداقل ۳۲ نویسه و حداکثر ۱۰۲۴ بایت و بدون خط جدید باشد.');
   // The CLI key installer refuses ambiguous environment syntax. Fail before
   // making an export that cannot be used to recover encrypted settings.

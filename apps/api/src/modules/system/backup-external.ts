@@ -25,6 +25,8 @@ import { logEvent } from '../logging/service.js';
 import { notifyRole } from '../notifications/service.js';
 import { badRequest, notFound } from '../../http/errors.js';
 import { backupStorageRoot, type BackupRow } from './backup.js';
+import { apiExternalEncryptionRequired, readApiBackupRecoveryPhrase } from './backup-recovery-file.js';
+import { createPortableBackup } from './portable-backup.js';
 
 export type ExternalTarget = 'sftp' | 'ftp' | 'gdrive';
 const EXTERNAL_TARGETS: readonly ExternalTarget[] = ['sftp', 'ftp', 'gdrive'];
@@ -380,12 +382,30 @@ export interface TransferSummary {
 }
 
 /**
- * Transfer both parts of one successful backup to the configured external
- * target. Called after manual and scheduled backups when external storage is
+ * Transfer a successful backup to a configured external target. When
+ * encryption is required, only a complete encrypted envelope is uploaded. Called after manual and scheduled backups when external storage is
  * enabled. Never throws for transfer problems — each part's outcome is
  * recorded, and admins are notified once per backup on failure.
  */
+type EncryptedPart = { filename: string; path: string; checksum: string; cleanup: () => void };
+
+async function makeEncryptedPart(backupId: string): Promise<EncryptedPart> {
+  const phrase = readApiBackupRecoveryPhrase();
+  const artifact = await createPortableBackup(backupId, phrase);
+  try { return { ...artifact, checksum: await hashFile(artifact.path) }; }
+  catch (error) { artifact.cleanup(); throw error; }
+}
+
+/** Standalone transfer uses the same encryption policy as multi-target calls. */
 export async function transferBackup(backupId: string, requestedTarget?: ExternalTarget): Promise<TransferSummary> {
+  let encrypted: EncryptedPart | undefined;
+  try {
+    if (await apiExternalEncryptionRequired()) encrypted = await makeEncryptedPart(backupId);
+    return await transferPreparedBackup(backupId, requestedTarget, encrypted);
+  } finally { encrypted?.cleanup(); }
+}
+
+async function transferPreparedBackup(backupId: string, requestedTarget?: ExternalTarget, encrypted?: EncryptedPart): Promise<TransferSummary> {
   const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
   if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
   if (backup.status !== 'ok') throw badRequest('فقط نسخهٔ پشتیبان موفق قابل انتقال به مقصد خارجی است.');
@@ -393,13 +413,15 @@ export async function transferBackup(backupId: string, requestedTarget?: Externa
   const summary: TransferSummary = { backupId, target, uploaded: 0, failed: 0, pruned: 0, errors: [] };
 
   const root = backupStorageRoot(backup);
-  const parts: { filename: string; checksum: string | null }[] = [{ filename: backup.filename, checksum: backup.checksum }];
-  if (backup.uploads_filename) parts.push({ filename: backup.uploads_filename, checksum: backup.uploads_checksum ?? null });
-  const codeMatch = /^pishkan-(.+)\.(dump|db)$/.exec(backup.filename);
-  if (codeMatch) {
-    const codeFilename = `pishkan-code-${codeMatch[1]}.tar.gz`;
-    if (fs.existsSync(path.join(root, codeFilename))) {
-      parts.push({ filename: codeFilename, checksum: null });
+  const parts: { filename: string; checksum: string | null; file?: string }[] = encrypted
+    ? [{ filename: encrypted.filename, checksum: encrypted.checksum, file: encrypted.path }]
+    : [{ filename: backup.filename, checksum: backup.checksum }];
+  if (!encrypted) {
+    if (backup.uploads_filename) parts.push({ filename: backup.uploads_filename, checksum: backup.uploads_checksum ?? null });
+    const codeMatch = /^pishkan-(.+)\.(dump|db)$/.exec(backup.filename);
+    if (codeMatch) {
+      const codeFilename = `pishkan-code-${codeMatch[1]}.tar.gz`;
+      if (fs.existsSync(path.join(root, codeFilename))) parts.push({ filename: codeFilename, checksum: null });
     }
   }
 
@@ -407,7 +429,7 @@ export async function transferBackup(backupId: string, requestedTarget?: Externa
   try {
     adapter = await openAdapter(target);
     for (const part of parts) {
-      const file = localPath(part.filename, root);
+      const file = part.file ?? localPath(part.filename, root);
       const transferId = id('btr');
       try {
         if (!fs.existsSync(file)) throw new Error('فایل محلی پشتیبان پیدا نشد.');
@@ -485,24 +507,27 @@ export async function transferBackupToConfiguredTargets(backupId: string): Promi
   if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
   if (backup.status !== 'ok') throw badRequest('فقط نسخهٔ پشتیبان موفق قابل انتقال به مقصد خارجی است.');
   const selected = await configuredExternalTargets();
+  const encrypted = await apiExternalEncryptionRequired() ? await makeEncryptedPart(backupId) : undefined;
   const results: TransferSummary[] = [];
-  for (const target of selected) {
-    try {
-      results.push(await transferBackup(backupId, target));
-    } catch {
-      // A database/logging failure can leave the remote outcome unknown. Never
-      // assume failure means nothing was uploaded and do not retry implicitly.
-      const message = 'نتیجهٔ انتقال این مقصد نامشخص است؛ تاریخچه و مقصد را بررسی کنید.';
-      results.push({ backupId, target, uploaded: 0, failed: 1, pruned: 0, errors: [message] });
-      await logEvent({ level: 'ERROR', category: 'backup', action: 'backup.external_transfer', result: 'failure',
-        entityType: 'backup', entityId: backupId, message, details: { target } }).catch(() => undefined);
-      await notifyRole(['super_admin'], {
-        title: 'نتیجهٔ انتقال پشتیبان نامشخص است', body: `${target}: ${message}`,
-        sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'ثبت شد' } },
-        kind: 'error', link: '/admin/operations?tab=backup', idempotencyKey: `backup-external-failed:${backupId}:${target}`,
-      }).catch(() => undefined);
+  try {
+    for (const target of selected) {
+      try {
+        results.push(await transferPreparedBackup(backupId, target, encrypted));
+      } catch {
+        // A database/logging failure can leave the remote outcome unknown. Never
+        // assume failure means nothing was uploaded and do not retry implicitly.
+        const message = 'نتیجهٔ انتقال این مقصد نامشخص است؛ تاریخچه و مقصد را بررسی کنید.';
+        results.push({ backupId, target, uploaded: 0, failed: 1, pruned: 0, errors: [message] });
+        await logEvent({ level: 'ERROR', category: 'backup', action: 'backup.external_transfer', result: 'failure',
+          entityType: 'backup', entityId: backupId, message, details: { target } }).catch(() => undefined);
+        await notifyRole(['super_admin'], {
+          title: 'نتیجهٔ انتقال پشتیبان نامشخص است', body: `${target}: ${message}`,
+          sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'ثبت شد' } },
+          kind: 'error', link: '/admin/operations?tab=backup', idempotencyKey: `backup-external-failed:${backupId}:${target}`,
+        }).catch(() => undefined);
+      }
     }
-  }
+  } finally { encrypted?.cleanup(); }
   return {
     backupId, target: selected.length === 1 ? selected[0]! : 'multiple',
     uploaded: results.reduce((sum, result) => sum + result.uploaded, 0),

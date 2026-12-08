@@ -500,6 +500,7 @@ export const SETTINGS: SettingDef[] = [
 
   /* ------------------------------ External backup ------------------------------ */
   { key: 'backup.external_enabled', group: 'backup', type: 'boolean', label: 'ذخیرهٔ نسخهٔ پشتیبان خارج از سرور', hint: 'فقط نسخه‌های جدید API خودکار منتقل می‌شوند؛ بکاپ CLI و نسخه‌های قبلی منتقل نمی‌شوند.', default: bool(false) },
+  { key: 'backup.external_encrypted_only', group: 'backup', type: 'boolean', label: 'فقط انتقال خارجی رمزگذاری‌شده', hint: 'فقط بستهٔ کامل رمزگذاری‌شده ارسال می‌شود. مدیر سرور باید فایل عبارت مستقل PISHKAN_API_BACKUP_RECOVERY_FILE را امن تنظیم کند؛ در خطا انتقال plaintext انجام نمی‌شود. بکاپ محلی همچنان plaintext است.', default: bool(false), critical: true },
   { key: 'backup.external_target', group: 'backup', type: 'select', label: 'مقصد تکی و مقصد پیش‌فرض آزمون', hint: 'وقتی حالت چند مقصد خاموش است، انتقال به همین مقصد انجام می‌شود.', options: [{ value: 'sftp', label: 'SFTP (SSH)' }, { value: 'ftp', label: 'FTP / FTPS' }, { value: 'gdrive', label: 'Google Drive' }], default: 'sftp' },
   { key: 'backup.external_multi_enabled', group: 'backup', type: 'boolean', label: 'ارسال به چند مقصد مستقل', hint: 'با فعال‌شدن، به‌جای مقصد تکی از گزینه‌های زیر استفاده می‌شود. دست‌کم یک مقصد را انتخاب کنید.', default: bool(false) },
   { key: 'backup.external_sftp_enabled', group: 'backup', type: 'boolean', label: 'ارسال به SFTP در حالت چند مقصد', default: bool(false) },

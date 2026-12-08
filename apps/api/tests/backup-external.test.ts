@@ -3,9 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { env } from '../src/env.js';
-import { openAdapter } from '../src/modules/system/backup-external.js';
+import { maybeTransferBackup, openAdapter, transferBackup } from '../src/modules/system/backup-external.js';
+import { createBackup } from '../src/modules/system/backup.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { adminSession, app } from './helpers.js';
@@ -78,6 +80,8 @@ beforeAll(async () => {
   await startServer('ftp_server.py', [String(ftpPort), ftpRoot, 'backupuser', 'FtpTest#123']);
 
   await updateSettings({ 'backup.include_uploads': true, 'backup.verify_after_backup': false } as any, actor, { confirmCritical: true });
+  fs.mkdirSync(env.uploadDir, { recursive: true });
+  fs.writeFileSync(path.join(env.uploadDir, 'external-recovery-test.txt'), 'recovered remote document');
   const created = await request(server).post('/api/system/backups').set('Cookie', admin.cookie).send({ note: 'external-test' }).expect(200);
   backupId = created.body.data.id;
 }, 90_000);
@@ -86,6 +90,7 @@ afterAll(async () => {
   for (const child of children) { try { child.kill('SIGKILL'); } catch { /* already gone */ } }
   if (hasPython) {
     await updateSettings({ 'backup.external_enabled': false } as any, actor, { confirmCritical: true }).catch(() => undefined);
+    fs.rmSync(path.join(env.uploadDir, 'external-recovery-test.txt'), { force: true });
     await run("DELETE FROM backup_transfers WHERE backup_id IN (SELECT id FROM backups WHERE note = 'external-test')").catch(() => undefined);
   }
   fs.rmSync(root, { recursive: true, force: true });
@@ -228,6 +233,93 @@ describe.skipIf(!hasPython)('external backup transfers (real SFTP/FTP servers)',
     } finally {
       await updateSettings({ 'backup.external_enabled': false, 'backup.external_multi_enabled': false, 'backup.external_sftp_enabled': false,
         'backup.external_ftp_enabled': false, 'backup.sftp_password': 'SftpTest#123' } as any, actor, { confirmCritical: true });
+    }
+  }, 90_000);
+
+  it('sends only one authenticated encrypted envelope to each real destination and never falls back to plaintext', async () => {
+    const phrase = 'independent-recovery-phrase-fixture-0123456789';
+    const recovery = path.join(root, 'api-recovery');
+    fs.writeFileSync(recovery, phrase + '\n', { mode: 0o600 });
+    const previousFile = process.env.PISHKAN_API_BACKUP_RECOVERY_FILE;
+    const previousRequired = process.env.PISHKAN_API_BACKUP_ENCRYPTED_ONLY;
+    process.env.PISHKAN_API_BACKUP_RECOVERY_FILE = recovery;
+    process.env.PISHKAN_API_BACKUP_ENCRYPTED_ONLY = 'true';
+    await updateSettings({ 'backup.external_encrypted_only': false, 'backup.external_multi_enabled': true,
+      'backup.external_sftp_enabled': true, 'backup.external_ftp_enabled': true, 'backup.external_gdrive_enabled': false,
+      'backup.external_path': 'encrypted-offsite', 'backup.sftp_password': 'SftpTest#123', 'backup.ftp_secure': false } as any, actor, { confirmCritical: true });
+    try {
+      const sent = await request(server).post(`/api/system/backups/${backupId}/transfer`).set('Cookie', admin.cookie).expect(200);
+      expect(sent.body.data).toMatchObject({ target: 'multiple', uploaded: 2, failed: 0 });
+      const rows = await q<any>("SELECT * FROM backup_transfers WHERE backup_id = ? AND status = 'verified' AND remote_path LIKE '%encrypted-offsite%'", [backupId]);
+      expect(rows).toHaveLength(2);
+      expect(new Set(rows.map((row) => row.checksum)).size).toBe(1);
+      for (const row of rows) {
+        const file = path.join(row.target === 'sftp' ? sftpRoot : ftpRoot, row.remote_path);
+        expect(row.filename).toMatch(/\.pishkan\.enc$/);
+        expect(fs.readFileSync(file).subarray(0, 8).toString()).toBe('PSHBAK01');
+        expect(fs.readFileSync(file).includes(Buffer.from(env.encryptionKey))).toBe(false);
+        expect(sha256(file)).toBe(row.checksum);
+      }
+      const destination = path.join(sftpRoot, rows.find((row) => row.target === 'sftp').remote_path);
+      const decrypted = path.join(root, 'remote-portable.tar.gz');
+      execFileSync(process.execPath, [path.join(repoRoot, 'scripts/lib/backup-crypto-cli.mjs'), 'decrypt', destination, decrypted, recovery]);
+      const manifest = JSON.parse(execFileSync('tar', ['-xOzf', decrypted, './manifest.json'], { encoding: 'utf8' }));
+      expect(manifest).toMatchObject({ databaseFile: env.dbDriver === 'postgres' ? 'database.dump' : 'database.sqlite', uploadsFile: 'uploads.tar.gz' });
+      expect(execFileSync('tar', ['-xOzf', decrypted, './application-key'], { encoding: 'utf8' })).toBe(env.encryptionKey);
+      fs.unlinkSync(decrypted);
+      if (env.dbDriver === 'sqlite') {
+        // Restore the actual remote SFTP file into a separate installation; only systemd is mocked.
+        const dest = path.join(root, 'restored'), bin = path.join(dest, 'bin'), tmp = path.join(dest, 'tmp');
+        const uploads = path.join(dest, 'uploads'), backups = path.join(dest, 'backups'), database = path.join(dest, 'database.sqlite');
+        for (const dir of [bin, tmp, uploads, backups]) fs.mkdirSync(dir, { recursive: true });
+        const db = new DatabaseSync(database); db.exec('CREATE TABLE old_data (id INTEGER)'); db.close();
+        const envFile = path.join(dest, 'env'); fs.writeFileSync(envFile, `DB_DRIVER=sqlite\nSQLITE_FILE=${database}\nAPP_ENCRYPTION_KEY=${'b'.repeat(64)}\n`, { mode: 0o600 });
+        fs.writeFileSync(path.join(bin, 'sqlite3'), `#!/usr/bin/env python3\nimport re,sqlite3,sys\nm=re.fullmatch(r"\\.backup '([^']+)'",sys.argv[2])\nif not m: raise SystemExit(1)\nwith sqlite3.connect(sys.argv[1]) as a, sqlite3.connect(m.group(1)) as b: a.backup(b)\n`, { mode: 0o700 });
+        const source = fs.readFileSync(path.join(repoRoot, 'scripts/pishkan'), 'utf8');
+        const funcs = source.slice(source.indexOf('backup_helper() {'), source.indexOf('\n# ---------------------------------------------------------------------------\n# update / rollback'));
+        const script = `set -Eeuo pipefail\nSCRIPT_DIR="$PWD/scripts"\n. scripts/lib/common.sh\n${funcs}\nrequire_root(){ :; }\nsystemctl(){ :; }\nwait_for_health(){ :; }\ncmd_restore "$1" --yes --recovery-file "$2"\n`;
+        const group = execFileSync('id', ['-gn'], { encoding: 'utf8' }).trim();
+        execFileSync('bash', ['-c', script, 'test', destination, recovery], { cwd: repoRoot, env: { ...process.env, ENV_FILE: envFile, BACKUP_DIR: backups, UPLOAD_DIR: uploads, TMPDIR: tmp, APP_USER: os.userInfo().username, APP_GROUP: group, PATH: `${bin}:${process.env.PATH}` } });
+        const restored = new DatabaseSync(database, { readOnly: true });
+        try { expect(restored.prepare('SELECT COUNT(*) AS n FROM users').get()!.n).toBeGreaterThan(0); } finally { restored.close(); }
+        expect(fs.readFileSync(envFile, 'utf8')).toContain(`APP_ENCRYPTION_KEY=${env.encryptionKey}`);
+        expect(fs.readFileSync(path.join(uploads, 'external-recovery-test.txt'), 'utf8')).toBe('recovered remote document');
+        expect(fs.readdirSync(tmp)).toEqual([]);
+      }
+      const single = await transferBackup(backupId, 'ftp');
+      expect(single).toMatchObject({ uploaded: 1, failed: 0 });
+      await updateSettings({ 'backup.sftp_password': 'WrongPassword#1' } as any, actor, { confirmCritical: true });
+      const partial = await request(server).post(`/api/system/backups/${backupId}/transfer`).set('Cookie', admin.cookie).expect(200);
+      expect(partial.body.data.targets).toEqual(expect.arrayContaining([
+        expect.objectContaining({ target: 'sftp', uploaded: 0, failed: 1 }),
+        expect.objectContaining({ target: 'ftp', uploaded: 1, failed: 0 }),
+      ]));
+      await updateSettings({ 'backup.sftp_password': 'SftpTest#123' } as any, actor, { confirmCritical: true });
+      const before = fs.readdirSync(path.join(ftpRoot, 'encrypted-offsite'));
+      fs.chmodSync(recovery, 0o644);
+      await request(server).post(`/api/system/backups/${backupId}/transfer`).set('Cookie', admin.cookie).expect(400);
+      expect(fs.readdirSync(path.join(ftpRoot, 'encrypted-offsite'))).toEqual(before);
+      fs.chmodSync(recovery, 0o600);
+      const dbOnly = await createBackup(actor, 'encrypted-db-only', { dbOnly: true });
+      await request(server).post(`/api/system/backups/${dbOnly.id}/transfer`).set('Cookie', admin.cookie).expect(400);
+      expect(fs.readdirSync(path.join(ftpRoot, 'encrypted-offsite'))).toEqual(before);
+      process.env.PISHKAN_API_BACKUP_ENCRYPTED_ONLY = 'invalid';
+      await request(server).post(`/api/system/backups/${backupId}/transfer`).set('Cookie', admin.cookie).expect(400);
+      expect(fs.readdirSync(path.join(ftpRoot, 'encrypted-offsite'))).toEqual(before);
+      process.env.PISHKAN_API_BACKUP_ENCRYPTED_ONLY = 'false';
+      await updateSettings({ 'backup.external_encrypted_only': true } as any, actor, { confirmCritical: true });
+      fs.unlinkSync(recovery);
+      await request(server).post(`/api/system/backups/${backupId}/transfer`).set('Cookie', admin.cookie).expect(400);
+      expect(fs.readdirSync(path.join(ftpRoot, 'encrypted-offsite'))).toEqual(before);
+      await updateSettings({ 'backup.external_enabled': true } as any, actor, { confirmCritical: true });
+      expect(await maybeTransferBackup(backupId)).toMatchObject({ uploaded: 0, failed: 1 });
+      expect(fs.readdirSync(path.join(ftpRoot, 'encrypted-offsite'))).toEqual(before);
+    } finally {
+      await updateSettings({ 'backup.external_enabled': false } as any, actor, { confirmCritical: true });
+      if (previousFile === undefined) delete process.env.PISHKAN_API_BACKUP_RECOVERY_FILE; else process.env.PISHKAN_API_BACKUP_RECOVERY_FILE = previousFile;
+      if (previousRequired === undefined) delete process.env.PISHKAN_API_BACKUP_ENCRYPTED_ONLY; else process.env.PISHKAN_API_BACKUP_ENCRYPTED_ONLY = previousRequired;
+      await updateSettings({ 'backup.external_encrypted_only': false, 'backup.external_multi_enabled': false,
+        'backup.external_sftp_enabled': false, 'backup.external_ftp_enabled': false } as any, actor, { confirmCritical: true });
     }
   }, 90_000);
 
