@@ -718,7 +718,7 @@ export function AdminSystem() {
                         </p>
                       </div>
                       <Badge tone={backup.status === 'ok' ? 'success' : backup.status === 'invalid' || backup.status === 'failed' ? 'danger' : 'warning'}>
-                        {backup.status === 'ok' ? 'سالم' : backup.status === 'invalid' ? 'نامعتبر' : backup.status === 'failed' ? 'ناموفق' : backup.status}
+                        {backup.status === 'ok' ? 'بررسی ساختار موفق' : backup.status === 'verifying' ? 'در حال بررسی' : backup.status === 'invalid' ? 'نامعتبر' : backup.status === 'failed' ? 'ناموفق' : backup.status}
                       </Badge>
                     </div>
                     <div className="mt-1.5 flex flex-wrap gap-1">

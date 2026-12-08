@@ -428,7 +428,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'backup.remote_config', group: 'backup', type: 'password', secret: true, label: 'تنظیمات قدیمی مقصد (غیرفعال)', hint: 'این تنظیم به هیچ انتقالی متصل نیست.', default: '' },
   { key: 'backup.include_uploads', group: 'backup', type: 'boolean', label: 'شامل فایل‌های مدارک', default: bool(true) },
   { key: 'backup.include_code', group: 'backup', type: 'boolean', label: 'آرشیو محدود کد API در بکاپ کامل', hint: 'فقط فایل‌های مجاز کد API ذخیره می‌شوند؛ این آرشیو نسخهٔ کامل پروژه نیست.', default: bool(true) },
-  { key: 'backup.verify_after_backup', group: 'backup', type: 'boolean', label: 'بررسی ساختار نسخه پشتیبان پس از ایجاد', hint: 'این بررسی جایگزین تطبیق کامل مبدأ یا بازیابی آزمایشی نیست.', default: bool(true) },
+  { key: 'backup.verify_after_backup', group: 'backup', type: 'boolean', label: 'تنظیم قدیمی بررسی پشتیبان', hint: 'بررسی ساختار و بازخوانی همواره الزامی است و مقدار این تنظیم قدیمی نادیده گرفته می‌شود؛ این بررسی جایگزین بازیابی آزمایشی نیست.', default: bool(true) },
   { key: 'backup.require_restore_confirmation', group: 'backup', type: 'boolean', label: 'الزام تأیید متنی برای بازیابی', default: bool(true) },
   { key: 'support.enabled', group: 'support', type: 'boolean', label: 'میز پشتیبانی (تیکت) فعال', hint: 'با خاموش‌کردن، مشتری نمی‌تواند تیکت جدید باز کند؛ تیکت‌های قبلی همچنان دیده می‌شوند.', default: bool(true) },
   { key: 'support.intro', group: 'support', type: 'textarea', label: 'متن راهنمای بالای صفحهٔ پشتیبانی مشتری', hint: 'مثلاً ساعات پاسخ‌گویی و زمان تقریبی پاسخ.', default: 'معمولاً در ساعات کاری حداکثر تا چند ساعت پاسخ می‌دهیم. برای پیگیری یک پروندهٔ مشخص، شماره پیگیری آن را در متن پیام بنویسید یا از فهرست انتخاب کنید.', public: true },

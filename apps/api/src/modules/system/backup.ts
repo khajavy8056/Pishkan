@@ -176,7 +176,7 @@ export async function createBackup(
 
     await run(
       `INSERT INTO backups (id, filename, size, checksum, location, uploads_filename, uploads_size, uploads_checksum, status, note, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ok', ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'verifying', ?, ?, ?)`,
       [backupId, filename, size, checksum, dir, uploadsFilename, uploadsSize, uploadsChecksum, note ?? null, actor.name, nowIso()],
     );
   } catch (error) {
@@ -198,16 +198,17 @@ export async function createBackup(
     throw error;
   }
 
-  if (await getBool('backup.verify_after_backup')) {
-    // A deliberately database-only backup (the scheduled «پشتیبان سریع دیتابیس»
-    // and the pre-import safety snapshot) has no uploads archive by design, so
-    // the full verification — which demands one on 'ok' rows — can never pass
-    // for it. Verify exactly what the backup claims to contain instead.
+  // A backup is not restorable or transferable while verification is pending.
+  // Keep the old setting for compatibility, but do not let it disable checks.
+  // This verifies the produced artifacts, not a point-in-time DB/files match.
+  try {
     const verified = dbOnly ? await verifyDatabaseOnly(backupId) : await verifyBackup(backupId);
-    if (!verified.ok) {
-      await run('UPDATE backups SET status = ? WHERE id = ?', ['invalid', backupId]);
-      throw badRequest(`نسخه پشتیبان ساخته شد اما بررسی صحت شکست خورد: ${verified.message}`);
-    }
+    if (!verified.ok) throw badRequest(`نسخه پشتیبان ساخته شد اما بررسی صحت شکست خورد: ${verified.message}`);
+    await run('UPDATE backups SET status = ? WHERE id = ?', ['ok', backupId]);
+  } catch (error) {
+    await run('UPDATE backups SET status = ? WHERE id = ?', ['invalid', backupId]).catch(() => undefined);
+    if (error instanceof Error && error.name === 'HttpError') throw error;
+    throw badRequest('بررسی نسخه پشتیبان ناموفق بود؛ فایل‌ها برای بررسی حفظ شدند.');
   }
 
   // Do not automatically prune local history until every configured external
@@ -218,6 +219,7 @@ export async function createBackup(
 async function verifyDatabaseOnly(backupId: string): Promise<{ ok: boolean; message: string; checksum?: string }> {
   const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
   if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
+  if (backup.status === 'verifying' && !backup.checksum) return { ok: false, message: 'مجموع کنترلی پایگاه داده ثبت نشده است.' };
   const file = backupPath(backup.filename, backupStorageRoot(backup));
   if (!fs.existsSync(file)) return { ok: false, message: 'فایل پایگاه داده پشتیبان روی سرور موجود نیست.' };
 
@@ -287,6 +289,7 @@ async function verifyDatabaseDump(filename: string, file: string): Promise<{ ok:
 export async function verifyBackup(backupId: string): Promise<{ ok: boolean; message: string; checksum?: string }> {
   const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
   if (!backup) throw notFound('نسخه پشتیبان یافت نشد.');
+  if (backup.status === 'verifying' && !backup.checksum) return { ok: false, message: 'مجموع کنترلی پایگاه داده ثبت نشده است.' };
   const file = backupPath(backup.filename, backupStorageRoot(backup));
   if (!fs.existsSync(file)) return { ok: false, message: 'فایل پایگاه داده پشتیبان روی سرور موجود نیست.' };
 
@@ -305,11 +308,23 @@ export async function verifyBackup(backupId: string): Promise<{ ok: boolean; mes
       return { ok: false, message: 'مجموع کنترلی آرشیو مدارک مطابقت ندارد.', checksum };
     }
     try {
-      await exec('tar', ['-tzf', uploads], { timeout: 120_000, maxBuffer: 64 * 1024 * 1024 });
+      // Match the restore extractor's safety rules: an archive containing a
+      // link, special member or escaping path cannot be called restorable.
+      const validator = String.raw`import gzip, posixpath, sys, tarfile
+# Consume the entire gzip stream so the trailer and CRC are checked too.
+with gzip.open(sys.argv[1], 'rb') as stream:
+    while stream.read(1024 * 1024): pass
+with tarfile.open(sys.argv[1], 'r:gz') as archive:
+    for item in archive:
+        name = posixpath.normpath(item.name)
+        if not (item.isfile() or item.isdir()) or name.startswith('/') or name == '..' or name.startswith('../'):
+            raise SystemExit('Unsafe member')
+`;
+      await exec('python3', ['-c', validator, uploads], { timeout: 120_000 });
     } catch {
       return { ok: false, message: 'آرشیو مدارک خراب یا غیرقابل خواندن است.', checksum };
     }
-  } else if (backup.status === 'ok') {
+  } else if (backup.status === 'ok' || backup.status === 'verifying') {
     // New backups with uploads enabled must have a linked archive. Legacy rows
     // predate migration 013 and are explicitly reported as database-only.
     return { ok: false, message: 'این نسخه فقط پایگاه داده را دارد و آرشیو مدارک به آن متصل نیست.', checksum };
@@ -355,6 +370,9 @@ export async function restoreBackup(
   }
   if(env.isProd)throw badRequest('بازیابی روی API فعال ایمن نیست. سرویس را متوقف و از pishkan restore با تأیید صریح استفاده کنید.');
   if(env.dbDriver === 'postgres') throw badRequest('بازیابی PostgreSQL از API پشتیبانی نمی‌شود؛ از pishkan restore برای جایگزینی هماهنگ پایگاه داده و مدارک استفاده کنید.');
+  const pending = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);
+  if (!pending) throw notFound('نسخه پشتیبان یافت نشد.');
+  if (pending.status === 'verifying') throw badRequest('بررسی نسخه پشتیبان هنوز کامل نشده است.');
   const verified=await verifyBackup(backupId);
   if(!verified.ok)throw badRequest('صحت نسخه پشتیبان تأیید نشد؛ بازیابی لغو شد.');
   const backup = await one<BackupRow>('SELECT * FROM backups WHERE id = ?', [backupId]);

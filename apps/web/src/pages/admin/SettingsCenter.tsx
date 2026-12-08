@@ -304,7 +304,7 @@ export function SettingsCenter() {
             {activeGroup === 'backup' && <BackupStorageGuide unsaved={dirtyKeys.some((key) => key.startsWith('backup.'))} />}
             <div className="space-y-5">
               {activeGroup === 'landing' && <HeroSlidesEditor value={String(draft['landing.hero_slides'] ?? 'null')} onChange={(value) => setDraft((prev) => ({ ...prev, 'landing.hero_slides': value }))} onImageUploaded={(id, url, layerId) => setDraft((prev) => ({ ...prev, 'landing.hero_slides': JSON.stringify(parseHeroSlides(String(prev['landing.hero_slides'] ?? 'null')).map((slide) => slide.id !== id ? slide : layerId ? { ...slide, layers: (slide.layers ?? []).map((layer) => layer.id === layerId ? { ...layer, imageUrl: url } : layer) } : { ...slide, imageUrl: url })) }))} />}
-              {groupSettings.filter((item) => !item.key.startsWith('push.sms_fallback_event_') && !item.key.startsWith('sms.payam_event_') && item.key !== 'push.sms_fallback_kinds' && item.key !== 'landing.hero_slides' && item.key !== 'sms.urgent_recipients' && item.key !== 'backup.destination' && item.key !== 'backup.remote_config').map((item) => (
+              {groupSettings.filter((item) => !item.key.startsWith('push.sms_fallback_event_') && !item.key.startsWith('sms.payam_event_') && item.key !== 'push.sms_fallback_kinds' && item.key !== 'landing.hero_slides' && item.key !== 'sms.urgent_recipients' && item.key !== 'backup.destination' && item.key !== 'backup.remote_config' && item.key !== 'backup.verify_after_backup').map((item) => (
                 <SettingRow
                   key={item.key}
                   item={item}

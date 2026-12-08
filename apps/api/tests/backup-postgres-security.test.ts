@@ -9,7 +9,7 @@ import { backupStorageRoot, createBackup, createCodeArchive } from '../src/modul
 import { updateSettings } from '../src/modules/settings/service.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pishkan-dump-test-'));
-const original = { dbDriver: env.dbDriver, databaseUrl: env.databaseUrl, backupDir: env.backupDir, pgDumpBin: env.pgDumpBin };
+const original = { dbDriver: env.dbDriver, databaseUrl: env.databaseUrl, backupDir: env.backupDir, pgDumpBin: env.pgDumpBin, pgRestoreBin: env.pgRestoreBin };
 afterAll(() => { Object.assign(env, original); fs.rmSync(root, { recursive: true, force: true }); });
 
 describe('code archive privacy', () => {
@@ -52,7 +52,9 @@ describe.skipIf(!isSqlite)('PostgreSQL backup process security', () => {
     const fake = path.join(root, 'pg-dump');
     const capture = path.join(root, 'capture.json');
     fs.writeFileSync(fake, `#!/usr/bin/env node\nconst fs = require('fs');\nfs.writeFileSync(${JSON.stringify(capture)}, JSON.stringify({args:process.argv.slice(2),password:process.env.PGPASSWORD, sslPassword:process.env.PGSSLPASSWORD}));\nif (process.env.PGDUMP_TEST_FAIL === 'yes') { console.error('Permission denied secret-from-stderr'); process.exit(1); }\nconst target=process.argv.find(v=>v.startsWith('--file=')).slice(7); fs.writeFileSync(target, 'dump');\n`, { mode: 0o700 });
-    Object.assign(env, { dbDriver: 'postgres', databaseUrl: 'postgres://testuser:encoded%40password@127.0.0.1:5432/testdb?sslmode=require&sslpassword=sslsecret', backupDir: path.join(root, 'backups'), pgDumpBin: fake });
+    const fakeRestore = path.join(root, 'pg-restore');
+    fs.writeFileSync(fakeRestore, '#!/usr/bin/env node\nif (process.env.PGRESTORE_TEST_FAIL === "yes") process.exit(1);\n', { mode: 0o700 });
+    Object.assign(env, { dbDriver: 'postgres', databaseUrl: 'postgres://testuser:encoded%40password@127.0.0.1:5432/testdb?sslmode=require&sslpassword=sslsecret', backupDir: path.join(root, 'backups'), pgDumpBin: fake, pgRestoreBin: fakeRestore });
     try {
       const backup = await createBackup({ id: 'test', name: 'test' }, 'test', { dbOnly: true });
       expect(backup.status).toBe('ok');
@@ -66,6 +68,12 @@ describe.skipIf(!isSqlite)('PostgreSQL backup process security', () => {
       expect(args).not.toContain('encoded@password');
       expect(args).not.toContain('sslsecret');
       expect(args).toContain('sslmode=require');
+      // Verification is mandatory even when the legacy setting says false.
+      process.env.PGRESTORE_TEST_FAIL = 'yes';
+      await expect(createBackup({ id: 'test', name: 'test' }, 'invalid dump', { dbOnly: true })).rejects.toThrow('بررسی صحت شکست خورد');
+      const { one } = await import('../src/db/index.js');
+      expect((await one<{ status: string }>('SELECT status FROM backups WHERE note = ?', ['invalid dump']))?.status).toBe('invalid');
+      delete process.env.PGRESTORE_TEST_FAIL;
       process.env.PGDUMP_TEST_FAIL = 'yes';
       let message = '';
       try { await createBackup({ id: 'test', name: 'test' }, 'test', { dbOnly: true }); } catch (err) { message = (err as Error).message; }
@@ -75,6 +83,7 @@ describe.skipIf(!isSqlite)('PostgreSQL backup process security', () => {
       expect(message).not.toContain('postgres://');
     } finally {
       delete process.env.PGDUMP_TEST_FAIL;
+      delete process.env.PGRESTORE_TEST_FAIL;
       Object.assign(env, original);
       await updateSettings({ 'backup.verify_after_backup': true }, { id: 'test', name: 'test' });
     }
