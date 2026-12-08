@@ -27,7 +27,7 @@ test('CLI backs up and restores a real PostgreSQL into a different database and 
   await admin.connect();
   const clients = [];
   const shellText = fs.readFileSync('scripts/pishkan', 'utf8');
-  const funcs = shellText.slice(shellText.indexOf('cmd_backup() ('), shellText.indexOf('\n# ---------------------------------------------------------------------------\n# update / rollback'));
+  const funcs = shellText.slice(shellText.indexOf('backup_helper() {'), shellText.indexOf('\n# ---------------------------------------------------------------------------\n# update / rollback'));
   const harness = `set -Eeuo pipefail\nSCRIPT_DIR="$PWD/scripts"\n. scripts/lib/common.sh\n${funcs}\nrequire_root() { :; }\nsystemctl() { :; }\nwait_for_health() { :; }\n"$@"\n`;
   const base = new URL(adminUrl);
   const targetUrl = (name, user, pass) => {
@@ -41,7 +41,8 @@ test('CLI backs up and restores a real PostgreSQL into a different database and 
   });
   const envFile = (name, url) => {
     const f = path.join(root, `${name}.env`);
-    fs.writeFileSync(f, `DB_DRIVER=postgres\nDATABASE_URL=${url}\nDB_PASSWORD=wrong-legacy-value\nAPP_VERSION=1.0.0\n`, { mode: 0o600 });
+    const key = name === 'source' ? 'a'.repeat(64) : 'b'.repeat(64);
+    fs.writeFileSync(f, `DB_DRIVER=postgres\nDATABASE_URL=${url}\nDB_PASSWORD=wrong-legacy-value\nAPP_ENCRYPTION_KEY=${key}\nAPP_VERSION=1.0.0\n`, { mode: 0o600 });
     return f;
   };
   const backups = path.join(root, 'backups'); fs.mkdirSync(backups);
@@ -69,6 +70,14 @@ test('CLI backs up and restores a real PostgreSQL into a different database and 
       await client.query('CREATE TABLE recovery_fixture (id integer primary key, value text)');
       await client.query('INSERT INTO recovery_fixture VALUES (1, $1)', [value]);
     }
+    // Same AES-GCM format as encryptSecret: verify the recovered app key can
+    // decrypt an actual source-encrypted field after moving to the other DB.
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', crypto.createHash('sha256').update('a'.repeat(64)).digest(), iv);
+    const ciphertext = Buffer.concat([cipher.update('recovered-secret-fixture'), cipher.final()]);
+    const sealed = `v1:${iv.toString('base64url')}:${cipher.getAuthTag().toString('base64url')}:${ciphertext.toString('base64url')}`;
+    await source.query('CREATE TABLE encrypted_recovery_fixture (sealed text NOT NULL)');
+    await source.query('INSERT INTO encrypted_recovery_fixture VALUES ($1)', [sealed]);
     // Represent an earlier release: every historical migration except the
     // newest is present in the snapshot. The new installation will migrate it.
     runMigration(targetUrl(src, srcRole, srcPassword));
@@ -113,6 +122,30 @@ with tarfile.open(target,'w:gz') as tar:
     assert(!fs.existsSync(path.join(dstUploads, 'old.txt')));
     assert.equal((await source.query('SELECT value FROM recovery_fixture')).rows[0].value, 'source-row');
     assert(fs.readdirSync(backups).filter((f) => f.endsWith('.tar.gz')).length >= 2); // safety snapshot
+
+    const recovery = path.join(root, 'recovery-key');
+    fs.writeFileSync(recovery, 'high-entropy-recovery-fixture-01234567890123456789\n', { mode: 0o600 });
+    runCli(sourceEnv, srcUploads, 'cmd_backup', '--quiet', '--recovery-file', recovery);
+    const encrypted = fs.readdirSync(backups).find((f) => f.endsWith('.pishkan.enc'));
+    assert(encrypted);
+    const encryptedBytes = fs.readFileSync(path.join(backups, encrypted));
+    assert.equal(encryptedBytes.subarray(0, 8).toString(), 'PSHBAK01');
+    assert(!encryptedBytes.includes(Buffer.from('a'.repeat(64))));
+    await dest.query("UPDATE recovery_fixture SET value='another-destination-value'");
+    fs.writeFileSync(path.join(dstUploads, 'evidence.txt'), 'changed-destination');
+    const destBefore = fs.readFileSync(destEnv, 'utf8');
+    runCli(destEnv, dstUploads, 'cmd_restore', path.join(backups, encrypted), '--yes', '--recovery-file', recovery);
+    runMigration(targetUrl(dst, dstRole, dstPassword));
+    assert.equal((await dest.query('SELECT value FROM recovery_fixture')).rows[0].value, 'source-row');
+    assert.equal(fs.readFileSync(path.join(dstUploads, 'evidence.txt'), 'utf8'), 'source-document');
+    assert.equal(fs.readFileSync(destEnv, 'utf8'), destBefore.replace('b'.repeat(64), 'a'.repeat(64)));
+    const installedKey = /^APP_ENCRYPTION_KEY=(.*)$/m.exec(fs.readFileSync(destEnv, 'utf8'))[1];
+    const [, storedIv, storedTag, storedData] = (await dest.query('SELECT sealed FROM encrypted_recovery_fixture')).rows[0].sealed.split(':');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', crypto.createHash('sha256').update(installedKey).digest(), Buffer.from(storedIv, 'base64url'));
+    decipher.setAuthTag(Buffer.from(storedTag, 'base64url'));
+    assert.equal(Buffer.concat([decipher.update(Buffer.from(storedData, 'base64url')), decipher.final()]).toString(), 'recovered-secret-fixture');
+    assert(fs.readdirSync(backups).filter((f) => f.endsWith('.pishkan.enc')).length >= 2); // encrypted safety snapshot
+    assert.deepEqual(fs.readdirSync(temporary), []);
 
     const invalid = envFile('invalid', `${targetUrl(src, srcRole, srcPassword)}?dbname=${dst}`);
     assert.throws(() => runCli(invalid, srcUploads, 'cmd_backup', '--quiet'), /failed/);

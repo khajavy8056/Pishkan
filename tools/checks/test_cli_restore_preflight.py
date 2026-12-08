@@ -13,7 +13,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = (ROOT / 'scripts/pishkan').read_text()
-FUNCTIONS = SOURCE[SOURCE.index('cmd_backup() ('):SOURCE.index('\n# ---------------------------------------------------------------------------\n# update / rollback')]
+FUNCTIONS = SOURCE[SOURCE.index('backup_helper() {'):SOURCE.index('\n# ---------------------------------------------------------------------------\n# update / rollback')]
 
 
 class RestorePreflight(unittest.TestCase):
@@ -39,7 +39,12 @@ with sqlite3.connect(sys.argv[1]) as source, sqlite3.connect(match.group(1)) as 
 ''')
         sqlite_cmd.chmod(0o700)
         self.envfile = self.root / 'env'
-        self.envfile.write_text(f'DB_DRIVER=sqlite\nSQLITE_FILE={self.database}\nAPP_VERSION=1.0.0\n')
+        self.source_key = 'a' * 64
+        self.envfile.write_text(f'DB_DRIVER=sqlite\nSQLITE_FILE={self.database}\nAPP_VERSION=1.0.0\nDATABASE_URL=destination-connection-unchanged\nAPP_ENCRYPTION_KEY={self.source_key}\n')
+        self.envfile.chmod(0o600)
+        self.recovery = self.root / 'recovery'
+        self.recovery.write_text('integration-recovery-phrase-with-many-characters\n')
+        self.recovery.chmod(0o600)
 
     @staticmethod
     def make_db(file, value):
@@ -79,7 +84,7 @@ with sqlite3.connect(sys.argv[1]) as source, sqlite3.connect(match.group(1)) as 
         (self.root / 'source.tar.gz.sha256').write_text(f'{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n')
         return archive
 
-    def run_restore(self, archive, stop_failure=False):
+    def run_restore(self, archive, stop_failure=False, recovery_file=None):
         script = '''set -Eeuo pipefail
 SCRIPT_DIR="$PWD/scripts"
 . scripts/lib/common.sh
@@ -88,13 +93,28 @@ require_root() { :; }
 current_release() { printf '%s' "$TEST_RELEASE"; }
 systemctl() { if [ "$1" = stop ] && [ "${STOP_FAIL:-0}" = 1 ]; then return 1; fi; return 0; }
 wait_for_health() { return 0; }
-cmd_restore "$TEST_ARCHIVE" --yes
+cmd_restore "$TEST_ARCHIVE" --yes "$@"
 '''
         env = dict(os.environ, ENV_FILE=str(self.envfile), BACKUP_DIR=str(self.backups), UPLOAD_DIR=str(self.uploads),
                    TEST_RELEASE=str(self.root), TEST_ARCHIVE=str(archive), TMPDIR=str(self.temp),
                    PATH=f'{self.bin}:{os.environ["PATH"]}', APP_USER=subprocess.check_output(['id', '-un'], text=True).strip(),
                    APP_GROUP=subprocess.check_output(['id', '-gn'], text=True).strip(), STOP_FAIL='1' if stop_failure else '0')
-        return subprocess.run(['bash', '-c', script], cwd=ROOT, env=env, text=True, capture_output=True)
+        args = ['--recovery-file', str(recovery_file)] if recovery_file else []
+        return subprocess.run(['bash', '-c', script, 'test-cli', *args], cwd=ROOT, env=env, text=True, capture_output=True)
+
+    def run_encrypted_backup(self, recovery_file=None, automatic=False):
+        script = '''set -Eeuo pipefail
+SCRIPT_DIR="$PWD/scripts"
+. scripts/lib/common.sh
+''' + FUNCTIONS + '''
+current_release() { printf '%s' "$TEST_RELEASE"; }
+cmd_backup --quiet "$@"
+'''
+        env = dict(os.environ, ENV_FILE=str(self.envfile), BACKUP_DIR=str(self.backups), UPLOAD_DIR=str(self.uploads),
+                   TEST_RELEASE=str(self.root), TMPDIR=str(self.temp),
+                   PATH=f'{self.bin}:{os.environ["PATH"]}')
+        args = [] if automatic else ['--recovery-file', str(recovery_file or self.recovery)]
+        return subprocess.run(['bash', '-c', script, 'test-cli', *args], cwd=ROOT, env=env, text=True, capture_output=True)
 
     def value(self):
         with sqlite3.connect(self.database) as db: return db.execute('SELECT value FROM sample').fetchone()[0]
@@ -106,6 +126,97 @@ cmd_restore "$TEST_ARCHIVE" --yes
         self.assertEqual((self.uploads / 'new.txt').read_text(), 'new-document')
         self.assertFalse((self.uploads / 'old.txt').exists())
         self.assertEqual(len(list(self.backups.glob('*.tar.gz'))), 1)
+        self.assertEqual(list(self.temp.iterdir()), [])
+
+    def test_encrypted_backup_and_restore_with_independent_phrase_and_application_key(self):
+        created = self.run_encrypted_backup()
+        self.assertEqual(created.returncode, 0, created.stderr)
+        archives = list(self.backups.glob('*.pishkan.enc'))
+        self.assertEqual(len(archives), 1)
+        archive = archives[0]
+        self.assertEqual(archive.read_bytes()[:8], b'PSHBAK01')
+        self.assertNotIn(self.source_key.encode(), archive.read_bytes())
+        self.assertNotIn(b'old-document', archive.read_bytes())
+        self.assertEqual(archive.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(list(self.backups.glob('*.tar.gz')), [])
+        with sqlite3.connect(self.database) as db: db.execute("UPDATE sample SET value='different-installation'")
+        (self.uploads / 'old.txt').write_text('changed')
+        new_key = 'b' * 64
+        self.envfile.write_text(self.envfile.read_text().replace(self.source_key, new_key))
+        result = self.run_restore(archive, recovery_file=self.recovery)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.value(), 'old-data')
+        self.assertEqual((self.uploads / 'old.txt').read_text(), 'old-document')
+        text = self.envfile.read_text()
+        self.assertIn('APP_ENCRYPTION_KEY=' + self.source_key, text)
+        self.assertIn('DATABASE_URL=destination-connection-unchanged', text)
+        self.assertEqual(len(list(self.backups.glob('*.pishkan.enc'))), 2)
+        self.assertEqual(list(self.backups.glob('*.tar.gz')), [])
+        self.assertEqual(list(self.temp.iterdir()), [])
+
+    def test_encrypted_wrong_phrase_and_tampering_never_replace_data(self):
+        created = self.run_encrypted_backup()
+        self.assertEqual(created.returncode, 0, created.stderr)
+        archive = next(self.backups.glob('*.pishkan.enc'))
+        wrong = self.root / 'wrong-recovery'
+        wrong.write_text('incorrect-recovery-phrase-with-many-characters\n')
+        wrong.chmod(0o600)
+        before_env = self.envfile.read_bytes()
+        for damaged in (False, True):
+            if damaged:
+                data = bytearray(archive.read_bytes()); data[len(data) // 2] ^= 1
+                archive.write_bytes(data)
+                Path(str(archive) + '.sha256').write_text(f'{hashlib.sha256(data).hexdigest()}  {archive.name}\n')
+            result = self.run_restore(archive, recovery_file=self.recovery if damaged else wrong)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(self.value(), 'old-data')
+            self.assertEqual((self.uploads / 'old.txt').read_text(), 'old-document')
+            self.assertEqual(self.envfile.read_bytes(), before_env)
+            self.assertEqual(len(list(self.backups.glob('*.pishkan.enc'))), 1)
+            self.assertEqual(list(self.temp.iterdir()), [])
+
+    def test_unsafe_recovery_file_rejected_without_publishing(self):
+        self.recovery.chmod(0o644)
+        result = self.run_encrypted_backup()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(list(self.backups.iterdir()), [])
+        self.recovery.chmod(0o600)
+        self.recovery.write_text('too-short')
+        result = self.run_encrypted_backup()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('too-short', result.stderr)
+        self.assertEqual(list(self.backups.iterdir()), [])
+        self.assertEqual(list(self.temp.iterdir()), [])
+
+    def test_configured_timer_mode_encrypts_and_fails_closed_on_bad_configuration(self):
+        with self.envfile.open('a') as env: env.write(f'BACKUP_RECOVERY_FILE={self.recovery}\n')
+        result = self.run_encrypted_backup(automatic=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(list(self.backups.glob('*.pishkan.enc'))), 1)
+        self.assertEqual(list(self.backups.glob('*.tar.gz')), [])
+        self.recovery.unlink()
+        result = self.run_encrypted_backup(automatic=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(list(self.backups.glob('*.pishkan.enc'))), 1)
+        self.assertEqual(list(self.backups.glob('*.tar.gz')), [])
+        with self.envfile.open('a') as env: env.write('BACKUP_RECOVERY_FILE=\n')
+        result = self.run_encrypted_backup(automatic=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(list(self.backups.glob('*.pishkan.enc'))), 1)
+        self.assertEqual(list(self.temp.iterdir()), [])
+
+    def test_ambiguous_destination_key_is_rejected_before_database_replacement(self):
+        created = self.run_encrypted_backup()
+        self.assertEqual(created.returncode, 0, created.stderr)
+        archive = next(self.backups.glob('*.pishkan.enc'))
+        with self.envfile.open('a') as env:
+            env.write('APP_ENCRYPTION_KEY=' + 'b' * 64 + '\n')
+        before_env = self.envfile.read_bytes()
+        result = self.run_restore(archive, recovery_file=self.recovery)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.value(), 'old-data')
+        self.assertEqual(self.envfile.read_bytes(), before_env)
+        self.assertEqual(len(list(self.backups.glob('*.pishkan.enc'))), 1)
         self.assertEqual(list(self.temp.iterdir()), [])
 
     def test_corrupt_database_rejected_before_safety_or_replacement(self):

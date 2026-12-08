@@ -63,8 +63,8 @@ Pishkan — install lifecycle management
   pishkan rollback [--to ID]     roll back to the previous version
   pishkan check-update [--json]  check the repository for a newer version (no changes, no root)
   pishkan system-upgrade         interactively review and upgrade safe-looking apt packages
-  pishkan backup [--dest DIR]    back up the database and uploaded files
-  pishkan restore FILE [--yes]   restore (requires explicit confirmation)
+  pishkan backup [--dest DIR] [--recovery-file FILE]  back up database and files
+  pishkan restore FILE [--yes] [--recovery-file FILE] restore (confirmation required)
   pishkan migrate                run versioned migrations
   pishkan seed [--catalog-only]  load/refresh the sample catalogue
   pishkan reset-admin            new password for the super-admin (shown once)
@@ -126,8 +126,8 @@ cmd_status() {
   cmd_health || true
   echo
   local backup_count latest
-  backup_count="$(find "$BACKUP_DIR" -maxdepth 1 -name 'pishkan-backup-*.tar.gz' 2>/dev/null | wc -l | tr -d ' ')"
-  latest="$(ls -1t "${BACKUP_DIR}"/pishkan-backup-*.tar.gz 2>/dev/null | head -1 || true)"
+  backup_count="$(find "$BACKUP_DIR" -maxdepth 1 \( -name 'pishkan-backup-*.tar.gz' -o -name 'pishkan-backup-*.pishkan.enc' \) 2>/dev/null | wc -l | tr -d ' ')"
+  latest="$(ls -1t "${BACKUP_DIR}"/pishkan-backup-*.tar.gz "${BACKUP_DIR}"/pishkan-backup-*.pishkan.enc 2>/dev/null | head -1 || true)"
   if [ -n "$latest" ]; then
     ok "Backups: ${backup_count} file(s) • latest: $(basename "$latest") ($(date -r "$latest" '+%Y-%m-%d %H:%M'))"
   else
@@ -188,18 +188,38 @@ cmd_restart() {
 # backup / restore
 # ---------------------------------------------------------------------------
 
+backup_helper() {
+  local name="$1" candidate="${SCRIPT_DIR}/lib/${1}"
+  [ -f "$candidate" ] || candidate="${CURRENT_LINK}/scripts/lib/${name}"
+  [ -f "$candidate" ] || { err 'Required backup helper is missing.'; return 1; }
+  printf '%s' "$candidate"
+}
+
 cmd_backup() (
   # Restrict all transient dump, archive and checksum files, including on error.
   umask 077
-  local quiet=0 dest=""
+  local quiet=0 dest="" recovery_file="" recovery_configured=0
+  # The installer timer invokes `backup --quiet`. When configured, its key path
+  # is read from the root-only env file; a missing/invalid key must fail closed.
+  if [ -e "$ENV_FILE" ] && [ ! -r "$ENV_FILE" ]; then die 'Cannot read backup configuration; backup cancelled.'; fi
+  if [ -f "$ENV_FILE" ] && grep -qE '^[[:space:]]*(export[[:space:]]+)?BACKUP_RECOVERY_FILE[[:space:]]*=' "$ENV_FILE"; then
+    [ "$(grep -cE '^[[:space:]]*(export[[:space:]]+)?BACKUP_RECOVERY_FILE[[:space:]]*=' "$ENV_FILE")" = 1 ] || die 'Multiple backup recovery file settings are ambiguous.'
+    grep -q '^BACKUP_RECOVERY_FILE=' "$ENV_FILE" || die 'Use the exact BACKUP_RECOVERY_FILE= format; refusing an unencrypted backup.'
+    recovery_configured=1
+    recovery_file="$(read_env_value BACKUP_RECOVERY_FILE)"
+  fi
   while [ $# -gt 0 ]; do
     case "$1" in
       --quiet) quiet=1 ;;
       --dest) shift; dest="${1:-}" ;;
+      --recovery-file) shift; recovery_file="${1:-}"; [ -n "$recovery_file" ] || die 'A recovery file path is required.' ;;
       *) die "Unknown argument for backup: $1" ;;
     esac
     shift
   done
+  if [ "$recovery_configured" = 1 ] && [ -z "$recovery_file" ]; then
+    die 'BACKUP_RECOVERY_FILE is configured but empty; refusing an unencrypted backup.'
+  fi
   dest="${dest:-$BACKUP_DIR}"
   mkdir -p "$dest"
 
@@ -211,7 +231,17 @@ cmd_backup() (
   partial="$(mktemp "${dest%/}/.pishkan-backup-${stamp}-XXXXXXXX")" || die 'Could not reserve a private backup file.'
   token="${partial##*-}"
   file="${dest%/}/pishkan-backup-${stamp}-${token}.tar.gz"
+  [ -z "$recovery_file" ] || file="${dest%/}/pishkan-backup-${stamp}-${token}.pishkan.enc"
   driver="$(read_env_value DB_DRIVER)"
+  if [ -n "$recovery_file" ]; then
+    local app_key key_helper crypto_helper
+    app_key="$(read_env_value APP_ENCRYPTION_KEY)"
+    printf '%s' "$app_key" >"${workdir}/application-key" || die 'Could not prepare the application key.'
+    unset app_key
+    key_helper="$(backup_helper restore-app-key.py)" || die 'Application key helper is missing.'
+    crypto_helper="$(backup_helper backup-crypto-cli.mjs)" || die 'Encryption helper is missing.'
+    python3 "$key_helper" check "$ENV_FILE" "${workdir}/application-key" || die 'Application key or environment is incompatible with portable backup.'
+  fi
 
   [ "$quiet" = "1" ] || log "Backing up the database (${driver:-postgres})…"
   if [ "$driver" = "sqlite" ]; then
@@ -255,18 +285,33 @@ cmd_backup() (
 }
 EOF
 
-  tar -C "$workdir" -czf "$partial" . || die 'Backup archive creation failed.'
+  local archive="$partial"
+  if [ -n "$recovery_file" ]; then archive="${workdir}/portable.tar.gz"; fi
+  # Explicit members prevent the output or private verification files from
+  # accidentally being archived recursively.
+  local -a members=("./${database_file}" './uploads.tar.gz' './manifest.json')
+  [ -z "$recovery_file" ] || members+=('./application-key')
+  tar -C "$workdir" -czf "$archive" -- "${members[@]}" || die 'Backup archive creation failed.'
   # Read back the published bytes and compare both components with their
   # staging snapshots. This is integrity verification, not proof of a
   # transactionally consistent DB/uploads pair or an actual test restore.
-  tar -tzf "$partial" >/dev/null || die 'Backup archive is unreadable.'
-  digest="$(tar -xOzf "$partial" "./${database_file}" | sha256sum | awk '{print $1}')" || die 'Database read-back failed.'
+  tar -tzf "$archive" >/dev/null || die 'Backup archive is unreadable.'
+  digest="$(tar -xOzf "$archive" "./${database_file}" | sha256sum | awk '{print $1}')" || die 'Database read-back failed.'
   [ "$digest" = "$database_checksum" ] || die 'Database read-back checksum mismatch.'
-  digest="$(tar -xOzf "$partial" './uploads.tar.gz' | sha256sum | awk '{print $1}')" || die 'Uploads read-back failed.'
+  digest="$(tar -xOzf "$archive" './uploads.tar.gz' | sha256sum | awk '{print $1}')" || die 'Uploads read-back failed.'
   [ "$digest" = "$uploads_checksum" ] || die 'Uploads read-back checksum mismatch.'
-  digest="$(tar -xOzf "$partial" './manifest.json' | sha256sum | awk '{print $1}')" || die 'Manifest read-back failed.'
+  digest="$(tar -xOzf "$archive" './manifest.json' | sha256sum | awk '{print $1}')" || die 'Manifest read-back failed.'
   [ "$digest" = "$(sha256sum "${workdir}/manifest.json" | awk '{print $1}')" ] || die 'Manifest read-back checksum mismatch.'
   python3 -c 'import json,sys; json.load(open(sys.argv[1], encoding="utf-8"))' "${workdir}/manifest.json" || die 'Backup manifest is invalid.'
+  if [ -n "$recovery_file" ]; then
+    digest="$(tar -xOzf "$archive" './application-key' | sha256sum | awk '{print $1}')" || die 'Application key read-back failed.'
+    [ "$digest" = "$(sha256sum "${workdir}/application-key" | awk '{print $1}')" ] || die 'Application key read-back mismatch.'
+    node "$crypto_helper" encrypt "$archive" "${workdir}/encrypted" "$recovery_file" || die 'Encrypted backup could not be created.'
+    node "$crypto_helper" decrypt "${workdir}/encrypted" "${workdir}/verified.tar.gz" "$recovery_file" || die 'Encrypted backup authentication failed.'
+    cmp -s "$archive" "${workdir}/verified.tar.gz" || die 'Encrypted backup read-back mismatch.'
+    cat "${workdir}/encrypted" > "$partial" || die 'Could not copy encrypted backup to destination.'
+    cmp -s "$partial" "${workdir}/encrypted" || die 'Encrypted backup destination read-back mismatch.'
+  fi
   digest="$(sha256sum "$partial" | awk '{print $1}')" || die 'Backup checksum failed.'
   printf '%s  %s\n' "$digest" "$(basename "$file")" >"${partial}.sha256" || die 'Could not write backup checksum.'
   # Hard links in the destination publish without replacing an earlier backup.
@@ -347,10 +392,11 @@ cmd_restore() (
   local workdir=''
   trap '[ -z "$workdir" ] || rm -rf -- "$workdir"' EXIT
   require_root
-  local file="" assume_yes=0
+  local file="" assume_yes=0 recovery_file="" encrypted=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --yes) assume_yes=1 ;;
+      --recovery-file) shift; recovery_file="${1:-}"; [ -n "$recovery_file" ] || die 'A recovery file path is required.' ;;
       -*) die "Unknown argument: $1" ;;
       *) file="$1" ;;
     esac
@@ -358,6 +404,17 @@ cmd_restore() (
   done
   [ -n "$file" ] || die "Provide the backup file path: pishkan restore /var/backups/pishkan/pishkan-backup-…tar.gz"
   [ -f "$file" ] || die "Backup file not found: $file"
+  if python3 - "$file" <<'PYMAGIC'
+import sys
+with open(sys.argv[1], 'rb') as source:
+    sys.exit(0 if source.read(8) == b'PSHBAK01' else 1)
+PYMAGIC
+  then
+    encrypted=1
+    [ -n "$recovery_file" ] || die 'This encrypted backup requires --recovery-file FILE.'
+  elif [ -n "$recovery_file" ] || [[ "$file" == *.pishkan.enc ]]; then
+    die 'Encrypted backup header is invalid; no restore was attempted.'
+  fi
 
   if [ -f "${file}.sha256" ]; then
     log "Verifying backup archive…"
@@ -369,13 +426,24 @@ cmd_restore() (
   fi
 
   warn "Restore replaces the current data (customers, invoices, transactions, settings) with the contents of this backup."
+  if [ "$encrypted" = 1 ]; then warn 'The source application encryption key will replace the destination key; connection settings are preserved.'; fi
   if [ "$assume_yes" != "1" ]; then
     confirm_phrase RESTORE "Type RESTORE to continue: " || die "Restore cancelled."
   fi
 
-  local driver upload_previous
+  local driver upload_previous archive="$file" crypto_helper key_helper
   workdir="$(mktemp -d)" || die 'Could not create a private restore workspace.'
-  safe_extract "$file" "$workdir" || { rm -rf "$workdir"; die "Safe extraction of the backup failed."; }
+  if [ "$encrypted" = 1 ]; then
+    crypto_helper="$(backup_helper backup-crypto-cli.mjs)" || die 'Encryption helper is missing.'
+    key_helper="$(backup_helper restore-app-key.py)" || die 'Application key helper is missing.'
+    archive="${workdir}/decrypted.tar.gz"
+    node "$crypto_helper" decrypt "$file" "$archive" "$recovery_file" || die 'Encrypted backup authentication failed; nothing was replaced.'
+  fi
+  safe_extract "$archive" "$workdir" || { rm -rf "$workdir"; die "Safe extraction of the backup failed."; }
+  if [ "$encrypted" = 1 ]; then
+    [ -f "${workdir}/application-key" ] || die 'The encrypted backup has no application key; restore cancelled.'
+    python3 "$key_helper" check "$ENV_FILE" "${workdir}/application-key" || die 'Application key or destination configuration is incompatible; restore cancelled.'
+  fi
   [ -f "${workdir}/manifest.json" ] || { rm -rf "$workdir"; die "The backup file structure is invalid."; }
   if [ ! -f "${workdir}/database.dump" ] && [ ! -f "${workdir}/database.sqlite" ]; then
     rm -rf "$workdir"; die "The backup does not contain a database file."
@@ -417,7 +485,11 @@ PYMANIFEST
   safe_extract "${workdir}/uploads.tar.gz" "${workdir}/uploads-stage" || { rm -rf "$workdir"; die "Safe extraction of files failed; nothing was replaced."; }
 
   log "Creating a safety backup of the current state…"
-  cmd_backup --quiet || { rm -rf "$workdir"; die "Safety backup failed; restore cancelled."; }
+  if [ "$encrypted" = 1 ]; then
+    cmd_backup --quiet --recovery-file "$recovery_file" || die 'Encrypted safety backup failed; restore cancelled.'
+  else
+    cmd_backup --quiet || { rm -rf "$workdir"; die "Safety backup failed; restore cancelled."; }
+  fi
 
   driver="$(read_env_value DB_DRIVER)"
   if [ -f "${workdir}/database.dump" ]; then
@@ -461,6 +533,9 @@ PYMANIFEST
     die "Replacing the file archive did not happen; the safety backup is preserved in ${BACKUP_DIR}."
   fi
   chown -R "$APP_USER:$APP_GROUP" "$UPLOAD_DIR"
+  if [ "$encrypted" = 1 ]; then
+    python3 "$key_helper" apply "$ENV_FILE" "${workdir}/application-key" || die "Application key update failed; the service remains stopped. Inspect the encrypted safety backup in ${BACKUP_DIR}."
+  fi
   rm -rf "$workdir"
 
   systemctl start "$SERVICE_NAME"
