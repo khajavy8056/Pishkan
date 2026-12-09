@@ -93,7 +93,10 @@ function serialiseDetails(details: Record<string, unknown> | null | undefined): 
 /** Persist one log line. Never throws. */
 export async function logEvent(input: LogInput): Promise<void> {
   try {
-    if (LEVEL_WEIGHT[input.level] < LEVEL_WEIGHT[minimum]) return;
+    // Login outcomes are security-relevant even when the operator raises the
+    // general verbosity threshold. This exception is deliberately narrow.
+    const loginOutcome = input.category === 'auth' && (input.action === 'auth.login.success' || input.action === 'auth.login.failure');
+    if (!loginOutcome && LEVEL_WEIGHT[input.level] < LEVEL_WEIGHT[minimum]) return;
     // Every event carries a correlation id, even when it happens outside an
     // HTTP request (scheduler, boot, background job), so related lines can be
     // traced together in the monitoring search.
@@ -156,9 +159,9 @@ export interface LogFilter {
 
 /** Immutable-column guard used for audit/search exports. */
 const SAFE_COLUMN: Record<string, string> = {
-  level: 'level', category: 'category', action: 'action', actor_id: 'actor_id',
-  actor_role: 'actor_role', request_id: 'request_id', transaction_id: 'transaction_id',
-  entity_id: 'entity_id', result: 'result',
+  level: 'level', category: 'category', action: 'action', actorId: 'actor_id',
+  actorRole: 'actor_role', requestId: 'request_id', transactionId: 'transaction_id',
+  entityId: 'entity_id', result: 'result',
 };
 
 export async function listLogs(filter: LogFilter) {
@@ -181,9 +184,9 @@ export async function listLogs(filter: LogFilter) {
     args.push(/^\d{4}-\d{2}-\d{2}$/.test(to) ? `${to}T23:59:59.999Z` : to);
   }
   if (filter.search) {
-    where.push('(message LIKE ? OR action LIKE ? OR entity_id LIKE ? OR error_code LIKE ?)');
+    where.push('(message LIKE ? OR action LIKE ? OR entity_id LIKE ? OR error_code LIKE ? OR actor_name LIKE ? OR request_id LIKE ? OR correlation_id LIKE ?)');
     const needle = `%${filter.search.slice(0, 80)}%`;
-    args.push(needle, needle, needle, needle);
+    args.push(needle, needle, needle, needle, needle, needle, needle);
   }
   const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const total = await one<{ c: number }>(`SELECT COUNT(*) AS c FROM system_logs ${clause}`, args);

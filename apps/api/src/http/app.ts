@@ -207,6 +207,9 @@ export async function createApp(): Promise<Express> {
   setMinimumLevel(logLevelMinimum);
   app.use('/api', (req, res, next) => {
     const started = Date.now();
+    // Capture while Express is inside the /api mount; req.path/baseUrl can
+    // change again by the time the response finishes.
+    const apiPath = req.path;
     res.on('finish', () => {
       const durationMs = Date.now() - started;
       // The live stream is an open connection, not a slow endpoint: recording its
@@ -215,6 +218,9 @@ export async function createApp(): Promise<Express> {
       if (!req.path.startsWith('/api/notifications/stream')) recordRequest({ durationMs, status: res.statusCode, path: req.path });
       if (req.path.startsWith('/api/health') || req.path.startsWith('/api/notifications/stream')) return;
       if (res.statusCode >= 500) return; // errorHandler records the details
+      // A successful live-log refresh must not create another DEBUG entry in
+      // the very list it is refreshing. Failed/denied reads remain visible.
+      if (req.method === 'GET' && apiPath === '/monitoring/logs' && res.statusCode < 400) return;
       // Guard detectors: 403/404 bursts per IP (429 is caught in the limiter itself).
       if (!(req as any).guardBlocked && [403, 404].includes(res.statusCode)) {
         observeHttpStatus(res.statusCode, req.ip, req.path, req.method);

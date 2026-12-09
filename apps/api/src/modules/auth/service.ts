@@ -254,17 +254,26 @@ export async function activeSessions(userId: string) {
 /*                                   login                                    */
 /* -------------------------------------------------------------------------- */
 
-async function logLogin(input: { userId?: string | null; identifier: string; method: string; success: boolean; reason?: string; client: ClientInfo }) {
+async function logLogin(input: { userId?: string | null; actorName?: string | null; identifier: string; method: string; success: boolean; reason?: string; client: ClientInfo }) {
+  // Sending an OTP does not establish a session. Never report it as a login.
+  const otpRequest = input.method === 'otp-request';
+  const action = otpRequest
+    ? (input.success ? 'auth.otp.request.success' : 'auth.otp.request.failure')
+    : (input.success ? 'auth.login.success' : 'auth.login.failure');
   await logEvent({
     level: input.success ? 'INFO' : 'WARNING',
-    category: 'auth',
-    action: input.success ? 'auth.login.success' : 'auth.login.failure',
+    category: 'auth', action,
     result: input.success ? 'success' : 'failure',
-    actorId: input.userId ?? null,
+    actorId: input.userId ?? null, actorName: input.actorName ?? null,
     ip: input.client.ip ?? null,
-    message: input.success ? 'ورود موفق به سامانه.' : 'تلاش ناموفق برای ورود.',
-    details: { method: input.method, reason: input.reason ?? null },
+    message: otpRequest ? (input.success ? 'درخواست کد پیامکی ثبت شد؛ هنوز ورود انجام نشده است.' : 'ارسال کد پیامکی ناموفق بود.')
+      : (input.success ? 'ورود موفق به سامانه.' : 'تلاش ناموفق برای ورود.'),
+    // Provider errors can contain arbitrary text; do not copy them into logs.
+    details: { method: input.method, reason: otpRequest ? null : (input.reason ?? null) },
   });
+  // Journal is a separate, minimal diagnostic channel. No identifier, IP,
+  // password, OTP, token, user agent, or provider response is written here.
+  console.info(`[auth] ${action} method=${input.method}`);
   await run(
     `INSERT INTO login_events (id, user_id, identifier, method, success, reason, ip, user_agent, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -312,7 +321,7 @@ export async function verifyRecoveryPassword(identifier: string, password: strin
   assertActive(user);
   if (!await verifyPassword(password, user.password_hash)) {
     await registerFailure(user);
-    await logLogin({ userId: user.id, identifier, method: 'mfa-recovery-password', success: false, reason: 'bad_password', client });
+    await logLogin({ userId: user.id, actorName: user.full_name, identifier, method: 'mfa-recovery-password', success: false, reason: 'bad_password', client });
     throw unauthorized('نام کاربری یا رمز عبور صحیح نیست.');
   }
   await run('UPDATE users SET failed_attempts=0, locked_until=NULL WHERE id=?', [user.id]);
@@ -509,7 +518,7 @@ export async function verifyOtpAndLogin(
   }
   await run('UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?', [user.id]);
   const session = user.kind === 'customer' ? await createSession(user.id, client) : await createStaffFirstFactorSession(user, client, 'otp');
-  await logLogin({ userId: user.id, identifier: mobile, method: 'otp', success: true, client });
+  await logLogin({ userId: user.id, actorName: user.full_name, identifier: mobile, method: 'otp', success: true, client });
   const fresh = await findUserById(user.id);
   return { context: await authContextFor(fresh!, session.sessionId), token: session.token, expiresAt: session.expiresAt, isNewUser };
 }
@@ -548,7 +557,7 @@ export async function passwordLogin(
     if (!user) {
       const otherDoor = await findUserByUsername(ident);
       if (otherDoor) {
-        await logLogin({ userId: otherDoor.id, identifier: ident, method: 'password', success: false, reason: 'wrong_audience', client });
+        await logLogin({ userId: otherDoor.id, actorName: otherDoor.full_name, identifier: ident, method: 'password', success: false, reason: 'wrong_audience', client });
       }
     }
   }
@@ -571,7 +580,7 @@ export async function passwordLogin(
   const ok = await verifyPassword(password, user.password_hash);
   if (!ok) {
     await registerFailure(user);
-    await logLogin({ userId: user.id, identifier: ident, method: 'password', success: false, reason: 'bad_password', client });
+    await logLogin({ userId: user.id, actorName: user.full_name, identifier: ident, method: 'password', success: false, reason: 'bad_password', client });
     await writeAudit({ actorId: user.id, actorName: user.full_name, action: 'auth.failed_login', entityType: 'user', entityId: user.id, ip: client.ip });
     throw unauthorized('نام کاربری یا رمز عبور صحیح نیست.');
   }
@@ -595,7 +604,7 @@ export async function passwordLogin(
 
   await run('UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?', [user.id]);
   const session = user.kind === 'customer' ? await createSession(user.id, client) : await createStaffFirstFactorSession(user, client, 'password');
-  await logLogin({ userId: user.id, identifier: ident, method: 'password', success: true, client });
+  await logLogin({ userId: user.id, actorName: user.full_name, identifier: ident, method: 'password', success: true, client });
   return { context: await authContextFor(user, session.sessionId), token: session.token, expiresAt: session.expiresAt };
 }
 
@@ -632,7 +641,7 @@ export async function completeMfaLogin(
     const secret = decryptSecret(user.mfa_secret);
     if (!secret || !verifyTotp(secret, code)) {
       await registerFailure(user);
-      await logLogin({ userId: user.id, identifier: user.username ?? '', method: 'mfa', success: false, reason: 'bad_totp', client });
+      await logLogin({ userId: user.id, actorName: user.full_name, identifier: user.username ?? '', method: 'mfa', success: false, reason: 'bad_totp', client });
       throw unauthorized('کد تأیید دومرحله‌ای صحیح نیست.');
     }
   } else if (user.kind !== 'customer' && user.mfa_method === 'sms') {
@@ -652,7 +661,7 @@ export async function completeMfaLogin(
     if (!fresh || fresh.status !== 'active' || fresh.mfa_secret !== entry.secret || fresh.mfa_generation !== entry.generation || fresh.mobile !== entry.mobile) throw unauthorized('وضعیت امنیتی حساب تغییر کرده است؛ دوباره وارد شوید.');
     return createSession(user.id, client);
   });
-  await logLogin({ userId: user.id, identifier: user.username ?? '', method: 'mfa', success: true, client });
+  await logLogin({ userId: user.id, actorName: user.full_name, identifier: user.username ?? '', method: 'mfa', success: true, client });
   return { context: await authContextFor(user, session.sessionId), token: session.token, expiresAt: session.expiresAt };
 }
 

@@ -175,7 +175,7 @@ export async function detectConditions(): Promise<{ detections: Detection[]; che
 
   // 8. failed logins
   const failedLogins = await one<{ c: number }>(
-    'SELECT COUNT(*) AS c FROM login_events WHERE success = 0 AND created_at >= ?', [minutesAgo(5)],
+    "SELECT COUNT(*) AS c FROM login_events WHERE (method IS NULL OR method <> 'otp-request') AND success = 0 AND created_at >= ?", [minutesAgo(5)],
   );
   checks.failedLogins5m = Number(failedLogins?.c ?? 0);
   const loginThreshold = await getNumber('monitoring.alert_failed_logins');
