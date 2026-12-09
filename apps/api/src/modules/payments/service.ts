@@ -13,6 +13,7 @@
  */
 import { one, q, run, nowIso, tx } from '../../db/index.js';
 import { id } from '../../lib/crypto.js';
+import { setDiagnosticReason, setRequestStage } from '../../lib/request-context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../http/errors.js';
 import { getBool, getNumber } from '../settings/service.js';
 import { confirmPayment, createPayment, getInvoice } from '../accounting/service.js';
@@ -48,14 +49,17 @@ async function begin(input: {
   description: string;
   actor: { id: string; name: string; ip?: string };
 }) {
+  setRequestStage('payment_precheck');
   if (!(await getBool('accounting.online_payment_enabled'))) {
+    setDiagnosticReason('payment_disabled');
     throw badRequest('پرداخت آنلاین در حال حاضر فعال نیست.');
   }
   const readiness = await providerReadiness();
-  if (!readiness.configured) throw badRequest(readiness.reason ?? 'درگاه پرداخت پیکربندی نشده است.');
+  if (!readiness.configured) { setDiagnosticReason('gateway_unconfigured'); throw badRequest(readiness.reason ?? 'درگاه پرداخت پیکربندی نشده است.'); }
   const provider = await selectedProvider();
-  if (!provider) throw badRequest('درگاه پرداخت پیکربندی نشده است.');
+  if (!provider) { setDiagnosticReason('gateway_unconfigured'); throw badRequest('درگاه پرداخت پیکربندی نشده است.'); }
 
+  setRequestStage('payment_create');
   const payment = await createPayment({
     customerId: input.customerId,
     invoiceId: input.invoiceId ?? null,
@@ -69,6 +73,7 @@ async function begin(input: {
   }, input.actor);
 
   let started;
+  setRequestStage('gateway_start');
   try {
     started = await provider.start({
       paymentId: payment.id,
@@ -77,7 +82,15 @@ async function begin(input: {
       callbackUrl: '',
     });
   } catch (error) {
-    // A payment that never reached the gateway must not stay pending forever.
+    // A provider error does not prove whether a remote side-effect occurred.
+    // Do not retry it automatically or include provider text/credentials.
+    await logEvent({
+      level: 'ERROR', category: 'gateway', action: 'payment.start.error', result: 'failure',
+      entityType: 'payment', entityId: payment.id, transactionId: payment.id,
+      errorCode: 'provider_start_error', message: 'شروع پرداخت در درگاه با خطا مواجه شد؛ نتیجه سمت درگاه باید بررسی شود.',
+      details: { stage: 'gateway_start', provider: provider.code },
+    });
+    // Preserve existing local failure handling; a remote result may be unknown.
     await run("UPDATE payments SET status='failed', note=?, updated_at=? WHERE id=? AND status='pending'",
       ['شروع پرداخت در درگاه ناموفق بود.', nowIso(), payment.id]);
     await recordCallback({
@@ -87,6 +100,7 @@ async function begin(input: {
     throw error;
   }
 
+  setRequestStage('gateway_persist');
   await run('UPDATE payments SET gateway_authority=?, gateway_sandbox=?, updated_at=? WHERE id=?',
     [started.authority, started.sandbox ? 1 : 0, nowIso(), payment.id]);
   await recordCallback({
@@ -105,6 +119,7 @@ async function begin(input: {
 
 /** Customer pays an issued invoice through the online gateway. */
 export async function startInvoicePayment(invoiceId: string, customerId: string, actor: { id: string; name: string; ip?: string }) {
+  setRequestStage('payment_precheck');
   const invoice = await getInvoice(invoiceId);
   if (!invoice) throw notFound('فاکتور یافت نشد.');
   if (invoice.customerId !== customerId) throw forbidden('این فاکتور متعلق به شما نیست.');
@@ -141,7 +156,8 @@ export async function startInvoicePayment(invoiceId: string, customerId: string,
 
 /** Customer starts a wallet top-up. The credited amount is always this one. */
 export async function startWalletTopUp(customerId: string, amountInput: unknown, actor: { id: string; name: string; ip?: string }) {
-  if (!(await getBool('wallet.enabled'))) throw forbidden('کیف پول در حال حاضر غیرفعال است.');
+  setRequestStage('payment_precheck');
+  if (!(await getBool('wallet.enabled'))) { setDiagnosticReason('wallet_disabled'); throw forbidden('کیف پول در حال حاضر غیرفعال است.'); }
   const amount = Number(amountInput);
   if (!Number.isInteger(amount)) throw badRequest('مبلغ شارژ باید عدد صحیح ریالی باشد.');
   const { min, max } = await topUpLimits();
@@ -172,6 +188,7 @@ export async function startWalletTopUp(customerId: string, amountInput: unknown,
 export async function handleGatewayCallback(input: {
   provider: string; paymentId: string; params: Record<string, string>; ip?: string;
 }) {
+  setRequestStage('payment_callback');
   const providerCode = input.provider === 'mock' || input.provider === 'test' ? 'sandbox' : input.provider;
   let provider;
   try {
@@ -219,6 +236,7 @@ export async function handleGatewayCallback(input: {
   }
 
   let result;
+  setRequestStage('gateway_verify');
   try {
     result = await provider.verify({
       paymentId: payment.id,
@@ -271,6 +289,7 @@ export async function handleGatewayCallback(input: {
     return { confirmed: false, status: 'failed', purpose };
   }
 
+  setRequestStage('payment_confirm');
   if (result.reference) {
     await run('UPDATE payments SET provider_reference=?, updated_at=? WHERE id=?', [result.reference, nowIso(), payment.id]);
   }
@@ -299,7 +318,9 @@ export async function settleInvoiceWithWallet(
   customerId: string,
   actor: { id: string; name: string; ip?: string },
 ) {
+  setRequestStage('payment_precheck');
   if (!(await getBool('wallet.enabled')) || !(await getBool('wallet.allow_wallet_payment'))) {
+    setDiagnosticReason('wallet_disabled');
     throw forbidden('پرداخت از کیف پول در حال حاضر غیرفعال است.');
   }
   const invoice = await getInvoice(invoiceId);
@@ -309,6 +330,7 @@ export async function settleInvoiceWithWallet(
   if (invoice.remaining <= 0) throw badRequest('این فاکتور تسویه شده است.');
   const wallet = await assertWalletUsable(customerId);
   if (Number(wallet.balance) < invoice.remaining) {
+    setDiagnosticReason('insufficient_balance');
     throw conflict('موجودی کیف پول برای پرداخت این فاکتور کافی نیست.', [{
       field: 'wallet',
       message: `موجودی: ${wallet.balance} ریال — مبلغ لازم: ${invoice.remaining} ریال`,

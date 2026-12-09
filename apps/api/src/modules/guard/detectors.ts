@@ -101,9 +101,13 @@ export function observeAuthFailure(ip: string | null | undefined, identifier: st
 
 /** HTTP-level signals — hooked from the error handler / rate limiter. */
 export function observeHttpStatus(status: number, ip: string | null | undefined, path: string, method: string): void {
-  if (status === 403) void observe('forbidden', ip, { path: path.slice(0, 200), method });
-  else if (status === 404) void observe('notfound', ip, { path: path.slice(0, 200), method });
-  else if (status === 429) void observe('rate_abuse', ip, { path: path.slice(0, 200), method });
+  // Paths may contain reset tokens or customer identifiers, even without a
+  // query string. Counters need the status, not the original path.
+  const group = path.startsWith('/api/') ? 'api' : 'other';
+  const safeMethod = ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'HEAD'].includes(method) ? method : 'OTHER';
+  if (status === 403) void observe('forbidden', ip, { path: group, method: safeMethod });
+  else if (status === 404) void observe('notfound', ip, { path: group, method: safeMethod });
+  else if (status === 429) void observe('rate_abuse', ip, { path: group, method: safeMethod });
 }
 
 /** Rejected upload (bad extension/signature/active content). */

@@ -11,27 +11,29 @@ beforeAll(async () => { server = await app(); admin = await adminSession(); });
 afterAll(() => setMinimumLevel('INFO'));
 
 describe('authentication and live log safety', () => {
-  it('keeps successful and failed logins at a high threshold, with a minimal journal line', async () => {
+  it('does not log routine success but retains failed login diagnostics at a high threshold', async () => {
     const consoleInfo = vi.spyOn(console, 'info').mockImplementation(() => {});
     setMinimumLevel('SECURITY');
     try {
-      await request(server).post('/api/auth/staff/login').send({ identifier: ADMIN.username, password: ADMIN.password }).expect(200);
-      await request(server).post('/api/auth/staff/login').send({ identifier: ADMIN.username, password: 'sensitive-wrong-password' }).expect(401);
-      const rows = await q<any>("SELECT * FROM system_logs WHERE action IN ('auth.login.success', 'auth.login.failure') AND actor_name = ?", ['مدیر آزمایشی']);
-      expect(rows.some(row => row.action === 'auth.login.success')).toBe(true);
-      expect(rows.some(row => row.action === 'auth.login.failure')).toBe(true);
+      const before = await q<any>("SELECT * FROM system_logs WHERE action = 'auth.login.success'");
+      const successful = await request(server).post('/api/auth/staff/login').send({ identifier: ADMIN.username, password: ADMIN.password }).expect(200);
+      expect(await q<any>("SELECT * FROM system_logs WHERE action = 'auth.login.success'")).toHaveLength(before.length);
+      const failed = await request(server).post('/api/auth/staff/login').send({ identifier: ADMIN.username, password: 'sensitive-wrong-password' }).expect(401);
+      const rows = await q<any>("SELECT * FROM system_logs WHERE action = 'auth.login.failure' AND actor_name = ?", ['مدیر آزمایشی']);
+      expect(rows.some(row => row.action === 'auth.login.failure' && row.request_id === failed.headers['x-request-id'] && row.error_code === 'bad_password')).toBe(true);
       const journal = JSON.stringify(consoleInfo.mock.calls);
-      expect(journal).toContain('auth.login.success');
+      expect(journal).not.toContain('auth.login.success');
       expect(journal).toContain('auth.login.failure');
+      expect(journal).not.toContain(successful.headers['x-request-id']);
       for (const secret of [ADMIN.password, ADMIN.username, 'sensitive-wrong-password']) {
         expect(journal).not.toContain(secret);
         expect(JSON.stringify(rows)).not.toContain(secret);
       }
       expect(journal).not.toContain('مدیر آزمایشی');
       const actorId = rows[0].actor_id;
-      const byActor = await request(server).get('/api/monitoring/logs').query({ actorId, action: 'auth.login.success' }).set('Cookie', admin.cookie).expect(200);
+      const byActor = await request(server).get('/api/monitoring/logs').query({ actorId, action: 'auth.login.failure' }).set('Cookie', admin.cookie).expect(200);
       expect(byActor.body.data.length).toBeGreaterThan(0);
-      expect(byActor.body.data.every((row: any) => row.actorId === actorId && row.action === 'auth.login.success')).toBe(true);
+      expect(byActor.body.data.every((row: any) => row.actorId === actorId && row.action === 'auth.login.failure')).toBe(true);
     } finally { setMinimumLevel('INFO'); consoleInfo.mockRestore(); }
   });
 
@@ -52,10 +54,8 @@ describe('authentication and live log safety', () => {
     expect(response.body.data.sent).toBe(true);
     const after = await request(server).get('/api/monitoring/charts').query(range).set('Cookie', admin.cookie).expect(200);
     expect(after.body.data.security.loginsSuccess).toEqual(before.body.data.security.loginsSuccess);
-    const events = await q<any>("SELECT * FROM system_logs WHERE action = 'auth.otp.request.success' ORDER BY created_at DESC LIMIT 1");
-    expect(events).toHaveLength(1);
-    expect(events[0].message).toContain('هنوز ورود انجام نشده');
-    expect(JSON.stringify(events)).not.toContain(response.body.data.debugCode);
+    const events = await q<any>("SELECT * FROM system_logs WHERE action = 'auth.otp.request.success'");
+    expect(events).toHaveLength(0);
   });
 
   it('persists a concurrent burst without leaking event details and restricts access', async () => {

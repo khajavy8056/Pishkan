@@ -255,25 +255,24 @@ export async function activeSessions(userId: string) {
 /* -------------------------------------------------------------------------- */
 
 async function logLogin(input: { userId?: string | null; actorName?: string | null; identifier: string; method: string; success: boolean; reason?: string; client: ClientInfo }) {
+  // Routine successful authentication/OTP requests are not operational events.
+  // Existing historical login_events are untouched; future success counts no
+  // longer accumulate. Failure records still feed lockout/security diagnostics.
+  if (input.success) return;
   // Sending an OTP does not establish a session. Never report it as a login.
   const otpRequest = input.method === 'otp-request';
-  const action = otpRequest
-    ? (input.success ? 'auth.otp.request.success' : 'auth.otp.request.failure')
-    : (input.success ? 'auth.login.success' : 'auth.login.failure');
+  const action = otpRequest ? 'auth.otp.request.failure' : 'auth.login.failure';
   await logEvent({
-    level: input.success ? 'INFO' : 'WARNING',
+    level: 'WARNING',
     category: 'auth', action,
-    result: input.success ? 'success' : 'failure',
+    result: 'failure',
     actorId: input.userId ?? null, actorName: input.actorName ?? null,
     ip: input.client.ip ?? null,
-    message: otpRequest ? (input.success ? 'درخواست کد پیامکی ثبت شد؛ هنوز ورود انجام نشده است.' : 'ارسال کد پیامکی ناموفق بود.')
-      : (input.success ? 'ورود موفق به سامانه.' : 'تلاش ناموفق برای ورود.'),
+    errorCode: otpRequest ? 'otp_delivery_failed' : (input.reason && /^[a-z_]{1,50}$/.test(input.reason) ? input.reason : 'auth_failed'),
+    message: otpRequest ? 'ارسال کد پیامکی ناموفق بود.' : 'تلاش ناموفق برای ورود.',
     // Provider errors can contain arbitrary text; do not copy them into logs.
     details: { method: input.method, reason: otpRequest ? null : (input.reason ?? null) },
   });
-  // Journal is a separate, minimal diagnostic channel. No identifier, IP,
-  // password, OTP, token, user agent, or provider response is written here.
-  console.info(`[auth] ${action} method=${input.method}`);
   await run(
     `INSERT INTO login_events (id, user_id, identifier, method, success, reason, ip, user_agent, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,

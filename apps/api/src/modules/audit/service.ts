@@ -1,4 +1,5 @@
-import { q, run, one, nowIso, jsonStringify, jsonParse, txSavepoint } from '../../db/index.js';
+import { q, run, one, nowIso, jsonStringify, jsonParse, txSavepoint, hasActiveTransaction } from '../../db/index.js';
+import { currentRequestId } from '../../lib/request-context.js';
 import { id } from '../../lib/crypto.js';
 import { safeErrorText } from '../../lib/safe-log.js';
 
@@ -12,6 +13,26 @@ export interface AuditInput {
   after?: unknown;
   ip?: string;
 }
+
+const LIVE_AUDIT_ACTIONS = new Set([
+  'request.status', 'request.step', 'request.assign', 'request.auto_assign', 'request.deadline',
+  'request.deliver', 'request.handoff', 'request.handoff_decide', 'request.external_invoice',
+  'request.document_review_reconciled',
+  'invoice.create', 'invoice.void', 'payment.create', 'payment.confirm', 'payment.refund', 'expense.create',
+  'customer_document.create', 'customer_document.delete', 'customer_document.review', 'customer_document.reuse',
+  'settings.update', 'settings.reset', 'service.create', 'service.create_custom', 'service.update',
+  'service.archive', 'service.pricing_import', 'category.create', 'category.update',
+  'backup.create', 'backup.auto', 'backup.auto_db', 'backup.drill', 'backup.external_transfer',
+  'backup.external_retention', 'backup.restore_package',
+  'payroll.contract.create', 'payroll.contract.close', 'payroll.salary.pay', 'payroll.withdrawal.request',
+  'payroll.withdrawal.pay', 'payroll.commissions_reconcile', 'referral.reward',
+  'blog.category.create', 'blog.category.update', 'blog.category.delete', 'blog.post.create', 'blog.post.delete',
+  'blog.comment.decision', 'blog.comment.delete', 'app.banner.create', 'app.banner.update', 'app.banner.delete',
+  'app.banner.reorder', 'mailbox.create', 'mailbox.delete', 'mailbox.password',
+  'guard.ip.block', 'guard.ip.unblock', 'guard.ip.auto_blocked', 'guard.event.ack',
+  'guard.quarantine.manual', 'guard.quarantine.restore', 'auth.password_changed', 'auth.mfa_reset_cli',
+  'auth.mfa_recovery_requested', 'auth.mfa_recovery_proved', 'auth.mfa_recovery_approved',
+]);
 
 /**
  * Sensitive records for every privileged action. Never throws into the request path.
@@ -42,6 +63,13 @@ export async function writeAudit(input: AuditInput): Promise<void> {
         nowIso(),
       ],
     ));
+    if (LIVE_AUDIT_ACTIONS.has(input.action)) {
+      const requestId = currentRequestId();
+      const request = requestId && /^[a-f0-9]{32}$/.test(requestId) ? requestId : '-';
+      const entity = input.entityId && /^(?:pay|req|inv|wtx)_[0-9a-z]{12}$/.test(input.entityId) ? input.entityId : '-';
+      // No actor, before/after data, customer text, credentials or provider payload.
+      console.info(`[audit] action=${input.action} request=${request} entity=${entity} scope=${hasActiveTransaction() ? 'provisional' : 'outside_transaction'}`);
+    }
   } catch (err) {
     console.error(`[audit] failed to persist audit entry: ${safeErrorText(err)}`);
   }

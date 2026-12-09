@@ -33,6 +33,21 @@ run_cmd() {
   pause
 }
 
+# Ctrl+C should stop the foreground log reader, not the SSH menu itself.
+run_live_logs() {
+  printf '\n%s▶ Following live logs — Ctrl+C to return%s\n\n' "$C" "$R"
+  trap ':' INT
+  $SUDO "$PISHKAN_BIN" logs live -f -n 60
+  local rc=$?
+  trap - INT
+  if [ "$rc" -eq 130 ] || [ "$rc" -eq 0 ]; then
+    printf '\n%sLive logs stopped.%s\n' "$G" "$R"
+  else
+    printf '\n%sLive log reader exited with code %d.%s\n' "$Y" "$rc" "$R"
+  fi
+  pause
+}
+
 watch_deploy_session() {
   clear
   printf '%s=== Live Deploy Session (tmux) ===%s\n\n' "$B" "$R"
@@ -248,7 +263,7 @@ menu() {
     printf '  Service: %s  |  URL: %s%s%s\n\n' "$status_line" "$C" "${url:-not set}" "$R"
     printf '  %s1)%s  Status (pishkan status)\n' "$B" "$R"
     printf '  %s2)%s  Full Diagnostics (pishkan doctor)\n' "$B" "$R"
-    printf '  %s3)%s  Live Logs (pishkan logs -n 60)\n' "$B" "$R"
+    printf '  %s3)%s  Live Logs (API + nginx, Ctrl+C to stop)\n' "$B" "$R"
     printf '  %s4)%s  Restart API (systemctl restart pishkan-api)\n' "$B" "$R"
     printf '  %s5)%s  Update application, then review server packages\n' "$B" "$R"
     printf '  %s6)%s  Apply deploy.conf / TLS (pishkan provision)\n' "$B" "$R"
@@ -269,7 +284,7 @@ menu() {
     case "$choice" in
       1) run_cmd "$PISHKAN_BIN" status ;;
       2) run_cmd "$PISHKAN_BIN" doctor ;;
-      3) run_cmd "$PISHKAN_BIN" logs -n 60 ;;
+      3) run_live_logs ;;
       4) run_cmd systemctl restart pishkan-api ;;
       5)
         printf '\nUpdating application from GitHub first…\n'

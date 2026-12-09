@@ -3,7 +3,7 @@
 # pishkan — lifecycle management for a Pishkan installation
 #
 #   pishkan status | health | version
-#   pishkan logs [api|nginx] [-f] [-n lines]
+#   pishkan logs [api|nginx|live] [-f] [-n lines]
 #   pishkan restart
 #   pishkan update [--ref <40-char-commit-SHA>] [--no-backup]
 #   pishkan rollback [--to <release-id>]
@@ -56,7 +56,7 @@ Pishkan — install lifecycle management
   pishkan status                 service status, version and API health
   pishkan health                 health check (exit 0 means healthy)
   pishkan version                installed version and release id (commit)
-  pishkan logs [api|nginx] [-f] [-n lines]  view logs
+  pishkan logs [api|nginx|live] [-f] [-n lines]  view logs (live combines API and new nginx access rows)
   pishkan restart                restart the API service
   pishkan update [--ref SHA]     update from a pinned full commit; rolls back on failure
   pishkan provision [--tls]      re-apply deploy.conf to nginx, TLS and settings
@@ -163,7 +163,7 @@ cmd_logs() {
         case "$lines" in
           ''|*[!0-9]*) die "Invalid argument for logs: $1 (expected a positive number of lines)" ;;
         esac ;;
-      api|nginx) target="$1" ;;
+      api|nginx|live) target="$1" ;;
       *) die "Invalid argument for logs: $1" ;;
     esac
     shift
@@ -172,6 +172,32 @@ cmd_logs() {
   if [ "$lines" -lt 1 ]; then lines=1; fi
   if [ "$lines" -gt 10000 ]; then lines=10000; fi
   case "$target" in
+    live)
+      # Old access rows may contain raw query strings, so never replay them.
+      # The new nginx format is privacy-limited. Follow through log rotation.
+      if [ "$follow" != "1" ]; then die "Use: pishkan logs live -f"; fi
+      (
+        journal_pid='' tail_pid=''
+        cleanup_live() {
+          [ -z "$journal_pid" ] || kill "$journal_pid" 2>/dev/null || true
+          [ -z "$tail_pid" ] || kill "$tail_pid" 2>/dev/null || true
+          wait 2>/dev/null || true
+        }
+        trap cleanup_live EXIT
+        trap 'exit 130' INT TERM
+        printf 'Live API/nginx journal and new nginx access events. Ctrl+C to stop.\n'
+        printf 'Historical nginx access rows are omitted; older journal entries may contain sensitive data.\n'
+        journalctl -u "$SERVICE_NAME" -u nginx -n "$lines" -f --no-pager & journal_pid=$!
+        tail -n 0 -F /var/log/nginx/pishkan.trace.log & tail_pid=$!
+        # Stop if either reader unexpectedly exits; never silently pretend both
+        # layers are still being followed. The EXIT trap cleans up the other.
+        set +e
+        wait -n "$journal_pid" "$tail_pid"
+        rc=$?
+        printf '\nLive log reader stopped unexpectedly (exit %s).\n' "$rc" >&2
+        [ "$rc" -ne 0 ] || rc=1
+        exit "$rc"
+      ) ;;
     nginx) if [ "$follow" = "1" ]; then journalctl -u nginx -f; else journalctl -u nginx -n "$lines" --no-pager; fi ;;
     api|""|"*") if [ "$follow" = "1" ]; then journalctl -u "$SERVICE_NAME" -f
                else journalctl -u "$SERVICE_NAME" -n "$lines" --no-pager; fi ;;

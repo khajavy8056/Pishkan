@@ -267,6 +267,8 @@ async function createPostgresDb(connectionString: string): Promise<Db> {
 /* -------------------------------------------------------------------------- */
 
 const transactionScope = new AsyncLocalStorage<Db>();
+/** A log emitted here is not proof that the surrounding transaction committed. */
+export function hasActiveTransaction(): boolean { return Boolean(transactionScope.getStore()); }
 /** Monotonic counter for savepoint names; must be unique within one transaction. */
 let savepointSeq = 0;
 let sqliteTail: Promise<unknown> = Promise.resolve();

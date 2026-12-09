@@ -309,6 +309,7 @@ export async function chartData(params: { from?: string; to?: string; bucket?: B
   const fill = (points: SeriesPoint[]) => fillBuckets(points, fromDate, toDate, bucket);
   return {
     range: { from, to, bucket },
+    recording: { successfulLoginEvents: false },
     infrastructure: {
       cpuPercent: cpu.points.map((point) => ({ key: point.key, value: point.avg / 100 })),
       memoryMb: memory.points.map((point) => ({ key: point.key, value: point.avg })),

@@ -242,7 +242,7 @@ function Get-PishkanVersion {
       return (Get-Content -Raw -Encoding UTF8 -Path $manifest | ConvertFrom-Json).appVersion
     }
   } catch { }
-  return '1.0.1240'
+  return '1.0.1241'
 }
 
 # --------------------------------------------------------------- error report
