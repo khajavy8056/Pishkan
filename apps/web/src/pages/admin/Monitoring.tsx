@@ -124,6 +124,10 @@ export function AdminMonitoring() {
   const [logResult, setLogResult] = useState('');
   const [search, setSearch] = useState('');
   const [logLoading, setLogLoading] = useState(false);
+  const [liveLogs, setLiveLogs] = useState(true);
+  const [logUpdatedAt, setLogUpdatedAt] = useState<string | null>(null);
+  const [logRefreshError, setLogRefreshError] = useState('');
+  const [logRefresh, setLogRefresh] = useState(0);
   const [selectedLog, setSelectedLog] = useState<LogRow | null>(null);
   const [pruneOpen, setPruneOpen] = useState(false);
   const [pruneBusy, setPruneBusy] = useState(false);
@@ -154,19 +158,6 @@ export function AdminMonitoring() {
       .finally(() => setChartLoading(false));
   };
 
-  const loadLogs = () => {
-    setLogLoading(true);
-    api.list<LogRow>('/api/monitoring/logs', {
-      page: logPage, pageSize,
-      level: logLevel || undefined,
-      category: logCategory || undefined,
-      result: logResult || undefined,
-      search: search || undefined,
-    }).then((res) => { setLogs(res.data); setLogTotal(res.total); })
-      .catch((err) => notify(err instanceof ApiFailure ? err.message : 'خطا در دریافت لاگ‌ها', 'error'))
-      .finally(() => setLogLoading(false));
-  };
-
   const loadAlerts = () => {
     Promise.all([
       api.list<any>('/api/monitoring/alerts', { pageSize: 50 }),
@@ -179,9 +170,37 @@ export function AdminMonitoring() {
   useEffect(() => { if (tab === 'charts') loadCharts(); }, [tab, bucket, rangeKey]);
   useEffect(() => {
     if (tab !== 'logs') return;
-    const timer = setTimeout(loadLogs, 250);
-    return () => clearTimeout(timer);
-  }, [tab, logPage, logLevel, logCategory, logResult, search]);
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    let first = true;
+    const refresh = async () => {
+      // A background tab need not keep polling; check again on the next tick.
+      if (document.visibilityState === 'hidden' && !first) {
+        if (active && liveLogs && logPage === 1) timer = setTimeout(refresh, 5000);
+        return;
+      }
+      if (first) setLogLoading(true);
+      try {
+        const res = await api.list<LogRow>('/api/monitoring/logs', {
+          page: logPage, pageSize, level: logLevel || undefined,
+          category: logCategory || undefined, result: logResult || undefined,
+          search: search || undefined,
+        });
+        if (active) { setLogs(res.data); setLogTotal(res.total); setLogUpdatedAt(new Date().toISOString()); setLogRefreshError(''); }
+      } catch (err) {
+        if (active) setLogRefreshError(err instanceof ApiFailure ? err.message : 'دریافت لاگ ناموفق بود؛ اتصال را بررسی کنید.');
+      } finally {
+        if (active) {
+          setLogLoading(false);
+          first = false;
+          // Schedule only after completion, preventing overlapping polling requests.
+          if (liveLogs && logPage === 1) timer = setTimeout(refresh, 5000);
+        }
+      }
+    };
+    timer = setTimeout(refresh, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [tab, logPage, logLevel, logCategory, logResult, search, liveLogs, logRefresh]);
   useEffect(() => { if (tab === 'alerts') loadAlerts(); }, [tab]);
 
   const exportCsv = async () => {
@@ -212,7 +231,7 @@ export function AdminMonitoring() {
       const res = await api.delete<{ data: any }>('/api/monitoring/logs/prune', { confirmation: 'PRUNE' });
       notify(`${faNum(res.data.removed)} لاگ قدیمی‌تر از ${faNum(res.data.retentionDays)} روز حذف شد.`, 'success');
       setPruneOpen(false);
-      loadLogs();
+      setLogRefresh((value) => value + 1);
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'پاک‌سازی ناموفق بود', 'error');
     } finally {
@@ -455,6 +474,16 @@ export function AdminMonitoring() {
 
       {tab === 'logs' && (
         <div className="mt-5 space-y-3">
+          <div className="flex flex-wrap items-center gap-3 text-xs" role="status" aria-live="polite">
+            <Button size="sm" variant="ghost" onClick={() => { setLogPage(1); setLiveLogs((value) => !value); }}>
+              {liveLogs ? 'توقف نمایش زنده' : 'شروع نمایش زنده'}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setLogRefresh((value) => value + 1)}><RefreshCw className="size-4" /> تازه‌سازی</Button>
+            <span>{liveLogs && logPage === 1 ? 'نمایش زنده: بررسی هر ۵ ثانیه در صفحه فعال' : 'نمایش زنده متوقف است'}</span>
+            {logUpdatedAt && <span>آخرین دریافت موفق: {faDateTime(logUpdatedAt)}</span>}
+            {logRefreshError && <span className="font-bold text-rose-700">{logRefreshError} — داده‌های قبلی ممکن است قدیمی باشند.</span>}
+          </div>
+          <p className="text-xs text-navy-500">فقط رویدادهای ثبت‌شده نمایش داده می‌شوند؛ لاگ API جایگزین بررسی Cloudflare، شبکه و Nginx نیست. برای دیدن رویدادهای قدیمی‌تر از صفحه‌بندی استفاده کنید.</p>
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex flex-1 items-center gap-2 rounded-xl bg-surface-3 px-3">
               <Search className="size-4 text-navy-400" />
@@ -483,7 +512,7 @@ export function AdminMonitoring() {
                         <td className={clsx('text-[10px] font-semibold', LEVEL_TONE[log.level])}>{log.level}</td>
                         <td className="text-[11px] text-navy-600">{CATEGORY_LABEL[log.category] ?? log.category}</td>
                         <td className="max-w-56 truncate text-[11px] text-navy-800" title={log.action}>{log.action}</td>
-                        <td className="text-[11px] text-navy-500">{log.actorName ?? 'سامانه'}</td>
+                        <td className="text-[11px] text-navy-500">{log.actorName ?? 'نامشخص / سامانه'}</td>
                         <td className="text-[10px]"><StatusBadge status={log.result === 'success' ? 'confirmed' : log.result === 'denied' ? 'rejected' : 'failed'} label={log.result === 'success' ? 'موفق' : log.result === 'denied' ? 'رد دسترسی' : 'ناموفق'} /></td>
                         <td className="text-[10px] text-navy-400" dir="ltr">{log.requestId ?? log.correlationId ?? '—'}</td>
                         <td className="text-left"><Button size="sm" variant="ghost" onClick={() => setSelectedLog(log)}>جزئیات</Button></td>

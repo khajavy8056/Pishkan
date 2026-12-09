@@ -381,7 +381,7 @@ export async function guardOverview() {
   const bySeverity: Record<string, number> = { info: 0, warning: 0, critical: 0 };
   for (const row of counts) bySeverity[row.severity] = Number(row.c);
   const failedLogins = await one<{ c: number }>(
-    'SELECT COUNT(*) AS c FROM login_events WHERE success = 0 AND created_at >= ?', [dayAgo],
+    "SELECT COUNT(*) AS c FROM login_events WHERE (method IS NULL OR method <> 'otp-request') AND success = 0 AND created_at >= ?", [dayAgo],
   );
   const blocks = await listBlocks();
   const openCritical = await one<{ c: number }>(
