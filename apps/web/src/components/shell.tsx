@@ -688,7 +688,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
         </nav>
 
         <footer className="border-t border-line px-6 pt-4 pb-24 text-center text-xs text-navy-400 xl:pb-4">
-          {brand.name}{variant !== 'customer' && <> — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1238'}</>}
+          {brand.name}{variant !== 'customer' && <> — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1239'}</>}
         </footer>
 
         <ChatWidget />

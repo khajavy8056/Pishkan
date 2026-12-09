@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
+import type { Pool } from 'pg';
 import { env } from '../env.js';
 
 export type Row = Record<string, any>;
@@ -151,6 +152,31 @@ export async function createSqliteDb(file: string, readonly = false): Promise<Db
 /*                              PostgreSQL driver                              */
 /* -------------------------------------------------------------------------- */
 
+/** Handle pool and checked-out connection loss without replaying work. */
+export function installPostgresConnectionErrorHandlers(pool: Pool): void {
+  // pg-pool emits `error` when an idle connection dies. Without a listener,
+  // Node terminates the entire process and may print the client object (which
+  // can contain connection details). The pool already removes that client;
+  // the next request establishes a fresh connection when PostgreSQL is ready.
+  // Checked-out clients also need a listener while a transaction is between
+  // queries. A failed transaction still fails: never replay a query or commit.
+  const activeClients = new WeakSet<object>();
+  const diagnostic = (state: 'idle' | 'active', error: unknown) => {
+    const raw = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined;
+    const allowed = new Set(['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EPIPE', '57P01', '57P02', '57P03', '08000', '08003', '08006']);
+    const code = typeof raw === 'string' && allowed.has(raw) ? raw : 'unknown';
+    // Never print error.message, stack, the client, connection string or query.
+    console.error(`[database] PostgreSQL ${state} connection lost (code=${code}); affected work is not retried.`);
+  };
+  pool.on('error', (error) => diagnostic('idle', error));
+  pool.on('connect', (client) => {
+    client.on('error', (error) => { if (activeClients.has(client)) diagnostic('active', error); });
+  });
+  pool.on('acquire', (client) => { activeClients.add(client); });
+  pool.on('release', (_error, client) => { if (client) activeClients.delete(client); });
+
+}
+
 async function createPostgresDb(connectionString: string): Promise<Db> {
   const { default: pg } = await import('pg');
   // PostgreSQL hands COUNT(*), SUM(integer) and every bigint column back as a
@@ -172,6 +198,8 @@ async function createPostgresDb(connectionString: string): Promise<Db> {
     connectionTimeoutMillis: 10_000,
     application_name: 'pishkan-api',
   });
+
+  installPostgresConnectionErrorHandlers(pool);
 
   const runner = (client: any): Db => ({
     driver: 'postgres',
