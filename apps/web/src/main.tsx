@@ -6,6 +6,7 @@ import { SiteProvider } from './lib/site';
 import { ToastProvider } from './components/ui';
 import { ThemeProvider } from './lib/theme';
 import { RequireRole } from './components/shell';
+import { AuthCheckError } from './components/AuthCheckError';
 import { NotificationGate } from './components/NotificationGate';
 import { ScrollTopButton } from './components/ScrollTopButton';
 import { MaintenanceWatchdog } from './components/MaintenanceWatchdog';
@@ -96,8 +97,9 @@ const financial = (node:ReactNode,permission:string)=><RequireRole kinds={['staf
 const adminOnly = (node: ReactNode,permission?:string) => <RequireRole kinds={['admin']} permission={permission}>{node}</RequireRole>;
 
 function PanelEntry() {
-  const { user, loading } = useAuth();
+  const { user, loading, authError } = useAuth();
   if (loading) return <div className="grid min-h-dvh place-items-center text-sm text-navy-500">در حال بررسی دسترسی…</div>;
+  if (!user && authError) return <AuthCheckError />;
   return <Navigate to={homeFor(user)} replace />;
 }
 

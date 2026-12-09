@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 /** Correlation only; never stores request bodies, credentials or session data. */
 const STAGES = ['http_parse', 'api_dispatch', 'request_validation', 'request_pricing', 'request_write', 'payment_precheck', 'payment_create', 'gateway_start', 'gateway_persist', 'payment_callback', 'gateway_verify', 'payment_confirm'] as const;
 export type RequestStage = (typeof STAGES)[number];
-const REASONS = ['payment_disabled', 'gateway_unconfigured', 'service_not_accepting', 'service_archived', 'insufficient_balance', 'wallet_disabled'] as const;
+const REASONS = ['payment_disabled', 'gateway_unconfigured', 'service_not_accepting', 'service_archived', 'insufficient_balance', 'wallet_disabled', 'session_missing', 'session_unknown', 'session_revoked', 'session_expired', 'session_ip_changed', 'session_user_unavailable', 'session_invalid'] as const;
 export type DiagnosticReason = (typeof REASONS)[number];
 const context = new AsyncLocalStorage<{ requestId: string; stage: RequestStage; reason?: DiagnosticReason }>();
 export function runWithRequestId<T>(requestId: string, fn: () => T): T {

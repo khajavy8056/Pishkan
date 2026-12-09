@@ -70,6 +70,8 @@ export function LandingAuthModal({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [canCheckSession, setCanCheckSession] = useState(false);
+  const [registered, setRegistered] = useState(false);
 
   useEffect(() => {
     setTab(initialTab);
@@ -99,6 +101,7 @@ export function LandingAuthModal({
   if (!open) return null;
 
   const finishAuth = async () => {
+    setCanCheckSession(true);
     let me = await refresh();
     if (!me) {
       await new Promise((r) => window.setTimeout(r, 180));
@@ -106,9 +109,10 @@ export function LandingAuthModal({
     }
     if (!me) {
       setUser(null);
-      setError('ورود پذیرفته شد اما نشست مرورگر تأیید نشد. کوکی‌ها را بررسی کنید.');
+      setError('نشست مرورگر تأیید نشد. اتصال و تنظیمات کوکی‌ها را بررسی کنید.');
       return;
     }
+    setCanCheckSession(false);
     notify(`خوش آمدید ${me.fullName ?? ''}`, 'success');
     onClose();
     navigate(nextPath || homeFor(me), { replace: true });
@@ -158,6 +162,7 @@ export function LandingAuthModal({
       }
       await finishAuth();
     } catch (err) {
+      if (err instanceof ApiFailure && (err.status === 0 || err.code === 'unexpected_response')) setCanCheckSession(true);
       setError(err instanceof ApiFailure ? err.message : 'کد وارد شده معتبر نیست');
     } finally {
       setLoading(false);
@@ -178,6 +183,7 @@ export function LandingAuthModal({
       clearReferral();
       await finishAuth();
     } catch (err) {
+      if (err instanceof ApiFailure && (err.status === 0 || err.code === 'unexpected_response')) setCanCheckSession(true);
       setError(err instanceof ApiFailure ? err.message : 'نام کاربری یا رمز عبور نادرست است');
     } finally {
       setLoading(false);
@@ -193,6 +199,7 @@ export function LandingAuthModal({
       await api.post<any>('/api/auth/mfa/verify', { ticket: mfa.token, code: mfaCode, mode: mfa.mode });
       await finishAuth();
     } catch (err) {
+      if (err instanceof ApiFailure && (err.status === 0 || err.code === 'unexpected_response')) setCanCheckSession(true);
       setError(err instanceof ApiFailure ? err.message : 'کد تأیید صحیح نیست');
     } finally {
       setLoading(false);
@@ -217,13 +224,20 @@ export function LandingAuthModal({
         notify('حساب ساخته شد. کد تأیید پیامک شد.', 'info');
         return;
       }
+      setRegistered(true);
       await finishAuth();
     } catch (err) {
+      if (err instanceof ApiFailure && (err.status === 0 || err.code === 'unexpected_response')) setCanCheckSession(true);
       setError(err instanceof ApiFailure ? err.message : 'ثبت‌نام ناموفق بود');
     } finally {
       setLoading(false);
     }
   };
+
+  const sessionCheck = canCheckSession ? <button type="button" className="lp-btn w-full py-2 text-xs" disabled={loading} onClick={async () => {
+    setLoading(true); setError('');
+    try { await finishAuth(); } catch (err) { setError(err instanceof Error ? err.message : 'بررسی نشست انجام نشد.'); } finally { setLoading(false); }
+  }}>بررسی دوباره نشست بدون ارسال مجدد رمز یا کد</button> : null;
 
   return (
     <div
@@ -279,6 +293,7 @@ export function LandingAuthModal({
               />
             </div>
             {error ? <p className="text-xs font-bold text-rose-700">{error}</p> : null}
+                    {sessionCheck}
             <button type="submit" disabled={loading} className="lp-btn lp-btn-primary w-full py-3 text-sm">
               {loading ? 'در حال بررسی…' : 'تأیید و ورود'}
             </button>
@@ -358,6 +373,7 @@ export function LandingAuthModal({
                         />
                       </div>
                       {error ? <p className="text-xs font-bold text-rose-700">{error}</p> : null}
+                    {sessionCheck}
                       <button
                         type="button"
                         onClick={requestOtp}
@@ -380,6 +396,7 @@ export function LandingAuthModal({
                         </div>
                       ) : null}
                       {error ? <p className="text-xs font-bold text-rose-700">{error}</p> : null}
+                    {sessionCheck}
                       <button
                         type="submit"
                         disabled={loading || otpCode.length < 4}
@@ -444,6 +461,7 @@ export function LandingAuthModal({
                       </div>
                     </div>
                     {error ? <p className="text-xs font-bold text-rose-700">{error}</p> : null}
+                    {sessionCheck}
                     <button type="submit" disabled={loading} className="lp-btn lp-btn-primary w-full py-3 text-sm">
                       {loading ? 'در حال ورود…' : 'ورود به حساب'}
                       <ArrowLeft className="size-4" />
@@ -487,7 +505,9 @@ export function LandingAuthModal({
                   />
                 </div>
                 {error ? <p className="text-xs font-bold text-rose-700">{error}</p> : null}
-                <button type="submit" disabled={loading} className="lp-btn lp-btn-gold w-full py-3 text-sm">
+                {registered && <p className="text-xs text-muted">حساب ساخته شد؛ ثبت‌نام را دوباره ارسال نکنید.</p>}
+                {sessionCheck}
+                <button type="submit" disabled={loading || registered} className="lp-btn lp-btn-gold w-full py-3 text-sm">
                   {loading ? 'در حال ساخت حساب…' : 'ایجاد حساب و ادامه'}
                 </button>
               </form>

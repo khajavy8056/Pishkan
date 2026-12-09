@@ -1,6 +1,6 @@
 {
   "name": "@pishkan/api",
-  "version": "1.0.1241",
+  "version": "1.0.1242",
   "type": "module",
   "main": "dist/index.js",
   "scripts": {

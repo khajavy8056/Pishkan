@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, ApiFailure } from './api';
 
 export interface CurrentUser {
@@ -29,6 +29,7 @@ export interface CurrentUser {
 interface AuthState {
   user: CurrentUser | null;
   loading: boolean;
+  authError: string | null;
   refresh: () => Promise<CurrentUser | null>;
   logout: () => Promise<void>;
   can: (permission: string) => boolean;
@@ -38,34 +39,50 @@ interface AuthState {
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<CurrentUser | null>(null);
+  const [user, setUserState] = useState<CurrentUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const sequence = useRef(0);
+  const setUser = useCallback((next: CurrentUser | null) => {
+    sequence.current++;
+    setUserState(next);
+    setAuthError(null);
+    setLoading(false);
+  }, []);
 
   const refresh = useCallback(async () => {
+    const request = ++sequence.current;
     try {
       const res = await api.get<{ data: CurrentUser }>('/api/auth/me');
-      setUser(res.data);
-      return res.data;
+      const candidate = res?.data;
+      if (!candidate || typeof candidate.id !== 'string' || !['customer', 'staff', 'admin'].includes(candidate.kind)
+        || !(candidate.permissions === '*' || (Array.isArray(candidate.permissions) && candidate.permissions.every((p) => typeof p === 'string')))) {
+        throw new ApiFailure(0, { code: 'unexpected_response', message: 'پاسخ بررسی نشست معتبر نبود؛ اتصال را بررسی و دوباره تلاش کنید.' });
+      }
+      if (request === sequence.current) { setUserState(candidate); setAuthError(null); }
+      return candidate;
     } catch (err) {
-      if (err instanceof ApiFailure && (err.status === 401 || err.status === 403)) setUser(null);
-      return null;
+      // Only an explicit API unauthenticated response proves the session ended.
+      // HTML challenges, network failures and server errors do not.
+      if (err instanceof ApiFailure && err.status === 401 && err.code === 'unauthorized') {
+        if (request === sequence.current) { setUserState(null); setAuthError(null); }
+        return null;
+      }
+      const failure = err instanceof ApiFailure ? err : new ApiFailure(0, { code: 'network_error', message: 'ارتباط با سرور برقرار نشد؛ دوباره تلاش کنید.' });
+      if (request === sequence.current) setAuthError(failure.message);
+      throw failure;
     } finally {
-      setLoading(false);
+      if (request === sequence.current) setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  useEffect(() => { void refresh().catch(() => undefined); }, [refresh]);
 
   const logout = useCallback(async () => {
-    try {
-      await api.post('/api/auth/logout');
-    } catch {
-      /* ignore network errors on logout */
-    }
+    // Invalidate any earlier /me response before the logout request starts.
     setUser(null);
-  }, []);
+    try { await api.post('/api/auth/logout'); } catch { /* session may remain on server */ }
+  }, [setUser]);
 
   const can = useCallback((permission: string) => {
     if (!user) return false;
@@ -76,7 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return user.permissions.includes(`${resource}.*`);
   }, [user]);
 
-  const value = useMemo<AuthState>(() => ({ user, loading, refresh, logout, can, setUser }), [user, loading, refresh, logout, can]);
+  const value = useMemo<AuthState>(() => ({ user, loading, authError, refresh, logout, can, setUser }), [user, loading, authError, refresh, logout, can, setUser]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
