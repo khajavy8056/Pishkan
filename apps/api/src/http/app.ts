@@ -43,7 +43,7 @@ import { mobileRouter } from '../routes/mobile.js';
 import { blogRouter, blogSeoRouter, publicBlogRouter } from '../routes/blog.js';
 import { guardRouter } from '../routes/guard.js';
 import { recordRequest } from '../modules/monitoring/metrics.js';
-import { routeClass, setRequestStage } from '../lib/request-context.js';
+import { routeClass, setDiagnosticReason, setRequestStage } from '../lib/request-context.js';
 import { logEvent, setMinimumLevel } from '../modules/logging/service.js';
 import { blockedUntil, isExemptAuth } from '../modules/guard/service.js';
 import { observeHttpStatus, observeRequestPath, isExploitPath } from '../modules/guard/detectors.js';
@@ -256,6 +256,7 @@ export async function createApp(): Promise<Express> {
     try {
       const bearer = req.header('authorization')?.replace(/^Bearer\s+/i, '');
       const token = bearer || (req.cookies?.[env.sessionCookie] as string | undefined) || '';
+      if (!token && /^\/api\/(?:v1\/)?auth\/me\/?$/.test(req.path)) setDiagnosticReason('session_missing');
       if (token) {
         const ctx = await resolveSession(token, { ip: req.ip, userAgent: req.header('user-agent') });
         if (ctx) {

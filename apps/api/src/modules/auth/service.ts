@@ -1,4 +1,5 @@
 import { one, q, run, nowIso, addHours, tx } from '../../db/index.js';
+import { setDiagnosticReason } from '../../lib/request-context.js';
 import {
   encryptSecret, decryptSecret, hashPassword, id, randomToken,
   sha256, verifyPassword,
@@ -194,24 +195,25 @@ export async function resolveSession(token: string, client: ClientInfo = {}): Pr
   const session = await one<{ id: string; user_id: string; expires_at: string; created_at: string; revoked_at: string | null; ip: string | null; mfa_enrollment_state: number }>(
     'SELECT * FROM sessions WHERE token_hash = ?', [sha256(token)],
   );
-  if (!session || session.revoked_at) return null;
-  if (new Date(session.expires_at).getTime() <= Date.now()) return null;
+  if (!session) { setDiagnosticReason('session_unknown'); return null; }
+  if (session.revoked_at) { setDiagnosticReason('session_revoked'); return null; }
+  if (new Date(session.expires_at).getTime() <= Date.now()) { setDiagnosticReason('session_expired'); return null; }
 
   const user = await findUserById(session.user_id);
-  if (!user || user.status === 'suspended') return null;
+  if (!user || user.status === 'suspended') { setDiagnosticReason('session_user_unavailable'); return null; }
   const createdAt = Date.parse(session.created_at);
   const policyExpires = createdAt + (await sessionTtlHours(user.kind)) * 3_600_000;
-  if (!Number.isFinite(policyExpires)) return null;
+  if (!Number.isFinite(policyExpires)) { setDiagnosticReason('session_invalid'); return null; }
   const storedExpires = Date.parse(session.expires_at);
-  if (!Number.isFinite(storedExpires)) return null;
+  if (!Number.isFinite(storedExpires)) { setDiagnosticReason('session_invalid'); return null; }
   if (policyExpires < storedExpires) {
     const shortened = new Date(policyExpires).toISOString();
     await run('UPDATE sessions SET expires_at=? WHERE id=? AND expires_at>?', [shortened, session.id, shortened]);
   }
-  if (policyExpires <= Date.now()) return null;
+  if (policyExpires <= Date.now()) { setDiagnosticReason('session_expired'); return null; }
 
   if (await getBool('security.bind_session_to_ip')) {
-    if (session.ip && client.ip && session.ip !== client.ip) return null;
+    if (session.ip && client.ip && session.ip !== client.ip) { setDiagnosticReason('session_ip_changed'); return null; }
   }
 
   // cheap last-seen update (throttled to 5 minutes)

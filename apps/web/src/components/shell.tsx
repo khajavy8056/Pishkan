@@ -8,6 +8,7 @@ import {
   RefreshCw, ShieldAlert,
 } from 'lucide-react';
 import clsx from 'clsx';
+import { AuthCheckError } from './AuthCheckError';
 import { useAuth, homeFor } from '../lib/auth';
 import { connectLiveBell, raiseSystemNotice, type LiveNotice } from '../lib/liveBell';
 import { api } from '../lib/api';
@@ -688,7 +689,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
         </nav>
 
         <footer className="border-t border-line px-6 pt-4 pb-24 text-center text-xs text-navy-400 xl:pb-4">
-          {brand.name}{variant !== 'customer' && <> — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1241'}</>}
+          {brand.name}{variant !== 'customer' && <> — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1242'}</>}
         </footer>
 
         <ChatWidget />
@@ -785,19 +786,19 @@ export function PageHeader({ title, description, actions, backTo, eyebrow }: {
 
 /** Guard used by protected routes. */
 export function RequireRole({ kinds, children, permission, office = false }: { kinds: string[]; children: ReactNode; permission?: string; office?: boolean }) {
-  const { user, loading, can } = useAuth();
+  const { user, loading, authError, can } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (loading) return;
+    if (loading || (!user && authError)) return;
     if (!user) {
       const door = kinds.includes('customer') ? '/login' : '/login-admin';
       navigate(`${door}?next=${encodeURIComponent(location.pathname)}`, { replace: true });
     }
     else if (!kinds.includes(user.kind)) navigate(homeFor(user), { replace: true });
     else if (user.kind === 'customer' && user.profileState?.complete === false && location.pathname !== '/app/profile') navigate('/app/profile', { replace: true });
-  }, [user, loading, kinds, navigate, location.pathname]);
+  }, [user, loading, authError, kinds, navigate, location.pathname]);
 
   if (loading) {
     return (
@@ -806,6 +807,7 @@ export function RequireRole({ kinds, children, permission, office = false }: { k
       </div>
     );
   }
+  if (!user && authError) return <AuthCheckError />;
   if (!user || !kinds.includes(user.kind)) return null;
   if (user.mfaEnrollmentPending) return <MfaEnrollment />;
   if ((permission && !can(permission)) || (office && !(['super_admin', 'manager', 'accountant'].includes(user.roleCode ?? '')))) {

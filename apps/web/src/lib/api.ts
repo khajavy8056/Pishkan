@@ -40,7 +40,7 @@ function buildUrl(path: string, query?: Record<string, unknown>) {
   return `${url.pathname}${url.search}`;
 }
 
-async function request<T>(method: string, path: string, options: Options = {}): Promise<T> {
+async function performRequest<T>(method: string, path: string, options: Options = {}): Promise<T> {
   const { body, query, headers, ...rest } = options;
   const isForm = body instanceof FormData;
 
@@ -59,6 +59,7 @@ async function request<T>(method: string, path: string, options: Options = {}): 
 
   const contentType = response.headers.get('content-type') ?? '';
   if (!contentType.includes('application/json')) {
+    if (path.startsWith('/api/auth/')) throw new ApiFailure(response.status, { code: 'unexpected_response', message: 'پاسخ بررسی ورود معتبر نبود؛ اتصال یا صفحه امنیتی را بررسی کنید.' });
     if (!response.ok) throw new ApiFailure(response.status, { code: 'http_error', message: 'انجام درخواست ممکن نشد. لطفاً دوباره تلاش کنید.' });
     return (await response.blob()) as T;
   }
@@ -68,6 +69,38 @@ async function request<T>(method: string, path: string, options: Options = {}): 
     throw new ApiFailure(response.status, json.error ?? { code: 'error', message: 'خطای نامشخص' });
   }
   return json as T;
+}
+
+// Auth requests must not remain pending forever after a mobile tab resumes.
+// The deadline covers both fetch and response body; never retry a login POST
+// automatically, since the server may already have consumed an OTP.
+const AUTH_DEADLINE_PATHS = new Set(['/api/auth/me', '/api/auth/login', '/api/auth/customer/login', '/api/auth/staff/login', '/api/auth/otp/verify', '/api/auth/mfa/verify', '/api/auth/logout']);
+async function request<T>(method: string, path: string, options: Options = {}): Promise<T> {
+  if (!path.startsWith('/api/auth/')) return performRequest<T>(method, path, options);
+  if (!AUTH_DEADLINE_PATHS.has(path)) return performRequest<T>(method, path, { ...options, cache: 'no-store' });
+  const controller = new AbortController();
+  const external = options.signal;
+  const abortExternal = () => controller.abort();
+  if (external?.aborted) controller.abort();
+  else external?.addEventListener('abort', abortExternal, { once: true });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      performRequest<T>(method, path, { ...options, cache: 'no-store', signal: controller.signal }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new ApiFailure(0, { code: 'timeout', message: 'پاسخ سرور به‌موقع دریافت نشد؛ اتصال را بررسی و دوباره تلاش کنید.' }));
+        }, 12_000);
+      }),
+    ]);
+  } catch (error) {
+    if (error instanceof ApiFailure) throw error;
+    throw new ApiFailure(0, { code: 'network_error', message: 'ارتباط با سرور برقرار نشد؛ اتصال را بررسی و دوباره تلاش کنید.' });
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    external?.removeEventListener('abort', abortExternal);
+  }
 }
 
 export interface ListResult<T> {

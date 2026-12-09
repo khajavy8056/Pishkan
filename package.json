@@ -1,7 +1,7 @@
 {
   "name": "pishkan",
   "private": true,
-  "version": "1.0.1241",
+  "version": "1.0.1242",
   "description": "سامانه جامع اتوماسیون دفتر پیشخوان دولت / Pishkan — comprehensive automation suite for the government counter office",
   "license": "UNLICENSED",
   "workspaces": [

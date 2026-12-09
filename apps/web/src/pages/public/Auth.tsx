@@ -57,6 +57,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
   const [recoverMfa, setRecoverMfa] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [canCheckSession, setCanCheckSession] = useState(false);
 
   useEffect(() => {
     if (user && audienceMatches(audience, user)) navigate(next ?? homeFor(user), { replace: true });
@@ -71,6 +72,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
   const afterLogin = async () => {
     // Do not open a protected panel based only on the login response: the
     // browser must send the session cookie back successfully first.
+    setCanCheckSession(true);
     let authenticated = await refresh();
     if (!authenticated) {
       await new Promise((resolve) => window.setTimeout(resolve, 200));
@@ -78,7 +80,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
     }
     if (!authenticated) {
       setUser(null);
-      setError('ورود پذیرفته شد، اما نشست مرورگر تأیید نشد. کوکی‌های این سایت را فعال کنید و دوباره وارد شوید.');
+      setError('نشست مرورگر تأیید نشد. اگر ورود کامل شده، اتصال و تنظیمات کوکی این سایت را بررسی کنید.');
       return;
     }
     if (!audienceMatches(audience, authenticated)) {
@@ -88,6 +90,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
         : 'این درگاه مخصوص کارکنان است و این حساب کارمندی نیست.');
       return;
     }
+    setCanCheckSession(false);
     notify(`خوش آمدید ${authenticated.fullName ?? ''}`, 'success');
     navigate(next ?? homeFor(authenticated), { replace: true });
   };
@@ -120,6 +123,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
       if (res.data.mfaRequired) { setMfa({ token: res.data.mfaToken, mode: 'totp', message: 'کد برنامه تأیید دومرحله‌ای را وارد کنید.' }); return; }
       await afterLogin();
     } catch (err) {
+      if (err instanceof ApiFailure && (err.status === 0 || err.code === 'unexpected_response')) setCanCheckSession(true);
       setError(err instanceof ApiFailure ? err.message : 'کد وارد شده معتبر نیست');
     } finally {
       setLoading(false);
@@ -140,6 +144,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
       if (audience === 'customer') clearReferral();
       await afterLogin();
     } catch (err) {
+      if (err instanceof ApiFailure && (err.status === 0 || err.code === 'unexpected_response')) setCanCheckSession(true);
       setError(err instanceof ApiFailure ? err.message : 'ورود ناموفق بود');
     } finally {
       setLoading(false);
@@ -154,11 +159,18 @@ function LoginPanel({ audience }: { audience: Audience }) {
       await api.post<any>('/api/auth/mfa/verify', { ticket: mfa.token, code: mfaCode, mode: mfa.mode });
       await afterLogin();
     } catch (err) {
+      if (err instanceof ApiFailure && (err.status === 0 || err.code === 'unexpected_response')) setCanCheckSession(true);
       setError(`${err instanceof ApiFailure ? err.message : 'کد تأیید صحیح نیست'} برای تلاش دوباره به ورود بازگردید.`);
     } finally {
       setLoading(false);
     }
   };
+
+  const sessionCheck = canCheckSession ? <button type="button" className="btn-ghost w-full" disabled={loading} onClick={async () => {
+    setLoading(true);
+    setError('');
+    try { await afterLogin(); } catch (err) { setError(err instanceof Error ? err.message : 'بررسی نشست انجام نشد.'); } finally { setLoading(false); }
+  }}>بررسی دوباره نشست بدون ارسال مجدد رمز یا کد</button> : null;
 
   if (user && !audienceMatches(audience, user)) {
     return (
@@ -195,6 +207,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
           </Field>
           {mfa.mode === 'otp' && debugCode && <p dir="ltr">Development only: {debugCode}</p>}
           {error && <p className="text-xs text-rose-700">{error}</p>}
+          {sessionCheck}
           <Button className="w-full" loading={loading} onClick={submitMfa}>تأیید و ورود</Button>
           {audience === 'staff' && <button className="w-full text-xs text-accent" onClick={() => setRecoverMfa(true)}>دسترسی به کد دومرحله‌ای را از دست داده‌ام</button>}
           <button className="w-full text-xs text-navy-500 hover:text-navy-800" onClick={() => setMfa(null)}>بازگشت</button>
@@ -232,6 +245,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
                 <Input value={mobile} onChange={(e) => setMobile(e.target.value)} placeholder="09123456789" inputMode="tel" dir="ltr" className="text-left" />
               </Field>
               {error && <p className="text-xs text-rose-700">{error}</p>}
+          {sessionCheck}
               <Button className="w-full" loading={loading} onClick={requestOtp} disabled={mobile.replace(/\D/g, '').length < 10}>
                 دریافت کد تأیید
               </Button>
@@ -249,6 +263,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
                 </div>
               )}
               {error && <p className="text-xs text-rose-700">{error}</p>}
+          {sessionCheck}
               <Button className="w-full" loading={loading} onClick={verifyOtp} disabled={code.length < 4}>ورود</Button>
               <div className="flex items-center justify-between text-xs">
                 <button className="text-navy-500 hover:text-navy-800" onClick={() => { setStep('request'); setCode(''); }}>تغییر شماره</button>
@@ -283,6 +298,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
             </div>
           </Field>
           {error && <p className="text-xs text-rose-700">{error}</p>}
+          {sessionCheck}
           <Button type="submit" className="w-full" loading={loading}>ورود</Button>
           {audience === 'customer' && site?.authMethods.passwordReset && (
             <Link to="/reset-password" className="block text-center text-xs text-navy-500 hover:text-navy-800">رمز عبور خود را فراموش کرده‌اید؟</Link>
@@ -397,8 +413,16 @@ export function RegisterPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [needsVerification, setNeedsVerification] = useState(false);
+  const [registered, setRegistered] = useState(false);
 
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((prev) => ({ ...prev, [key]: e.target.value }));
+
+  const finishRegistration = async () => {
+    const me = await refresh();
+    if (!me) { setError('حساب ساخته شد، اما نشست تأیید نشد. از صفحه ورود وارد شوید یا دوباره بررسی کنید.'); return; }
+    notify('ثبت‌نام با موفقیت انجام شد', 'success');
+    navigate(me.profileState?.complete === false ? homeFor(me) : (next ?? homeFor(me)), { replace: true });
+  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -412,9 +436,8 @@ export function RegisterPage() {
         notify('حساب ساخته شد. کد تأیید پیامک شد.', 'info');
         return;
       }
-      const me = await refresh();
-      notify('ثبت‌نام با موفقیت انجام شد', 'success');
-      navigate(me ? (me.profileState?.complete === false ? homeFor(me) : (next ?? homeFor(me))) : '/app', { replace: true });
+      setRegistered(true);
+      await finishRegistration();
     } catch (err) {
       setError(err instanceof ApiFailure ? err.message : 'ثبت‌نام ناموفق بود');
     } finally {
@@ -449,6 +472,16 @@ export function RegisterPage() {
                 حساب شما ساخته شد. برای فعال‌سازی، کد ارسال‌شده به موبایل را وارد کنید.
               </p>
               <Link to={`/login`} className="btn-primary w-full">ورود با کد تأیید</Link>
+            </div>
+          ) : registered ? (
+            <div className="mt-5 space-y-4" role="status">
+              <p className="text-sm">حساب ساخته شد، اما بررسی نشست کامل نشد. ثبت‌نام را دوباره ارسال نکنید.</p>
+              {error && <p className="text-xs text-rose-700">{error}</p>}
+              <Button type="button" className="w-full" loading={loading} onClick={async () => {
+                setLoading(true); setError('');
+                try { await finishRegistration(); } catch (err) { setError(err instanceof Error ? err.message : 'بررسی نشست انجام نشد.'); } finally { setLoading(false); }
+              }}>بررسی دوباره نشست</Button>
+              <Link to="/login" className="btn-ghost w-full">رفتن به صفحه ورود</Link>
             </div>
           ) : (
             <form onSubmit={submit} className="mt-5 space-y-4">

@@ -232,6 +232,66 @@ describe('public pages render', () => {
     }
   });
 
+  it('rechecks an uncertain login without resending credentials', async () => {
+    const originalFetch = fetchMock.getMockImplementation();
+    let meCalls = 0;
+    let loginCalls = 0;
+    const admin = { id: 'usr_admin', kind: 'admin', fullName: 'مدیر سامانه', roleCode: 'super_admin', permissions: '*' };
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : String(input.url);
+      if (url.includes('/api/auth/staff/login')) { loginCalls++; return new Response(JSON.stringify({ ok: true, data: { user: admin } }), { status: 200, headers: { 'content-type': 'application/json' } }); }
+      if (url.includes('/api/auth/me')) {
+        meCalls++;
+        const body = meCalls === 1 ? { ok: false, error: { code: 'unauthorized', message: 'ورود لازم است' } } : meCalls === 2 ? { ok: false, error: { code: 'unavailable', message: 'ارتباط موقتاً قطع است' } } : { ok: true, data: admin };
+        return new Response(JSON.stringify(body), { status: meCalls === 1 ? 401 : meCalls === 2 ? 503 : 200, headers: { 'content-type': 'application/json' } });
+      }
+      return originalFetch!(input, init);
+    });
+    try {
+      render(<AuthProvider><SiteProvider><ToastProvider><MemoryRouter initialEntries={['/login-admin']}><Routes>
+        <Route path="/login-admin" element={<StaffLoginPage />} /><Route path="/admin" element={<p>پنل مدیر</p>} />
+      </Routes></MemoryRouter></ToastProvider></SiteProvider></AuthProvider>);
+      await screen.findByLabelText(/نام کاربری یا موبایل/);
+      await waitFor(() => expect(meCalls).toBe(1));
+      fireEvent.change(screen.getByLabelText(/نام کاربری یا موبایل/), { target: { value: 'preview-admin' } });
+      fireEvent.change(screen.getByLabelText(/رمز عبور/), { target: { value: 'example-password' } });
+      fireEvent.click(screen.getByRole('button', { name: 'ورود' }));
+      await screen.findByText('ارتباط موقتاً قطع است');
+      fireEvent.click(screen.getByRole('button', { name: /بررسی دوباره نشست/ }));
+      await screen.findByText('پنل مدیر');
+      expect(loginCalls).toBe(1);
+    } finally { fetchMock.mockImplementation(originalFetch!); }
+  });
+
+  it('does not resubmit a successfully created account when session verification fails', async () => {
+    const originalFetch = fetchMock.getMockImplementation();
+    let registrations = 0;
+    let checks = 0;
+    const admin = { id: 'usr_customer', kind: 'customer', fullName: 'مشتری', roleCode: null, permissions: [], profileState: { complete: true } };
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : String(input.url);
+      if (url === '/api/auth/register') { registrations++; return new Response(JSON.stringify({ ok: true, data: {} }), { status: 200, headers: { 'content-type': 'application/json' } }); }
+      if (url === '/api/auth/me') {
+        checks++;
+        const body = checks === 1 ? { ok: false, error: { code: 'unauthorized', message: 'ورود لازم است' } } : checks === 2 ? { ok: false, error: { code: 'unavailable', message: 'خطای موقت' } } : { ok: true, data: admin };
+        return new Response(JSON.stringify(body), { status: checks === 1 ? 401 : checks === 2 ? 503 : 200, headers: { 'content-type': 'application/json' } });
+      }
+      return originalFetch!(input, init);
+    });
+    try {
+      render(<AuthProvider><SiteProvider><ToastProvider><MemoryRouter initialEntries={['/register']}><Routes>
+        <Route path="/register" element={<RegisterPage />} /><Route path="/app" element={<p>پنل مشتری</p>} />
+      </Routes></MemoryRouter></ToastProvider></SiteProvider></AuthProvider>);
+      await screen.findByRole('button', { name: 'ثبت‌نام' });
+      await waitFor(() => expect(checks).toBe(1));
+      fireEvent.click(screen.getByRole('button', { name: 'ثبت‌نام' }));
+      await screen.findByText(/ثبت‌نام را دوباره ارسال نکنید/);
+      fireEvent.click(screen.getByRole('button', { name: 'بررسی دوباره نشست' }));
+      await screen.findByText('پنل مشتری');
+      expect(registrations).toBe(1);
+    } finally { fetchMock.mockImplementation(originalFetch!); }
+  });
+
   it('renders the registration form when open', async () => {
     renderAt('/register', <RegisterPage />);
     await waitFor(() => expect(screen.getByText('ایجاد حساب مشتری')).toBeTruthy());
