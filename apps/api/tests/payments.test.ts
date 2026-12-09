@@ -115,6 +115,13 @@ describe('online gateway payments', () => {
     expect(finished.status).toBe(303);
     expect(finished.headers.location).toContain('payment=confirmed');
 
+    const requestLog = await one<any>("SELECT * FROM system_logs WHERE action='request.create' AND entity_id=?", [created.id]);
+    const startLog = await one<any>("SELECT * FROM system_logs WHERE action='payment.start' AND entity_id=?", [started.paymentId]);
+    const confirmedLog = await one<any>("SELECT * FROM system_logs WHERE action='payment.confirmed' AND entity_id=?", [started.paymentId]);
+    expect(requestLog?.request_id).toMatch(/^[a-f0-9]{32}$/);
+    expect(startLog?.request_id).toMatch(/^[a-f0-9]{32}$/);
+    expect(confirmedLog?.request_id).toBe(finished.headers['x-request-id']);
+    expect(JSON.stringify([requestLog, startLog, confirmedLog])).not.toContain(tokenOf(started.paymentUrl));
     const payment = await one<any>('SELECT * FROM payments WHERE id=?', [started.paymentId]);
     expect(payment.status).toBe('confirmed');
     expect(payment.purpose).toBe('invoice');
@@ -234,6 +241,8 @@ describe('online gateway payments', () => {
     const disabled = await request(server).post(`/api/accounting/my/invoices/${invoiceId}/pay`).set('Cookie', customer.cookie);
     expect(disabled.status).toBe(400);
     expect(disabled.body.error.message).toContain('فعال نیست');
+    const failure = await one<any>("SELECT * FROM system_logs WHERE action='api.rejected' AND request_id=?", [disabled.headers['x-request-id']]);
+    expect(JSON.parse(failure.details)).toMatchObject({ stage: 'payment_precheck', reason: 'payment_disabled' });
 
     await sandboxSettings({ 'accounting.gateway': 'none' });
     const unconfigured = await request(server).post(`/api/accounting/my/invoices/${invoiceId}/pay`).set('Cookie', customer.cookie);

@@ -460,12 +460,15 @@ export function AdminMonitoring() {
             </span>
           </div>
           <Tabs tabs={groups.map((group) => ({ key: group.key, label: group.label }))} active={chartGroup} onChange={(key) => setChartGroup(key as any)} />
+          {chartGroup === 'security' && charts?.recording?.successfulLoginEvents === false && <p className="text-xs text-navy-500">ورود موفق جدید ثبت نمی‌شود؛ آمار قدیمیِ آن کامل نیست و نمودارش نمایش داده نمی‌شود.</p>}
           {chartLoading && <Loading />}
           {!chartLoading && charts && (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {Object.entries(groups.find((group) => group.key === chartGroup)?.data ?? {}).map(([key, points]) => (
-                <SeriesCardkey key={key} titleKey={key} points={points as SeriesPoint[]} />
-              ))}
+              {Object.entries(groups.find((group) => group.key === chartGroup)?.data ?? {})
+                .filter(([key]) => !(key === 'loginsSuccess' && charts?.recording?.successfulLoginEvents === false))
+                .map(([key, points]) => (
+                  <SeriesCardkey key={key} titleKey={key} points={points as SeriesPoint[]} />
+                ))}
             </div>
           )}
           {!chartLoading && !charts && <EmptyState title="نموداری برای نمایش نیست" description="ابتدا نمونه‌گیری متریک‌ها را اجرا کنید." />}

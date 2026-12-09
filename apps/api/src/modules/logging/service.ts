@@ -12,7 +12,8 @@
  *     gateway payloads (key-based redaction + `sanitizeLogText`);
  *   - writes are bounded (details are truncated, message length capped).
  */
-import { one, q, run, nowIso, txSavepoint } from '../../db/index.js';
+import { one, q, run, nowIso, txSavepoint, hasActiveTransaction } from '../../db/index.js';
+import { currentRequestId } from '../../lib/request-context.js';
 import { id } from '../../lib/crypto.js';
 import { safeErrorText, sanitizeLogText } from '../../lib/safe-log.js';
 
@@ -90,19 +91,75 @@ function serialiseDetails(details: Record<string, unknown> | null | undefined): 
   }
 }
 
+// A burst of rejected requests must not create an unbounded backlog of pending
+// database writes. Critical business events use their existing awaited path.
+let pendingRejections = 0;
+let droppedRejections = 0;
+let rejectionWindow = 0;
+let rejectionLines = 0;
+let suppressedRejectionLines = 0;
+
+const JOURNAL_ACTIONS = new Set([
+  'api.error', 'api.rejected', 'api.slow', 'auth.login.failure', 'auth.otp.request.failure',
+  'request.create', 'request.claim', 'request.force_assign', 'payment.start',
+  'payment.start.error', 'payment.verify.error', 'payment.callback.duplicate',
+  'payment.callback.invalid', 'payment.failed', 'payment.confirmed',
+  'wallet.purchase', 'wallet.topup', 'wallet.refund', 'wallet.correction',
+]);
+
+/** Fixed-format journal projection: never output messages, body, query, provider
+ * response, identity or arbitrary identifiers. A transaction-local line is
+ * explicitly provisional; its database row can still roll back. */
+function journalProjection(input: LogInput, httpRequestId?: string) {
+  if (!JOURNAL_ACTIONS.has(input.action)) return;
+  if (input.action === 'api.rejected') {
+    const now = Date.now();
+    if (now - rejectionWindow >= 10_000) {
+      if (suppressedRejectionLines) console.info(`[trace] action=api.rejected.suppressed count=${suppressedRejectionLines}`);
+      rejectionWindow = now; rejectionLines = 0; suppressedRejectionLines = 0;
+    }
+    if (rejectionLines >= 250) {
+      suppressedRejectionLines++;
+      if (suppressedRejectionLines === 1 || suppressedRejectionLines % 100 === 0) console.info(`[trace] action=api.rejected.suppressed count=${suppressedRejectionLines}`);
+      return;
+    }
+    rejectionLines++;
+  }
+  const entity = input.entityId && /^(?:pay|req|inv|wtx)_[0-9a-z]{12}$/.test(input.entityId) ? input.entityId : '-';
+  const errorCode = input.errorCode && /^[a-z_]{1,50}$/.test(input.errorCode) ? input.errorCode : '-';
+  const scope = hasActiveTransaction() ? 'provisional' : 'outside_transaction';
+  const request = httpRequestId && /^[a-f0-9]{32}$/.test(httpRequestId) ? httpRequestId : '-';
+  const status = typeof input.details?.status === 'number' && input.details.status >= 100 && input.details.status <= 599 ? input.details.status : '-';
+  const group = typeof input.details?.routeClass === 'string' && ['auth', 'finance', 'request', 'document', 'monitoring', 'api', 'other'].includes(input.details.routeClass) ? input.details.routeClass : '-';
+  const duration = typeof input.durationMs === 'number' && Number.isFinite(input.durationMs) ? Math.max(0, Math.round(input.durationMs)) : '-';
+  const stage = typeof input.details?.stage === 'string' && ['http_parse', 'api_dispatch', 'request_validation', 'request_pricing', 'request_write', 'payment_precheck', 'payment_create', 'gateway_start', 'gateway_persist', 'payment_callback', 'gateway_verify', 'payment_confirm'].includes(input.details.stage) ? input.details.stage : '-';
+  const reason = typeof input.details?.reason === 'string' && ['payment_disabled', 'gateway_unconfigured', 'service_not_accepting', 'service_archived', 'insufficient_balance', 'wallet_disabled', 'bad_password', 'unknown_user', 'wrong_code', 'bad_totp', 'wrong_audience'].includes(input.details.reason) ? input.details.reason : '-';
+  console.info(`[trace] action=${input.action} result=${input.result ?? 'success'} request=${request} entity=${entity} code=${errorCode} reason=${reason} status=${status} group=${group} stage=${stage} ms=${duration} scope=${scope}`);
+}
+
 /** Persist one log line. Never throws. */
 export async function logEvent(input: LogInput): Promise<void> {
+  const httpRequestId = input.requestId ?? currentRequestId();
+  try { journalProjection(input, httpRequestId); } catch { /* Diagnostics must not break the caller. */ }
+  const boundedRejection = input.action === 'api.rejected';
+  if (boundedRejection) {
+    if (pendingRejections >= 100) {
+      droppedRejections++;
+      if (droppedRejections === 1 || droppedRejections % 100 === 0) {
+        try { console.error(`[log] api.rejected dropped count=${droppedRejections} reason=backlog`); } catch { /* best effort */ }
+      }
+      return;
+    }
+    pendingRejections++;
+  }
   try {
-    // Login outcomes are security-relevant even when the operator raises the
-    // general verbosity threshold. This exception is deliberately narrow.
-    const loginOutcome = input.category === 'auth' && (input.action === 'auth.login.success' || input.action === 'auth.login.failure');
-    if (!loginOutcome && LEVEL_WEIGHT[input.level] < LEVEL_WEIGHT[minimum]) return;
-    // Every event carries a correlation id, even when it happens outside an
-    // HTTP request (scheduler, boot, background job), so related lines can be
-    // traced together in the monitoring search.
+    // Fixed, operationally important actions remain visible at high thresholds;
+    // ordinary request noise is still governed by the configured level.
+    if (!JOURNAL_ACTIONS.has(input.action) && LEVEL_WEIGHT[input.level] < LEVEL_WEIGHT[minimum]) return;
+    // Business events within a request inherit its HTTP id automatically.
     const correlationId = input.correlationId
       ? String(input.correlationId).slice(0, 100)
-      : input.requestId ? String(input.requestId).slice(0, 100) : id('corr');
+      : httpRequestId ? String(httpRequestId).slice(0, 100) : id('corr');
     // Savepoint: a failed log write must not abort the enclosing PostgreSQL
     // transaction, or the request that was otherwise fine would fail later with
     // "current transaction is aborted". SQLite tolerated it silently.
@@ -115,7 +172,7 @@ export async function logEvent(input: LogInput): Promise<void> {
         id('log'), nowIso(), input.level, input.category, input.action,
         input.actorId ?? null, input.actorName ? sanitizeLogText(input.actorName, 120) : null, input.actorRole ?? null,
         input.ip ? String(input.ip).slice(0, 60) : null,
-        input.requestId ? String(input.requestId).slice(0, 100) : null,
+        httpRequestId ? String(httpRequestId).slice(0, 100) : null,
         correlationId,
         input.entityType ?? null, input.entityId ?? null, input.transactionId ?? null,
         input.result ?? 'success',
@@ -128,7 +185,9 @@ export async function logEvent(input: LogInput): Promise<void> {
     ));
   } catch (error) {
     // Logging failure must never break the caller; keep a bounded console note.
-    console.error('[log] persist failed:', safeErrorText(error, 200));
+    try { console.error('[log] persist failed:', safeErrorText(error, 200)); } catch { /* best effort */ }
+  } finally {
+    if (boundedRejection) pendingRejections--;
   }
 }
 
@@ -184,9 +243,9 @@ export async function listLogs(filter: LogFilter) {
     args.push(/^\d{4}-\d{2}-\d{2}$/.test(to) ? `${to}T23:59:59.999Z` : to);
   }
   if (filter.search) {
-    where.push('(message LIKE ? OR action LIKE ? OR entity_id LIKE ? OR error_code LIKE ? OR actor_name LIKE ? OR request_id LIKE ? OR correlation_id LIKE ?)');
+    where.push('(message LIKE ? OR action LIKE ? OR entity_id LIKE ? OR error_code LIKE ? OR actor_name LIKE ? OR request_id LIKE ? OR correlation_id LIKE ? OR transaction_id LIKE ?)');
     const needle = `%${filter.search.slice(0, 80)}%`;
-    args.push(needle, needle, needle, needle, needle, needle, needle);
+    args.push(needle, needle, needle, needle, needle, needle, needle, needle);
   }
   const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const total = await one<{ c: number }>(`SELECT COUNT(*) AS c FROM system_logs ${clause}`, args);

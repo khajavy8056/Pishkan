@@ -43,6 +43,7 @@ import { mobileRouter } from '../routes/mobile.js';
 import { blogRouter, blogSeoRouter, publicBlogRouter } from '../routes/blog.js';
 import { guardRouter } from '../routes/guard.js';
 import { recordRequest } from '../modules/monitoring/metrics.js';
+import { routeClass, setRequestStage } from '../lib/request-context.js';
 import { logEvent, setMinimumLevel } from '../modules/logging/service.js';
 import { blockedUntil, isExemptAuth } from '../modules/guard/service.js';
 import { observeHttpStatus, observeRequestPath, isExploitPath } from '../modules/guard/detectors.js';
@@ -175,10 +176,13 @@ export async function createApp(): Promise<Express> {
     next();
   });
 
+  // Assign correlation before parsers so malformed and oversized bodies also
+  // carry an id. No body or query string is copied to diagnostics.
+  app.use(requestId);
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: false, limit: '1mb' }));
   app.use(cookieParser());
-  app.use(requestId);
+  app.use((_req, _res, next) => { setRequestStage('api_dispatch'); next(); });
 
   // CORS for split-origin deployments (web on :5173, api on :3000 in development)
   app.use((req, res, next) => {
@@ -215,8 +219,8 @@ export async function createApp(): Promise<Express> {
       // The live stream is an open connection, not a slow endpoint: recording its
       // minutes as request latency would poison every duration metric in the
       // monitoring panel while telling nobody anything true about the API.
-      if (!req.path.startsWith('/api/notifications/stream')) recordRequest({ durationMs, status: res.statusCode, path: req.path });
-      if (req.path.startsWith('/api/health') || req.path.startsWith('/api/notifications/stream')) return;
+      if (!apiPath.startsWith('/notifications/stream')) recordRequest({ durationMs, status: res.statusCode, path: routeClass(`/api${apiPath}`) });
+      if (apiPath.startsWith('/health') || apiPath.startsWith('/notifications/stream')) return;
       if (res.statusCode >= 500) return; // errorHandler records the details
       // A successful live-log refresh must not create another DEBUG entry in
       // the very list it is refreshing. Failed/denied reads remain visible.
@@ -225,16 +229,23 @@ export async function createApp(): Promise<Express> {
       if (!(req as any).guardBlocked && [403, 404].includes(res.statusCode)) {
         observeHttpStatus(res.statusCode, req.ip, req.path, req.method);
       }
+      // errorHandler already recorded this rejection, including its code.
+      if (res.statusCode >= 400 && req.traceErrorCode) return;
       const isDenied = res.statusCode === 401 || res.statusCode === 403;
+      const slow = durationMs >= 2000 && res.statusCode < 400;
+      // Normal successful login/logout is intentionally not an operational log.
+      if (res.statusCode < 400 && apiPath.startsWith('/auth/')) return;
+      const method = ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) ? req.method : 'OTHER';
+      const group = routeClass(`/api${apiPath}`);
       void logEvent({
-        level: isDenied ? 'SECURITY' : res.statusCode >= 400 ? 'WARNING' : 'DEBUG',
+        level: isDenied ? 'SECURITY' : res.statusCode >= 400 || slow ? 'WARNING' : 'DEBUG',
         category: isDenied ? 'security' : 'api',
-        action: isDenied ? 'api.unauthorized' : 'api.request',
+        action: res.statusCode >= 400 ? 'api.rejected' : slow ? 'api.slow' : 'api.request',
         result: isDenied ? 'denied' : res.statusCode >= 400 ? 'failure' : 'success',
         actorId: req.auth?.user.id, actorName: req.auth?.user.fullName, actorRole: req.auth?.user.roleCode,
-        ip: req.ip, requestId: req.requestId, durationMs,
-        message: `${req.method} ${req.path} → ${res.statusCode}`,
-        details: { status: res.statusCode, method: req.method, path: req.path },
+        ip: req.ip, requestId: req.requestId, durationMs, errorCode: req.traceErrorCode,
+        message: `API ${group}: ${res.statusCode}`,
+        details: { stage: 'api', status: res.statusCode, method, routeClass: group },
       });
     });
     next();

@@ -1,4 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
+import { randomBytes } from 'node:crypto';
+import { currentDiagnosticReason, currentRequestStage, routeClass, runWithRequestId } from '../lib/request-context.js';
 import { ZodError } from 'zod';
 import { HttpError, forbidden, tooMany, unauthorized } from './errors.js';
 import { translateZodError } from './validation.js';
@@ -13,15 +15,18 @@ declare global {
     interface Request {
       auth?: AuthContext;
       requestId?: string;
+      traceErrorCode?: string;
     }
   }
 }
 
 export function requestId(req: Request, res: Response, next: NextFunction) {
+  // Nginx overwrites this header with its generated 128-bit id. Only accept
+  // that exact format so arbitrary header contents cannot enter diagnostics.
   const incoming = req.header('x-request-id');
-  req.requestId = incoming && incoming.length < 100 ? incoming : Math.random().toString(36).slice(2, 12);
+  req.requestId = incoming && /^[a-f0-9]{32}$/.test(incoming) ? incoming : randomBytes(16).toString('hex');
   res.setHeader('X-Request-Id', req.requestId);
-  next();
+  runWithRequestId(req.requestId, next);
 }
 
 /** Require a valid session; attaches `req.auth`. */
@@ -48,7 +53,7 @@ export function requirePermission(...perms: string[]) {
         level: 'SECURITY', category: 'security', action: 'permission.denied', result: 'denied',
         actorId: req.auth.user.id, actorName: req.auth.user.fullName, actorRole: req.auth.user.roleCode,
         ip: req.ip, requestId: req.requestId, message: 'تلاش برای دسترسی بدون مجوز لازم.',
-        details: { required: perms, method: req.method, path: req.path },
+        details: { required: perms, routeClass: routeClass(req.originalUrl.split('?')[0]) },
       });
       return next(forbidden(`دسترسی لازم وجود ندارد: ${perms.join(' , ')}`));
     }
@@ -149,6 +154,10 @@ export function errorHandler(err: any, req: Request, res: Response, _next: NextF
     const translated = translateZodError(err);
     message = translated.message;
     details = translated.details;
+  } else if (err?.type === 'entity.parse.failed') {
+    status = 400;
+    message = 'ساختار داده ارسالی معتبر نیست.';
+    code = 'invalid_body';
   } else if (err?.type === 'entity.too.large') {
     status = 413;
     message = 'حجم درخواست بیش از حد مجاز است.';
@@ -163,6 +172,18 @@ export function errorHandler(err: any, req: Request, res: Response, _next: NextF
     code = 'upload_error';
   }
 
+  req.traceErrorCode = code;
+  if (status >= 400 && status < 500) {
+    // Parsers, origin checks and global throttles run before API telemetry, so
+    // record rejected requests here too. Never include raw URL, body or message.
+    void logEvent({
+      level: status === 401 || status === 403 ? 'SECURITY' : 'WARNING',
+      category: status === 401 || status === 403 ? 'security' : 'api',
+      action: 'api.rejected', result: 'failure', requestId: req.requestId,
+      errorCode: code, message: 'درخواست در API رد شد.',
+      details: { stage: currentRequestStage() ?? 'api_dispatch', reason: currentDiagnosticReason() ?? null, status, routeClass: routeClass(req.originalUrl.split('?')[0]) },
+    });
+  }
   if (status >= 500) {
     // req.path excludes query parameters (payment authorities/tokens may be there).
     const routePath = typeof req.route?.path === 'string' ? sanitizeLogText(req.route.path, 300) : '[unmatched]';
@@ -172,7 +193,7 @@ export function errorHandler(err: any, req: Request, res: Response, _next: NextF
       actorId: req.auth?.user.id, actorName: req.auth?.user.fullName, actorRole: req.auth?.user.roleCode,
       ip: req.ip, requestId: req.requestId, errorCode: code,
       message: `خطای سرور در ${req.method} ${routePath}`,
-      details: { status, code, error: safeErrorText(err, 800) },
+      details: { stage: currentRequestStage() ?? 'api_dispatch', status, code, error: safeErrorText(err, 800), routeClass: routeClass(req.originalUrl.split('?')[0]) },
     });
   } else if (status === 403) {
     void logEvent({

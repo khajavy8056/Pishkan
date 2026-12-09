@@ -1,4 +1,5 @@
 import { tehranNow } from '../../lib/tehran-time.js';
+import { setDiagnosticReason, setRequestStage } from '../../lib/request-context.js';
 import { one, q, run, nowIso, addHours, jsonParse, jsonStringify, tx } from '../../db/index.js';
 import { id, hmac } from '../../lib/crypto.js';
 import { env } from '../../env.js';
@@ -590,6 +591,7 @@ export async function previewRequestSubmission(
 }
 
 export async function createRequest(input: CreateRequestInput, actor?: { id: string; name: string; ip?: string }) {
+ setRequestStage('request_validation');
  const outcome = await tx(async()=>{
   const idempotencyKey = input.idempotencyKey?.trim();
   let submissionHash: string | undefined;
@@ -626,12 +628,13 @@ export async function createRequest(input: CreateRequestInput, actor?: { id: str
   }
 
   if (!(await getBool('services.accepting_requests'))) {
+    setDiagnosticReason('service_not_accepting');
     throw conflict('پذیرش درخواست جدید در حال حاضر غیرفعال است.');
   }
   const service = await getServiceById(input.serviceId);
   if (!service) throw notFound('خدمت یافت نشد.');
-  if (!service.acceptingRequests) throw conflict('این خدمت در حال حاضر درخواست نمی‌پذیرد.');
-  if (service.archivedAt) throw conflict('این خدمت بایگانی شده است.');
+  if (!service.acceptingRequests) { setDiagnosticReason('service_not_accepting'); throw conflict('این خدمت در حال حاضر درخواست نمی‌پذیرد.'); }
+  if (service.archivedAt) { setDiagnosticReason('service_archived'); throw conflict('این خدمت بایگانی شده است.'); }
   if (service.isCustom && service.ownerCustomerId !== input.customerId) throw forbidden('این خدمت اختصاصی برای شما نیست.');
 
   // Serialize discount eligibility and first-purchase reservations per customer.
@@ -645,8 +648,10 @@ export async function createRequest(input: CreateRequestInput, actor?: { id: str
   if (input.discountCode?.trim() && input.existingInvoiceId) {
     throw badRequest('کد تخفیف روی فاکتورِ از پیش صادرشده قابل اعمال نیست.', [{ field: 'discountCode', message: 'کد تخفیف را بردارید یا فاکتور جدید بگیرید.' }]);
   }
+  setRequestStage('request_pricing');
   const pricing = await quoteRequest(service.id,input.customerId,input.priority,input.discountCode);
   const urgentFee = pricing.urgentFee;
+  setRequestStage('request_validation');
   const formData = validateFormData(service, input.formData ?? {});
   const documentAttachments = documentAttachmentsForSubmission(service, formData, input.documentIds);
   await assertCustomerDocumentFiles(documentAttachments, input.customerId);
@@ -730,6 +735,7 @@ export async function createRequest(input: CreateRequestInput, actor?: { id: str
   };
 
   let createdInvoice: any = null;
+  setRequestStage('request_write');
   await tx(async (db) => {
     if (input.priority === 'high') {
       const lock = await db.run('UPDATE services SET updated_at=updated_at WHERE id=?',[service.id]);
