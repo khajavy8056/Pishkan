@@ -26,7 +26,7 @@ export function startAlertScheduler() {
     evaluateAlerts({ notify: true })
       .catch((error) => logEvent({
         level: 'WARNING', category: 'background', action: 'alerts.evaluate', result: 'failure',
-        message: 'ارزیابی خودکار هشدارها ناموفق بود.',
+        message: 'Automatic alert evaluation failed.',
         details: { error: safeErrorText(error) },
       }))
       .finally(() => { running = false; });

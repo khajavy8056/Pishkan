@@ -51,7 +51,7 @@ def test_status_human_output():
     p = run('--mode', 'status')
     out = p.stdout
     assert 'PISHKAN SERVER STATUS & HEALTH DASHBOARD' in out
-    assert 'Health Score' in out
+    assert ('Health Score' in out or 'HEALTH SCORE' in out)
     assert 'CPU' in out
     assert 'PostgreSQL' in out
     assert 'Backup' in out
@@ -61,11 +61,11 @@ def test_status_human_output():
 def test_repair_dry_run():
     p = run('--mode', 'repair', '--dry-run')
     out = p.stdout
-    assert 'Auto Repair Report' in out
+    assert ('Auto Repair Report' in out or 'AUTO REPAIR REPORT' in out)
     assert 'Health score' in out
-    assert 'مشکلات پیدا شده' in out
-    assert 'موارد تعمیرشده' in out
-    assert 'هیچ دادهٔ دیتابیس/کاربر/فایل/ایمیل/volume حذف نشده است.' in out
+    assert 'Issues found:' in out
+    assert 'Issues fixed:' in out
+    assert 'No database/user/file/email/volume data was deleted.' in out
     print('ok - repair dry run')
 
 

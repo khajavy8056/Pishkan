@@ -174,15 +174,15 @@ cmd_repair() {
   local health_script
   health_script="$(_health_script 2>/dev/null || true)"
   if [ -z "$health_script" ] || ! command -v python3 >/dev/null 2>&1; then
-    err "ابزار تعمیر هوشمند یافت نشد (server-health.py / python3)."
-    err "ابتدا مطمئن شوید نسخهٔ جدید Pishkan نصب/به‌روزرسانی شده است: sudo pishkan update && sudo pishkan provision"
+    err "Intelligent repair tool not found (server-health.py / python3)."
+    err "Make sure the latest Pishkan version is installed/updated: sudo pishkan update && sudo pishkan provision"
     return 1
   fi
 
   # Safety: repair should run as root for service actions; warn but still run diagnosis.
   if [ "${EUID:-$(id -u)}" -ne 0 ]; then
-    warn "برای اعمال تعمیرات سیستمی، این دستور باید با root اجرا شود."
-    warn "در حالت فعلی فقط بررسی/گزارش انجام می‌شود و اقدامات نیازمند دسترسی اعمال نمی‌شوند."
+    warn "This command must run as root to apply system repairs."
+    warn "In the current mode, only diagnosis/reporting will run; actions requiring privileges will be skipped."
   fi
 
   python3 "$health_script" --mode repair "$@"

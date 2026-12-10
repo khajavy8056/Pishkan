@@ -26,7 +26,7 @@ function registerProcessHandlers() {
     console.error(`[process] unhandled rejection: ${safeErrorText(reason)}`);
     void logEvent({
       level: 'CRITICAL', category: 'server', action: 'process.unhandled_rejection', result: 'failure',
-      message: 'Promise rejection مدیریت‌نشده رخ داد.', errorCode: 'unhandled_rejection',
+      message: 'Unhandled promise rejection occurred.', errorCode: 'unhandled_rejection',
       details: { error: safeErrorText(reason, 800), stage: 'runtime' },
     }).catch(() => undefined);
   });
@@ -34,7 +34,7 @@ function registerProcessHandlers() {
     console.error(`[process] uncaught exception: ${safeErrorText(error)}`);
     void logEvent({
       level: 'EMERGENCY', category: 'server', action: 'process.uncaught_exception', result: 'failure',
-      message: 'خطای مدیریت‌نشده فرایند رخ داد؛ وضعیت فرایند ممکن است نامطمئن باشد.', errorCode: 'uncaught_exception',
+      message: 'Unhandled process exception occurred; process state may be unreliable.', errorCode: 'uncaught_exception',
       details: { error: safeErrorText(error, 800), stage: 'runtime' },
     }).catch(() => undefined);
     // Give the log a moment to flush to file/journal, then exit.
@@ -115,7 +115,7 @@ async function bootstrap() {
   const app = await createApp();
   void logEvent({
     level: 'INFO', category: 'server', action: 'server.boot.ready', result: 'success',
-    message: 'سرویس API پس از راه‌اندازی آماده دریافت درخواست است.',
+    message: 'API service is ready to accept requests after startup.',
     details: { stage: 'boot', version: env.version, nodeEnv: env.nodeEnv, dbDriver: env.dbDriver },
   }).catch(() => undefined);
   // Simple LAN mode (default): an explicit installer opt-in
@@ -170,14 +170,14 @@ async function bootstrap() {
           level: r.fileErrors.length > 0 ? 'WARNING' : 'INFO',
           category: 'background', action: 'log.retention.prune',
           result: r.fileErrors.length > 0 ? 'partial' : 'success',
-          message: 'پاک‌سازی خودکار لاگ‌های قدیمی انجام شد.',
+          message: 'Automatic old-log cleanup completed.',
           details: { stage: 'scheduler', dbRemoved: r.dbRemoved, filesRemoved: r.filesRemoved.length, fileErrors: r.fileErrors.length },
         });
       }
     }).catch((error) => {
       void logEvent({
         level: 'WARNING', category: 'background', action: 'log.retention.prune', result: 'failure',
-        message: 'پاک‌سازی خودکار لاگ‌ها ناموفق بود.', errorCode: 'log_prune_failed',
+        message: 'Automatic log cleanup failed.', errorCode: 'log_prune_failed',
         details: { stage: 'scheduler', error: safeErrorText(error) },
       });
     });
@@ -189,7 +189,7 @@ async function bootstrap() {
     console.log(`[boot] Pishkan API ${env.version} listening on http://${listenHost}:${env.port} (${env.nodeEnv}, db=${env.dbDriver})`);
     void logEvent({
       level: 'NOTICE', category: 'server', action: 'server.listen', result: 'success',
-      message: `API روی ${listenHost}:${env.port} در حال گوش دادن است.`,
+      message: `API is listening on ${listenHost}:${env.port}.`,
       details: { stage: 'boot', host: listenHost, port: env.port, version: env.version },
     }).catch(() => undefined);
   });
@@ -199,7 +199,7 @@ async function bootstrap() {
     console.error(`[boot] server error: ${safeErrorText(error)}`);
     void logEvent({
       level: 'EMERGENCY', category: 'server', action: 'server.listen.error', result: 'failure',
-      message: 'راه‌اندازی شنونده HTTP ناموفق بود.', errorCode: 'listen_error',
+      message: 'Failed to start HTTP listener.', errorCode: 'listen_error',
       details: { stage: 'boot', error: safeErrorText(error, 800), host: listenHost, port: env.port },
     }).catch(() => undefined);
     setTimeout(() => process.exit(1), 500).unref();
@@ -222,7 +222,7 @@ async function bootstrap() {
     stopBroadcastQueueWorker();
     void logEvent({
       level: 'NOTICE', category: 'server', action: 'server.shutdown', result: 'success',
-      message: `سرویس در حال خاموش‌شدن است (${signal}).`,
+      message: `Service is shutting down (${signal}).`,
       details: { stage: 'shutdown', signal, exitCode },
     }).catch(() => undefined);
     // Open notification streams would otherwise hold `server.close()` open until the

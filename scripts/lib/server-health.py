@@ -88,7 +88,7 @@ def badge(status):
 
 def fmt_bytes(n):
     if n is None:
-        return 'نامشخص'
+        return 'unknown'
     units = ['B', 'KB', 'MB', 'GB', 'TB']
     v = float(n)
     for u in units:
@@ -102,7 +102,7 @@ def fmt_bytes(n):
 
 def fmt_pct(v):
     if v is None:
-        return 'نامشخص'
+        return 'unknown'
     return f"{v:.1f}%"
 
 
@@ -324,17 +324,17 @@ def collect_cpu(sample_seconds=0.5):
         if usage is not None:
             if usage >= 90:
                 data['status'] = 'crit'
-                data['issues'].append(f'مصرف CPU بسیار بالا است ({usage:.1f}%).')
+                data['issues'].append(f'CPU usage is critically high ({usage:.1f}%).')
             elif usage >= 75:
                 data['status'] = 'warn'
-                data['issues'].append(f'مصرف CPU بالا است ({usage:.1f}%).')
+                data['issues'].append(f'CPU usage is high ({usage:.1f}%).')
         if load1 is not None and cores:
             if load1 >= cores * 2:
                 data['status'] = 'crit'
-                data['issues'].append(f'Load Average بالا است ({load1:.2f} روی {cores} هسته).')
+                data['issues'].append(f'Load average is high ({load1:.2f} on {cores} cores).')
             elif load1 >= cores * 1.2 and data['status'] != 'crit':
                 data['status'] = 'warn'
-                data['issues'].append(f'Load Average نسبتاً بالا است ({load1:.2f} روی {cores} هسته).')
+                data['issues'].append(f'Load average is elevated ({load1:.2f} on {cores} cores).')
     return data
 
 
@@ -385,15 +385,15 @@ def collect_memory():
     data['status'] = 'ok'
     if rp >= 95:
         data['status'] = 'crit'
-        data['issues'].append(f'مصرف RAM بحرانی است ({rp:.1f}%).')
+        data['issues'].append(f'RAM usage is critical ({rp:.1f}%).')
     elif rp >= 85:
         data['status'] = 'warn'
-        data['issues'].append(f'مصرف RAM بالا است ({rp:.1f}%).')
+        data['issues'].append(f'RAM usage is high ({rp:.1f}%).')
     if data['swap_total'] and data['swap_total'] > 0:
         if sp >= 80 and rp >= 85:
             if data['status'] != 'crit':
                 data['status'] = 'warn'
-            data['issues'].append(f'مصرف Swap نیز بالاست ({sp:.1f}%).')
+            data['issues'].append(f'Swap usage is also high ({sp:.1f}%).')
     return data
 
 
@@ -465,10 +465,10 @@ def collect_disks():
             continue
         if pct >= 95:
             worst = 'crit'
-            data['issues'].append(f"دیسک {r['mount']} تقریباً پر است ({pct:.1f}%).")
+            data['issues'].append(f"Disk {r['mount']} is almost full ({pct:.1f}%).")
         elif pct >= 85 and worst != 'crit':
             worst = 'warn'
-            data['issues'].append(f"فضای دیسک {r['mount']} کم است ({pct:.1f}%).")
+            data['issues'].append(f"Disk {r['mount']} is running low ({pct:.1f}%).")
         # inode check? best-effort
     if not data['partitions']:
         data['status'] = 'unknown'
@@ -550,15 +550,15 @@ def collect_network():
         data['status'] = 'ok'
     else:
         data['status'] = 'warn'
-        data['issues'].append('آدرس IP یا اینترفیس شبکهٔ معتبر یافت نشد.')
+        data['issues'].append('No valid IP address or network interface was detected.')
 
     if data['dns_ok'] is False:
         data['status'] = 'warn'
-        data['issues'].append('حل DNS نام دامنه (نمونه github.com) ناموفق بود.')
+        data['issues'].append('DNS resolution failed (sample: github.com).')
     if data['internet_ok'] is False:
         if data['status'] != 'crit':
             data['status'] = 'warn'
-        data['issues'].append('دسترسی اینترنت/ICMP به 1.1.1.1 ناموفق بود (ممکن است ICMP بسته باشد).')
+        data['issues'].append('Internet/ICMP reachability to 1.1.1.1 failed (ICMP may be blocked).')
     return data
 
 
@@ -580,10 +580,10 @@ def collect_system():
             hours = int((up % 86400) // 3600)
             mins = int((up % 3600) // 60)
             parts = []
-            if days: parts.append(f'{days} روز')
-            if hours: parts.append(f'{hours} ساعت')
-            parts.append(f'{mins} دقیقه')
-            data['uptime_human'] = ' و '.join(parts)
+            if days: parts.append(f'{days}d')
+            if hours: parts.append(f'{hours}h')
+            parts.append(f'{mins}m')
+            data['uptime_human'] = ' '.join(parts)
     except Exception:
         pass
 
@@ -672,17 +672,17 @@ def collect_database(ctx):
         user = ctx.get('db_user', 'pishkan')
         rc, out, err = run(['psql', '-h', host, '-p', port, '-U', user, '-d', dbname, '-tAc', 'SELECT 1'], timeout=10, env=env)
         if rc == 0 and out.strip() == '1':
-            data['connection'] = {'ok': True, 'detail': f'اتصال به {dbname}@{host}:{port} برقرار است.'}
+            data['connection'] = {'ok': True, 'detail': f'Connection OK: {dbname}@{host}:{port}.'}
         else:
             # Don't leak password/error details
             err_short = trunc(err.splitlines()[-1] if err else 'connection failed', 120)
-            data['connection'] = {'ok': False, 'detail': f'اتصال به دیتابیس ناموفق بود ({err_short}).'}
+            data['connection'] = {'ok': False, 'detail': f'Database connection failed ({err_short}).'}
         # Version (best effort)
         rc2, out2, _ = run(['psql', '-h', host, '-p', port, '-U', user, '-d', dbname, '-tAc', 'SHOW server_version;'], timeout=8, env=env)
         if rc2 == 0 and out2.strip():
             data['version'] = out2.strip()[:40]
     else:
-        data['connection'] = {'ok': None, 'detail': 'psql نصب نیست؛ تست اتصال مستقیم ممکن نشد.'}
+        data['connection'] = {'ok': None, 'detail': 'psql is not installed; direct connection test was not possible.'}
 
     svc_active = bool(data.get('service', {}).get('active'))
     conn_ok = data.get('connection', {}).get('ok')
@@ -691,21 +691,21 @@ def collect_database(ctx):
         data['status'] = 'ok'
     elif conn_ok is False and svc_active:
         data['status'] = 'crit'
-        data['issues'].append('سرویس PostgreSQL فعال است اما اتصال واقعی به دیتابیس ناموفق بود.')
+        data['issues'].append('PostgreSQL service is active but the real database connection failed.')
     elif conn_ok is False and not svc_active:
         data['status'] = 'crit'
-        data['issues'].append('PostgreSQL غیرفعال است و اتصال به دیتابیس برقرار نیست.')
+        data['issues'].append('PostgreSQL is inactive and the database connection is unavailable.')
     elif svc_active and conn_ok is None:
         data['status'] = 'warn'
-        data['issues'].append('سرویس PostgreSQL فعال است اما تست اتصال مستقیم انجام نشد.')
+        data['issues'].append('PostgreSQL service is active but direct connection test was not performed.')
     elif not svc_active:
         state = (data.get('service') or {}).get('state', 'unknown')
         if state == 'unknown':
             data['status'] = 'unknown'
-            data['issues'].append('وضعیت PostgreSQL قابل تشخیص نیست.')
+            data['issues'].append('PostgreSQL status is unknown.')
         else:
             data['status'] = 'crit'
-            data['issues'].append(f'سرویس PostgreSQL فعال نیست (state={state}).')
+            data['issues'].append(f'PostgreSQL service is not active (state={state}).')
     else:
         data['status'] = 'unknown'
     return data
@@ -732,9 +732,9 @@ def collect_website(ctx):
         if rc == 0:
             data['api_local'] = {'ok': True, 'detail': f'API local health OK ({health_url})'}
         else:
-            data['api_local'] = {'ok': False, 'detail': f'API local health ناموفق ({health_url})'}
+            data['api_local'] = {'ok': False, 'detail': f'Local API health check failed ({health_url})'}
     else:
-        data['api_local'] = {'ok': None, 'detail': 'curl موجود نیست؛ تست health محلی انجام نشد.'}
+        data['api_local'] = {'ok': None, 'detail': 'curl is not installed; local health check was not performed.'}
 
     # Nginx service
     if which('nginx') or os.path.exists('/etc/nginx/nginx.conf'):
@@ -742,13 +742,13 @@ def collect_website(ctx):
         data['nginx'] = {'active': rc == 0, 'state': out.strip() or 'unknown'}
         rc2, out2, err2 = run(['nginx', '-t'], timeout=15)
         if rc2 == 0:
-            data['nginx_config'] = {'ok': True, 'detail': 'پیکربندی Nginx معتبر است.'}
+            data['nginx_config'] = {'ok': True, 'detail': 'Nginx configuration is valid.'}
         else:
             last = (err2 or out2).splitlines()[-1] if (err2 or out2) else 'nginx -t failed'
-            data['nginx_config'] = {'ok': False, 'detail': f'پیکربندی Nginx نامعتبر است: {trunc(last, 140)}'}
+            data['nginx_config'] = {'ok': False, 'detail': f'Nginx configuration is invalid: {trunc(last, 140)}'}
     else:
         data['nginx'] = {'active': None, 'state': 'not-installed'}
-        data['nginx_config'] = {'ok': None, 'detail': 'Nginx نصب نشده/یافت نشد.'}
+        data['nginx_config'] = {'ok': None, 'detail': 'Nginx is not installed/found.'}
 
     # DNS / public checks (only if domain configured)
     domain = (ctx.get('domain') or '').strip()
@@ -758,9 +758,9 @@ def collect_website(ctx):
         try:
             infos = socket.getaddrinfo(domain, 443, proto=socket.IPPROTO_TCP)
             addrs = sorted({i[4][0] for i in infos if i and i[4]})
-            data['dns'] = {'ok': True, 'addresses': addrs[:5], 'detail': f'DNS حل شد: {", ".join(addrs[:3])}'}
+            data['dns'] = {'ok': True, 'addresses': addrs[:5], 'detail': f'DNS resolved: {", ".join(addrs[:3])}'}
         except Exception as e:
-            data['dns'] = {'ok': False, 'addresses': [], 'detail': f'DNS برای {domain} حل نشد.'}
+            data['dns'] = {'ok': False, 'addresses': [], 'detail': f'DNS did not resolve for {domain}.'}
 
         # Public site/API check (best effort)
         if which('curl'):
@@ -774,8 +774,8 @@ def collect_website(ctx):
             code = out.strip() if rc == 0 else '000'
             data['public_api'] = {'ok': code == '200', 'status_code': code, 'url': base + '/api/health'}
         else:
-            data['public_site'] = {'ok': None, 'detail': 'curl موجود نیست.'}
-            data['public_api'] = {'ok': None, 'detail': 'curl موجود نیست.'}
+            data['public_site'] = {'ok': None, 'detail': 'curl is not installed.'}
+            data['public_api'] = {'ok': None, 'detail': 'curl is not installed.'}
 
         # SSL cert (local letsencrypt)
         cert = f'/etc/letsencrypt/live/{domain}/fullchain.pem'
@@ -783,7 +783,7 @@ def collect_website(ctx):
             rc, out, _ = run(['openssl', 'x509', '-enddate', '-noout', '-in', cert], timeout=10)
             if rc == 0 and 'notAfter=' in out:
                 end_raw = out.strip().split('=', 1)[1]
-                data['ssl'] = {'ok': None, 'detail': f'گواهی موجود است (انقضا: {end_raw})', 'path': cert, 'not_after': end_raw}
+                data['ssl'] = {'ok': None, 'detail': f'Certificate found (expires: {end_raw})', 'path': cert, 'not_after': end_raw}
                 # compute days
                 try:
                     # format like 'Jun  8 12:00:00 2026 GMT'
@@ -792,39 +792,39 @@ def collect_website(ctx):
                     days_left = (end_dt - datetime.now(timezone.utc)).days
                     data['ssl']['days_left'] = days_left
                     data['ssl']['ok'] = days_left >= 10
-                    data['ssl']['detail'] = f'گواهی TLS: {days_left} روز باقی‌مانده (انقضا: {end_raw})'
+                    data['ssl']['detail'] = f'TLS certificate: {days_left} day(s) remaining (expires: {end_raw})'
                 except Exception:
                     pass
             else:
-                data['ssl'] = {'ok': None, 'detail': 'گواهی یافت شد اما خواندن تاریخ انقضا ممکن نشد.'}
+                data['ssl'] = {'ok': None, 'detail': 'Certificate found but expiry date could not be read.'}
         else:
             if os.path.exists(cert):
-                data['ssl'] = {'ok': None, 'detail': 'گواهی TLS وجود دارد اما openssl در دسترس نیست.'}
+                data['ssl'] = {'ok': None, 'detail': 'TLS certificate exists but openssl is not available.'}
             else:
-                data['ssl'] = {'ok': None, 'detail': f'فایل گواهی محلی برای {domain} یافت نشد (ممکن است TLS غیرفعال/خارجی باشد).'}
+                data['ssl'] = {'ok': None, 'detail': f'Local certificate file not found for {domain} (TLS may be disabled or external).'}
     else:
-        data['dns'] = {'ok': None, 'detail': 'دامنه‌ای در تنظیمات یافت نشد.'}
-        data['public_site'] = {'ok': None, 'detail': 'دامنه‌ای پیکربندی نشده است.'}
-        data['public_api'] = {'ok': None, 'detail': 'دامنه‌ای پیکربندی نشده است.'}
-        data['ssl'] = {'ok': None, 'detail': 'دامنه‌ای پیکربندی نشده است.'}
+        data['dns'] = {'ok': None, 'detail': 'No domain configured.'}
+        data['public_site'] = {'ok': None, 'detail': 'No domain configured.'}
+        data['public_api'] = {'ok': None, 'detail': 'No domain configured.'}
+        data['ssl'] = {'ok': None, 'detail': 'No domain configured.'}
 
     # Determine status
     crits = []
     warns = []
     if data['api_local'] and data['api_local'].get('ok') is False:
-        crits.append('API محلی روی سرور پاسخ سالم نمی‌دهد.')
+        crits.append('Local API is not responding with a healthy status.')
     if data['nginx'] and data['nginx'].get('active') is False and data['nginx'].get('state') != 'not-installed':
-        crits.append('Nginx فعال نیست.')
+        crits.append('Nginx is not active.')
     if data['nginx_config'] and data['nginx_config'].get('ok') is False:
-        crits.append('پیکربندی Nginx نامعتبر است.')
+        crits.append('Nginx configuration is invalid.')
     if data['dns'] and data['dns'].get('ok') is False:
-        warns.append('DNS دامنه resolve نمی‌شود.')
+        warns.append('Domain DNS does not resolve.')
     if data['public_site'] and data['public_site'].get('ok') is False:
-        warns.append(f"دسترسی عمومی سایت مشکل دارد (HTTP {data['public_site'].get('status_code', '?')}).")
+        warns.append(f"Public site check failed (HTTP {data['public_site'].get('status_code', '?')}).")
     if data['public_api'] and data['public_api'].get('ok') is False:
-        warns.append(f"دسترسی عمومی API مشکل دارد (HTTP {data['public_api'].get('status_code', '?')}).")
+        warns.append(f"Public API check failed (HTTP {data['public_api'].get('status_code', '?')}).")
     if data['ssl'] and data['ssl'].get('ok') is False:
-        warns.append('گواهی TLS منقضی شده یا نزدیک انقضاست.')
+        warns.append('TLS certificate is expired or near expiry.')
 
     data['issues'].extend(crits)
     data['issues'].extend(warns)
@@ -917,26 +917,26 @@ def collect_services(ctx):
         if load in ('not-found',):
             # Only crit for core expected services
             if name in (ctx.get('service_name', 'pishkan-api'), 'nginx', 'postgresql'):
-                crits.append(f'سرویس {name} یافت نشد (not-found).')
+                crits.append(f'Service {name} was not found (not-found).')
             elif name in ('cron', 'crond'):
-                warns.append(f'سرویس cron یافت نشد (برای jobهای سیستمی ممکن است لازم باشد).')
+                warns.append('cron service was not found (may be needed for system jobs).')
             continue
         if st == 'unknown':
-            unknowns.append(f'وضعیت {name} نامشخص است.')
+            unknowns.append(f'Status of {name} is unknown.')
             continue
         if item['type'] == 'timer':
             if not item.get('active'):
-                warns.append(f'تایمر {name} فعال نیست ({st}).')
+                warns.append(f'Timer {name} is not active ({st}).')
             continue
         if not item.get('active'):
             # pishkan-api/nginx/postgresql are critical
             if name in (ctx.get('service_name', 'pishkan-api'), 'nginx', 'postgresql'):
-                crits.append(f'سرویس {name} فعال نیست ({st}).')
+                crits.append(f'Service {name} is not active ({st}).')
             elif name == 'docker':
                 # docker may be optional; warn only
-                warns.append(f'سرویس docker فعال نیست ({st}).')
+                warns.append(f'Docker service is not active ({st}).')
             else:
-                warns.append(f'سرویس {name} فعال نیست ({st}).')
+                warns.append(f'Service {name} is not active ({st}).')
 
     data['issues'].extend(crits)
     data['issues'].extend(warns)
@@ -949,7 +949,7 @@ def collect_services(ctx):
     elif unknowns and not any(it.get('active') for it in data['items']):
         data['status'] = 'unknown'
         if not data['issues']:
-            data['issues'].append('وضعیت سرویس‌ها قابل تشخیص نیست (systemctl در دسترس نیست یا محیط متفاوت است).')
+            data['issues'].append('Service status could not be determined (systemctl unavailable or unsupported environment).')
     elif unknowns:
         # mixed: some known, some unknown
         data['status'] = 'warn'
@@ -979,7 +979,7 @@ def collect_email(ctx):
 
     if not data['configured']:
         data['status'] = 'unknown'
-        data['issues'].append('سرویس ایمیل سازمانی پیکربندی/نصب نشده است (یا در این سرور استفاده نمی‌شود).')
+        data['issues'].append('Organizational email service is not configured/installed (or not used on this server).')
         return data
 
     # Docker container states
@@ -996,7 +996,7 @@ def collect_email(ctx):
                 running = parts[2].lower() == 'true' if len(parts) > 2 else (st == 'running')
                 data['containers'].append({'name': name, 'exists': True, 'state': st, 'health': health, 'running': running})
     else:
-        data['issues'].append('Docker در دسترس نیست؛ وضعیت کانتینرهای ایمیل قابل بررسی نیست.')
+        data['issues'].append('Docker is not available; email container status cannot be checked.')
 
     # Ports (best effort)
     for label, host, port in [('smtp_25', '127.0.0.1', 25), ('smtps_465', '127.0.0.1', 465), ('submission_587', '127.0.0.1', 587), ('imaps_993', '127.0.0.1', 993), ('webmail_8081', '127.0.0.1', 8081)]:
@@ -1019,18 +1019,18 @@ def collect_email(ctx):
     warns = []
     for ctn in data['containers']:
         if not ctn.get('exists'):
-            crits.append(f"کانتینر ایمیل {ctn['name']} وجود ندارد.")
+            crits.append(f"Email container {ctn['name']} does not exist.")
         elif not ctn.get('running'):
-            crits.append(f"کانتینر ایمیل {ctn['name']} در حال اجرا نیست ({ctn.get('state')}).")
+            crits.append(f"Email container {ctn['name']} is not running ({ctn.get('state')}).")
         elif ctn.get('health') == 'unhealthy':
-            warns.append(f"کانتینر ایمیل {ctn['name']} وضعیت unhealthy دارد.")
+            warns.append(f"Email container {ctn['name']} is unhealthy.")
 
     # ports
     for k in ('smtps_465', 'submission_587', 'imaps_993'):
         if data['ports'].get(k) is False and any(c.get('running') for c in data['containers'] if c['name'] == 'pishkan-mail'):
-            warns.append(f'پورت {k} روی لوکال پاسخ نمی‌دهد.')
+            warns.append(f'Port {k} is not responding locally.')
     if data['ports'].get('webmail_8081') is False and any(c.get('running') for c in data['containers'] if c['name'] == 'pishkan-webmail'):
-        warns.append('Webmail روی 127.0.0.1:8081 در دسترس نیست.')
+        warns.append('Webmail is not reachable on 127.0.0.1:8081.')
 
     data['issues'].extend(crits)
     data['issues'].extend(warns)
@@ -1106,19 +1106,19 @@ def collect_backup(ctx):
     crits = []
     warns = []
     if data['last_backup'] is None:
-        warns.append('هیچ فایل بکاپی یافت نشد.')
+        warns.append('No backup file was found.')
     else:
         age = data['last_backup'].get('age_hours')
         if age is not None and age > 48:
-            crits.append(f"آخرین بکاپ {age:.1f} ساعت پیش است (بیش از ۴۸ ساعت).")
+            crits.append(f"Last backup is {age:.1f} hours old (more than 48 hours).")
         elif age is not None and age > 26:
-            warns.append(f"آخرین بکاپ {age:.1f} ساعت پیش است.")
+            warns.append(f"Last backup is {age:.1f} hours old.")
 
     timer = data.get('timer') or {}
     if timer.get('exists') is True and not timer.get('active'):
-        warns.append('تایمر بکاپ خودکار فعال نیست.')
+        warns.append('Automatic backup timer is not active.')
     elif timer.get('exists') is False:
-        warns.append('تایمر بکاپ خودکار نصب/یافت نشد.')
+        warns.append('Automatic backup timer is not installed/found.')
     elif timer.get('exists') is None:
         # unknown - don't fake a warning
         pass
@@ -1168,34 +1168,34 @@ def compute_score(snapshot):
         })
 
     cpu = snapshot['cpu']
-    add('cpu', 'CPU', cpu['status'], 10, '; '.join(cpu.get('issues') or []) or 'مصرف CPU و Load در وضعیت قابل قبول.')
+    add('cpu', 'CPU', cpu['status'], 10, '; '.join(cpu.get('issues') or []) or 'CPU usage and load are within acceptable range.')
 
     mem = snapshot['memory']
-    add('memory', 'RAM / Swap', mem['status'], 10, '; '.join(mem.get('issues') or []) or 'مصرف حافظه در وضعیت قابل قبول.')
+    add('memory', 'RAM / Swap', mem['status'], 10, '; '.join(mem.get('issues') or []) or 'Memory usage is within acceptable range.')
 
     disk = snapshot['disk']
-    add('disk', 'Disk', disk['status'], 10, '; '.join(disk.get('issues') or []) or 'فضای دیسک کافی است.')
+    add('disk', 'Disk', disk['status'], 10, '; '.join(disk.get('issues') or []) or 'Disk space is sufficient.')
 
     net = snapshot['network']
-    add('network', 'Network', net['status'], 5, '; '.join(net.get('issues') or []) or 'شبکه و آدرس‌دهی در دسترس است.')
+    add('network', 'Network', net['status'], 5, '; '.join(net.get('issues') or []) or 'Network and addressing are available.')
 
     db = snapshot['database']
-    add('database', 'Database (PostgreSQL)', db['status'], 15, '; '.join(db.get('issues') or []) or ((db.get('connection') or {}).get('detail') or 'اتصال دیتابیس سالم است.'))
+    add('database', 'Database (PostgreSQL)', db['status'], 15, '; '.join(db.get('issues') or []) or ((db.get('connection') or {}).get('detail') or 'Database connection is healthy.'))
 
     web = snapshot['website']
-    add('website', 'Website / API / Nginx / SSL / DNS', web['status'], 20, '; '.join(web.get('issues') or []) or 'سایت، API و لایه وب در وضعیت سالم هستند.')
+    add('website', 'Website / API / Nginx / SSL / DNS', web['status'], 20, '; '.join(web.get('issues') or []) or 'Website, API, and web layer are healthy.')
 
     svc = snapshot['services']
-    add('services', 'Services (systemd/docker)', svc['status'], 10, '; '.join(svc.get('issues') or []) or 'سرویس‌های اصلی فعال هستند.')
+    add('services', 'Services (systemd/docker)', svc['status'], 10, '; '.join(svc.get('issues') or []) or 'Core services are active.')
 
     email = snapshot['email']
     email_na = (not email.get('configured')) and email.get('status') == 'unknown'
     add('email', 'Email (SMTP/IMAP/Webmail)', email['status'], 10,
-        '; '.join(email.get('issues') or []) or ('سرویس ایمیل پیکربندی نشده است.' if email_na else 'سرویس ایمیل سالم است.'),
+        '; '.join(email.get('issues') or []) or ('Email service is not configured.' if email_na else 'Email service is healthy.'),
         na=email_na)
 
     bkp = snapshot['backup']
-    add('backup', 'Backup', bkp['status'], 10, '; '.join(bkp.get('issues') or []) or 'بکاپ اخیر و تایمر در وضعیت سالم هستند.')
+    add('backup', 'Backup', bkp['status'], 10, '; '.join(bkp.get('issues') or []) or 'Recent backup and timer are healthy.')
 
     checkable = [s for s in sections if s['earned'] is not None]
     total_max = sum(s['max'] for s in checkable)
@@ -1241,27 +1241,27 @@ def kv(key, value, status=None, indent='  '):
 
 
 def render_cpu(cpu):
-    section_header('۱) CPU / Load', cpu['status'])
+    section_header('1) CPU / Load', cpu['status'])
     cores = cpu.get('cores')
     usage = cpu.get('usage_percent')
     l1, l5, l15 = cpu.get('load1'), cpu.get('load5'), cpu.get('load15')
-    kv('هسته‌ها', cores if cores is not None else 'نامشخص')
+    kv('Cores', cores if cores is not None else 'unknown')
     if usage is not None:
         ucol = GREEN if usage < 75 else YELLOW if usage < 90 else RED
-        kv('مصرف CPU', f"{bar(usage)} {c(fmt_pct(usage), ucol)}")
+        kv('CPU Usage', f"{bar(usage)} {c(fmt_pct(usage), ucol)}")
     else:
-        kv('مصرف CPU', 'نامشخص (نمونه‌برداری ممکن نشد)', 'unknown')
+        kv('CPU Usage', 'unknown (sampling failed)', 'unknown')
     if l1 is not None:
         load_str = f"{l1:.2f} (1m) / {l5:.2f} (5m) / {l15:.2f} (15m)" if l5 is not None and l15 is not None else f"{l1:.2f}"
         kv('Load Average', load_str)
     else:
-        kv('Load Average', 'نامشخص', 'unknown')
+        kv('Load Average', 'unknown', 'unknown')
     for issue in cpu.get('issues', []):
-        kv('هشدار', issue, 'warn')
+        kv('Warning', issue, 'warn')
 
 
 def render_memory(mem):
-    section_header('۲) RAM / Swap', mem['status'])
+    section_header('2) RAM / Swap', mem['status'])
     rt = mem.get('ram_total')
     ru = mem.get('ram_used')
     rp = mem.get('ram_percent')
@@ -1269,28 +1269,28 @@ def render_memory(mem):
         col = GREEN if rp < 85 else YELLOW if rp < 95 else RED
         kv('RAM', f"{bar(rp)} {c(fmt_pct(rp), col)}  ({fmt_bytes(ru)} / {fmt_bytes(rt)})")
     else:
-        kv('RAM', 'نامشخص', 'unknown')
+        kv('RAM', 'unknown', 'unknown')
 
     st = mem.get('swap_total')
     su = mem.get('swap_used')
     sp = mem.get('swap_percent')
     if st is not None:
         if st == 0:
-            kv('Swap', 'غیرفعال/تنظیم نشده (0)', 'warn' if (rp or 0) >= 85 else 'ok')
+            kv('Swap', 'disabled/not configured (0)', 'warn' if (rp or 0) >= 85 else 'ok')
         else:
             col = GREEN if (sp or 0) < 60 else YELLOW if (sp or 0) < 80 else RED
             kv('Swap', f"{bar(sp or 0)} {c(fmt_pct(sp or 0), col)}  ({fmt_bytes(su)} / {fmt_bytes(st)})")
     else:
-        kv('Swap', 'نامشخص', 'unknown')
+        kv('Swap', 'unknown', 'unknown')
     for issue in mem.get('issues', []):
-        kv('هشدار', issue, 'warn')
+        kv('Warning', issue, 'warn')
 
 
 def render_disk(disk):
-    section_header('۳) Disk / Partitions', disk['status'])
+    section_header('3) Disk / Partitions', disk['status'])
     parts = disk.get('partitions', [])
     if not parts:
-        kv('پارتیشن', 'اطلاعات پارتیشن در دسترس نیست.', 'unknown')
+        kv('Partitions', 'No partition information available.', 'unknown')
         return
     print(f"  {'Mount':<20} {'Use%':>7}  {'Used/Total':<23} {'Free':<10}  Status")
     print(f"  {'-'*20} {'-'*7}  {'-'*23} {'-'*10}  ------")
@@ -1308,58 +1308,58 @@ def render_disk(disk):
         mount = trunc(p.get('mount', '?'), 20)
         print(f"  {mount:<20} {pct_s:>7}  {used_total:<23} {free:<10}  {badge(st)}")
     for issue in disk.get('issues', []):
-        kv('هشدار', issue, 'warn')
+        kv('Warning', issue, 'warn')
 
 
 def render_network(net):
-    section_header('۴) Network', net['status'])
-    kv('Hostname', net.get('hostname') or 'نامشخص')
+    section_header('4) Network', net['status'])
+    kv('Hostname', net.get('hostname') or 'unknown')
     ips = net.get('ips') or []
-    kv('IP', ', '.join(ips) if ips else (net.get('primary_ip') or 'نامشخص'))
-    kv('Default Route', net.get('default_route') or 'نامشخص')
+    kv('IP', ', '.join(ips) if ips else (net.get('primary_ip') or 'unknown'))
+    kv('Default Route', net.get('default_route') or 'unknown')
     rx = net.get('rx_bytes')
     tx = net.get('tx_bytes')
     if rx is not None and tx is not None:
-        kv('Traffic (از boot، مجموع اینترفیس‌ها)', f"RX {fmt_bytes(rx)} / TX {fmt_bytes(tx)}")
+        kv('Traffic (since boot, all interfaces)', f"RX {fmt_bytes(rx)} / TX {fmt_bytes(tx)}")
     else:
-        kv('Traffic', 'نامشخص (آمار شبکه قابل خواندن نبود)', 'unknown')
+        kv('Traffic', 'unknown (network stats unavailable)', 'unknown')
     if net.get('dns_ok') is True:
-        kv('DNS', 'قابل resolve (github.com)', 'ok')
+        kv('DNS', 'Resolvable (github.com)', 'ok')
     elif net.get('dns_ok') is False:
-        kv('DNS', 'مشکل در resolve (github.com)', 'warn')
+        kv('DNS', 'Resolution failed (github.com)', 'warn')
     else:
-        kv('DNS', 'نامشخص', 'unknown')
+        kv('DNS', 'unknown', 'unknown')
     if net.get('internet_ok') is True:
-        kv('Internet (ICMP)', 'دسترسی به 1.1.1.1 OK', 'ok')
+        kv('Internet (ICMP)', 'Reachable (1.1.1.1 OK)', 'ok')
     elif net.get('internet_ok') is False:
-        kv('Internet (ICMP)', 'پاسخی از 1.1.1.1 دریافت نشد (ممکن است ICMP مسدود باشد)', 'warn')
+        kv('Internet (ICMP)', 'No response from 1.1.1.1 (ICMP may be blocked)', 'warn')
     else:
-        kv('Internet', 'نامشخص', 'unknown')
+        kv('Internet', 'unknown', 'unknown')
     for issue in net.get('issues', []):
-        kv('هشدار', issue, 'warn')
+        kv('Warning', issue, 'warn')
 
 
 def render_system(sysinfo):
-    section_header('۵) Uptime / Processes', sysinfo['status'])
-    kv('Uptime', sysinfo.get('uptime_human') or 'نامشخص')
+    section_header('5) Uptime / Processes', sysinfo['status'])
+    kv('Uptime', sysinfo.get('uptime_human') or 'unknown')
     top_cpu = sysinfo.get('top_cpu') or []
     top_mem = sysinfo.get('top_mem') or []
     if top_cpu:
-        print(f"  {BOLD}پروسس‌های پرمصرف CPU:{RESET}")
+        print(f"  {BOLD}Top CPU processes:{RESET}")
         print(f"  {'PID':>7} {'CPU%':>7} {'MEM%':>7}  COMMAND")
         for p in top_cpu[:5]:
             print(f"  {str(p['pid']):>7} {str(p['cpu']):>7} {str(p['mem']):>7}  {p['cmd']}")
     if top_mem:
-        print(f"  {BOLD}پروسس‌های پرمصرف RAM:{RESET}")
+        print(f"  {BOLD}Top RAM processes:{RESET}")
         print(f"  {'PID':>7} {'MEM%':>7} {'CPU%':>7}  COMMAND")
         for p in top_mem[:5]:
             print(f"  {str(p['pid']):>7} {str(p['mem']):>7} {str(p['cpu']):>7}  {p['cmd']}")
     if not top_cpu and not top_mem:
-        kv('Processes', 'اطلاعات پردازش‌ها در دسترس نیست.', 'unknown')
+        kv('Processes', 'Process information is not available.', 'unknown')
 
 
 def render_database(db):
-    section_header('۶) Database (PostgreSQL)', db['status'])
+    section_header('6) Database (PostgreSQL)', db['status'])
     svc = db.get('service') or {}
     if svc:
         state = svc.get('state', 'unknown')
@@ -1369,64 +1369,64 @@ def render_database(db):
             st = 'unknown'
         else:
             st = 'crit'
-        kv('سرویس', f"{svc.get('name', 'postgresql')}: {state}", st)
+        kv('Service', f"{svc.get('name', 'postgresql')}: {state}", st)
     else:
-        kv('سرویس', 'نامشخص', 'unknown')
+        kv('Service', 'unknown', 'unknown')
     conn = db.get('connection') or {}
     if conn.get('ok') is True:
-        kv('اتصال واقعی', conn.get('detail', 'OK'), 'ok')
+        kv('Real connection', conn.get('detail', 'OK'), 'ok')
     elif conn.get('ok') is False:
-        kv('اتصال واقعی', conn.get('detail', 'FAILED'), 'crit')
+        kv('Real connection', conn.get('detail', 'FAILED'), 'crit')
     else:
-        kv('اتصال واقعی', conn.get('detail', 'نامشخص'), 'unknown')
+        kv('Real connection', conn.get('detail', 'unknown'), 'unknown')
     if db.get('version'):
-        kv('نسخه', db['version'])
+        kv('Version', db['version'])
     for issue in db.get('issues', []):
-        kv('هشدار', issue, 'warn')
+        kv('Warning', issue, 'warn')
 
 
 def render_website(web):
-    section_header('۷) Website / API / Nginx / DNS / SSL', web['status'])
+    section_header('7) Website / API / Nginx / DNS / SSL', web['status'])
     api = web.get('api_local') or {}
     api_st = 'ok' if api.get('ok') is True else ('crit' if api.get('ok') is False else 'unknown')
-    kv('API محلی', api.get('detail', 'نامشخص'), api_st)
+    kv('Local API', api.get('detail', 'unknown'), api_st)
 
     nginx = web.get('nginx') or {}
     if nginx.get('state') == 'not-installed':
-        kv('Nginx service', 'نصب نشده / یافت نشد', 'unknown')
+        kv('Nginx service', 'not installed / not found', 'unknown')
     else:
         kv('Nginx service', nginx.get('state', 'unknown'), 'ok' if nginx.get('active') else 'crit')
 
     ncfg = web.get('nginx_config') or {}
     ncfg_st = 'ok' if ncfg.get('ok') is True else ('crit' if ncfg.get('ok') is False else 'unknown')
-    kv('Nginx config', ncfg.get('detail', 'نامشخص'), ncfg_st)
+    kv('Nginx config', ncfg.get('detail', 'unknown'), ncfg_st)
 
     dns = web.get('dns') or {}
     dns_st = 'ok' if dns.get('ok') is True else ('warn' if dns.get('ok') is False else 'unknown')
-    kv('DNS', dns.get('detail', 'نامشخص'), dns_st)
+    kv('DNS', dns.get('detail', 'unknown'), dns_st)
 
     pub_site = web.get('public_site') or {}
     if pub_site.get('status_code'):
         kv('Public site', f"{pub_site.get('url')} -> HTTP {pub_site.get('status_code')}", 'ok' if pub_site.get('ok') else 'warn')
     else:
-        kv('Public site', pub_site.get('detail', 'نامشخص'), 'unknown')
+        kv('Public site', pub_site.get('detail', 'unknown'), 'unknown')
 
     pub_api = web.get('public_api') or {}
     if pub_api.get('status_code'):
         kv('Public API', f"{pub_api.get('url')} -> HTTP {pub_api.get('status_code')}", 'ok' if pub_api.get('ok') else 'warn')
     else:
-        kv('Public API', pub_api.get('detail', 'نامشخص'), 'unknown')
+        kv('Public API', pub_api.get('detail', 'unknown'), 'unknown')
 
     ssl = web.get('ssl') or {}
     ssl_st = 'ok' if ssl.get('ok') is True else ('warn' if ssl.get('ok') is False else 'unknown')
-    kv('SSL/TLS', ssl.get('detail', 'نامشخص'), ssl_st)
+    kv('SSL/TLS', ssl.get('detail', 'unknown'), ssl_st)
 
     for issue in web.get('issues', []):
-        kv('هشدار', issue, 'warn')
+        kv('Warning', issue, 'warn')
 
 
 def render_services(services):
-    section_header('۸) Services / Docker', services['status'])
+    section_header('8) Services / Docker', services['status'])
     items = services.get('items', [])
     if items:
         print(f"  {'Service':<28} {'Type':<8} {'State':<12} {'Enabled':<10} Status")
@@ -1453,19 +1453,19 @@ def render_services(services):
             st = 'ok' if ctn.get('state') == 'running' else 'warn'
             kv(f"  - {ctn.get('name')}", ctn.get('status', ''), st)
     else:
-        kv('Docker', 'نصب نشده (در صورت عدم نیاز، طبیعی است)', 'unknown')
+        kv('Docker', 'not installed (normal if not required)', 'unknown')
     for issue in services.get('issues', []):
-        kv('هشدار', issue, 'warn')
+        kv('Warning', issue, 'warn')
 
 
 def render_email(email):
-    section_header('۹) Email / SMTP / IMAP / Webmail', email['status'])
+    section_header('9) Email / SMTP / IMAP / Webmail', email['status'])
     cfg = email.get('mail_env') or {}
     if not email.get('configured'):
-        kv('وضعیت', 'پیکربندی ایمیل سازمانی یافت نشد/فعال نیست.', 'unknown')
+        kv('Status', 'Organizational email is not configured/enabled.', 'unknown')
         return
     kv('mail.env', f"{cfg.get('path')} ({'exists' if cfg.get('exists') else 'missing'})")
-    kv('دامنه ایمیل', cfg.get('domain') or 'نامشخص')
+    kv('Mail domain', cfg.get('domain') or 'unknown')
     for ctn in email.get('containers', []):
         if not ctn.get('exists'):
             kv(ctn['name'], 'not-found', 'crit')
@@ -1480,25 +1480,25 @@ def render_email(email):
     if wm:
         kv('Webmail HTTP', f"HTTP {wm.get('status_code', '?')}", 'ok' if wm.get('ok') else 'warn')
     for issue in email.get('issues', []):
-        kv('هشدار', issue, 'warn')
+        kv('Warning', issue, 'warn')
 
 
 def render_backup(bkp):
-    section_header('۱۰) Backup', bkp['status'])
-    kv('مسیر بکاپ', bkp.get('backup_dir') or 'نامشخص')
+    section_header('10) Backup', bkp['status'])
+    kv('Backup path', bkp.get('backup_dir') or 'unknown')
     last = bkp.get('last_backup')
     if last:
         age = last.get('age_hours')
-        age_s = f"{age:.1f} ساعت پیش" if age is not None else 'نامشخص'
+        age_s = f"{age:.1f} hours ago" if age is not None else 'unknown'
         st = 'ok'
         if age is not None and age > 48:
             st = 'crit'
         elif age is not None and age > 26:
             st = 'warn'
-        kv('آخرین بکاپ', f"{last.get('name')} ({fmt_bytes(last.get('size'))}, {age_s})", st)
+        kv('Last backup', f"{last.get('name')} ({fmt_bytes(last.get('size'))}, {age_s})", st)
     else:
-        kv('آخرین بکاپ', 'یافت نشد', 'warn')
-    kv('تعداد فایل بکاپ', str(bkp.get('count', 0)))
+        kv('Last backup', 'not found', 'warn')
+    kv('Backup files', str(bkp.get('count', 0)))
     timer = bkp.get('timer') or {}
     svc = bkp.get('service') or {}
     if timer:
@@ -1520,23 +1520,23 @@ def render_backup(bkp):
             svc_state = f"{svc_state} (not-found)"
         kv('Backup service', f"{svc_state}")
     for issue in bkp.get('issues', []):
-        kv('هشدار', issue, 'warn')
+        kv('Warning', issue, 'warn')
 
 def render_score(score):
     print(f"\n{BOLD}═══════════════════════════════════════════════════════════════════════{RESET}")
-    print(f"{BOLD}  امتیاز سلامت سرور (Health Score){RESET}")
+    print(f"{BOLD}  SERVER HEALTH SCORE{RESET}")
     print(f"{BOLD}═══════════════════════════════════════════════════════════════════════{RESET}")
     overall = score.get('overall_percent')
     status = score.get('overall_status', 'unknown')
     if overall is None:
-        print(f"  وضعیت کلی: {badge('unknown')}  امتیاز قابل محاسبه نیست (اطلاعات کافی نداریم).")
+        print(f"  Overall: {badge('unknown')}  Score cannot be calculated (insufficient data).")
     else:
         col = GREEN if overall >= 90 else YELLOW if overall >= 70 else RED
-        print(f"  وضعیت کلی: {badge(status)}  {c(str(overall) + ' / 100', col + BOLD)}")
+        print(f"  Overall: {badge(status)}  {c(str(overall) + ' / 100', col + BOLD)}")
         print(f"  {bar(overall, 40)} {overall}%")
-        print(f"  {DIM}محاسبه‌شده بر اساس {score.get('total_earned')}/{score.get('total_max')} امتیاز از بخش‌های قابل بررسی.{RESET}")
+        print(f"  {DIM}Calculated from {score.get('total_earned')}/{score.get('total_max')} points across checkable sections.{RESET}")
 
-    print(f"\n  {'بخش':<34} {'امتیاز':>10}  {'وضعیت':<10} دلیل")
+    print(f"\n  {'Section':<34} {'Score':>10}  {'Status':<10} Reason")
     print(f"  {'-'*34} {'-'*10}  {'-'*10} {'-'*30}")
     for s in score.get('sections', []):
         title = trunc(s['title'], 34)
@@ -1550,19 +1550,19 @@ def render_score(score):
 
     issues = score.get('main_issues') or []
     if issues:
-        print(f"\n  {BOLD}مشکلات/هشدارهای اصلی:{RESET}")
+        print(f"\n  {BOLD}Main issues/warnings:{RESET}")
         for i, issue in enumerate(issues, 1):
             print(f"   {i}. {badge(issue['status'])} {issue['section']}: {issue['reason']}")
     else:
-        print(f"\n  {c('مشکل بحرانی/هشداری شناسایی نشد.', GREEN)}")
+        print(f"\n  {c('No critical/warning issues detected.', GREEN)}")
 
     unknowns = score.get('unknown_sections') or []
     if unknowns:
-        print(f"\n  {DIM}بخش‌های نامشخص/غیرقابل‌ارزیابی (در امتیاز لحاظ نشده‌اند): {', '.join(unknowns)}{RESET}")
+        print(f"\n  {DIM}Unknown/non-evaluable sections (not included in score): {', '.join(unknowns)}{RESET}")
 
     print()
-    print(c('  نکته: این امتیاز فقط بر اساس بررسی‌های قابل اجرا در همین سیستم محاسبه شده است.', DIM))
-    print(c('  موارد unknown به معنی «نامشخص» هستند، نه سالم/خراب.', DIM))
+    print(c('  Note: This score is based only on checks that could be executed on this system.', DIM))
+    print(c('  Unknown means "not determined", not healthy/broken.', DIM))
 
 
 def snapshot(ctx):
@@ -1594,7 +1594,7 @@ def render_dashboard(snap, score):
     print(c('║           PISHKAN SERVER STATUS & HEALTH DASHBOARD                  ║', CYAN))
     print(c('╚══════════════════════════════════════════════════════════════════════╝', CYAN))
     ctx = snap.get('context', {})
-    print(f"  زمان گزارش: {snap.get('timestamp')}")
+    print(f"  Report time: {snap.get('timestamp')}")
     print(f"  Hostname: {ctx.get('hostname') or '---'} | Domain: {ctx.get('domain') or '---'} | Service: {ctx.get('service_name') or '---'}")
     version = ctx.get('app_version') or '---'
     release = ctx.get('release_name') or '---'
@@ -1738,7 +1738,7 @@ def cleanup_safe_paths(ctx, log: ActionLog, dry_run=False, disk_pressure=False):
                 'paths': [apt_cache],
                 'kind': 'apt',
                 'severity': 'safe',
-                'reason': f'کش بسته‌های APT قابل بازسازی است ({fmt_bytes(apt_size)}).',
+                'reason': f'APT package cache is rebuildable ({fmt_bytes(apt_size)}).',
             })
 
     # /tmp old pishkan/installer temp files only (not all /tmp blindly)
@@ -1767,7 +1767,7 @@ def cleanup_safe_paths(ctx, log: ActionLog, dry_run=False, disk_pressure=False):
             'paths': tmp_candidates,
             'kind': 'files',
             'severity': 'safe',
-            'reason': 'فایل‌های موقت قدیمی pishkan قابل حذف امن هستند (دادهٔ کسب‌وکار نیستند).',
+            'reason': 'Old Pishkan temp files are safe to remove (not business data).',
         })
 
     # journald vacuum (safe, keeps recent logs) - only if journalctl exists
@@ -1798,7 +1798,7 @@ def cleanup_safe_paths(ctx, log: ActionLog, dry_run=False, disk_pressure=False):
             'paths': old_logs,
             'kind': 'files',
             'severity': 'safe',
-            'reason': 'لاگ‌های قدیمی‌تر از سیاست نگهداری (ایمنی در برابر رشد بی‌ضابطه).',
+            'reason': 'Logs older than retention policy (safety net against uncontrolled growth).',
         })
 
     # npm cache for root? skip - may be used; not clearly safe.
@@ -1808,27 +1808,27 @@ def cleanup_safe_paths(ctx, log: ActionLog, dry_run=False, disk_pressure=False):
     for c in candidates:
         if c['kind'] == 'apt':
             if not is_root():
-                log.add(c['label'], c['severity'], 'کش APT فضا اشغال کرده/قابل پاکسازی است.', 'پاکسازی کش APT', 'skipped', 'برای پاکسازی APT نیاز به root است.')
+                log.add(c['label'], c['severity'], 'APT cache is using space and can be cleaned.', 'Clean APT cache', 'skipped', 'Root access is required to clean APT cache.')
                 continue
             if not which('apt-get'):
-                log.add(c['label'], c['severity'], 'کش APT.', 'پاکسازی کش APT', 'skipped', 'apt-get در دسترس نیست.')
+                log.add(c['label'], c['severity'], 'APT cache.', 'Clean APT cache', 'skipped', 'apt-get is not available.')
                 continue
             before = disk_usage_bytes('/var/cache/apt/archives')
             if dry_run:
-                log.add(c['label'], c['severity'], 'کش APT قابل بازسازی.', 'apt-get clean', 'skipped', f'dry-run: حدود {fmt_bytes(before)} قابل آزادسازی.')
+                log.add(c['label'], c['severity'], 'APT cache is rebuildable.', 'apt-get clean', 'skipped', f'dry-run: about {fmt_bytes(before)} can be freed.')
                 continue
             rc, out, err = run(['apt-get', 'clean'], timeout=120)
             after = disk_usage_bytes('/var/cache/apt/archives')
             freed = max(0, before - after)
             total_freed += freed
             if rc == 0:
-                log.add(c['label'], c['severity'], 'کش APT قابل بازسازی.', 'apt-get clean', 'fixed', f'کش APT پاک شد ({fmt_bytes(freed)} آزاد شد).', freed_bytes=freed)
+                log.add(c['label'], c['severity'], 'APT cache is rebuildable.', 'apt-get clean', 'fixed', f'APT cache cleaned ({fmt_bytes(freed)} freed).', freed_bytes=freed)
             else:
-                log.add(c['label'], c['severity'], 'کش APT.', 'apt-get clean', 'failed', trunc(err or out, 160))
+                log.add(c['label'], c['severity'], 'APT cache.', 'apt-get clean', 'failed', trunc(err or out, 160))
         elif c['kind'] == 'files':
             before = sum(disk_usage_bytes(p) for p in c['paths'])
             if dry_run:
-                log.add(c['label'], c['severity'], c['reason'], f'delete {len(c["paths"])} file(s)', 'skipped', f'dry-run: حدود {fmt_bytes(before)} قابل آزادسازی.')
+                log.add(c['label'], c['severity'], c['reason'], f'delete {len(c["paths"])} file(s)', 'skipped', f'dry-run: about {fmt_bytes(before)} can be freed.')
                 continue
             freed = 0
             errors = []
@@ -1849,9 +1849,9 @@ def cleanup_safe_paths(ctx, log: ActionLog, dry_run=False, disk_pressure=False):
             if errors and deleted == 0:
                 log.add(c['label'], c['severity'], c['reason'], f'delete old temp/log files ({len(c["paths"])})', 'failed', trunc('; '.join(errors[:3]), 200))
             elif errors:
-                log.add(c['label'], c['severity'], c['reason'], f'delete old temp/log files', 'fixed', f'{deleted} مورد پاک شد ({fmt_bytes(freed)} آزاد شد)؛ برخی خطا: {trunc("; ".join(errors[:2]), 160)}', freed_bytes=freed)
+                log.add(c['label'], c['severity'], c['reason'], f'delete old temp/log files', 'fixed', f'{deleted} item(s) removed ({fmt_bytes(freed)} freed); some errors: {trunc("; ".join(errors[:2]), 160)}', freed_bytes=freed)
             else:
-                log.add(c['label'], c['severity'], c['reason'], f'delete old temp/log files', 'fixed', f'{deleted} مورد پاک شد ({fmt_bytes(freed)} آزاد شد).', freed_bytes=freed)
+                log.add(c['label'], c['severity'], c['reason'], f'delete old temp/log files', 'fixed', f'{deleted} item(s) removed ({fmt_bytes(freed)} freed).', freed_bytes=freed)
 
     # journald vacuum (safe) only when disk pressure is present or journal is large
     if which('journalctl'):
@@ -1870,70 +1870,70 @@ def cleanup_safe_paths(ctx, log: ActionLog, dry_run=False, disk_pressure=False):
                 if not dry_run:
                     rc2, _, err2 = run(['journalctl', '--vacuum-time=7d', '--vacuum-size=500M'], timeout=60)
                     if rc2 == 0:
-                        log.add('journald vacuum', 'safe', f'لاگ systemd بزرگ/فشار دیسک (usage: {trunc(out, 80)}).', 'journalctl --vacuum-time=7d --vacuum-size=500M', 'fixed', f'پاکسازی لاگ journald انجام شد (قبل: {trunc(out, 80)}).')
+                        log.add('journald vacuum', 'safe', f'systemd journal is large/disk pressure detected (usage: {trunc(out, 80)}).', 'journalctl --vacuum-time=7d --vacuum-size=500M', 'fixed', f'journald vacuum completed (before: {trunc(out, 80)}).')
                     else:
-                        log.add('journald vacuum', 'safe', 'لاگ systemd.', 'journalctl --vacuum-time=7d --vacuum-size=500M', 'failed', trunc(err2, 160))
+                        log.add('journald vacuum', 'safe', 'systemd journal.', 'journalctl --vacuum-time=7d --vacuum-size=500M', 'failed', trunc(err2, 160))
                 else:
-                    log.add('journald vacuum', 'safe', f'لاگ systemd بزرگ/فشار دیسک (usage: {trunc(out, 80)}).', 'journalctl --vacuum-time=7d --vacuum-size=500M', 'skipped', f'dry-run (usage: {trunc(out, 80)})')
+                    log.add('journald vacuum', 'safe', f'systemd journal is large/disk pressure detected (usage: {trunc(out, 80)}).', 'journalctl --vacuum-time=7d --vacuum-size=500M', 'skipped', f'dry-run (usage: {trunc(out, 80)})')
             else:
-                log.add('journald vacuum', 'safe', f'لاگ systemd بزرگ/فشار دیسک (usage: {trunc(out, 80)}).', 'journalctl --vacuum-time=7d --vacuum-size=500M', 'skipped', 'نیاز به root دارد.')
+                log.add('journald vacuum', 'safe', f'systemd journal is large/disk pressure detected (usage: {trunc(out, 80)}).', 'journalctl --vacuum-time=7d --vacuum-size=500M', 'skipped', 'Root access required.')
 
     return total_freed
 
 def ensure_service_running(name, log: ActionLog, dry_run=False, reason=''):
     if not which('systemctl'):
-        log.add(f'service:{name}', 'safe', reason or 'systemctl در دسترس نیست.', f'start {name}', 'skipped', 'systemctl یافت نشد.')
+        log.add(f'service:{name}', 'safe', reason or 'systemctl is not available.', f'start {name}', 'skipped', 'systemctl not found.')
         return False
     st = _systemctl_status(name)
     if st.get('active'):
         return True
     if st.get('state') == 'not-found':
-        log.add(f'service:{name}', 'sensitive', reason or f'{name} یافت نشد.', f'start {name}', 'manual', f'یونیت {name} روی سیستم یافت نشد (not-found). نیاز به نصب/پروویژن دارد.')
+        log.add(f'service:{name}', 'sensitive', reason or f'{name} not found.', f'start {name}', 'manual', f'Unit {name} was not found (not-found). Install/provision is required.')
         return False
     if st.get('state') == 'unknown':
-        log.add(f'service:{name}', 'info', reason or f'وضعیت {name} نامشخص است.', f'start {name}', 'skipped', 'وضعیت سرویس قابل تشخیص نیست؛ اقدامی انجام نشد.')
+        log.add(f'service:{name}', 'info', reason or f'Status of {name} is unknown.', f'start {name}', 'skipped', 'Service status could not be determined; no action taken.')
         return False
     if not is_root():
-        log.add(f'service:{name}', 'safe', reason or f'{name} فعال نیست ({st.get("state")}).', f'start {name}', 'skipped', f'{name} فعال نیست ولی برای شروع نیاز به root است.')
+        log.add(f'service:{name}', 'safe', reason or f'{name} is not active ({st.get("state")}).', f'start {name}', 'skipped', f'{name} is not active but root access is required to start it.')
         return False
     if dry_run:
-        log.add(f'service:{name}', 'safe', reason or f'{name} فعال نیست ({st.get("state")}).', f'systemctl start {name}', 'skipped', f'dry-run: {name} شروع می‌شد.')
+        log.add(f'service:{name}', 'safe', reason or f'{name} is not active ({st.get("state")}).', f'systemctl start {name}', 'skipped', f'dry-run: {name} would be started.')
         return False
     rc, _, err = run(['systemctl', 'start', name], timeout=60)
     if rc == 0:
         ok = _systemctl_is_active(name)
         if ok:
-            log.add(f'service:{name}', 'safe', reason or f'{name} فعال نبود.', f'systemctl start {name}', 'fixed', f'{name} با موفقیت شروع شد.', restarted=[name])
+            log.add(f'service:{name}', 'safe', reason or f'{name} was not active.', f'systemctl start {name}', 'fixed', f'{name} started successfully.', restarted=[name])
             return True
-        log.add(f'service:{name}', 'safe', reason or f'{name} فعال نبود.', f'systemctl start {name}', 'failed', f'دستور start اجرا شد اما {name} همچنان active نیست.')
+        log.add(f'service:{name}', 'safe', reason or f'{name} was not active.', f'systemctl start {name}', 'failed', f'Start command ran but {name} is still not active.')
         return False
-    log.add(f'service:{name}', 'safe', reason or f'{name} فعال نبود.', f'systemctl start {name}', 'failed', trunc(err, 200))
+    log.add(f'service:{name}', 'safe', reason or f'{name} was not active.', f'systemctl start {name}', 'failed', trunc(err, 200))
     return False
 
 
 def restart_service(name, log: ActionLog, dry_run=False, reason='', severity='safe'):
     if not which('systemctl'):
-        log.add(f'service:{name}', severity, reason, f'restart {name}', 'skipped', 'systemctl یافت نشد.')
+        log.add(f'service:{name}', severity, reason, f'restart {name}', 'skipped', 'systemctl not found.')
         return False
     st = _systemctl_status(name)
     if st.get('state') == 'not-found':
-        log.add(f'service:{name}', 'sensitive', reason, f'restart {name}', 'manual', f'یونیت {name} یافت نشد (not-found).')
+        log.add(f'service:{name}', 'sensitive', reason, f'restart {name}', 'manual', f'Unit {name} was not found (not-found).')
         return False
     if st.get('state') == 'unknown':
-        log.add(f'service:{name}', 'info', reason, f'restart {name}', 'skipped', 'وضعیت سرویس نامشخص است؛ ری‌استارت انجام نشد.')
+        log.add(f'service:{name}', 'info', reason, f'restart {name}', 'skipped', 'Service status is unknown; restart was not performed.')
         return False
     if not is_root():
-        log.add(f'service:{name}', severity, reason, f'restart {name}', 'skipped', 'برای restart نیاز به root است.')
+        log.add(f'service:{name}', severity, reason, f'restart {name}', 'skipped', 'Root access is required for restart.')
         return False
     if dry_run:
         log.add(f'service:{name}', severity, reason, f'systemctl restart {name}', 'skipped', 'dry-run')
         return False
     rc, _, err = run(['systemctl', 'restart', name], timeout=90)
     if rc == 0 and _systemctl_is_active(name):
-        log.add(f'service:{name}', severity, reason, f'systemctl restart {name}', 'fixed', f'{name} ری‌استارت شد و active است.', restarted=[name])
+        log.add(f'service:{name}', severity, reason, f'systemctl restart {name}', 'fixed', f'{name} was restarted and is active.', restarted=[name])
         return True
     if rc == 0:
-        log.add(f'service:{name}', severity, reason, f'systemctl restart {name}', 'failed', f'ری‌استارت اجرا شد اما {name} active نشد.')
+        log.add(f'service:{name}', severity, reason, f'systemctl restart {name}', 'failed', f'Restart command ran but {name} is not active.')
         return False
     log.add(f'service:{name}', severity, reason, f'systemctl restart {name}', 'failed', trunc(err, 200))
     return False
@@ -1941,43 +1941,43 @@ def restart_service(name, log: ActionLog, dry_run=False, reason='', severity='sa
 
 def reload_nginx(log: ActionLog, dry_run=False, reason=''):
     if not which('nginx'):
-        log.add('nginx', 'safe', reason, 'nginx reload', 'skipped', 'nginx نصب نیست.')
+        log.add('nginx', 'safe', reason, 'nginx reload', 'skipped', 'nginx is not installed.')
         return False
     # Always validate config before reload
     rc, out, err = run(['nginx', '-t'], timeout=20)
     if rc != 0:
         detail = trunc((err or out or 'nginx -t failed').splitlines()[-1], 220)
-        log.add('nginx', 'sensitive', reason or 'نیاز به reload nginx.', 'nginx -t && reload', 'failed', f'کانفیگ Nginx نامعتبر است؛ reload انجام نشد. {detail}')
+        log.add('nginx', 'sensitive', reason or 'nginx reload needed.', 'nginx -t && reload', 'failed', f'Nginx config is invalid; reload was not performed. {detail}')
         return False
     if not is_root():
-        log.add('nginx', 'safe', reason or 'نیاز به reload nginx.', 'nginx reload', 'skipped', 'کانفیگ معتبر است ولی reload نیاز به root دارد.')
+        log.add('nginx', 'safe', reason or 'nginx reload needed.', 'nginx reload', 'skipped', 'Config is valid but reload requires root access.')
         return False
     if dry_run:
-        log.add('nginx', 'safe', reason or 'نیاز به reload nginx.', 'systemctl reload nginx', 'skipped', 'dry-run (کانفیگ معتبر بود).')
+        log.add('nginx', 'safe', reason or 'nginx reload needed.', 'systemctl reload nginx', 'skipped', 'dry-run (config was valid).')
         return False
     rc, _, err = run(['systemctl', 'reload', 'nginx'], timeout=30)
     if rc != 0:
         # fallback restart only if reload failed and service maybe broken; but still restart is a bit stronger
         rc2, _, err2 = run(['systemctl', 'restart', 'nginx'], timeout=30)
         if rc2 == 0 and _systemctl_is_active('nginx'):
-            log.add('nginx', 'sensitive', reason or 'reload nginx لازم بود.', 'reload failed -> restart nginx', 'fixed', f'reload ناموفق بود اما restart موفق شد. ({trunc(err,120)})', restarted=['nginx'])
+            log.add('nginx', 'sensitive', reason or 'nginx reload was needed.', 'reload failed -> restart nginx', 'fixed', f'Reload failed but restart succeeded. ({trunc(err,120)})', restarted=['nginx'])
             return True
-        log.add('nginx', 'sensitive', reason or 'reload nginx لازم بود.', 'systemctl reload/restart nginx', 'failed', trunc(err2 or err, 200))
+        log.add('nginx', 'sensitive', reason or 'nginx reload was needed.', 'systemctl reload/restart nginx', 'failed', trunc(err2 or err, 200))
         return False
     if _systemctl_is_active('nginx'):
-        log.add('nginx', 'safe', reason or 'اعمال تغییر/رفع مشکل nginx.', 'systemctl reload nginx', 'fixed', 'Nginx reload شد (کانفیگ معتبر بود).', restarted=['nginx(reload)'])
+        log.add('nginx', 'safe', reason or 'Apply/fix nginx change.', 'systemctl reload nginx', 'fixed', 'Nginx reloaded (config was valid).', restarted=['nginx(reload)'])
         return True
-    log.add('nginx', 'sensitive', reason, 'systemctl reload nginx', 'failed', 'reload اجرا شد اما nginx active نیست.')
+    log.add('nginx', 'sensitive', reason, 'systemctl reload nginx', 'failed', 'Reload command ran but nginx is not active.')
     return False
 
 
 def ensure_docker_container_running(name, log: ActionLog, dry_run=False, reason=''):
     if not which('docker'):
-        log.add(f'container:{name}', 'safe', reason, f'docker start {name}', 'skipped', 'docker نصب نیست.')
+        log.add(f'container:{name}', 'safe', reason, f'docker start {name}', 'skipped', 'docker is not installed.')
         return False
     rc, out, _ = run(['docker', 'inspect', '-f', '{{.State.Running}}', name], timeout=10)
     if rc != 0:
-        log.add(f'container:{name}', 'sensitive', reason, f'docker start {name}', 'skipped', f'کانتینر {name} وجود ندارد (ساخت مجدد نیازمند بررسی دستی/compose است).')
+        log.add(f'container:{name}', 'sensitive', reason, f'docker start {name}', 'skipped', f'Container {name} does not exist (recreate requires manual/compose review).')
         return False
     if out.strip() == 'true':
         return True
@@ -1991,7 +1991,7 @@ def ensure_docker_container_running(name, log: ActionLog, dry_run=False, reason=
     if rc == 0:
         rc2, out2, _ = run(['docker', 'inspect', '-f', '{{.State.Running}}', name], timeout=10)
         if rc2 == 0 and out2.strip() == 'true':
-            log.add(f'container:{name}', 'safe', reason, f'docker start {name}', 'fixed', f'کانتینر {name} شروع شد.', restarted=[f'docker:{name}'])
+            log.add(f'container:{name}', 'safe', reason, f'docker start {name}', 'fixed', f'Container {name} started.', restarted=[f'docker:{name}'])
             return True
     log.add(f'container:{name}', 'safe', reason, f'docker start {name}', 'failed', trunc(err, 200))
     return False
@@ -2011,26 +2011,26 @@ def repair(ctx, dry_run=False, assume_yes=False):
     before_score = compute_score(before)
 
     print(c('=== Pishkan Intelligent Auto Repair ===', BOLD))
-    print(f"زمان شروع: {before.get('timestamp')}")
-    print(f"حالت: {'dry-run (بدون اعمال تغییر)' if dry_run else 'اجرای واقعی'}")
+    print(f"Start time: {before.get('timestamp')}")
+    print(f"Mode: {'dry-run (no changes applied)' if dry_run else 'live execution'}")
     if not is_root():
-        print(c('هشدار: اسکریپت با root اجرا نشده؛ تعمیرات نیازمند دسترسی سیستمی ممکن است انجام نشوند.', YELLOW))
+        print(c('Warning: script is not running as root; repairs requiring system access may be skipped.', YELLOW))
     print()
 
     # 1) Disk / temp cleanup (safe) when disk pressure or stale temp exists
     disk = before['disk']
     disk_needs_cleanup = any((p.get('percent') or 0) >= 85 for p in disk.get('partitions', []))
-    print(c('[1/8] بررسی فضای دیسک و پاکسازی امن...', CYAN))
+    print(c('[1/8] Checking disk space and safe cleanup...', CYAN))
     cleanup_safe_paths(ctx, log, dry_run=dry_run, disk_pressure=disk_needs_cleanup)
     # report if still critical
     if disk_needs_cleanup:
         # after cleanup we don't rescan yet; report
         worst = max([p.get('percent') or 0 for p in disk.get('partitions', [])] or [0])
         if worst >= 95:
-            log.add('disk', 'sensitive', f'دیسک هنوز پر است ({worst:.1f}%).', 'پاکسازی امن انجام شد اما فضای دیسک همچنان بحرانی است.', 'manual', 'نیاز به بررسی دستی فایل‌های بزرگ/لاگ‌های غیرپیشکان/رشد داده. هیچ فایل کسب‌وکاری حذف نشد.')
+            log.add('disk', 'sensitive', f'Disk is still critically full ({worst:.1f}%).', 'Safe cleanup was performed but disk is still critical.', 'manual', 'Manual review required for large files/non-Pishkan logs/data growth. No business data was deleted.')
 
     # 2) Services (systemd) - safe restarts/starts
-    print(c('[2/8] بررسی سرویس‌های اصلی (systemd)...', CYAN))
+    print(c('[2/8] Checking core services (systemd)...', CYAN))
     services = before['services']
     for item in services.get('items', []):
         name = item.get('name')
@@ -2041,12 +2041,12 @@ def repair(ctx, dry_run=False, assume_yes=False):
         if load == 'not-found':
             # cannot fix a missing unit safely
             if name in (ctx.get('service_name', 'pishkan-api'), 'nginx', 'postgresql', 'pishkan-backup.timer', 'pishkan-log-maintenance.timer'):
-                log.add(f'service:{name}', 'sensitive', f'یونیت {name} روی سیستم یافت نشد.', 'نصب/بازسازی سرویس', 'manual', 'یونیت systemd یافت نشد. احتمالاً نیاز به اجرای `pishkan install`/`pishkan provision` یا بررسی deploy دارد.')
+                log.add(f'service:{name}', 'sensitive', f'Unit {name} was not found on the system.', 'Install/recreate service', 'manual', 'systemd unit not found. You may need to run `pishkan install` / `pishkan provision` or review deployment.')
             continue
         if state == 'unknown':
             # core services get dedicated handling below; avoid duplicate noise
             if name not in (ctx.get('service_name', 'pishkan-api'), 'nginx', 'postgresql'):
-                log.add(f'service:{name}', 'info', f'وضعیت {name} نامشخص است.', 'بررسی وضعیت سرویس', 'skipped', 'systemd/status قابل تشخیص نبود؛ اقدامی انجام نشد.')
+                log.add(f'service:{name}', 'info', f'Status of {name} is unknown.', 'Check service status', 'skipped', 'systemd/status could not be determined; no action taken.')
             continue
         if typ == 'timer':
             if not active:
@@ -2054,26 +2054,26 @@ def repair(ctx, dry_run=False, assume_yes=False):
                 if is_root() and not dry_run:
                     rc, _, err = run(['systemctl', 'start', name], timeout=30)
                     if rc == 0 and _systemctl_is_active(name):
-                        log.add(f'timer:{name}', 'safe', f'تایمر {name} فعال نبود ({state}).', f'systemctl start {name}', 'fixed', f'تایمر {name} فعال شد.', restarted=[name])
+                        log.add(f'timer:{name}', 'safe', f'Timer {name} was not active ({state}).', f'systemctl start {name}', 'fixed', f'Timer {name} was started.', restarted=[name])
                     else:
-                        log.add(f'timer:{name}', 'safe', f'تایمر {name} فعال نبود ({state}).', f'systemctl start {name}', 'failed', trunc(err, 200))
+                        log.add(f'timer:{name}', 'safe', f'Timer {name} was not active ({state}).', f'systemctl start {name}', 'failed', trunc(err, 200))
                 elif not is_root():
-                    log.add(f'timer:{name}', 'safe', f'تایمر {name} فعال نبود ({state}).', f'systemctl start {name}', 'skipped', 'نیاز به root دارد.')
+                    log.add(f'timer:{name}', 'safe', f'Timer {name} was not active ({state}).', f'systemctl start {name}', 'skipped', 'Root access required.')
                 else:
-                    log.add(f'timer:{name}', 'safe', f'تایمر {name} فعال نبود ({state}).', f'systemctl start {name}', 'skipped', 'dry-run')
+                    log.add(f'timer:{name}', 'safe', f'Timer {name} was not active ({state}).', f'systemctl start {name}', 'skipped', 'dry-run')
             continue
         # regular services
         if name == 'docker':
             # docker optional - if installed but inactive, try start
             if not active and load != 'not-found':
-                ensure_service_running('docker', log, dry_run=dry_run, reason='سرویس docker غیرفعال است.')
+                ensure_service_running('docker', log, dry_run=dry_run, reason='Docker service is inactive.')
             continue
         if not active:
             # for core services try start
-            ensure_service_running(name, log, dry_run=dry_run, reason=f'سرویس {name} فعال نیست ({state}).')
+            ensure_service_running(name, log, dry_run=dry_run, reason=f'Service {name} is not active ({state}).')
 
     # 3) Nginx config/reload
-    print(c('[3/8] بررسی Nginx...', CYAN))
+    print(c('[3/8] Checking Nginx...', CYAN))
     web = before['website']
     nginx = web.get('nginx') or {}
     ncfg = web.get('nginx_config') or {}
@@ -2082,68 +2082,68 @@ def repair(ctx, dry_run=False, assume_yes=False):
         pass
     elif nginx_state == 'unknown':
         if ncfg.get('ok') is False:
-            log.add('nginx-config', 'sensitive', 'کانفیگ Nginx نامعتبر است.', 'nginx -t (بررسی)', 'manual', ncfg.get('detail', 'nginx -t ناموفق بود.') + ' تعمیر خودکار کانفیگ انجام نشد.')
+            log.add('nginx-config', 'sensitive', 'Nginx config is invalid.', 'nginx -t (check)', 'manual', ncfg.get('detail', 'nginx -t failed.') + ' Automatic config repair was not attempted.')
         else:
-            log.add('nginx', 'info', 'وضعیت سرویس Nginx نامشخص است.', 'بررسی nginx', 'skipped', 'وضعیت systemd قابل تشخیص نیست؛ start/reload انجام نشد.')
+            log.add('nginx', 'info', 'Nginx service status is unknown.', 'Check nginx', 'skipped', 'systemd status could not be determined; start/reload was not performed.')
     else:
         if ncfg.get('ok') is False:
-            log.add('nginx-config', 'sensitive', 'کانفیگ Nginx نامعتبر است.', 'nginx -t (بررسی)', 'manual', ncfg.get('detail', 'nginx -t ناموفق بود.') + ' تعمیر خودکار کانفیگ انجام نشد (ریسک خراب شدن routing).')
+            log.add('nginx-config', 'sensitive', 'Nginx config is invalid.', 'nginx -t (check)', 'manual', ncfg.get('detail', 'nginx -t failed.') + ' Automatic config repair was not attempted (routing risk).')
         elif not nginx.get('active'):
             # try start (valid config or unknown)
             if ncfg.get('ok') is True:
-                ensure_service_running('nginx', log, dry_run=dry_run, reason='Nginx فعال نیست ولی کانفیگ معتبر است.')
+                ensure_service_running('nginx', log, dry_run=dry_run, reason='Nginx is not active but config is valid.')
             else:
                 # config unknown; test first
                 rc, _, err = run(['nginx', '-t'], timeout=20)
                 if rc == 0:
-                    ensure_service_running('nginx', log, dry_run=dry_run, reason='Nginx فعال نیست؛ کانفیگ تست شد و معتبر بود.')
+                    ensure_service_running('nginx', log, dry_run=dry_run, reason='Nginx is not active; config test passed.')
                 else:
-                    log.add('nginx', 'sensitive', 'Nginx فعال نیست و وضعیت کانفیگ نامطمئن/نامعتبر.', 'start nginx', 'skipped', f'قبل از start، nginx -t ناموفق بود: {trunc(err, 160)}')
+                    log.add('nginx', 'sensitive', 'Nginx is not active and config is invalid/uncertain.', 'start nginx', 'skipped', f'nginx -t failed before start: {trunc(err, 160)}')
         else:
             # active; if public site/api failing but local ok maybe reload helps? be conservative
             if (web.get('public_site', {}) or {}).get('ok') is False or (web.get('public_api', {}) or {}).get('ok') is False:
                 # could be many causes; don't blindly reload. Only reload if config valid and issue suggests stale state? skip.
-                log.add('nginx', 'safe', 'سایت/API عمومی مشکل دارد ولی nginx فعال است.', 'بررسی دستی', 'manual', 'Nginx فعال است؛ reload کورکورانه انجام نشد. لاگ nginx و کانفیگ/ DNS/SSL را بررسی کنید.')
+                log.add('nginx', 'safe', 'Public site/API has issues but nginx is active.', 'Manual review', 'manual', 'Nginx is active; blind reload was not performed. Check nginx logs, config, DNS/SSL.')
 
     # SSL/TLS
     ssl = web.get('ssl') or {}
     if ssl.get('ok') is False:
         days = ssl.get('days_left')
         domain = ctx.get('domain', '')
-        detail = f'گواهی TLS منقضی/نزدیک انقضا است (days_left={days}).'
+        detail = f'TLS certificate is expired/near expiry (days_left={days}).'
         if which('certbot'):
-            detail += ' پیشنهاد: ابتدا `certbot renew --dry-run` سپس `certbot renew` (نیاز به بررسی/دسترسی root و شبکه).'
-        log.add('ssl-cert', 'sensitive', f'گواهی TLS مشکل دارد ({ssl.get("detail", "")}).', 'تمدید گواهی TLS', 'manual', detail)
+            detail += ' Suggestion: run `certbot renew --dry-run` first, then `certbot renew` (requires root/network review).'
+        log.add('ssl-cert', 'sensitive', f'TLS certificate has an issue ({ssl.get("detail", "")}).', 'Renew TLS certificate', 'manual', detail)
 
     # 4) Database
-    print(c('[4/8] بررسی PostgreSQL...', CYAN))
+    print(c('[4/8] Checking PostgreSQL...', CYAN))
     db = before['database']
     svc = db.get('service') or {}
     conn = db.get('connection') or {}
     svc_state = svc.get('state', 'unknown')
     if svc_state == 'unknown':
-        log.add('database-service', 'info', 'وضعیت سرویس PostgreSQL نامشخص است.', 'بررسی PostgreSQL', 'skipped', 'وضعیت systemd قابل تشخیص نیست؛ شروع/ری‌استارت انجام نشد.')
+        log.add('database-service', 'info', 'PostgreSQL service status is unknown.', 'Check PostgreSQL', 'skipped', 'systemd status could not be determined; start/restart was not performed.')
     elif not svc.get('active'):
         # start postgres (safe) - but NEVER delete data
         pg_name = svc.get('name') or 'postgresql'
-        ensure_service_running(pg_name, log, dry_run=dry_run, reason=f'PostgreSQL فعال نیست ({svc_state}).')
+        ensure_service_running(pg_name, log, dry_run=dry_run, reason=f'PostgreSQL is not active ({svc_state}).')
     else:
         if conn.get('ok') is False:
             # Service active but connection failed: could be auth/db missing/config drift; do NOT auto destructive repair
-            log.add('database-connection', 'sensitive', 'PostgreSQL فعال است اما اتصال برنامه ناموفق بود.', 'تشخیص اتصال DB', 'manual',
-                    (conn.get('detail') or 'connection failed') + ' | تعمیر خودکار انجام نشد (ریسک داده/کانفیگ). بررسی PGUSER/PGPASSWORD/DB_NAME/pg_hba/service health لازم است.')
+            log.add('database-connection', 'sensitive', 'PostgreSQL is active but application DB connection failed.', 'Diagnose DB connection', 'manual',
+                    (conn.get('detail') or 'connection failed') + ' | Automatic repair was not attempted (data/config risk). Check PGUSER/PGPASSWORD/DB_NAME/pg_hba/service health.')
         elif conn.get('ok') is True:
             pass
 
     # 5) API local health
-    print(c('[5/8] بررسی API محلی...', CYAN))
+    print(c('[5/8] Checking local API...', CYAN))
     api_local = web.get('api_local') or {}
     api_name = ctx.get('service_name', 'pishkan-api')
     if api_local.get('ok') is False:
         # if service inactive, we already tried start. if active but unhealthy, do targeted restart once.
         st = _systemctl_status(api_name)
         if st.get('state') == 'unknown':
-            log.add('api-health', 'info', 'API محلی پاسخ نمی‌دهد اما وضعیت سرویس نامشخص است.', 'بررسی API', 'skipped', 'وضعیت systemd قابل تشخیص نیست؛ ری‌استارت خودکار انجام نشد.')
+            log.add('api-health', 'info', 'Local API is not responding but service status is unknown.', 'Check API', 'skipped', 'systemd status could not be determined; automatic restart was not performed.')
         elif st.get('active'):
             # give a brief grace period (service may have just been started)
             time.sleep(2)
@@ -2151,9 +2151,9 @@ def repair(ctx, dry_run=False, assume_yes=False):
             health_url = f'http://127.0.0.1:{port}/api/health'
             rc_h, _, _ = run(['curl', '-fsS', '--max-time', '5', health_url], timeout=10)
             if rc_h == 0:
-                log.add('api-health', 'info', 'API محلی در بررسی اولیه پاسخ نداد اما اکنون سالم است.', 'health recheck', 'ok', f'API پس از انتظار کوتاه پاسخ سالم داد ({health_url}).')
+                log.add('api-health', 'info', 'Local API did not respond initially but is healthy now.', 'health recheck', 'ok', f'API became healthy after a short wait ({health_url}).')
             else:
-                restart_service(api_name, log, dry_run=dry_run, reason='API محلی health check شکست خورد ولی سرویس active بود.', severity='safe')
+                restart_service(api_name, log, dry_run=dry_run, reason='Local API health check failed while service was active.', severity='safe')
                 if not dry_run:
                     # wait for health after restart
                     for _ in range(6):
@@ -2163,7 +2163,7 @@ def repair(ctx, dry_run=False, assume_yes=False):
                             break
         else:
             # already handled in services, but ensure
-            started = ensure_service_running(api_name, log, dry_run=dry_run, reason=f'API محلی پاسخ نمی‌دهد و سرویس active نیست ({st.get("state")}).')
+            started = ensure_service_running(api_name, log, dry_run=dry_run, reason=f'Local API is not responding and service is not active ({st.get("state")}).')
             if started and not dry_run:
                 port = str(ctx.get('api_port', '3000'))
                 health_url = f'http://127.0.0.1:{port}/api/health'
@@ -2173,78 +2173,78 @@ def repair(ctx, dry_run=False, assume_yes=False):
                     if rc_h2 == 0:
                         break
     elif api_local.get('ok') is None:
-        log.add('api-health', 'info', 'بررسی health محلی API ممکن نشد.', 'curl health', 'skipped', api_local.get('detail', 'unknown'))
+        log.add('api-health', 'info', 'Local API health check could not be performed.', 'curl health', 'skipped', api_local.get('detail', 'unknown'))
 
     # 6) Email
-    print(c('[6/8] بررسی سرویس ایمیل...', CYAN))
+    print(c('[6/8] Checking email service...', CYAN))
     email = before['email']
     if email.get('configured'):
         # ensure docker running
         dock = (before['services'].get('docker') or {})
         if dock.get('installed') and dock.get('active') is False:
             if dock.get('state') == 'unknown':
-                log.add('docker', 'info', 'Docker نصب است اما وضعیت سرویس آن نامشخص است.', 'بررسی docker', 'skipped', 'وضعیت systemd قابل تشخیص نیست؛ اقدامی انجام نشد.')
+                log.add('docker', 'info', 'Docker is installed but service status is unknown.', 'Check docker', 'skipped', 'systemd status could not be determined; no action taken.')
             else:
-                ensure_service_running('docker', log, dry_run=dry_run, reason='Docker برای سرویس ایمیل لازم است اما فعال نیست.')
+                ensure_service_running('docker', log, dry_run=dry_run, reason='Docker is required for email service but is not active.')
         # container checks
         for ctn in email.get('containers', []):
             name = ctn.get('name')
             if not ctn.get('exists'):
-                log.add(f'email:{name}', 'sensitive', f'کانتینر {name} وجود ندارد.', 'بازسازی ایمیل', 'manual', 'کانتینر missing است. تعمیر خودکارِ destructive انجام نشد. در صورت نیاز: بررسی docker compose و `pishkan mail install` (فقط با تأیید ادمین).')
+                log.add(f'email:{name}', 'sensitive', f'Container {name} does not exist.', 'Recreate mail container', 'manual', 'Container is missing. No destructive automatic repair was attempted. If needed: review docker compose and `pishkan mail install` (admin confirmation required).')
                 continue
             if not ctn.get('running'):
-                ensure_docker_container_running(name, log, dry_run=dry_run, reason=f'کانتینر ایمیل {name} اجرا نیست.')
+                ensure_docker_container_running(name, log, dry_run=dry_run, reason=f'Email container {name} is not running.')
             elif ctn.get('health') == 'unhealthy':
                 # sensitive: restart unhealthy container
                 if dry_run:
-                    log.add(f'email:{name}', 'sensitive', f'کانتینر {name} unhealthy است.', f'docker restart {name}', 'skipped', 'dry-run')
+                    log.add(f'email:{name}', 'sensitive', f'Container {name} is unhealthy.', f'docker restart {name}', 'skipped', 'dry-run')
                 elif not is_root() and which('docker'):
                     # may still work; try
                     rc, _, err = run(['docker', 'restart', name], timeout=90)
                     if rc == 0:
-                        log.add(f'email:{name}', 'sensitive', f'کانتینر {name} unhealthy بود.', f'docker restart {name}', 'fixed', f'کانتینر {name} ری‌استارت شد.', restarted=[f'docker:{name}'])
+                        log.add(f'email:{name}', 'sensitive', f'Container {name} was unhealthy.', f'docker restart {name}', 'fixed', f'Container {name} was restarted.', restarted=[f'docker:{name}'])
                     else:
-                        log.add(f'email:{name}', 'sensitive', f'کانتینر {name} unhealthy بود.', f'docker restart {name}', 'failed', trunc(err, 200))
+                        log.add(f'email:{name}', 'sensitive', f'Container {name} was unhealthy.', f'docker restart {name}', 'failed', trunc(err, 200))
                 elif which('docker'):
                     rc, _, err = run(['docker', 'restart', name], timeout=90)
                     if rc == 0:
-                        log.add(f'email:{name}', 'sensitive', f'کانتینر {name} unhealthy بود.', f'docker restart {name}', 'fixed', f'کانتینر {name} ری‌استارت شد.', restarted=[f'docker:{name}'])
+                        log.add(f'email:{name}', 'sensitive', f'Container {name} was unhealthy.', f'docker restart {name}', 'fixed', f'Container {name} was restarted.', restarted=[f'docker:{name}'])
                     else:
-                        log.add(f'email:{name}', 'sensitive', f'کانتینر {name} unhealthy بود.', f'docker restart {name}', 'failed', trunc(err, 200))
+                        log.add(f'email:{name}', 'sensitive', f'Container {name} was unhealthy.', f'docker restart {name}', 'failed', trunc(err, 200))
                 else:
-                    log.add(f'email:{name}', 'sensitive', f'کانتینر {name} unhealthy بود.', f'docker restart {name}', 'skipped', 'docker در دسترس نیست.')
+                    log.add(f'email:{name}', 'sensitive', f'Container {name} was unhealthy.', f'docker restart {name}', 'skipped', 'docker is not available.')
         # if ports closed but containers running, report
         # refresh? no, report based on before
         for label in ('smtps_465', 'submission_587', 'imaps_993'):
             if email.get('ports', {}).get(label) is False:
-                log.add(f'email-port:{label}', 'sensitive', f'پورت {label} در دسترس نیست.', 'بررسی پورت/کانفیگ mail', 'manual', 'پورت بسته است. ممکن است مشکل از firewall، docker port mapping یا کانفیگ mailserver باشد؛ تعمیر خودکار انجام نشد.')
+                log.add(f'email-port:{label}', 'sensitive', f'Port {label} is not reachable.', 'Check mail port/config', 'manual', 'Port is closed/unreachable. Possible causes: firewall, docker port mapping, or mailserver config; no automatic repair was attempted.')
     else:
-        log.add('email', 'info', 'ایمیل سازمانی پیکربندی نشده.', 'none', 'skipped', 'بخش ایمیل در این سرور فعال/پیکربندی نشده است.')
+        log.add('email', 'info', 'Organizational email is not configured.', 'none', 'skipped', 'Email section is not configured/enabled on this server.')
 
     # 7) Backup timer
-    print(c('[7/8] بررسی بکاپ...', CYAN))
+    print(c('[7/8] Checking backups...', CYAN))
     bkp = before['backup']
     timer = bkp.get('timer') or {}
     if timer.get('exists') and not timer.get('active'):
         if is_root() and not dry_run:
             rc, _, err = run(['systemctl', 'start', 'pishkan-backup.timer'], timeout=30)
             if rc == 0 and _systemctl_is_active('pishkan-backup.timer'):
-                log.add('backup-timer', 'safe', 'تایمر بکاپ فعال نبود.', 'systemctl start pishkan-backup.timer', 'fixed', 'تایمر بکاپ فعال شد.', restarted=['pishkan-backup.timer'])
+                log.add('backup-timer', 'safe', 'Backup timer was not active.', 'systemctl start pishkan-backup.timer', 'fixed', 'Backup timer was started.', restarted=['pishkan-backup.timer'])
             else:
-                log.add('backup-timer', 'safe', 'تایمر بکاپ فعال نبود.', 'systemctl start pishkan-backup.timer', 'failed', trunc(err, 200))
+                log.add('backup-timer', 'safe', 'Backup timer was not active.', 'systemctl start pishkan-backup.timer', 'failed', trunc(err, 200))
         elif not is_root():
-            log.add('backup-timer', 'safe', 'تایمر بکاپ فعال نبود.', 'systemctl start pishkan-backup.timer', 'skipped', 'نیاز به root دارد.')
+            log.add('backup-timer', 'safe', 'Backup timer was not active.', 'systemctl start pishkan-backup.timer', 'skipped', 'Root access required.')
         else:
-            log.add('backup-timer', 'safe', 'تایمر بکاپ فعال نبود.', 'systemctl start pishkan-backup.timer', 'skipped', 'dry-run')
+            log.add('backup-timer', 'safe', 'Backup timer was not active.', 'systemctl start pishkan-backup.timer', 'skipped', 'dry-run')
     if bkp.get('last_backup') is None:
-        log.add('backup-missing', 'sensitive', 'هیچ بکاپی یافت نشد.', 'گرفتن بکاپ', 'manual', 'هیچ بکاپی موجود نیست. اجرای بکاپ خودکار در این دستور انجام نشد (ممکن است زمان‌بر باشد). پیشنهاد: `pishkan backup` را دستی اجرا کنید.')
+        log.add('backup-missing', 'sensitive', 'No backup was found.', 'Create backup', 'manual', 'No backup exists. Automatic backup was not run by this command (may take time). Suggested: run `pishkan backup` manually.')
     elif (bkp.get('last_backup') or {}).get('age_hours', 0) > 48:
-        log.add('backup-stale', 'sensitive', 'آخرین بکاپ قدیمی است.', 'اجرای بکاپ', 'manual', 'بکاپ قدیمی است. اجرای خودکار backup انجام نشد؛ پیشنهاد: `pishkan backup`.')
+        log.add('backup-stale', 'sensitive', 'Last backup is stale.', 'Run backup', 'manual', 'Backup is stale. Automatic backup was not run; suggested: `pishkan backup`.')
 
     # 8) Docker service-level (non-mail) leftovers: docker installed but inactive already handled.
 
     # 7b) Permissions / paths (sensitive but safe when obvious)
-    print(c('[7b] بررسی مسیرها و دسترسی‌های حساس...', CYAN))
+    print(c('[7b] Checking sensitive paths and permissions...', CYAN))
     app_user = (ctx.get('deploy') or {}).get('APP_USER') or 'pishkan'
     # env / deploy config file permissions
     for label, path, fix_mode in [
@@ -2266,15 +2266,15 @@ def repair(ctx, dry_run=False, assume_yes=False):
                             os.chown(path, st.st_uid, gid)
                         except Exception:
                             pass
-                        log.add(f'perm:{label}', 'sensitive', f'دسترسی فایل {os.path.basename(path)} بیش از حد باز بود ({oct(mode)}).', f'chmod {oct(fix_mode)} {path}', 'fixed', f'دسترسی {path} به {oct(fix_mode)} محدود شد.')
+                        log.add(f'perm:{label}', 'sensitive', f'Permissions for {os.path.basename(path)} were too open ({oct(mode)}).', f'chmod {oct(fix_mode)} {path}', 'fixed', f'Permissions tightened to {oct(fix_mode)} for {path}.')
                     except Exception as e:
-                        log.add(f'perm:{label}', 'sensitive', f'دسترسی فایل {os.path.basename(path)} بیش از حد باز بود ({oct(mode)}).', f'chmod {oct(fix_mode)} {path}', 'failed', str(e))
+                        log.add(f'perm:{label}', 'sensitive', f'Permissions for {os.path.basename(path)} were too open ({oct(mode)}).', f'chmod {oct(fix_mode)} {path}', 'failed', str(e))
                 elif not is_root():
-                    log.add(f'perm:{label}', 'sensitive', f'دسترسی فایل {os.path.basename(path)} بیش از حد باز است ({oct(mode)}).', f'chmod {oct(fix_mode)} {path}', 'skipped', 'نیاز به root دارد.')
+                    log.add(f'perm:{label}', 'sensitive', f'Permissions for {os.path.basename(path)} are too open ({oct(mode)}).', f'chmod {oct(fix_mode)} {path}', 'skipped', 'Root access required.')
                 else:
-                    log.add(f'perm:{label}', 'sensitive', f'دسترسی فایل {os.path.basename(path)} بیش از حد باز است ({oct(mode)}).', f'chmod {oct(fix_mode)} {path}', 'skipped', 'dry-run')
+                    log.add(f'perm:{label}', 'sensitive', f'Permissions for {os.path.basename(path)} are too open ({oct(mode)}).', f'chmod {oct(fix_mode)} {path}', 'skipped', 'dry-run')
             else:
-                log.add(f'perm:{label}', 'info', f'دسترسی {os.path.basename(path)} مناسب است.', 'none', 'ok', f'{path} mode={oct(mode)}')
+                log.add(f'perm:{label}', 'info', f'Permissions for {os.path.basename(path)} are acceptable.', 'none', 'ok', f'{path} mode={oct(mode)}')
         except Exception:
             pass
     # log dir
@@ -2283,13 +2283,13 @@ def repair(ctx, dry_run=False, assume_yes=False):
         if is_root() and not dry_run:
             try:
                 os.makedirs(log_dir, exist_ok=True)
-                log.add('perm:log-dir', 'safe', f'دایرکتوری لاگ وجود ندارد ({log_dir}).', f'mkdir -p {log_dir}', 'fixed', f'دایرکتوری {log_dir} ساخته شد.')
+                log.add('perm:log-dir', 'safe', f'Log directory does not exist ({log_dir}).', f'mkdir -p {log_dir}', 'fixed', f'Created directory {log_dir}.')
             except Exception as e:
-                log.add('perm:log-dir', 'safe', f'دایرکتوری لاگ وجود ندارد ({log_dir}).', f'mkdir -p {log_dir}', 'failed', str(e))
+                log.add('perm:log-dir', 'safe', f'Log directory does not exist ({log_dir}).', f'mkdir -p {log_dir}', 'failed', str(e))
         elif not is_root():
-            log.add('perm:log-dir', 'safe', f'دایرکتوری لاگ وجود ندارد ({log_dir}).', f'mkdir -p {log_dir}', 'skipped', 'نیاز به root دارد.')
+            log.add('perm:log-dir', 'safe', f'Log directory does not exist ({log_dir}).', f'mkdir -p {log_dir}', 'skipped', 'Root access required.')
         else:
-            log.add('perm:log-dir', 'safe', f'دایرکتوری لاگ وجود ندارد ({log_dir}).', f'mkdir -p {log_dir}', 'skipped', 'dry-run')
+            log.add('perm:log-dir', 'safe', f'Log directory does not exist ({log_dir}).', f'mkdir -p {log_dir}', 'skipped', 'dry-run')
     # uploads dir ownership - report only (sensitive)
     upload_dir = ctx.get('upload_dir')
     if upload_dir and os.path.exists(upload_dir):
@@ -2297,29 +2297,29 @@ def repair(ctx, dry_run=False, assume_yes=False):
             st = os.stat(upload_dir)
             owner = pwd.getpwuid(st.st_uid).pw_name
             if owner not in (app_user, 'root'):
-                log.add('perm:uploads', 'sensitive', f'مالکیت دایرکتوری آپلود غیرمنتظره است ({owner}).', f'chown {app_user} {upload_dir}', 'manual', f'مالک فعلی: {owner}؛ انتظار: {app_user}/root. تغییر مالکیت خودکار انجام نشد (حساس).')
+                log.add('perm:uploads', 'sensitive', f'Unexpected upload directory owner ({owner}).', f'chown {app_user} {upload_dir}', 'manual', f'Current owner: {owner}; expected: {app_user}/root. Automatic ownership change was not performed (sensitive).')
         except Exception:
             pass
 
     # Final: detect abnormal resource usage and report (no blind kill)
-    print(c('[8/8] بررسی منابع/پردازش‌های غیرعادی...', CYAN))
+    print(c('[8/8] Checking abnormal resource usage/processes...', CYAN))
     mem = before['memory']
     cpu = before['cpu']
     if (mem.get('ram_percent') or 0) >= 95 or (cpu.get('usage_percent') or 0) >= 95:
         top = (before['system'].get('top_cpu') or [])[:3]
-        top_desc = ', '.join([f"{p['cmd']}(pid={p['pid']},cpu={p['cpu']}%)" for p in top]) or 'نامشخص'
-        log.add('resource-pressure', 'sensitive', f"فشار منابع بالا (RAM={fmt_pct(mem.get('ram_percent'))}, CPU={fmt_pct(cpu.get('usage_percent'))}).", 'kill/restart فرایند', 'manual', f'فرایندهای پرمصرف: {top_desc}. kill/restart خودکار انجام نشد (ریسک قطع سرویس/داده). ابتدا علت را بررسی کنید.')
+        top_desc = ', '.join([f"{p['cmd']}(pid={p['pid']},cpu={p['cpu']}%)" for p in top]) or 'unknown'
+        log.add('resource-pressure', 'sensitive', f"High resource pressure (RAM={fmt_pct(mem.get('ram_percent'))}, CPU={fmt_pct(cpu.get('usage_percent'))}).", 'kill/restart process', 'manual', f'Top consumers: {top_desc}. Automatic kill/restart was not performed (risk to service/data). Investigate root cause first.')
     else:
-        log.add('resource-pressure', 'info', 'فشار منابع بحرانی مشاهده نشد.', 'none', 'ok', 'RAM/CPU در محدوده بحرانی نیستند.')
+        log.add('resource-pressure', 'info', 'No critical resource pressure detected.', 'none', 'ok', 'RAM/CPU are not in a critical range.')
 
     # 9) Config drift / dependencies (report)
     is_pishkan_host = os.path.exists('/etc/pishkan') or os.path.exists('/opt/pishkan') or os.path.exists(ctx.get('env_file',''))
     env_file = ctx.get('env_file', '/etc/pishkan/pishkan.env')
     if is_pishkan_host and not os.path.exists(env_file):
-        log.add('config:env-missing', 'sensitive', f'فایل env اصلی یافت نشد ({env_file}).', 'بازسازی کانفیگ', 'manual', 'فایل env موجود نیست. نیاز به بررسی install/provision. بدون این فایل تعمیر خودکار امن ممکن نیست.')
+        log.add('config:env-missing', 'sensitive', f'Main env file not found ({env_file}).', 'Recreate config', 'manual', 'Env file is missing. Review install/provision. Safe automatic repair is not possible without it.')
     deploy_conf = ctx.get('deploy_conf') or os.path.join(ctx.get('config_dir', '/etc/pishkan'), 'deploy.conf')
     if is_pishkan_host and not os.path.exists(deploy_conf):
-        log.add('config:deploy-conf-missing', 'sensitive', f'deploy.conf یافت نشد ({deploy_conf}).', 'بازسازی کانفیگ', 'manual', 'deploy.conf موجود نیست؛ در صورت نیاز `pishkan provision` را بررسی کنید.')
+        log.add('config:deploy-conf-missing', 'sensitive', f'deploy.conf not found ({deploy_conf}).', 'Recreate config', 'manual', 'deploy.conf is missing; review `pishkan provision` if needed.')
 
     missing_deps = []
     for cmd in ['curl', 'tar']:
@@ -2330,11 +2330,11 @@ def repair(ctx, dry_run=False, assume_yes=False):
     if email.get('configured') and not which('docker'):
         missing_deps.append('docker')
     if missing_deps:
-        log.add('dependencies', 'sensitive', f'وابستگی‌های موردنیاز یافت نشد: {", ".join(missing_deps)}', 'بررسی/نصب وابستگی', 'manual', 'نصب خودکار بسته انجام نشد (تغییر سیستم/نیاز به تصمیم ادمین).')
+        log.add('dependencies', 'sensitive', f'Missing required dependencies: {", ".join(missing_deps)}', 'Check/install dependency', 'manual', 'Automatic package installation was not performed (system change/admin decision required).')
 
     # Re-check
     print()
-    print(c('در حال بررسی مجدد وضعیت پس از تعمیر...', CYAN))
+    print(c('Re-checking status after repair...', CYAN))
     after = snapshot(ctx)
     after_score = compute_score(after)
 
@@ -2357,7 +2357,7 @@ def render_repair_report(result):
 
     print()
     print(c('═══════════════════════════════════════════════════════════════════════', CYAN))
-    print(c('  گزارش تعمیر خودکار (Auto Repair Report)', BOLD))
+    print(c('  AUTO REPAIR REPORT', BOLD))
     print(c('═══════════════════════════════════════════════════════════════════════', CYAN))
 
     # Score before/after
@@ -2367,31 +2367,31 @@ def render_repair_report(result):
     a_st = after_score.get('overall_status', 'unknown')
     def fmt_score(v, st):
         if v is None:
-            return badge('unknown') + ' نامشخص'
+            return badge('unknown') + ' unknown'
         col = GREEN if v >= 90 else YELLOW if v >= 70 else RED
         return badge(st) + ' ' + c(f'{v}/100', col + BOLD)
-    print(f"  Health score قبل: {fmt_score(b, b_st)}")
-    print(f"  Health score بعد:  {fmt_score(a, a_st)}")
+    print(f"  Health score (before): {fmt_score(b, b_st)}")
+    print(f"  Health score (after):  {fmt_score(a, a_st)}")
     if b is not None and a is not None:
         delta = a - b
         if delta > 0:
-            print(f"  تغییر امتیاز:      {c('+' + str(delta), GREEN)}")
+            print(f"  Score change:          {c('+' + str(delta), GREEN)}")
         elif delta < 0:
-            print(f"  تغییر امتیاز:      {c(str(delta), RED)}")
+            print(f"  Score change:          {c(str(delta), RED)}")
         else:
-            print(f"  تغییر امتیاز:      {c('0 (بدون تغییر)', YELLOW)}")
+            print(f"  Score change:          {c('0 (no change)', YELLOW)}")
     print()
 
     # Summary
-    print(f"  مشکلات پیدا شده:        {summary.get('found', 0)}")
-    print(f"  موارد تعمیرشده:         {summary.get('fixed', 0)}")
-    print(f"  موارد ناموفق:           {summary.get('failed', 0)}")
-    print(f"  موارد نیازمند بررسی دستی/رد شده: {summary.get('skipped', 0)}")
-    print(f"  کل بررسی/اقدام‌ها:      {summary.get('checked', 0)}")
+    print(f"  Issues found:          {summary.get('found', 0)}")
+    print(f"  Issues fixed:          {summary.get('fixed', 0)}")
+    print(f"  Failed actions:        {summary.get('failed', 0)}")
+    print(f"  Manual/skipped:        {summary.get('skipped', 0)}")
+    print(f"  Total checks/actions:  {summary.get('checked', 0)}")
     restarts = summary.get('restarts') or []
-    print(f"  سرویس‌های ری‌استارت/ری‌لود شده: {', '.join(restarts) if restarts else 'هیچ'}")
+    print(f"  Services restarted/reloaded: {', '.join(restarts) if restarts else 'none'}")
     freed = summary.get('freed_bytes', 0)
-    print(f"  فضای آزادشده:          {fmt_bytes(freed) if freed else '0 B'}")
+    print(f"  Disk freed:            {fmt_bytes(freed) if freed else '0 B'}")
     print()
 
     # Site/API status after repair
@@ -2399,22 +2399,22 @@ def render_repair_report(result):
     api = web.get('api_local') or {}
     pub_site = web.get('public_site') or {}
     pub_api = web.get('public_api') or {}
-    print(f"  {BOLD}وضعیت سایت/API بعد از تعمیر:{RESET}")
+    print(f"  {BOLD}Site/API status after repair:{RESET}")
     api_st = 'ok' if api.get('ok') is True else ('crit' if api.get('ok') is False else 'unknown')
-    print(f"    - API محلی:  {badge(api_st)} {api.get('detail','نامشخص')}")
+    print(f"    - Local API:  {badge(api_st)} {api.get('detail','unknown')}")
     if pub_site.get('status_code'):
-        print(f"    - سایت عمومی: {badge('ok' if pub_site.get('ok') else 'warn')} HTTP {pub_site.get('status_code')} ({pub_site.get('url','')})")
+        print(f"    - Public site: {badge('ok' if pub_site.get('ok') else 'warn')} HTTP {pub_site.get('status_code')} ({pub_site.get('url','')})")
     else:
-        print(f"    - سایت عمومی: {badge('unknown')} {pub_site.get('detail','نامشخص')}")
+        print(f"    - Public site: {badge('unknown')} {pub_site.get('detail','unknown')}")
     if pub_api.get('status_code'):
-        print(f"    - API عمومی:  {badge('ok' if pub_api.get('ok') else 'warn')} HTTP {pub_api.get('status_code')} ({pub_api.get('url','')})")
+        print(f"    - Public API:  {badge('ok' if pub_api.get('ok') else 'warn')} HTTP {pub_api.get('status_code')} ({pub_api.get('url','')})")
     else:
-        print(f"    - API عمومی:  {badge('unknown')} {pub_api.get('detail','نامشخص')}")
+        print(f"    - Public API:  {badge('unknown')} {pub_api.get('detail','unknown')}")
     print()
 
     # Actions detail
-    print(f"  {BOLD}جزئیات اقدامات:{RESET}")
-    print(f"  {'#':<3} {'نتیجه':<10} {'شدت':<10} {'مشکل/اقدام'}")
+    print(f"  {BOLD}Action details:{RESET}")
+    print(f"  {'#':<3} {'Result':<10} {'Severity':<10} {'Issue/Action'}")
     print(f"  {'-'*3} {'-'*10} {'-'*10} {'-'*60}")
     for i, a in enumerate(actions, 1):
         result = a.get('result', 'unknown')
@@ -2422,13 +2422,13 @@ def render_repair_report(result):
         title = trunc(a.get('issue', ''), 58)
         print(f"  {i:<3} {status_label(result):<10} {sev:<10} {title}")
         if a.get('cause'):
-            print(f"      علت: {trunc(a['cause'], 120)}")
+            print(f"      Cause: {trunc(a['cause'], 120)}")
         if a.get('action'):
-            print(f"      اقدام: {trunc(a['action'], 120)}")
+            print(f"      Action: {trunc(a['action'], 120)}")
         if a.get('detail'):
-            print(f"      توضیح: {trunc(a['detail'], 160)}")
+            print(f"      Detail: {trunc(a['detail'], 160)}")
         if a.get('freed_bytes'):
-            print(f"      فضای آزادشده: {fmt_bytes(a['freed_bytes'])}")
+            print(f"      Freed: {fmt_bytes(a['freed_bytes'])}")
 
     # Remaining issues
     remaining = []
@@ -2437,12 +2437,12 @@ def render_repair_report(result):
             # skip purely informational 'ok/skipped' noise? include manual/failed
             if a.get('result') in ('failed', 'manual'):
                 remaining.append(a)
-            elif a.get('result') == 'skipped' and ('نیاز به root' in (a.get('detail') or '') or 'manual' in (a.get('detail') or '').lower()):
+            elif a.get('result') == 'skipped' and ('root access' in (a.get('detail') or '').lower() or 'manual' in (a.get('detail') or '').lower()):
                 remaining.append(a)
     # also include after-score issues
     after_issues = after_score.get('main_issues') or []
     print()
-    print(f"  {BOLD}مشکلات باقی‌مانده / اقدام پیشنهادی:{RESET}")
+    print(f"  {BOLD}Remaining issues / recommended actions:{RESET}")
     if remaining:
         seen = set()
         n = 0
@@ -2459,13 +2459,13 @@ def render_repair_report(result):
         for i, issue in enumerate(after_issues, 1):
             print(f"   {i}. {badge(issue['status'])} {issue['section']}: {issue['reason']}")
     else:
-        print(c('   مورد باقی‌ماندهٔ بحرانی/هشداری شناسایی نشد.', GREEN))
+        print(c('   No remaining critical/warning issues detected.', GREEN))
 
     print()
-    print(c('  نکات ایمنی:', DIM))
-    print(c('  - هیچ دادهٔ دیتابیس/کاربر/فایل/ایمیل/volume حذف نشده است.', DIM))
-    print(c('  - برای موارد حساس/خطرناک (ریستور DB، rebuild، حذف داده، ریبوت) تأیید صریح ادمین لازم است.', DIM))
-    print(c('  - اگر مشکل از کانفیگ/داده/زیرساخت خارجی باشد، تعمیر خودکار انجام نشده و برای بررسی دستی علامت‌گذاری شده است.', DIM))
+    print(c('  Safety notes:', DIM))
+    print(c('  - No database/user/file/email/volume data was deleted.', DIM))
+    print(c('  - Sensitive/dangerous actions (DB restore, rebuild, data deletion, reboot) require explicit admin confirmation.', DIM))
+    print(c('  - If the root cause is config/data/external infrastructure, no automatic repair was attempted and it was marked for manual review.', DIM))
 
 
 def main():
