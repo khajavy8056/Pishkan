@@ -333,8 +333,8 @@ menu() {
     printf '%s  Pishkan Server Control Panel%s\n' "$B" "$R"
     printf '%s=========================================%s\n' "$B" "$R"
     printf '  Service: %s  |  URL: %s%s%s\n\n' "$status_line" "$C" "${url:-not set}" "$R"
-    printf '  %s1)%s  Status (pishkan status)\n' "$B" "$R"
-    printf '  %s2)%s  Full Diagnostics (pishkan doctor)\n' "$B" "$R"
+    printf '  %s1)%s  System Status & Health\n' "$B" "$R"
+    printf '  %s2)%s  Intelligent Auto Repair\n' "$B" "$R"
     printf '  %s3)%s  Live Logs / Daily Archive (unified, filterable)\n' "$B" "$R"
     printf '  %s4)%s  Restart API (systemctl restart pishkan-api)\n' "$B" "$R"
     printf '  %s5)%s  Update application, then review server packages\n' "$B" "$R"
@@ -355,7 +355,7 @@ menu() {
     read -r -p "Select [0-17]: " choice
     case "$choice" in
       1) run_cmd "$PISHKAN_BIN" status ;;
-      2) run_cmd "$PISHKAN_BIN" doctor ;;
+      2) run_cmd "$PISHKAN_BIN" repair ;;
       3) run_live_logs ;;
       4) run_cmd systemctl restart pishkan-api ;;
       5)

@@ -169,7 +169,7 @@ export function installPostgresConnectionErrorHandlers(pool: Pool): void {
     console.error(`[database] PostgreSQL ${state} connection lost (code=${code}); affected work is not retried.`);
     void import('../modules/logging/service.js').then(({ logAsync }) => logAsync({
       level: 'CRITICAL', category: 'database', action: 'db.connection.lost', result: 'failure',
-      message: 'اتصال پایگاه داده قطع شد؛ عملیات در حال اجرا ممکن است ناموفق شود.',
+      message: 'Database connection was lost; in-flight operations may fail.',
       errorCode: `pg_${code.toLowerCase()}`,
       details: { stage: 'db', state, code, service: 'postgresql' },
     })).catch(() => undefined);

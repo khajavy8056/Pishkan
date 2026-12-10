@@ -53,7 +53,8 @@ usage() {
   cat <<'EOF'
 Pishkan — install lifecycle management
 
-  pishkan status                 service status, version and API health
+  pishkan status                 real-time server & site health dashboard + score
+  pishkan repair [--dry-run]     intelligent auto-repair (safe fixes + report)
   pishkan health                 health check (exit 0 means healthy)
   pishkan version                installed version and release id (commit)
   pishkan logs [api|nginx|live] [-f] [-n lines] [--since-hours H] [filters]
@@ -76,7 +77,6 @@ Pishkan — install lifecycle management
   pishkan seed [--catalog-only]  load/refresh the sample catalogue
   pishkan reset-admin            new password for the super-admin (shown once)
   pishkan reset-admin-mfa        interactive super-admin MFA recovery (root only)
-  pishkan provision [--tls]      re-apply deploy.conf to nginx, TLS and settings
   pishkan maintenance on [CODE] [--minutes N]  hold the site behind the holding page (owner bypass code)
   pishkan maintenance off        reopen the site to everyone now
   (the countdown IS the contract: the gate disarms itself when the timer reaches zero;
@@ -117,7 +117,29 @@ cmd_health() {
   return 1
 }
 
+_health_script() {
+  local candidate
+  for candidate in \
+    "${SCRIPT_DIR}/lib/server-health.py" \
+    "${CURRENT_LINK:-/opt/pishkan/current}/scripts/lib/server-health.py" \
+    "/opt/pishkan/current/scripts/lib/server-health.py"; do
+    if [ -f "$candidate" ]; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
 cmd_status() {
+  local health_script
+  health_script="$(_health_script 2>/dev/null || true)"
+  if [ -n "$health_script" ] && command -v python3 >/dev/null 2>&1; then
+    python3 "$health_script" --mode status "$@"
+    return $?
+  fi
+
+  # Fallback: basic status (when dashboard helper is unavailable)
   heading "Pishkan System Status"
   cmd_version || true
   echo
@@ -146,6 +168,24 @@ cmd_status() {
   else
     warn "Scheduled backup: inactive (systemctl enable --now pishkan-backup.timer)"
   fi
+}
+
+cmd_repair() {
+  local health_script
+  health_script="$(_health_script 2>/dev/null || true)"
+  if [ -z "$health_script" ] || ! command -v python3 >/dev/null 2>&1; then
+    err "Intelligent repair tool not found (server-health.py / python3)."
+    err "Make sure the latest Pishkan version is installed/updated: sudo pishkan update && sudo pishkan provision"
+    return 1
+  fi
+
+  # Safety: repair should run as root for service actions; warn but still run diagnosis.
+  if [ "${EUID:-$(id -u)}" -ne 0 ]; then
+    warn "This command must run as root to apply system repairs."
+    warn "In the current mode, only diagnosis/reporting will run; actions requiring privileges will be skipped."
+  fi
+
+  python3 "$health_script" --mode repair "$@"
 }
 
 _log_viewer() {
@@ -2780,7 +2820,8 @@ CMD="${1:-help}"
 shift || true
 
 case "$CMD" in
-  status)   require_root; cmd_status ;;
+  status)   require_root; cmd_status "$@" ;;
+  repair)   require_root; cmd_repair "$@" ;;
   health)   cmd_health ;;
   version)  cmd_version ;;
   logs)     require_root; cmd_logs "$@" ;;
