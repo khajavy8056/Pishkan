@@ -53,7 +53,7 @@ export function requirePermission(...perms: string[]) {
         level: 'SECURITY', category: 'security', action: 'permission.denied', result: 'denied',
         actorId: req.auth.user.id, actorName: req.auth.user.fullName, actorRole: req.auth.user.roleCode,
         ip: req.ip, requestId: req.requestId, message: 'تلاش برای دسترسی بدون مجوز لازم.',
-        details: { required: perms, routeClass: routeClass(req.originalUrl.split('?')[0]) },
+        details: { required: perms, routeClass: routeClass((req.originalUrl ?? '').split('?')[0]) },
       });
       return next(forbidden(`دسترسی لازم وجود ندارد: ${perms.join(' , ')}`));
     }
@@ -181,7 +181,7 @@ export function errorHandler(err: any, req: Request, res: Response, _next: NextF
       category: status === 401 || status === 403 ? 'security' : 'api',
       action: 'api.rejected', result: 'failure', requestId: req.requestId,
       errorCode: code, message: 'درخواست در API رد شد.',
-      details: { stage: currentRequestStage() ?? 'api_dispatch', reason: currentDiagnosticReason() ?? null, status, routeClass: routeClass(req.originalUrl.split('?')[0]) },
+      details: { stage: currentRequestStage() ?? 'api_dispatch', reason: currentDiagnosticReason() ?? null, status, routeClass: routeClass((req.originalUrl ?? '').split('?')[0]) },
     });
   }
   if (status >= 500) {
@@ -193,7 +193,7 @@ export function errorHandler(err: any, req: Request, res: Response, _next: NextF
       actorId: req.auth?.user.id, actorName: req.auth?.user.fullName, actorRole: req.auth?.user.roleCode,
       ip: req.ip, requestId: req.requestId, errorCode: code,
       message: `خطای سرور در ${req.method} ${routePath}`,
-      details: { stage: currentRequestStage() ?? 'api_dispatch', status, code, error: safeErrorText(err, 800), routeClass: routeClass(req.originalUrl.split('?')[0]) },
+      details: { stage: currentRequestStage() ?? 'api_dispatch', status, code, error: safeErrorText(err, 800), routeClass: routeClass((req.originalUrl ?? '').split('?')[0]) },
     });
   } else if (status === 403) {
     void logEvent({
