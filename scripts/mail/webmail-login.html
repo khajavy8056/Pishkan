@@ -4,53 +4,388 @@
 <h1 class="voice"><roundcube:object name="productname" /> <roundcube:label name="login" /></h1>
 
 <style>
-/* Presentation only. Roundcube owns the login form, CSRF token and errors. */
-body.task-login { min-height: 100vh; background: #071a2a; color: #effafa; }
-.task-login #layout { min-height: 100vh; }
-.task-login #layout-content { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; min-height: 100vh; padding: 2rem 1rem; overflow: auto; background: radial-gradient(ellipse at 20% 18%, rgba(25,157,155,.38), transparent 38%), radial-gradient(ellipse at 82% 77%, rgba(59,130,246,.22), transparent 40%), linear-gradient(145deg,#071a2a,#0c3442 60%,#092235); }
-.task-login #layout-content::before, .task-login #layout-content::after { content: ''; position: fixed; z-index: -1; border: 1px solid rgba(191,248,244,.14); border-radius: 50%; pointer-events: none; }
-.task-login #layout-content::before { width: min(42vw, 480px); aspect-ratio: 1; top: -12%; right: -8%; box-shadow: 0 0 0 50px rgba(120,232,218,.025), 0 0 0 100px rgba(120,232,218,.02); }
-.task-login #layout-content::after { width: min(32vw, 360px); aspect-ratio: 1; bottom: -14%; left: -4%; box-shadow: 0 0 0 45px rgba(130,188,248,.025); }
-.task-login .pishkan-mail-card { flex: none; margin-top: auto; width: min(100%, 460px); padding: 2.2rem; border-radius: 2rem; border: 1px solid rgba(255,255,255,.42); background: rgba(255,255,255,.94); color: #102c3d; box-shadow: 0 28px 80px rgba(0,8,20,.35), inset 0 1px 0 rgba(255,255,255,.9); }
-@supports (backdrop-filter: blur(16px)) { .task-login .pishkan-mail-card { background: rgba(255,255,255,.89); backdrop-filter: blur(16px); } }
-.task-login .pishkan-mail-brand { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.6rem; }
-.task-login #logo { position: static; max-height: 48px; max-width: 150px; margin: 0; }
-.task-login .pishkan-mail-icon { display: grid; place-items: center; width: 54px; height: 54px; flex: none; border-radius: 18px; color: #fff; background: linear-gradient(145deg,#2cb9a6,#116e83); box-shadow: 0 10px 20px rgba(17,110,131,.22), inset 0 1px 1px rgba(255,255,255,.45); }
-.task-login .pishkan-mail-icon svg { width: 26px; height: 26px; }
-.task-login .pishkan-login-heading { text-align: right; margin-bottom: 1.5rem; }
-.task-login .pishkan-login-heading span { display: inline-block; margin-bottom: .6rem; color: #086a70; font-weight: 700; font-size: .75rem; }
-.task-login .pishkan-login-heading h2 { color: #102c3d; font-size: 1.65rem; font-weight: 800; margin: 0 0 .5rem; }
-.task-login .pishkan-login-heading p { color: #475f6a; margin: 0; font-size: .92rem; line-height: 1.8; }
-.task-login #login-form { position: static; top: auto; width: 100%; max-width: none; margin: 0; padding: 0; background: transparent; box-shadow: none; text-align: start; }
-.task-login #login-form label { color: #203f50; font-weight: 600; }
-.task-login #login-form input.form-control { min-height: 50px; border-radius: .9rem; border: 1px solid #b4cbd1; background: rgba(255,255,255,.95); color: #102c3d; }
-.task-login #login-form input.form-control:focus { border-color: #087f87; box-shadow: 0 0 0 .2rem rgba(23,122,130,.2); }
-.task-login #login-form button { min-height: 50px; border-radius: .9rem; }
-.task-login #login-footer { color: #566c75; margin-top: 1.5rem; text-align: center; font-size: .8rem; }
-.task-login .pishkan-mail-note { flex: none; margin: 1.4rem 0 auto; color: #d4eeec; font-size: .78rem; text-align: center; line-height: 1.8; }
-@media (max-width: 480px) { .task-login #layout-content { padding: 1rem; } .task-login .pishkan-mail-card { padding: 1.45rem; border-radius: 1.5rem; } .task-login .pishkan-login-heading h2 { font-size: 1.4rem; } }
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap');
+
+/* Pishkan webmail login — visual only. Roundcube owns the form, CSRF token and errors. */
+body.task-login {
+  min-height: 100vh;
+  margin: 0;
+  color: #102c3d;
+  font-family: 'Vazirmatn', 'Vazirmatn Variable', Tahoma, system-ui, sans-serif;
+  background:
+    radial-gradient(ellipse 900px 500px at 12% 10%, rgba(11, 95, 208, 0.13), transparent 60%),
+    radial-gradient(ellipse 700px 420px at 88% 85%, rgba(16, 185, 170, 0.10), transparent 60%),
+    linear-gradient(180deg, #f4f8fd 0%, #eaf1f9 100%);
+}
+
+.task-login #layout {
+  min-height: 100vh;
+  background: transparent;
+}
+
+.task-login #layout-content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 32px 16px;
+  overflow: auto;
+  background: transparent;
+}
+
+/* subtle decorative rings */
+.task-login #layout-content::before,
+.task-login #layout-content::after {
+  content: '';
+  position: fixed;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 0;
+}
+.task-login #layout-content::before {
+  width: min(38vw, 420px);
+  height: min(38vw, 420px);
+  top: -8%;
+  right: -6%;
+  border: 1px solid rgba(11, 95, 208, 0.10);
+  box-shadow: 0 0 0 48px rgba(11, 95, 208, 0.018), 0 0 0 96px rgba(11, 95, 208, 0.012);
+}
+.task-login #layout-content::after {
+  width: min(28vw, 300px);
+  height: min(28vw, 300px);
+  bottom: -6%;
+  left: -3%;
+  border: 1px solid rgba(16, 185, 170, 0.10);
+  box-shadow: 0 0 0 40px rgba(16, 185, 170, 0.016);
+}
+
+.pishkan-mail-shell {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 472px);
+}
+
+.pishkan-mail-card {
+  width: 100%;
+  padding: 36px 32px 28px;
+  border-radius: 24px;
+  border: 1px solid rgba(13, 33, 61, 0.08);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 1px 2px rgba(13, 33, 61, 0.04),
+    0 12px 32px rgba(13, 33, 61, 0.08),
+    0 32px 64px rgba(13, 33, 61, 0.06);
+}
+@supports (backdrop-filter: blur(14px)) {
+  .pishkan-mail-card {
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(14px);
+  }
+}
+
+.pishkan-mail-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 28px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid rgba(13, 33, 61, 0.08);
+}
+
+.pishkan-mail-brand-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.pishkan-mail-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  flex: none;
+  border-radius: 16px;
+  color: #ffffff;
+  background: linear-gradient(145deg, #0b5fd0 0%, #0a4eae 55%, #0a8f86 100%);
+  box-shadow: 0 10px 22px rgba(11, 95, 208, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+.pishkan-mail-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.pishkan-mail-brand-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pishkan-mail-brand-name strong {
+  color: #0c1d37;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.pishkan-mail-brand-name span {
+  color: #5f7390;
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+
+.task-login #logo {
+  position: static;
+  max-height: 42px;
+  max-width: 140px;
+  margin: 0;
+}
+
+.pishkan-login-heading {
+  text-align: right;
+  margin-bottom: 24px;
+}
+.pishkan-login-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #e8f1fd;
+  color: #0b5fd0;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+.pishkan-login-eyebrow::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.12);
+}
+.pishkan-login-heading h2 {
+  margin: 0 0 8px;
+  color: #0c1d37;
+  font-size: 1.7rem;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+.pishkan-login-heading p {
+  margin: 0;
+  color: #5a6f88;
+  font-size: 0.9rem;
+  line-height: 1.9;
+}
+
+/* Roundcube form */
+.task-login #login-form {
+  position: static;
+  top: auto;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  text-align: start;
+}
+.task-login #login-form .form-group {
+  margin-bottom: 16px;
+}
+.task-login #login-form label {
+  display: block;
+  margin-bottom: 8px;
+  color: #243f5c;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+.task-login #login-form .input-group {
+  border-radius: 14px;
+}
+.task-login #login-form input.form-control,
+.task-login #login-form select.form-control {
+  min-height: 50px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  border: 1px solid #cfdceb;
+  background: #fbfdff;
+  color: #102c3d;
+  font-size: 0.92rem;
+  box-shadow: none;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+.task-login #login-form input.form-control::placeholder {
+  color: #8ea0b5;
+}
+.task-login #login-form input.form-control:hover {
+  border-color: #9eb6d3;
+}
+.task-login #login-form input.form-control:focus,
+.task-login #login-form select.form-control:focus {
+  border-color: #0b5fd0;
+  background: #ffffff;
+  box-shadow: 0 0 0 4px rgba(11, 95, 208, 0.10);
+  outline: none;
+}
+.task-login #login-form .input-group .input-group-append .btn,
+.task-login #login-form .input-group .input-group-text {
+  border-color: #cfdceb;
+  background: #f6f9fc;
+  color: #5f7390;
+}
+.task-login #login-form .formbuttons {
+  margin-top: 24px;
+}
+.task-login #login-form .btn-primary,
+.task-login #login-form button.btn-primary,
+.task-login #login-form input.btn-primary {
+  min-height: 50px;
+  padding: 12px 20px;
+  border: 0;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #0b5fd0 0%, #0a53b5 100%);
+  color: #ffffff;
+  font-size: 0.94rem;
+  font-weight: 700;
+  box-shadow: 0 8px 20px rgba(11, 95, 208, 0.22);
+  transition: transform 0.12s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+.task-login #login-form .btn-primary:hover,
+.task-login #login-form button.btn-primary:hover,
+.task-login #login-form input.btn-primary:hover {
+  filter: brightness(0.98);
+  box-shadow: 0 10px 24px rgba(11, 95, 208, 0.28);
+}
+.task-login #login-form .btn-primary:active,
+.task-login #login-form button.btn-primary:active,
+.task-login #login-form input.btn-primary:active {
+  transform: translateY(1px);
+}
+.task-login #login-form .btn-primary:focus {
+  box-shadow: 0 0 0 4px rgba(11, 95, 208, 0.14), 0 8px 20px rgba(11, 95, 208, 0.22);
+}
+
+.task-login #login-footer {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(13, 33, 61, 0.08);
+  color: #6a7f94;
+  font-size: 0.76rem;
+  text-align: center;
+}
+.task-login #login-footer a {
+  color: #0b5fd0;
+  text-decoration: none;
+}
+.task-login #login-footer a:hover {
+  text-decoration: underline;
+}
+
+.pishkan-mail-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  margin-top: 18px;
+  color: #60758b;
+  font-size: 0.75rem;
+}
+.pishkan-mail-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.pishkan-mail-meta svg {
+  width: 14px;
+  height: 14px;
+  color: #0b5fd0;
+  flex: none;
+}
+
+.pishkan-mail-note {
+  margin: 18px 0 0;
+  color: #5f7390;
+  font-size: 0.75rem;
+  text-align: center;
+  line-height: 1.9;
+}
+
+@media (max-width: 520px) {
+  .task-login #layout-content {
+    padding: 20px 14px;
+  }
+  .pishkan-mail-card {
+    padding: 28px 20px 22px;
+    border-radius: 20px;
+  }
+  .pishkan-login-heading h2 {
+    font-size: 1.45rem;
+  }
+  .pishkan-mail-meta {
+    flex-direction: column;
+    gap: 8px;
+  }
+}
 </style>
 <div id="layout-content" class="selected no-navbar" role="main">
-  <div class="pishkan-mail-card">
-    <div class="pishkan-mail-brand">
-      <roundcube:object name="logo" src="/images/logo.svg" id="logo" alt="Logo" />
-      <span class="pishkan-mail-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="m4 7 8 6 8-6" /></svg></span>
-    </div>
-    <div class="pishkan-login-heading" dir="rtl"><span>پیشخوان · ایمیل سازمانی</span><h2>به صندوق خود خوش آمدید</h2><p>با نشانی کامل ایمیل و رمز صندوق وارد شوید.</p></div>
-    <roundcube:form id="login-form" name="login-form" method="post" class="propform">
-      <roundcube:object name="loginform" form="login-form" size="40" submit=true class="form-control" />
-      <div id="login-footer" role="contentinfo">
-        <roundcube:object name="productname" condition="config:display_product_info &gt; 0" />
-        <roundcube:object name="version" condition="config:display_product_info == 2" />
-        <roundcube:if condition="config:support_url" />
-          &nbsp;&bull;&nbsp; <a href="<roundcube:var name='config:support_url' />" target="_blank" class="support-link"><roundcube:label name="support" /></a>
-        <roundcube:endif />
-        <roundcube:container name="loginfooter" id="login-footer" />
+  <div class="pishkan-mail-shell">
+    <div class="pishkan-mail-card">
+      <div class="pishkan-mail-brand">
+        <div class="pishkan-mail-brand-left">
+          <span class="pishkan-mail-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 6h16v12H4z" />
+              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+            </svg>
+          </span>
+          <div class="pishkan-mail-brand-name">
+            <strong>پیشخوان</strong>
+            <span>Pishkhan Mail</span>
+          </div>
+        </div>
+        <roundcube:object name="logo" src="/images/logo.svg" id="logo" alt="Logo" />
       </div>
-    </form>
+
+      <div class="pishkan-login-heading" dir="rtl">
+        <span class="pishkan-login-eyebrow">ایمیل سازمانی امن</span>
+        <h2>ورود به صندوق ایمیل</h2>
+        <p>برای دسترسی به صندوق پستی، نشانی ایمیل سازمانی و رمز عبور خود را وارد کنید.</p>
+      </div>
+
+      <roundcube:form id="login-form" name="login-form" method="post" class="propform">
+        <roundcube:object name="loginform" form="login-form" size="40" submit=true class="form-control" />
+        <div id="login-footer" role="contentinfo">
+          <roundcube:object name="productname" condition="config:display_product_info &gt; 0" />
+          <roundcube:object name="version" condition="config:display_product_info == 2" />
+          <roundcube:if condition="config:support_url" />
+            &nbsp;&bull;&nbsp; <a href="<roundcube:var name='config:support_url' />" target="_blank" class="support-link"><roundcube:label name="support" /></a>
+          <roundcube:endif />
+          <roundcube:container name="loginfooter" id="login-footer" />
+        </div>
+      </roundcube:form>
+
+      <div class="pishkan-mail-meta" aria-hidden="true">
+        <span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          اتصال امن
+        </span>
+        <span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 6v6c0 5 3.8 7.7 9 10 5.2-2.3 9-5 9-10V6l-9-4Z"/><path d="m9 12 2 2 4-5"/></svg>
+          ایمیل سازمانی
+        </span>
+      </div>
+    </div>
+
+    <p class="pishkan-mail-note" dir="rtl">Pishkhan Secure Mail &bull; دسترسی محافظت‌شده به صندوق سازمانی</p>
   </div>
-  <p class="pishkan-mail-note" dir="rtl">ارتباط امن با ایمیل سازمانی</p>
 </div>
 
-<noscript><p class="noscriptwarning"><roundcube:label name="noscriptwarning" /></p></noscript>
+<noscript>
+  <p class="noscriptwarning"><roundcube:label name="noscriptwarning" /></p>
+</noscript>
+
 <roundcube:include file="includes/footer.html" />
