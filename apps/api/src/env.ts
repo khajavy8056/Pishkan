@@ -68,6 +68,9 @@ export const env = {
   sessionTtlHours: num('SESSION_TTL_HOURS', 24 * 7),
   uploadDir: str('UPLOAD_DIR', path.resolve(process.cwd(), '.data/uploads')),
   backupDir: str('BACKUP_DIR', path.resolve(process.cwd(), '.data/backups')),
+  /** Structured API log archive (daily JSONL). Keep on local disk for SSH review. */
+  logDir: str('LOG_DIR', nodeEnv === 'production' ? '/var/log/pishkan' : path.resolve(process.cwd(), '.data/logs')),
+  logToFile: str('LOG_TO_FILE', 'true') === 'true',
   /** 32+ char secret used to encrypt integration credentials at rest. */
   encryptionKey: str('APP_ENCRYPTION_KEY', ''),
   /** Bootstrap admin created by the installer. */

@@ -34,6 +34,47 @@ export function listMigrations(dir = migrationsDir()): { name: string; sql: stri
 export type MigrationResult = { applied: string[]; skipped: string[] };
 type MigrationIdentity = { name: string; checksum: string };
 
+type Driver = 'postgres' | 'sqlite';
+
+/**
+ * Render a migration for a specific driver.
+ *
+ * Supports whole-file markers (`-- @pg-only`, `-- @sqlite-only`) and
+ * in-file blocks:
+ *   -- @begin:postgres  ...  -- @end:postgres
+ *   -- @begin:sqlite    ...  -- @end:sqlite
+ * Lines outside any block apply to both drivers. Unknown/unterminated markers
+ * are treated as errors so a broken migration never silently half-applies.
+ */
+export function renderMigrationSql(sql: string, driver: Driver): string {
+  const trimmed = sql.trimStart();
+  if (trimmed.startsWith('-- @pg-only')) return driver === 'postgres' ? sql : '';
+  if (trimmed.startsWith('-- @sqlite-only')) return driver === 'sqlite' ? sql : '';
+
+  const begin = /^--\s*@begin:(postgres|sqlite)\s*$/;
+  const end = /^--\s*@end:(postgres|sqlite)\s*$/;
+  const out: string[] = [];
+  let active: Driver | null = null;
+  for (const raw of sql.split('\n')) {
+    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
+    const b = line.match(begin);
+    if (b) {
+      if (active) throw new Error(`nested migration block: ${line}`);
+      active = b[1] as Driver;
+      continue;
+    }
+    const e = line.match(end);
+    if (e) {
+      if (active !== e[1]) throw new Error(`unmatched migration block end: ${line}`);
+      active = null;
+      continue;
+    }
+    if (!active || active === driver) out.push(line);
+  }
+  if (active) throw new Error(`unterminated migration block: ${active}`);
+  return out.join('\n');
+}
+
 /** Reject an incompatible/newer history before running *any* new migration. */
 export function validateMigrationHistory(available: MigrationIdentity[], applied: MigrationIdentity[]): void {
   const known = new Map(available.map((migration) => [migration.name, migration.checksum]));
@@ -80,8 +121,9 @@ export async function migrateDatabase(db: Db, options: { log?: (msg: string) => 
     // SQLite and PostgreSQL both support transactional DDL. A failed additive
     // migration must not leave half-applied ALTERs without a checksum record.
     await db.tx(async connection=>{
-      if (!(migration.sql.startsWith('-- @pg-only') && db.driver !== 'postgres')) {
-        await connection.exec(migration.sql);
+      const sql = renderMigrationSql(migration.sql, db.driver);
+      if (sql.trim()) {
+        await connection.exec(sql);
       }
       await connection.run('INSERT INTO schema_migrations (name, checksum, applied_at) VALUES (?, ?, ?)',[migration.name,migration.checksum,nowIso()]);
     });

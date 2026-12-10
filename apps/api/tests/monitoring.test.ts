@@ -89,12 +89,12 @@ describe('monitoring centre', () => {
     expect(overview.body.data.logs).toBeTruthy();
   });
 
-  it('exposes 17 log categories and 6 levels, and filters real structured logs', async () => {
+  it('exposes 17 log categories and 10 levels, and filters real structured logs', async () => {
     const meta = await request(server).get('/api/monitoring/meta').set('Cookie', admin.cookie).expect(200);
     expect(meta.body.data.categories).toHaveLength(17);
-    expect(meta.body.data.levels).toEqual(['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL', 'SECURITY']);
+    expect(meta.body.data.levels).toEqual(['TRACE', 'DEBUG', 'INFO', 'NOTICE', 'WARNING', 'ERROR', 'CRITICAL', 'ALERT', 'EMERGENCY', 'SECURITY']);
     expect(meta.body.data.buckets).toEqual(['hour', 'day', 'week', 'month']);
-    expect(meta.body.data.retention.logsDays).toBeGreaterThan(0);
+    expect(meta.body.data.retention.logsDays).toBe(7);
     expect(meta.body.data.thresholds.latencyMs).toBeGreaterThan(0);
 
     const action = `test.log.${Date.now()}`;

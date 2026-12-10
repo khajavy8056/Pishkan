@@ -734,6 +734,28 @@ else
   warn "  Enable with: sudo systemctl enable --now pishkan-backup.timer"
 fi
 
+# Log retention (7-day policy): logrotate + journald retention + maintenance timer.
+if [ -f "${CURRENT_LINK}/deploy/logrotate/pishkan" ]; then
+  install -m 0644 "${CURRENT_LINK}/deploy/logrotate/pishkan" /etc/logrotate.d/pishkan
+  ok "Logrotate installed (7-day retention for /var/log/pishkan)."
+fi
+if [ -f "${CURRENT_LINK}/deploy/journald/pishkan.conf" ]; then
+  mkdir -p /etc/systemd/journald.conf.d
+  install -m 0644 "${CURRENT_LINK}/deploy/journald/pishkan.conf" /etc/systemd/journald.conf.d/pishkan.conf
+  systemctl restart systemd-journald >/dev/null 2>&1 || true
+  ok "journald retention policy installed (7 days; global on this server)."
+fi
+if [ -f "${CURRENT_LINK}/deploy/systemd/pishkan-log-maintenance.service" ]; then
+  install -m 0644 "${CURRENT_LINK}/deploy/systemd/pishkan-log-maintenance.service" /etc/systemd/system/pishkan-log-maintenance.service
+fi
+if [ -f "${CURRENT_LINK}/deploy/systemd/pishkan-log-maintenance.timer" ]; then
+  install -m 0644 "${CURRENT_LINK}/deploy/systemd/pishkan-log-maintenance.timer" /etc/systemd/system/pishkan-log-maintenance.timer
+  systemctl daemon-reload
+  systemctl enable --now pishkan-log-maintenance.timer >/dev/null 2>&1 || true
+  ok "Daily log maintenance timer enabled (7-day retention)."
+  journal_step "log-maintenance" "ok" "daily log prune + journal vacuum (7d)"
+fi
+
 # ---------------------------------------------------------------------------
 # 11. Verification — what a user actually cares about
 #

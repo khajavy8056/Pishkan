@@ -167,6 +167,12 @@ export function installPostgresConnectionErrorHandlers(pool: Pool): void {
     const code = typeof raw === 'string' && allowed.has(raw) ? raw : 'unknown';
     // Never print error.message, stack, the client, connection string or query.
     console.error(`[database] PostgreSQL ${state} connection lost (code=${code}); affected work is not retried.`);
+    void import('../modules/logging/service.js').then(({ logAsync }) => logAsync({
+      level: 'CRITICAL', category: 'database', action: 'db.connection.lost', result: 'failure',
+      message: 'اتصال پایگاه داده قطع شد؛ عملیات در حال اجرا ممکن است ناموفق شود.',
+      errorCode: `pg_${code.toLowerCase()}`,
+      details: { stage: 'db', state, code, service: 'postgresql' },
+    })).catch(() => undefined);
   };
   pool.on('error', (error) => diagnostic('idle', error));
   pool.on('connect', (client) => {

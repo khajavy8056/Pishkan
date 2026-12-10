@@ -125,13 +125,15 @@ monitoringRouter.get('/logs/export', requirePermission('logs.export'), asyncRout
 
 monitoringRouter.delete('/logs/prune', requirePermission('logs.delete'), asyncRoute(async (req, res) => {
   const body = z.object({ confirmation: z.literal('PRUNE') }).parse(req.body ?? {});
-  const days = await getNumber('monitoring.log_retention_days');
+  const days = Math.min(await getNumber('monitoring.log_retention_days').catch(() => 7), 7);
   const removed = await pruneLogs(days);
+  const { pruneLogFiles } = await import('../modules/logging/service.js');
+  const files = (() => { try { return pruneLogFiles(days); } catch { return { removed: [] as string[], kept: [] as string[], errors: [] as string[] }; } })();
   await writeAudit({
     actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'logs.prune',
-    entityType: 'system_log', entityId: 'prune', after: { removed, days }, ip: req.ip,
+    entityType: 'system_log', entityId: 'prune', after: { removed, days, fileArchivesRemoved: files.removed.length }, ip: req.ip,
   });
-  ok(res, { removed, retentionDays: days, confirmation: body.confirmation });
+  ok(res, { removed, retentionDays: days, confirmation: body.confirmation, fileArchivesRemoved: files.removed.length });
 }));
 
 monitoringRouter.get('/logs/:id', requirePermission('logs.view'), asyncRoute(async (req, res) => {

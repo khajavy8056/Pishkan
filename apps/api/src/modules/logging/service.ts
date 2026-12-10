@@ -11,17 +11,31 @@
  *   - never stores passwords, OTP codes, tokens, API keys, card data or raw
  *     gateway payloads (key-based redaction + `sanitizeLogText`);
  *   - writes are bounded (details are truncated, message length capped).
+ *   - file archive is best-effort (daily JSONL) and never blocks business work.
  */
+import os from 'node:os';
 import { one, q, run, nowIso, txSavepoint, hasActiveTransaction } from '../../db/index.js';
 import { currentRequestId } from '../../lib/request-context.js';
 import { id } from '../../lib/crypto.js';
 import { safeErrorText, sanitizeLogText } from '../../lib/safe-log.js';
+import { appendLogFile, LOG_RETENTION_DAYS, listLogArchiveDays, logArchiveDir, pruneLogFiles, readLogFileLines, logSinkState } from './file-sink.js';
 
-export const LOG_LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL', 'SECURITY'] as const;
+export { LOG_RETENTION_DAYS, listLogArchiveDays, logArchiveDir, pruneLogFiles, readLogFileLines, logSinkState };
+
+export const LOG_LEVELS = ['TRACE', 'DEBUG', 'INFO', 'NOTICE', 'WARNING', 'ERROR', 'CRITICAL', 'ALERT', 'EMERGENCY', 'SECURITY'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
 const LEVEL_WEIGHT: Record<LogLevel, number> = {
-  DEBUG: 10, INFO: 20, WARNING: 30, ERROR: 40, CRITICAL: 50, SECURITY: 60,
+  TRACE: 5,
+  DEBUG: 10,
+  INFO: 20,
+  NOTICE: 25,
+  WARNING: 30,
+  ERROR: 40,
+  CRITICAL: 50,
+  ALERT: 55,
+  EMERGENCY: 60,
+  SECURITY: 60,
 };
 
 export const LOG_CATEGORIES = [
@@ -45,11 +59,13 @@ export interface LogInput {
   entityType?: string | null;
   entityId?: string | null;
   transactionId?: string | null;
-  result?: 'success' | 'failure' | 'denied';
+  result?: 'success' | 'failure' | 'denied' | 'partial';
   errorCode?: string | null;
   details?: Record<string, unknown> | null;
   durationMs?: number | null;
   source?: string;
+  /** Logical module / component name (stored in details.module and file archive). */
+  module?: string | null;
 }
 
 /** Simple runtime threshold; the monitoring module syncs it from settings. */
@@ -60,7 +76,7 @@ export function setMinimumLevel(level: string | null | undefined) {
 }
 export function minimumLevel(): LogLevel { return minimum; }
 
-const SENSITIVE_KEY = /pass|secret|token|authorization|cookie|otp|code$|card|cvv|merchant|api[_-]?key|authority|private[_-]?key/i;
+const SENSITIVE_KEY = /pass|secret|token|authorization|cookie|otp|code$|card|cvv|merchant|api[_-]?key|authority|private[_-]?key|encryption|session|bearer/i;
 const MAX_DETAILS = 4000;
 
 /** Key-based redaction for structured details. */
@@ -105,6 +121,9 @@ const JOURNAL_ACTIONS = new Set([
   'payment.start.error', 'payment.verify.error', 'payment.callback.duplicate',
   'payment.callback.invalid', 'payment.failed', 'payment.confirmed',
   'wallet.purchase', 'wallet.topup', 'wallet.refund', 'wallet.correction',
+  'db.connection.lost', 'db.query.failed', 'process.uncaught_exception', 'process.unhandled_rejection',
+  'background.job.failed', 'background.job.slow', 'log.retention.prune', 'log.file.write_failed',
+  'backup.auto', 'backup.restore', 'backup.verify',
 ]);
 
 /** Fixed-format journal projection: never output messages, body, query, provider
@@ -125,21 +144,52 @@ function journalProjection(input: LogInput, httpRequestId?: string) {
     }
     rejectionLines++;
   }
-  const entity = input.entityId && /^(?:pay|req|inv|wtx)_[0-9a-z]{12}$/.test(input.entityId) ? input.entityId : '-';
-  const errorCode = input.errorCode && /^[a-z_]{1,50}$/.test(input.errorCode) ? input.errorCode : '-';
+  const entity = input.entityId && /^(?:pay|req|inv|wtx|log|alr|backup|job)_[0-9a-z-]{4,64}$/i.test(input.entityId) ? String(input.entityId).slice(0, 80) : '-';
+  const errorCode = input.errorCode && /^[a-z0-9_.:-]{1,80}$/i.test(input.errorCode) ? input.errorCode : '-';
   const scope = hasActiveTransaction() ? 'provisional' : 'outside_transaction';
   const request = httpRequestId && /^[a-f0-9]{32}$/.test(httpRequestId) ? httpRequestId : '-';
   const status = typeof input.details?.status === 'number' && input.details.status >= 100 && input.details.status <= 599 ? input.details.status : '-';
   const group = typeof input.details?.routeClass === 'string' && ['auth', 'finance', 'request', 'document', 'monitoring', 'api', 'other'].includes(input.details.routeClass) ? input.details.routeClass : '-';
   const duration = typeof input.durationMs === 'number' && Number.isFinite(input.durationMs) ? Math.max(0, Math.round(input.durationMs)) : '-';
-  const stage = typeof input.details?.stage === 'string' && ['http_parse', 'api_dispatch', 'request_validation', 'request_pricing', 'request_write', 'payment_precheck', 'payment_create', 'gateway_start', 'gateway_persist', 'payment_callback', 'gateway_verify', 'payment_confirm'].includes(input.details.stage) ? input.details.stage : '-';
-  const reason = typeof input.details?.reason === 'string' && ['payment_disabled', 'gateway_unconfigured', 'service_not_accepting', 'service_archived', 'insufficient_balance', 'wallet_disabled', 'bad_password', 'unknown_user', 'wrong_code', 'bad_totp', 'wrong_audience', 'session_missing', 'session_unknown', 'session_revoked', 'session_expired', 'session_ip_changed', 'session_user_unavailable', 'session_invalid'].includes(input.details.reason) ? input.details.reason : '-';
+  const stage = typeof input.details?.stage === 'string' && ['http_parse', 'api_dispatch', 'request_validation', 'request_pricing', 'request_write', 'payment_precheck', 'payment_create', 'gateway_start', 'gateway_persist', 'payment_callback', 'gateway_verify', 'payment_confirm', 'boot', 'shutdown', 'scheduler', 'backup', 'restore', 'db', 'worker'].includes(input.details.stage) ? input.details.stage : '-';
+  const reason = typeof input.details?.reason === 'string' && /^[a-z0-9_]{1,60}$/i.test(input.details.reason) ? input.details.reason : '-';
   const method = typeof input.details?.method === 'string' && ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'OTHER'].includes(input.details.method) ? input.details.method : '-';
   const match = input.details?.routeMatch;
   const candidate = input.details?.route;
   const route = ['api.error', 'api.rejected', 'api.slow'].includes(input.action) && (match === 'template' || match === 'namespace') && typeof candidate === 'string' && /^\/api\/[a-zA-Z0-9_.:/-]{1,240}$/.test(candidate) ? candidate : '-';
   const routeMatch = route !== '-' ? match : 'unmatched';
-  console.info(`[trace] method=${method} route=${route} route_match=${routeMatch} action=${input.action} result=${input.result ?? 'success'} request=${request} entity=${entity} code=${errorCode} reason=${reason} status=${status} group=${group} stage=${stage} ms=${duration} scope=${scope}`);
+  console.info(`[trace] ts=${new Date().toISOString()} level=${input.level} method=${method} route=${route} route_match=${routeMatch} action=${input.action} result=${input.result ?? 'success'} request=${request} entity=${entity} code=${errorCode} reason=${reason} status=${status} group=${group} stage=${stage} ms=${duration} scope=${scope}`);
+}
+
+function toFileRecord(input: LogInput, httpRequestId: string | undefined, correlationId: string, detailsJson: string | null): Record<string, unknown> {
+  let parsedDetails: unknown = null;
+  if (detailsJson) { try { parsedDetails = JSON.parse(detailsJson); } catch { parsedDetails = null; } }
+  return {
+    ts: nowIso(),
+    tz: 'UTC',
+    level: input.level,
+    category: input.category,
+    action: input.action,
+    result: input.result ?? 'success',
+    message: input.message ? sanitizeLogText(input.message, 2000) : null,
+    errorCode: input.errorCode ? String(input.errorCode).slice(0, 120) : null,
+    service: 'pishkan-api',
+    module: input.module ?? input.category,
+    source: input.source ?? 'api',
+    requestId: httpRequestId ?? null,
+    correlationId,
+    actorId: input.actorId ?? null,
+    actorName: input.actorName ? sanitizeLogText(input.actorName, 120) : null,
+    actorRole: input.actorRole ?? null,
+    ip: input.ip ? String(input.ip).slice(0, 60) : null,
+    entityType: input.entityType ?? null,
+    entityId: input.entityId ?? null,
+    transactionId: input.transactionId ?? null,
+    durationMs: input.durationMs === undefined || input.durationMs === null ? null : Math.max(0, Math.round(input.durationMs)),
+    details: parsedDetails,
+    pid: process.pid,
+    host: os.hostname(),
+  };
 }
 
 /** Persist one log line. Never throws. */
@@ -165,6 +215,7 @@ export async function logEvent(input: LogInput): Promise<void> {
     const correlationId = input.correlationId
       ? String(input.correlationId).slice(0, 100)
       : httpRequestId ? String(httpRequestId).slice(0, 100) : id('corr');
+    const detailsJson = serialiseDetails({ ...(input.details ?? {}), ...(input.module ? { module: input.module } : {}) });
     // Savepoint: a failed log write must not abort the enclosing PostgreSQL
     // transaction, or the request that was otherwise fine would fail later with
     // "current transaction is aborted". SQLite tolerated it silently.
@@ -183,14 +234,22 @@ export async function logEvent(input: LogInput): Promise<void> {
         input.result ?? 'success',
         input.message ? sanitizeLogText(input.message, 2000) : null,
         input.errorCode ? String(input.errorCode).slice(0, 120) : null,
-        serialiseDetails(input.details),
+        detailsJson,
         input.durationMs === undefined || input.durationMs === null ? null : Math.max(0, Math.round(input.durationMs)),
         input.source ?? 'api',
       ],
     ));
+    // File archive is separate from DB write; a DB failure must not skip the
+    // file record and a file failure must not affect the DB path.
+    try { appendLogFile(toFileRecord(input, httpRequestId, correlationId, detailsJson)); } catch { /* best effort */ }
   } catch (error) {
     // Logging failure must never break the caller; keep a bounded console note.
     try { console.error('[log] persist failed:', safeErrorText(error, 200)); } catch { /* best effort */ }
+    // Last-chance file record so incidents are not invisible when DB is down.
+    try {
+      const correlationId = input.correlationId ?? httpRequestId ?? id('corr');
+      appendLogFile(toFileRecord(input, httpRequestId, correlationId, serialiseDetails(input.details ?? null)));
+    } catch { /* best effort */ }
   } finally {
     if (boundedRejection) pendingRejections--;
   }
@@ -293,7 +352,7 @@ export async function logStats(range: { from: string; to: string }) {
   );
   const repeated = await q<any>(
     `SELECT error_code, category, COUNT(*) AS c, MAX(created_at) AS last_seen
-     FROM system_logs WHERE level IN ('ERROR','CRITICAL','SECURITY') AND created_at >= ?
+     FROM system_logs WHERE level IN ('ERROR','CRITICAL','ALERT','EMERGENCY','SECURITY') AND created_at >= ?
      GROUP BY error_code, category ORDER BY c DESC LIMIT 20`,
     [range.from],
   );
@@ -307,7 +366,15 @@ export async function logStats(range: { from: string; to: string }) {
 }
 
 export async function pruneLogs(days: number): Promise<number> {
-  const cutoff = new Date(Date.now() - Math.max(1, days) * 86_400_000).toISOString();
+  // Policy: retain exactly 7 days. Clamp to avoid accidental long retention.
+  const effective = Math.min(Math.max(1, days), LOG_RETENTION_DAYS);
+  const cutoff = new Date(Date.now() - effective * 86_400_000).toISOString();
   const result = await run('DELETE FROM system_logs WHERE created_at < ?', [cutoff]);
   return result.changes;
+}
+
+export async function pruneLogsToPolicy(): Promise<{ dbRemoved: number; filesRemoved: string[]; fileErrors: string[] }> {
+  const dbRemoved = await pruneLogs(LOG_RETENTION_DAYS).catch(() => 0);
+  const fileResult = (() => { try { return pruneLogFiles(LOG_RETENTION_DAYS); } catch { return { removed: [] as string[], kept: [] as string[], errors: [] as string[] }; } })();
+  return { dbRemoved, filesRemoved: fileResult.removed, fileErrors: fileResult.errors };
 }
