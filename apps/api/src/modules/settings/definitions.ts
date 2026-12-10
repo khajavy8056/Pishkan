@@ -282,7 +282,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'security.hsts', group: 'security', type: 'boolean', label: 'فعال‌سازی HSTS', default: bool(true) },
   { key: 'security.trust_proxy', group: 'security', type: 'boolean', label: 'اعتماد به هدرهای Proxy', hint: 'در پشت Nginx/Cloudflare باید فعال باشد.', default: bool(true) },
   { key: 'security.bind_session_to_ip', group: 'security', type: 'boolean', label: 'اتصال نشست به IP', hint: 'امنیت بیشتر، اما برای کاربران موبایل با IP متغیر آزاردهنده است.', default: bool(false) },
-  { key: 'security.max_sessions_per_user', group: 'security', type: 'number', label: 'حداکثر نشست همزمان هر کاربر', default: 5, min: 1, max: 50 },
+  { key: 'security.max_sessions_per_user', group: 'security', type: 'number', label: 'حداکثر نشست همزمان هر کاربر', hint: 'وقتی تعداد نشست‌های فعال از این عدد عبور کند، قدیمی‌ترین نشست‌ها بسته می‌شوند.', default: 10, min: 1, max: 50 },
   { key: 'security.audit_retention_days', group: 'security', type: 'number', label: 'نگهداری تاریخچه عملیات (روز)', default: 365, min: 30, max: 3650 },
   { key: 'security.admin_ip_allowlist', group: 'security', type: 'text', label: 'محدودسازی IP پنل مدیر', hint: 'IPها با کاما جدا شوند؛ خالی یعنی بدون محدودیت.', default: '' },
   { key: 'security.require_mfa_finance', group: 'security', type: 'boolean', label: 'الزام ورود دومرحله‌ای برای نقش‌های مالی', default: bool(false) },

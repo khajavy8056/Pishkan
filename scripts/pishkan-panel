@@ -194,25 +194,29 @@ mail_menu() {
   while true; do
     clear
     printf '%s=== Organizational Mail (pishkan-mail) ===%s\n\n' "$B" "$R"
-    printf '  1) Status\n'
-    printf '  2) List mailboxes\n'
-    printf '  3) Add mailbox\n'
-    printf '  4) Show DNS records (MX / SPF / DKIM / DMARC)\n'
-    printf '  5) Show Gmail app setup guide\n'
+    printf '  1) Full status / diagnostics (mail + webmail)\n'
+    printf '  2) Auto-repair mail/webmail (restart/fix common issues)\n'
+    printf '  3) List mailboxes\n'
+    printf '  4) Add mailbox\n'
+    printf '  5) Show DNS records (MX / SPF / DKIM / DMARC)\n'
+    printf '  6) Show Gmail app setup guide\n'
+    printf '  7) Show webmail URL\n'
     printf '  0) Back\n\n'
     local ch
-    read -r -p "Select [0-5]: " ch
+    read -r -p "Select [0-7]: " ch
     case "$ch" in
-      1) run_cmd "$MAIL_CLI" status ;;
-      2) run_cmd "$MAIL_CLI" list ;;
-      3)
+      1) run_cmd "$MAIL_CLI" doctor ;;
+      2) run_cmd "$MAIL_CLI" repair ;;
+      3) run_cmd "$MAIL_CLI" list ;;
+      4)
         local addr pass
         read -r -p "Email address (e.g. info@domain.ir): " addr
         read -r -s -p "Password (min 8 chars): " pass; printf '\n'
         [ -n "$addr" ] && [ -n "$pass" ] && run_cmd "$MAIL_CLI" add "$addr" "$pass"
         ;;
-      4) run_cmd "$MAIL_CLI" dns ;;
-      5) run_cmd "$MAIL_CLI" gmail ;;
+      5) run_cmd "$MAIL_CLI" dns ;;
+      6) run_cmd "$MAIL_CLI" gmail ;;
+      7) run_cmd "$MAIL_CLI" webmail ;;
       0|'') return ;;
       *) printf '%sInvalid choice.%s\n' "$Y" "$R"; sleep 1 ;;
     esac

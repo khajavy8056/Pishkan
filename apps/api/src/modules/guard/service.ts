@@ -243,7 +243,7 @@ export async function raiseAlarm(input: GuardEventInput & { blockable?: boolean 
       const block = await blockIp({
         ip: input.sourceIp,
         reason: input.message,
-        actor: { id: 'guard', name: 'گارد تک پیشخوان' },
+        actor: { id: 'guard', name: 'Pishkan Guard' },
         eventId: event.id,
       });
       actionTaken = 'blocked';
@@ -251,7 +251,7 @@ export async function raiseAlarm(input: GuardEventInput & { blockable?: boolean 
       event = { ...event, action_taken: actionTaken };
       void logEvent({
         level: 'SECURITY', category: 'security', action: 'guard.ip.auto_blocked', result: 'denied',
-        ip: input.sourceIp, message: `IP ${normalizeIp(input.sourceIp)} تا ${block.expires_at} مسدود شد.`,
+        ip: input.sourceIp, message: `IP ${normalizeIp(input.sourceIp)} was blocked until ${block.expires_at}.`,
         details: { eventId: event.id, blockId: block.id },
       });
     }
@@ -260,7 +260,7 @@ export async function raiseAlarm(input: GuardEventInput & { blockable?: boolean 
   } catch (error) {
     void logEvent({
       level: 'WARNING', category: 'security', action: 'guard.alarm_failed', result: 'failure',
-      message: 'ثبت/واکنش رویداد امنیتی ناموفق بود.',
+      message: 'Security event recording/response failed.',
       details: { error: safeErrorText(error) },
     });
   }

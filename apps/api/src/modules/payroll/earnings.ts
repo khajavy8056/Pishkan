@@ -328,7 +328,7 @@ export async function createWithdrawal(userId: string, amount: number, note: str
     });
     await logEvent({
       level: 'INFO', category: 'staff', action: 'payroll.withdrawal.request', result: 'success',
-      actorId: userId, message: 'درخواست برداشت درآمد ثبت شد.', details: { withdrawalId, amount },
+      actorId: userId, message: 'Earnings withdrawal request was created.', details: { withdrawalId, amount },
     });
     await notifyApprovers(
       'درخواست برداشت جدید', `${actor.name} درخواست برداشت ${amount.toLocaleString('en-US')} ریال ثبت کرد.`,
@@ -540,7 +540,7 @@ export async function payWithdrawal(
     });
     await logEvent({
       level: 'INFO', category: 'staff', action: 'payroll.withdrawal.pay', result: 'success',
-      actorId: actor.id, message: 'پرداخت درخواست برداشت ثبت شد.', details: { withdrawalId, amount, method },
+      actorId: actor.id, message: 'Withdrawal payout was recorded.', details: { withdrawalId, amount, method },
     });
     await notifyUser(row.user_id, {
       title: 'درخواست برداشت شما پرداخت شد',

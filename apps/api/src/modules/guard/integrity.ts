@@ -22,8 +22,23 @@ import { getBool, getNumber } from '../settings/service.js';
 import { recordEvent, getState, setState } from './service.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-/** …/apps/api/{src|dist}/modules/guard → repo root is four levels up. */
-export const REPO_ROOT = path.resolve(HERE, '..', '..', '..', '..');
+
+function resolveRepoRoot(): string {
+  // …/apps/api/{src|dist}/modules/guard → repo root is five levels up.
+  const byDepth = path.resolve(HERE, '..', '..', '..', '..', '..');
+  if (fs.existsSync(path.join(byDepth, 'package.json'))) return byDepth;
+  // Fallback: walk up until we find the workspace root marker.
+  let cur = HERE;
+  for (let i = 0; i < 8; i++) {
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+    if (fs.existsSync(path.join(cur, 'package.json')) && fs.existsSync(path.join(cur, 'apps'))) return cur;
+  }
+  return byDepth;
+}
+
+export const REPO_ROOT = resolveRepoRoot();
 
 const DEFAULT_ROOTS = ['apps/api/src', 'apps/api/dist', 'apps/web/src', 'apps/web/dist', 'scripts', 'deploy', 'windows'];
 const SKIP_DIRS = new Set(['node_modules', '.git', '.data', '.venv', 'coverage', '__pycache__', '.next', 'dist-ssr']);
@@ -106,10 +121,13 @@ export async function rebuildBaseline(actor: { id: string; name: string }): Prom
   }
   await setState('baseline_release', env.version);
   await setState('baseline_built_at', ts);
+  const noFiles = files.size === 0;
   await recordEvent({
-    severity: 'info', kind: 'integrity_baseline', userId: actor.id,
-    message: `خط مبنای یکپارچگی با ${files.size} فایل بازسازی شد (${actor.name}).`,
-    details: { files: files.size, version: env.version },
+    severity: noFiles ? 'warning' : 'info', kind: 'integrity_baseline', userId: actor.id,
+    message: noFiles
+      ? `Integrity baseline rebuild found 0 files (${actor.name}). Check guard scan roots/layout.`
+      : `Integrity baseline rebuilt with ${files.size} files (${actor.name}).`,
+    details: { files: files.size, version: env.version, roots: scanRoots(), repoRoot: REPO_ROOT },
   });
   return { files: files.size };
 }
@@ -121,19 +139,21 @@ export async function scanIntegrity(triggeredBy: string): Promise<{ id: string; 
   try {
     const baselineRows = await q<{ path: string; sha256: string; size: number }>('SELECT * FROM guard_file_baseline');
     if (baselineRows.length === 0) {
-      const built = await rebuildBaseline({ id: triggeredBy, name: triggeredBy === 'scheduler' ? 'زمان‌بند گارد' : triggeredBy });
-      return await finishScan(scanId, 'ok', { baselineCreated: true, files: built.files, findings: 0 }, []) as any;
+      const built = await rebuildBaseline({ id: triggeredBy, name: triggeredBy === 'scheduler' ? 'guard-scheduler' : triggeredBy });
+      return await finishScan(scanId, built.files > 0 ? 'ok' : 'failed', { baselineCreated: true, files: built.files, findings: 0, warning: built.files === 0 ? 'no_files_collected' : undefined }, []) as any;
     }
     // A new release legitimately rewrites the code: rebuild instead of crying wolf.
     const baselineRelease = await getState<string>('baseline_release', '');
     if (baselineRelease && baselineRelease !== env.version) {
-      const built = await rebuildBaseline({ id: 'system', name: 'به‌روزرسانی نسخه' });
+      const built = await rebuildBaseline({ id: 'system', name: 'release-update' });
       await recordEvent({
-        severity: 'info', kind: 'integrity_baseline',
-        message: `نسخهٔ برنامه از ${baselineRelease} به ${env.version} تغییر کرد؛ خط مبنا خودکار بازسازی شد (${built.files} فایل).`,
-        details: { from: baselineRelease, to: env.version },
+        severity: built.files > 0 ? 'info' : 'warning', kind: 'integrity_baseline',
+        message: built.files > 0
+          ? `Application version changed from ${baselineRelease} to ${env.version}; integrity baseline was rebuilt automatically (${built.files} files).`
+          : `Application version changed from ${baselineRelease} to ${env.version}; baseline rebuild found 0 files. Check guard scan roots/layout.`,
+        details: { from: baselineRelease, to: env.version, files: built.files },
       });
-      return await finishScan(scanId, 'ok', { releaseChanged: true, files: built.files, findings: 0 }, []) as any;
+      return await finishScan(scanId, built.files > 0 ? 'ok' : 'failed', { releaseChanged: true, files: built.files, findings: 0, warning: built.files === 0 ? 'no_files_collected' : undefined }, []) as any;
     }
     const baseline = new Map(baselineRows.map((r) => [r.path, r]));
     const current = collect();
@@ -157,7 +177,7 @@ export async function scanIntegrity(triggeredBy: string): Promise<{ id: string; 
     if (findings.length > 0) {
       await recordEvent({
         severity: 'critical', kind: 'integrity_change',
-        message: `${findings.length} فایل برنامه بدون مجوز تغییر/اضافه/حذف شده است — احتمال دستکاری کد.`,
+        message: `${findings.length} application files changed/added/removed without an authorized release — possible tampering.`,
         details: { ...summary, sample: findings.slice(0, 20) },
       });
     }

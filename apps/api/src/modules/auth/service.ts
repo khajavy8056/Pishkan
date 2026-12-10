@@ -154,32 +154,38 @@ async function sessionTtlHours(kind: UserRow['kind']): Promise<number> {
 }
 
 export async function createSession(userId: string, client: ClientInfo): Promise<{ token: string; sessionId: string; expiresAt: string }> {
-  const token = randomToken(32);
-  const sessionId = id('ses');
-  const owner = await findUserById(userId);
-  if (!owner) throw unauthorized();
-  const expiresAt = addHours(await sessionTtlHours(owner.kind));
+  return tx(async () => {
+    const token = randomToken(32);
+    const sessionId = id('ses');
+    const owner = await findUserById(userId);
+    if (!owner) throw unauthorized();
+    const now = nowIso();
+    const expiresAt = addHours(await sessionTtlHours(owner.kind));
 
-  // enforce maximum concurrent sessions
-  const maxSessions = await getNumber('security.max_sessions_per_user');
-  const active = await q<{ id: string }>(
-    'SELECT id FROM sessions WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at ASC',
-    [userId, nowIso()],
-  );
-  if (active.length >= maxSessions) {
-    const drop = active.slice(0, active.length - maxSessions + 1).map((s) => s.id);
-    for (const sid of drop) {
-      await run('UPDATE sessions SET revoked_at = ? WHERE id = ?', [nowIso(), sid]);
+    // Enforce maximum concurrent sessions. Evict oldest active sessions first so
+    // a new login always succeeds, while stale devices are signed out.
+    const configuredMax = await getNumber('security.max_sessions_per_user');
+    const maxSessions = Number.isFinite(configuredMax) ? Math.min(50, Math.max(1, Math.floor(configuredMax))) : 10;
+    const active = await q<{ id: string }>(
+      'SELECT id FROM sessions WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at ASC',
+      [userId, now],
+    );
+    if (active.length >= maxSessions) {
+      const drop = active.slice(0, active.length - maxSessions + 1).map((s) => s.id);
+      if (drop.length > 0) {
+        const placeholders = drop.map(() => '?').join(', ');
+        await run(`UPDATE sessions SET revoked_at = ? WHERE id IN (${placeholders}) AND revoked_at IS NULL`, [now, ...drop]);
+      }
     }
-  }
 
-  await run(
-    `INSERT INTO sessions (id, user_id, token_hash, ip, user_agent, created_at, expires_at, last_seen_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [sessionId, userId, sha256(token), client.ip ?? null, (client.userAgent ?? '').slice(0, 400), nowIso(), expiresAt, nowIso()],
-  );
-  await run('UPDATE users SET last_login_at = ? WHERE id = ?', [nowIso(), userId]);
-  return { token, sessionId, expiresAt };
+    await run(
+      `INSERT INTO sessions (id, user_id, token_hash, ip, user_agent, created_at, expires_at, last_seen_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [sessionId, userId, sha256(token), client.ip ?? null, (client.userAgent ?? '').slice(0, 400), now, expiresAt, now],
+    );
+    await run('UPDATE users SET last_login_at = ? WHERE id = ?', [now, userId]);
+    return { token, sessionId, expiresAt };
+  });
 }
 
 /** Serialize first-factor-only staff login against MFA enrollment. */
@@ -198,8 +204,9 @@ async function createStaffFirstFactorSession(user: UserRow, client: ClientInfo, 
 
 export async function resolveSession(token: string, client: ClientInfo = {}): Promise<AuthContext | null> {
   if (!token) return null;
-  const session = await one<{ id: string; user_id: string; expires_at: string; created_at: string; revoked_at: string | null; ip: string | null; mfa_enrollment_state: number }>(
-    'SELECT * FROM sessions WHERE token_hash = ?', [sha256(token)],
+  const session = await one<{ id: string; user_id: string; expires_at: string; created_at: string; revoked_at: string | null; ip: string | null; mfa_enrollment_state: number; last_seen_at: string | null }>(
+    'SELECT id, user_id, expires_at, created_at, revoked_at, ip, mfa_enrollment_state, last_seen_at FROM sessions WHERE token_hash = ?',
+    [sha256(token)],
   );
   if (!session) { setDiagnosticReason('session_unknown'); return null; }
   if (session.revoked_at) { setDiagnosticReason('session_revoked'); return null; }
@@ -222,10 +229,10 @@ export async function resolveSession(token: string, client: ClientInfo = {}): Pr
     if (session.ip && client.ip && session.ip !== client.ip) { setDiagnosticReason('session_ip_changed'); return null; }
   }
 
-  // cheap last-seen update (throttled to 5 minutes)
-  const seen = await one<{ last_seen_at: string | null }>('SELECT last_seen_at FROM sessions WHERE id = ?', [session.id]);
-  if (!seen?.last_seen_at || Date.now() - new Date(seen.last_seen_at).getTime() > 300_000) {
-    await run('UPDATE sessions SET last_seen_at = ? WHERE id = ?', [nowIso(), session.id]);
+  // Cheap last-seen update (throttled to 5 minutes) to reduce write pressure.
+  const lastSeen = session.last_seen_at ? Date.parse(session.last_seen_at) : NaN;
+  if (!Number.isFinite(lastSeen) || Date.now() - lastSeen > 300_000) {
+    try { await run('UPDATE sessions SET last_seen_at = ? WHERE id = ?', [nowIso(), session.id]); } catch { /* non-critical */ }
   }
 
   const context = await authContextFor(user, session.id);
@@ -277,7 +284,7 @@ async function logLogin(input: { userId?: string | null; actorName?: string | nu
     actorId: input.userId ?? null, actorName: input.actorName ?? null,
     ip: input.client.ip ?? null,
     errorCode: otpRequest ? 'otp_delivery_failed' : (input.reason && /^[a-z_]{1,50}$/.test(input.reason) ? input.reason : 'auth_failed'),
-    message: otpRequest ? 'ارسال کد پیامکی ناموفق بود.' : 'تلاش ناموفق برای ورود.',
+    message: otpRequest ? 'OTP SMS delivery failed.' : 'Login attempt failed.',
     // Provider errors can contain arbitrary text; do not copy them into logs.
     details: { method: input.method, reason: otpRequest ? null : (input.reason ?? null) },
   });

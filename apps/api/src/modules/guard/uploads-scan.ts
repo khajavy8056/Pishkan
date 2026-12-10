@@ -105,14 +105,14 @@ async function quarantineFile(absolute: string, relative: string, signature: str
   fs.rmSync(absolute, { force: true });
   const eventId = (await recordEvent({
     severity: 'critical', kind: 'suspicious_upload',
-    message: `فایل مشکوک «${relative}» با امضای ${signature} قرنطینه شد (قابل بازگردانی).`,
+    message: `Suspicious file "${relative}" was quarantined (signature: ${signature}, reversible).`,
     details: { path: relative, signature, quarantineId: qid, sha256: digest },
     actionTaken: 'quarantined',
   })).id;
   await run(
     `INSERT INTO guard_quarantine (id, original_path, quarantine_path, sha256, size, reason, event_id, created_at, created_by)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [qid, relative, target, digest, data.length, `امضای ${signature}`, eventId, nowIso(), actor],
+    [qid, relative, target, digest, data.length, `signature: ${signature}`, eventId, nowIso(), actor],
   );
   return qid;
 }
@@ -152,13 +152,13 @@ export async function scanUploads(triggeredBy: string): Promise<{ id: string; st
         action = 'needs_admin';
         await recordEvent({
           severity: 'critical', kind: 'suspicious_upload',
-          message: `فایل ثبت‌شدهٔ «${relative}» امضای ${signature} دارد؛ برای قرنطینه تصمیم مدیر لازم است.`,
+          message: `Registered file "${relative}" matched signature ${signature}; admin decision is required for quarantine.`,
           details: { path: relative, signature, registered: true },
         });
       } else {
         await recordEvent({
           severity: 'warning', kind: 'suspicious_upload',
-          message: `فایل در حال آپلود «${relative}» امضای ${signature} دارد؛ زیر نظر گرفته شد.`,
+          message: `Uploading file "${relative}" matched signature ${signature}; it was flagged for review.`,
           details: { path: relative, signature, inflight: true },
         });
       }
@@ -210,7 +210,7 @@ export async function restoreQuarantine(qid: string, actor: { id: string; name: 
   await writeAudit({ actorId: actor.id, actorName: actor.name, action: 'guard.quarantine.restore', entityType: 'guard_quarantine', entityId: qid, after: { path: row.original_path }, ip: actor.ip });
   await recordEvent({
     severity: 'info', kind: 'quarantine_restored', userId: actor.id,
-    message: `فایل «${row.original_path}» توسط ${actor.name} از قرنطینه بازگردانی شد.`,
+    message: `File "${row.original_path}" was restored from quarantine by ${actor.name}.`,
     details: { quarantineId: qid },
   });
   return { id: qid, restored: true };

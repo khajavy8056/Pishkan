@@ -283,7 +283,7 @@ export async function creditFromGateway(payment: { id: string; customer_id: stri
       await logEvent({
         level: 'INFO', category: 'wallet', action: 'wallet.topup', result: 'success',
         actorId: payment.customer_id, entityType: 'wallet_transaction', entityId: result.transaction.id,
-        transactionId: payment.id, message: 'کیف پول از درگاه شارژ شد.',
+        transactionId: payment.id, message: 'Wallet was charged via payment gateway.',
         details: { amount: Number(payment.amount), balanceAfter: result.transaction.balanceAfter },
       });
     }
@@ -308,7 +308,7 @@ export async function refundToWallet(payment: { id: string; customer_id: string;
       await logEvent({
         level: 'INFO', category: 'wallet', action: 'wallet.refund', result: 'success',
         actorId: payment.customer_id, entityType: 'wallet_transaction', entityId: result.transaction.id,
-        transactionId: payment.id, message: 'بازگشت وجه به کیف پول انجام شد.',
+        transactionId: payment.id, message: 'Refund was credited to wallet.',
         details: { amount: Number(payment.amount) },
       });
     }
@@ -364,7 +364,7 @@ export async function adminCreditWallet(input: {
       actorId: actor.id, actorName: actor.name, actorRole: actor.role, ip: actor.ip,
       entityType: 'wallet_transaction', entityId: result.transaction.id,
       transactionId: result.transaction.id,
-      message: direction === 'credit' ? 'کیف پول مشتری توسط مدیر شارژ شد.' : 'اصلاحیه بدهکار روی کیف پول ثبت شد.',
+      message: direction === 'credit' ? 'Wallet was credited by admin.' : 'Debit adjustment was recorded on wallet.',
       details: { customerId: input.customerId, amount, reason, type },
     });
     return result.transaction;
@@ -406,7 +406,7 @@ export async function reverseWalletTransaction(
       level: 'WARNING', category: 'wallet', action: 'wallet.correction', result: 'success',
       actorId: actor.id, actorName: actor.name, actorRole: actor.role, ip: actor.ip,
       entityType: 'wallet_transaction', entityId: original.id, transactionId: result.transaction.id,
-      message: 'اصلاحیه مالی روی تراکنش کیف پول ثبت شد.', details: { reason, amount: Number(original.amount) },
+      message: 'Financial adjustment was recorded for wallet transaction.', details: { reason, amount: Number(original.amount) },
     });
     return result.transaction;
   });

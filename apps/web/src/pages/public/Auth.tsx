@@ -73,10 +73,25 @@ function LoginPanel({ audience }: { audience: Audience }) {
     // Do not open a protected panel based only on the login response: the
     // browser must send the session cookie back successfully first.
     setCanCheckSession(true);
-    let authenticated = await refresh();
-    if (!authenticated) {
-      await new Promise((resolve) => window.setTimeout(resolve, 200));
-      authenticated = await refresh();
+    const tryRefresh = async (): Promise<CurrentUser | null | undefined> => {
+      try { return await refresh(); } catch (err) {
+        // refresh() returns null for explicit 401/unauthorized; it throws for
+        // transient/network/server errors. Treat those as "unknown" so we can
+        // retry and then offer a manual session check instead of a dead-end.
+        if (err instanceof ApiFailure && err.status === 401 && err.code === 'unauthorized') return null;
+        return undefined;
+      }
+    };
+    let authenticated = await tryRefresh();
+    if (authenticated === undefined || authenticated === null) {
+      await new Promise((resolve) => window.setTimeout(resolve, 250));
+      authenticated = await tryRefresh();
+    }
+    if (authenticated === undefined) {
+      // Session may already be created server-side; do not force the user to
+      // re-submit credentials. The "check session" button remains available.
+      setError('ورود انجام شد اما تأیید نشست در مرورگر کامل نشد. اتصال را بررسی کنید و دکمهٔ «بررسی دوباره نشست» را بزنید.');
+      return;
     }
     if (!authenticated) {
       setUser(null);
@@ -123,7 +138,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
       if (res.data.mfaRequired) { setMfa({ token: res.data.mfaToken, mode: 'totp', message: 'کد برنامه تأیید دومرحله‌ای را وارد کنید.' }); return; }
       await afterLogin();
     } catch (err) {
-      if (err instanceof ApiFailure && (err.status === 0 || err.code === 'unexpected_response')) setCanCheckSession(true);
+      if (err instanceof ApiFailure && (err.status === 0 || err.status >= 500 || err.code === 'unexpected_response')) setCanCheckSession(true);
       setError(err instanceof ApiFailure ? err.message : 'کد وارد شده معتبر نیست');
     } finally {
       setLoading(false);
@@ -144,7 +159,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
       if (audience === 'customer') clearReferral();
       await afterLogin();
     } catch (err) {
-      if (err instanceof ApiFailure && (err.status === 0 || err.code === 'unexpected_response')) setCanCheckSession(true);
+      if (err instanceof ApiFailure && (err.status === 0 || err.status >= 500 || err.code === 'unexpected_response')) setCanCheckSession(true);
       setError(err instanceof ApiFailure ? err.message : 'ورود ناموفق بود');
     } finally {
       setLoading(false);
@@ -159,7 +174,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
       await api.post<any>('/api/auth/mfa/verify', { ticket: mfa.token, code: mfaCode, mode: mfa.mode });
       await afterLogin();
     } catch (err) {
-      if (err instanceof ApiFailure && (err.status === 0 || err.code === 'unexpected_response')) setCanCheckSession(true);
+      if (err instanceof ApiFailure && (err.status === 0 || err.status >= 500 || err.code === 'unexpected_response')) setCanCheckSession(true);
       setError(`${err instanceof ApiFailure ? err.message : 'کد تأیید صحیح نیست'} برای تلاش دوباره به ورود بازگردید.`);
     } finally {
       setLoading(false);

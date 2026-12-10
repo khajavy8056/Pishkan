@@ -194,7 +194,7 @@ walletRouter.post('/admin/customers/:customerId/status', requirePermission('wall
   await logEvent({
     level: 'WARNING', category: 'wallet', action: 'wallet.status', result: 'success',
     actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, actorRole: req.auth!.user.roleCode, ip: req.ip,
-    entityType: 'wallet', entityId: wallet.id, message: 'وضعیت کیف پول توسط مدیر تغییر کرد.',
+    entityType: 'wallet', entityId: wallet.id, message: 'Wallet status was changed by admin.',
     details: { status: body.status, reason: body.reason, customerId },
   });
   ok(res, { status: body.status });
@@ -221,7 +221,7 @@ walletRouter.post('/admin/test-topup', requirePermission('wallet.credit'), async
     level: 'INFO', category: 'gateway', action: 'payment.sandbox.test', result: 'success',
     actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, actorRole: req.auth!.user.roleCode, ip: req.ip,
     entityType: 'payment', entityId: started.paymentId, transactionId: started.paymentId,
-    message: 'تراکنش آزمایشی درگاه آغاز شد.', details: { customerId: body.customerId, amount: body.amount },
+    message: 'Test gateway transaction was started.', details: { customerId: body.customerId, amount: body.amount },
   });
   ok(res, { ...started, customer: { id: customer.id, fullName: customer.full_name } });
 }));

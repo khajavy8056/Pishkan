@@ -79,7 +79,7 @@ export function requirePermission(...perms: string[]) {
       void logEvent({
         level: 'SECURITY', category: 'security', action: 'permission.denied', result: 'denied',
         actorId: req.auth.user.id, actorName: req.auth.user.fullName, actorRole: req.auth.user.roleCode,
-        ip: req.ip, requestId: req.requestId, message: 'تلاش برای دسترسی بدون مجوز لازم.',
+        ip: req.ip, requestId: req.requestId, message: 'Access denied: missing required permission.',
         details: { required: perms, routeClass: routeClass((req.originalUrl ?? '').split('?')[0]) },
       });
       return next(forbidden(`دسترسی لازم وجود ندارد: ${perms.join(' , ')}`));
@@ -207,7 +207,7 @@ export function errorHandler(err: any, req: Request, res: Response, _next: NextF
       level: status === 401 || status === 403 ? 'SECURITY' : 'WARNING',
       category: status === 401 || status === 403 ? 'security' : 'api',
       action: 'api.rejected', result: 'failure', requestId: req.requestId,
-      errorCode: code, message: 'درخواست در API رد شد.',
+      errorCode: code, message: 'API request was rejected.',
       details: { stage: currentRequestStage() ?? 'api_dispatch', reason: currentDiagnosticReason() ?? null, status, method: safeHttpMethod(req.method), ...safeRouteDiagnostic(req), routeClass: routeClass((req.originalUrl ?? '').split('?')[0]) },
     });
   }
@@ -219,7 +219,7 @@ export function errorHandler(err: any, req: Request, res: Response, _next: NextF
       level: 'ERROR', category: 'server', action: 'api.error', result: 'failure',
       actorId: req.auth?.user.id, actorName: req.auth?.user.fullName, actorRole: req.auth?.user.roleCode,
       ip: req.ip, requestId: req.requestId, errorCode: code,
-      message: `خطای سرور در ${method} ${diagnostic.route}`,
+      message: `Server error on ${method} ${diagnostic.route}`,
       details: { stage: currentRequestStage() ?? 'api_dispatch', status, method, ...diagnostic, code, error: safeErrorText(err, 800), routeClass: routeClass((req.originalUrl ?? '').split('?')[0]) },
     });
   } else if (status === 403) {
@@ -227,7 +227,7 @@ export function errorHandler(err: any, req: Request, res: Response, _next: NextF
       level: 'SECURITY', category: 'security', action: 'api.forbidden', result: 'denied',
       actorId: req.auth?.user.id, actorName: req.auth?.user.fullName, actorRole: req.auth?.user.roleCode,
       ip: req.ip, requestId: req.requestId, errorCode: code,
-      message: 'درخواست غیرمجاز رد شد.', details: { method: safeHttpMethod(req.method), ...safeRouteDiagnostic(req) },
+      message: 'Forbidden request was rejected.', details: { method: safeHttpMethod(req.method), ...safeRouteDiagnostic(req) },
     });
   }
 

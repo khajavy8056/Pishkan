@@ -445,7 +445,7 @@ export async function evaluateAlerts(options: { notify?: boolean } = {}) {
     resolved += 1;
     await logEvent({
       level: 'INFO', category: 'server', action: `alert.resolve.${alert.alert_key}`, result: 'success',
-      entityType: 'alert', entityId: alert.id, message: `هشدار «${alert.title}» رفع شد.`,
+      entityType: 'alert', entityId: alert.id, message: `Alert "${alert.title}" was resolved.`,
     });
   }
 
@@ -497,7 +497,7 @@ export async function acknowledgeAlert(alertId: string, actor: { id: string; nam
   await logEvent({
     level: 'INFO', category: 'admin', action: 'alert.acknowledge', result: 'success',
     actorId: actor.id, actorName: actor.name, entityType: 'alert', entityId: alertId,
-    message: 'هشدار توسط مدیر تأیید شد.',
+    message: 'Alert was acknowledged by admin.',
   });
   return mapAlert((await one<any>('SELECT * FROM alerts WHERE id=?', [alertId]))!);
 }
@@ -510,7 +510,7 @@ export async function resolveAlert(alertId: string, actor: { id: string; name: s
   await logEvent({
     level: 'INFO', category: 'admin', action: 'alert.resolve', result: 'success',
     actorId: actor.id, actorName: actor.name, entityType: 'alert', entityId: alertId,
-    message: 'هشدار به‌صورت دستی رفع شد.',
+    message: 'Alert was manually resolved.',
   });
   return mapAlert((await one<any>('SELECT * FROM alerts WHERE id=?', [alertId]))!);
 }

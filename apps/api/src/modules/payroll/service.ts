@@ -207,7 +207,7 @@ export async function reconcileCommissions(actor: { id: string; name: string }) 
   });
   await logEvent({
     level: 'INFO', category: 'payment', action: 'payroll.commissions_reconcile', result: 'success',
-    actorId: actor.id, actorName: actor.name, message: `بازبینی کمیسیون‌ها: ${rows.length} پرونده، ${accruedPayments} پرداخت ثبت شد.`,
+    actorId: actor.id, actorName: actor.name, message: `Commission review: ${rows.length} cases, ${accruedPayments} accrual entries recorded.`,
     details: summary,
   });
   return summary;
@@ -363,7 +363,7 @@ export async function createContract(input: ContractInput, actorId: string, acto
     });
     await logEvent({
       level: 'INFO', category: 'staff', action: 'payroll.contract.create', result: 'success',
-      actorId, message: `قرارداد ${input.kind === 'commission' ? 'درصدی' : 'حقوق ثابت'} ثبت شد.`,
+      actorId, message: `${input.kind === 'commission' ? 'Commission' : 'Fixed-salary'} contract was saved.`,
       details: { userId: user.id, percent: input.commissionPercent, monthlyAmount: input.monthlyAmount },
     });
     return { id: contractId };

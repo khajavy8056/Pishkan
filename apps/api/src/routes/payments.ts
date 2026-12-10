@@ -77,7 +77,7 @@ paymentsRouter.get('/sandbox/:paymentId', asyncRoute(async (req, res) => {
   await logEvent({
     level: 'INFO', category: 'gateway', action: 'payment.sandbox.opened', result: 'success',
     entityType: 'payment', entityId: payment.id, transactionId: payment.id, ip: req.ip,
-    message: 'صفحه شبیه‌ساز درگاه باز شد.', details: { purpose: payment.purpose },
+    message: 'Payment gateway simulator page was opened.', details: { purpose: payment.purpose },
   });
   const amount = Number(payment.amount).toLocaleString('en-US');
   res.setHeader('content-type', 'text/html; charset=utf-8');
@@ -175,7 +175,7 @@ paymentsRouter.post('/admin/:paymentId/cancel', requirePermission('payments.canc
     level: 'WARNING', category: 'payment', action: 'payment.cancel', result: 'success',
     actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, ip: req.ip,
     entityType: 'payment', entityId: payment.id, transactionId: payment.id,
-    message: 'تراکنش در انتظار لغو شد.', details: { reason: body.reason, method: payment.method },
+    message: 'Pending transaction was marked as canceled.', details: { reason: body.reason, method: payment.method },
   });
   ok(res, { message: 'تراکنش لغو شد.' });
 }));

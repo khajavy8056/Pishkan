@@ -31,12 +31,12 @@ export function startAssignmentScheduler() {
       })
       .then(() => followUpReminderSweep().catch((error) => logEvent({
         level: 'WARNING', category: 'background', action: 'request.followup_reminder', result: 'failure',
-        message: 'یادآوری پیگیری پرونده‌های منتظر ناموفق بود.',
+        message: 'Follow-up reminder sweep for pending cases failed.',
         details: { error: safeErrorText(error) },
       })))
       .catch((error) => logEvent({
         level: 'WARNING', category: 'background', action: 'request.force_assign', result: 'failure',
-        message: 'واگذاری خودکار پرونده‌های پذیرفته‌نشده ناموفق بود.',
+        message: 'Automatic assignment sweep for unaccepted requests failed.',
         details: { error: safeErrorText(error) },
       }))
       .finally(() => { running = false; });

@@ -143,7 +143,7 @@ async function tick() {
           level: 'INFO', category: 'background', action: 'backup.auto', result: 'success',
           actorId: SYSTEM_ACTOR.id, actorName: SYSTEM_ACTOR.name,
           entityType: 'backup', entityId: backup.id,
-          message: 'نسخه پشتیبان خودکار ایجاد شد.',
+          message: 'Automatic backup was created.',
           details: { filename: backup.filename, schedule: expression },
         });
         const { maybeTransferBackup } = await import('./backup-external.js');
@@ -165,12 +165,12 @@ async function tick() {
       const dbCron = parseCron(dbExpression);
       if (dbCron && minuteKey !== dbLastFiredMinute && cronMatches(dbCron, now)) {
         dbLastFiredMinute = minuteKey;
-        const dbBackup = await createBackup(SYSTEM_ACTOR, 'پشتیبان سریع دیتابیس (زمان‌بندی‌شده)', { dbOnly: true });
+        const dbBackup = await createBackup(SYSTEM_ACTOR, 'Scheduled quick database backup', { dbOnly: true });
         await logEvent({
           level: 'INFO', category: 'background', action: 'backup.auto_db', result: 'success',
           actorId: SYSTEM_ACTOR.id, actorName: SYSTEM_ACTOR.name,
           entityType: 'backup', entityId: dbBackup.id,
-          message: 'نسخه پشتیبان سریع دیتابیس ایجاد شد.',
+          message: 'Scheduled quick database backup was created.',
           details: { filename: dbBackup.filename, schedule: dbExpression },
         });
         const { maybeTransferBackup } = await import('./backup-external.js');
@@ -179,11 +179,11 @@ async function tick() {
       }
     }
   } catch {
-    lastError = 'پشتیبان‌گیری خودکار ناموفق بود؛ تنظیمات، دسترسی و فضای دیسک را بررسی کنید.';
+    lastError = 'Automatic backup failed; check settings, permissions, and disk space.';
     await logEvent({
       level: 'ERROR', category: 'background', action: 'backup.auto', result: 'failure',
       actorId: SYSTEM_ACTOR.id, actorName: SYSTEM_ACTOR.name,
-      message: 'پشتیبان‌گیری خودکار ناموفق بود.',
+      message: 'Automatic backup failed.',
       details: { error: lastError },
     }).catch(() => undefined);
     // One alert per Tehran calendar day is enough to surface a broken schedule.

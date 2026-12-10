@@ -141,13 +141,13 @@ systemRouter.post('/backups', requirePermission('backup.create'), asyncRoute(asy
     actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'backup.create',
     entityType: 'backup', entityId: backup.id, after: { filename: backup.filename, size: backup.size }, ip: req.ip,
   });
-  logAsync({ level: 'INFO', category: 'backup', action: 'backup.create', result: 'success', actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, actorRole: req.auth!.user.roleCode, ip: req.ip, requestId: req.requestId, entityType: 'backup', entityId: backup.id, message: 'نسخه پشتیبان دستی ایجاد شد.', details: { filename: backup.filename, size: backup.size } });
+  logAsync({ level: 'INFO', category: 'backup', action: 'backup.create', result: 'success', actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, actorRole: req.auth!.user.roleCode, ip: req.ip, requestId: req.requestId, entityType: 'backup', entityId: backup.id, message: 'Manual backup was created.', details: { filename: backup.filename, size: backup.size } });
   const { maybeTransferBackup } = await import('../modules/system/backup-external.js');
   const transfer = await maybeTransferBackup(backup.id);
   await run("UPDATE backup_local_managed SET state = 'verified' WHERE backup_id = ? AND state = 'pending'", [backup.id]);
   const { pruneLocalBackups } = await import('../modules/system/backup-local-retention.js');
   const localRetention = transfer && (transfer.failed > 0 || transfer.retentionError)
-    ? { pruned: 0, error: 'به دلیل خطای انتقال یا پاک‌سازی خارجی، نسخه‌های محلی حذف نشدند.' }
+    ? { pruned: 0, error: 'Local backup copies were not removed because external transfer/cleanup failed.' }
     : await pruneLocalBackups(backup.id);
   ok(res, {
     ...backupDto(backup),
