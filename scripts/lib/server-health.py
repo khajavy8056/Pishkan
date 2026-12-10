@@ -1163,7 +1163,7 @@ def collect_capacity(ctx, snap=None):
     ram_avail = (mem.get('ram') or {}).get('available')
     db_driver = ((db.get('driver')) or (ctx.get('db_driver')) or '').lower()
 
-    # local API latency sample
+    # local API latency sample + small bounded local benchmark (read-only)
     api_latency_ms = None
     local_url = 'http://127.0.0.1:3000/api/health'
     t0 = time.time()
@@ -1176,6 +1176,57 @@ def collect_capacity(ctx, snap=None):
             api_latency_ms = dt
     else:
         data['details']['local_api'] = {'url': local_url, 'status_code': None, 'latency_ms': None, 'error': trunc(err or out, 120)}
+
+    # Optional micro-benchmark: only localhost, only if health endpoint is reachable.
+    bench = {'ran': False, 'url': local_url, 'requests': 0, 'concurrency': 0, 'ok': 0, 'errors': 0, 'avg_ms': None, 'p95_ms': None, 'rps': None}
+    if api_latency_ms is not None:
+        try:
+            import urllib.request
+            from concurrent.futures import ThreadPoolExecutor, as_completed
+
+            total = 24
+            conc = 6
+            timeout_s = 3.0
+
+            def _one(_i):
+                s = time.time()
+                try:
+                    req = urllib.request.Request(local_url, headers={'User-Agent': 'pishkan-healthcheck/1'})
+                    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                        resp.read(256)
+                        status = getattr(resp, 'status', 200)
+                    return ((time.time() - s) * 1000.0, 200 <= int(status) < 500)
+                except Exception:
+                    return ((time.time() - s) * 1000.0, False)
+
+            samples = []
+            ok_count = 0
+            t_start = time.time()
+            with ThreadPoolExecutor(max_workers=conc) as ex:
+                futs = [ex.submit(_one, i) for i in range(total)]
+                for fut in as_completed(futs, timeout=12):
+                    ms, ok = fut.result(timeout=timeout_s + 1)
+                    samples.append(ms)
+                    if ok:
+                        ok_count += 1
+            elapsed = max(0.001, time.time() - t_start)
+            samples.sort()
+            p95 = samples[int(0.95 * (len(samples) - 1))] if samples else None
+            avg = (sum(samples) / len(samples)) if samples else None
+            bench.update({
+                'ran': True,
+                'requests': total,
+                'concurrency': conc,
+                'ok': ok_count,
+                'errors': total - ok_count,
+                'avg_ms': round(avg, 1) if avg is not None else None,
+                'p95_ms': round(p95, 1) if p95 is not None else None,
+                'rps': round(total / elapsed, 1),
+                'elapsed_ms': int(elapsed * 1000),
+            })
+        except Exception as e:
+            bench['error'] = trunc(e, 120)
+    data['details']['local_benchmark'] = bench
 
     # TCP connection counts
     conns = {'established': None, 'time_wait': None, 'listen': None}
@@ -1292,6 +1343,20 @@ def collect_capacity(ctx, snap=None):
         else:
             est['notes'].append(f'Local API latency looks good ({api_latency_ms} ms).')
 
+    # local micro-benchmark signal (bounded, localhost-only)
+    bench = (data.get('details') or {}).get('local_benchmark') or {}
+    if bench.get('ran'):
+        if bench.get('errors'):
+            est['notes'].append(f"Local micro-benchmark: {bench.get('ok')}/{bench.get('requests')} ok, {bench.get('errors')} errors, avg {bench.get('avg_ms')}ms, p95 {bench.get('p95_ms')}ms, ~{bench.get('rps')} req/s.")
+        else:
+            est['notes'].append(f"Local micro-benchmark: {bench.get('requests')} reqs, concurrency {bench.get('concurrency')}, avg {bench.get('avg_ms')}ms, p95 {bench.get('p95_ms')}ms, ~{bench.get('rps')} req/s.")
+        # If benchmark shows poor latency/throughput, reduce estimate a bit.
+        p95 = bench.get('p95_ms')
+        if isinstance(p95, (int, float)) and p95 > 1500:
+            base = max(5, int(base * 0.6))
+        elif isinstance(p95, (int, float)) and p95 > 700:
+            base = max(8, int(base * 0.8))
+
     # connection/file descriptor hints
     if isinstance(nginx_worker_connections, int) and nginx_worker_connections < 512:
         est['notes'].append(f'nginx worker_connections is low ({nginx_worker_connections}).')
@@ -1339,6 +1404,9 @@ def collect_capacity(ctx, snap=None):
         {'name': 'Nginx worker_connections', 'value': nginx_worker_connections, 'status': 'warn' if isinstance(nginx_worker_connections,int) and nginx_worker_connections < 512 else 'ok' if nginx_worker_connections else 'unknown'},
         {'name': 'File descriptor limit', 'value': ulimit_nofile, 'status': 'warn' if isinstance(ulimit_nofile,int) and ulimit_nofile < 1024 else 'ok' if ulimit_nofile else 'unknown'},
     ]
+    bench = (data.get('details') or {}).get('local_benchmark') or {}
+    if bench.get('ran'):
+        data['checks'].append({'name': 'Local benchmark (localhost)', 'value': f"{bench.get('ok')}/{bench.get('requests')} ok, avg {bench.get('avg_ms')}ms, p95 {bench.get('p95_ms')}ms, ~{bench.get('rps')} req/s", 'status': 'warn' if bench.get('errors') or (isinstance(bench.get('p95_ms'), (int,float)) and bench['p95_ms'] > 1500) else 'ok'})
     return data
 
 
@@ -1355,6 +1423,11 @@ def render_capacity(cap):
     tcp = details.get('tcp') or {}
     if tcp:
         kv('TCP sockets', f"established={tcp.get('established')} time_wait={tcp.get('time_wait')} listen={tcp.get('listen')}")
+    bench = details.get('local_benchmark') or {}
+    if bench.get('ran'):
+        kv('Local micro-benchmark (localhost, read-only)', f"{bench.get('ok')}/{bench.get('requests')} ok, concurrency={bench.get('concurrency')}, avg={bench.get('avg_ms')}ms, p95={bench.get('p95_ms')}ms, ~{bench.get('rps')} req/s")
+    elif bench.get('error'):
+        kv('Local micro-benchmark', f"skipped/error: {bench.get('error')}", 'warn')
     procs = details.get('processes') or []
     if procs:
         print('  Top processes (node/pishkan):')
