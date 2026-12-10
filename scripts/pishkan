@@ -1478,6 +1478,16 @@ cmd_update() {
       install -d -m 0755 /usr/local/share/pishkan
       install -m 0644 "${CURRENT_LINK}/scripts/mail/docker-compose.mail.yml" /usr/local/share/pishkan/docker-compose.mail.yml
       install -m 0644 "${CURRENT_LINK}/scripts/mail/webmail-login.html" /usr/local/share/pishkan/webmail-login.html
+      # Keep the live webmail login template in sync when mail is installed.
+      if [ -d /opt/pishkan/mail ] && [ -f "${CURRENT_LINK}/scripts/mail/webmail-login.html" ]; then
+        if [ -d /opt/pishkan/mail/webmail-login.html ]; then
+          rm -rf /opt/pishkan/mail/webmail-login.html
+        fi
+        install -m 0644 "${CURRENT_LINK}/scripts/mail/webmail-login.html" /opt/pishkan/mail/webmail-login.html
+        if command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx pishkan-webmail; then
+          (cd /opt/pishkan/mail && docker compose restart webmail >/dev/null 2>&1) || warn "Webmail template updated, but webmail container restart failed; restart manually."
+        fi
+      fi
       if ! bash "${CURRENT_LINK}/scripts/mail/install-helper.sh" "${CURRENT_LINK}"; then
         warn "Mail administration helper setup failed; existing SMTP is unaffected."
       fi
