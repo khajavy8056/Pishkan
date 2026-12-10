@@ -38,17 +38,25 @@ paymentsRouter.get('/callback/:provider', asyncRoute(async (req, res) => {
   const paymentId = String(req.query.paymentId ?? req.query.payment_id ?? '');
   if (!paymentId) throw badRequest('شناسه پرداخت در بازگشت از درگاه وجود ندارد.');
   const params: Record<string, string> = {
+    Authority: String(req.query.Authority ?? req.query.authority ?? ''),
+    Status: String(req.query.Status ?? req.query.status ?? ''),
     authority: String(req.query.Authority ?? req.query.authority ?? ''),
     status: String(req.query.Status ?? req.query.status ?? ''),
     token: String(req.query.token ?? ''),
     decision: String(req.query.decision ?? ''),
+    // Kept for backward compatibility only; verification uses stored payment sandbox.
     sandbox: String(req.query.sandbox ?? ''),
   };
   const payment = await one<any>('SELECT id, purpose FROM payments WHERE id=?', [paymentId]);
   if (!payment) throw notFound('تراکنش یافت نشد.');
-  const result = await handleGatewayCallback({ provider, paymentId, params, ip: req.ip });
-  const target = returnPath(payment.purpose === 'wallet_topup' ? 'wallet' : 'invoices', result.confirmed);
-  res.redirect(303, target);
+  const targetBase = payment.purpose === 'wallet_topup' ? 'wallet' : 'invoices';
+  try {
+    const result = await handleGatewayCallback({ provider, paymentId, params, ip: req.ip });
+    res.redirect(303, returnPath(targetBase, result.confirmed));
+  } catch {
+    // Browser returned from gateway; prefer a safe redirect over a JSON error page.
+    res.redirect(303, returnPath(targetBase, false));
+  }
 }));
 
 /* ------------------------------- sandbox page ----------------------------- */

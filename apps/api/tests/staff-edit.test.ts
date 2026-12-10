@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { adminSession, app, createStaff, login } from './helpers.js';
+import { adminSession, app, createStaff, login, staffCaptcha } from './helpers.js';
 import { one } from '../src/db/index.js';
 
 async function staffIdOf(username: string): Promise<string> {
@@ -55,7 +55,8 @@ describe('staff edit (admin)', () => {
     // The new password works; the old one no longer does.
     const okLogin = await login(username, 'NewPass#67890');
     expect(okLogin.cookie).toBeTruthy();
-    const badLogin = await request(server).post('/api/auth/staff/login').send({ identifier: username, password: 'OldPass#12345' });
+    const badCaptcha = await staffCaptcha(server, username);
+    const badLogin = await request(server).post('/api/auth/staff/login').send({ identifier: username, password: 'OldPass#12345', captcha: badCaptcha });
     expect(badLogin.status).toBe(401);
   });
 

@@ -31,6 +31,7 @@ import { toursRouter } from '../routes/tours.js';
 import { dashboardRouter } from '../routes/dashboard.js';
 import { systemRouter } from '../routes/system.js';
 import { paymentsRouter } from '../routes/payments.js';
+import { captchaRouter } from '../routes/captcha.js';
 import { walletRouter } from '../routes/wallet.js';
 import { monitoringRouter } from '../routes/monitoring.js';
 import { discountsRouter } from '../routes/discounts.js';
@@ -338,6 +339,7 @@ export async function createApp(): Promise<Express> {
   app.use(['/api/dashboard','/api/v1/dashboard'], captureRouteMount(['/api/dashboard','/api/v1/dashboard']), dashboardRouter);
   app.use(['/api/system','/api/v1/system'], captureRouteMount(['/api/system','/api/v1/system']), systemRouter);
   app.use(['/api/payments','/api/v1/payments'], captureRouteMount(['/api/payments','/api/v1/payments']), paymentsRouter);
+  app.use(['/api/captcha','/api/v1/captcha'], captureRouteMount(['/api/captcha','/api/v1/captcha']), captchaRouter);
   app.use(['/api/wallet','/api/v1/wallet'], captureRouteMount(['/api/wallet','/api/v1/wallet']), walletRouter);
   app.use(['/api/monitoring','/api/v1/monitoring'], captureRouteMount(['/api/monitoring','/api/v1/monitoring']), monitoringRouter);
   app.use(['/api/discount-codes','/api/v1/discount-codes'], captureRouteMount(['/api/discount-codes','/api/v1/discount-codes']), discountsRouter);

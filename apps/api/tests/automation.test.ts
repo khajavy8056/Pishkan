@@ -1,6 +1,6 @@
 import {beforeAll,describe,it,expect} from 'vitest';
 import request from 'supertest';
-import {app,adminSession,customerSession,createStaff,ADMIN} from './helpers.js';
+import {app,adminSession,customerSession,createStaff,ADMIN,staffCaptcha} from './helpers.js';
 import {one,run} from '../src/db/index.js';
 import {updateSettings} from '../src/modules/settings/service.js';
 let server:Awaited<ReturnType<typeof app>>,admin:any,operator:any,other:any,accountant:any,manager:any,customer:any,requestId:string,fileId:string,customerId:string,workerId:string,managementId:string,accountingId:string;
@@ -21,7 +21,8 @@ beforeAll(async()=>{
 describe('role-aware professional case automation',()=>{
  it('uses the staff door for worker, accountant, supervisor and super admin',async()=>{
   for(const [identifier,password,role,kind] of [['auto_worker','Worker#Pass123','operator','staff'],['auto_finance','Finance#Pass123','accountant','staff'],['auto_manager','Manager#Pass123','manager','admin'],[ADMIN.username,ADMIN.password,'super_admin','admin']]){
-   const r=await request(server).post('/api/auth/staff/login').send({identifier,password});expect(r.status).toBe(200);expect(r.body.data.user.roleCode).toBe(role);expect(r.body.data.user.kind).toBe(kind);
+   const captcha = await staffCaptcha(server, identifier);
+   const r=await request(server).post('/api/auth/staff/login').send({identifier,password,captcha});expect(r.status).toBe(200);expect(r.body.data.user.roleCode).toBe(role);expect(r.body.data.user.kind).toBe(kind);
    // Keep the most recent sessions, avoiding the intentional session cap in subsequent assertions.
    if(role==='super_admin')admin={cookie:r.headers['set-cookie']};
   }

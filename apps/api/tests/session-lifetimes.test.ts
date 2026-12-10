@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { app, createStaff, newCustomer } from './helpers.js';
+import { app, createStaff, newCustomer, staffCaptcha } from './helpers.js';
 import { one, run } from '../src/db/index.js';
 import { updateSettings } from '../src/modules/settings/service.js';
 import { totp } from '../src/modules/auth/totp.js';
@@ -37,7 +37,8 @@ describe('separate absolute session lifetimes', () => {
     const staff=await createStaff('service_expert',{username:'ttl_bearer',password,fullName:'کارمند دومرحله‌ای'});
     const setup=(await request(server).post('/api/auth/mfa/setup').set('Cookie',staff.cookie).send({password}).expect(200)).body.data;
     await request(server).post('/api/auth/mfa/enable').set('Cookie',staff.cookie).send({code:totp(setup.secret)}).expect(200);
-    const login=(await request(server).post('/api/auth/staff/login').send({identifier:'ttl_bearer',password}).expect(200)).body.data;
+    const captcha = await staffCaptcha(server, 'ttl_bearer');
+    const login=(await request(server).post('/api/auth/staff/login').send({identifier:'ttl_bearer',password,captcha}).expect(200)).body.data;
     const verified=(await request(server).post('/api/auth/mfa/verify').send({ticket:login.mfaToken,code:totp(setup.secret),mode:'totp'}).expect(200)).body.data;
     const me=(await request(server).get('/api/auth/me').set('Authorization',`Bearer ${verified.token}`).expect(200)).body.data;
     await run('UPDATE sessions SET created_at=? WHERE id=?',[new Date(Date.now()-25*3600000).toISOString(),me.sessionId]);

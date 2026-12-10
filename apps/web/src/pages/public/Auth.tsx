@@ -1,5 +1,6 @@
 import { OtpInput } from '../../components/OtpInput';
 import { MfaRecovery } from '../../components/MfaRecovery';
+import { SliderCaptcha, type CaptchaSolve } from '../../components/captcha/SliderCaptcha';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Smartphone, KeyRound, ArrowRight, ShieldCheck, Eye, EyeOff, RefreshCw, Info, LogOut, Headset, Zap, LockKeyhole } from 'lucide-react';
@@ -58,6 +59,9 @@ function LoginPanel({ audience }: { audience: Audience }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [canCheckSession, setCanCheckSession] = useState(false);
+  const [captcha, setCaptcha] = useState<CaptchaSolve | null>(null);
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
+  const [captchaRequired, setCaptchaRequired] = useState(audience === 'staff');
 
   useEffect(() => {
     if (user && audienceMatches(audience, user)) navigate(next ?? homeFor(user), { replace: true });
@@ -110,6 +114,14 @@ function LoginPanel({ audience }: { audience: Audience }) {
     navigate(next ?? homeFor(authenticated), { replace: true });
   };
 
+  const refreshCaptcha = () => { setCaptcha(null); setCaptchaResetKey((k) => k + 1); };
+  const handleCaptchaError = (err: unknown) => {
+    if (err instanceof ApiFailure && (err.code === 'captcha_required' || err.message.includes('اعتبارسنجی امنیتی') || err.message.includes('کپچا'))) {
+      setCaptchaRequired(true);
+      refreshCaptcha();
+    }
+  };
+
   const requestOtp = async () => {
     setError('');
     setLoading(true);
@@ -120,6 +132,8 @@ function LoginPanel({ audience }: { audience: Audience }) {
       setStep('verify');
       setCountdown(res.data.resendIn ?? 60);
       setDebugCode(res.data.debugCode ?? '');
+      setCaptcha(null);
+      setCaptchaResetKey((k) => k + 1);
       if (res.data.sent) notify(res.data.channel === 'voice' ? 'تماس صوتی کد تأیید درخواست شد.' : 'درخواست کد تأیید پذیرفته شد.', 'success');
       else notify(res.data.error ?? 'ارسال پیامک انجام نشد؛ با پشتیبانی تماس بگیرید.', 'error');
     } catch (err) {
@@ -133,11 +147,13 @@ function LoginPanel({ audience }: { audience: Audience }) {
     setError('');
     setLoading(true);
     try {
-      const res = await api.post<any>('/api/auth/otp/verify', { mobile, code, kind: audience, ...(audience === 'customer' && referral.trim() ? { referralCode: referral.trim() } : {}) });
+      const res = await api.post<any>('/api/auth/otp/verify', { mobile, code, kind: audience, ...(audience === 'customer' && referral.trim() ? { referralCode: referral.trim() } : {}), ...(captcha ? { captcha } : {}) });
       if (audience === 'customer') clearReferral();
       if (res.data.mfaRequired) { setMfa({ token: res.data.mfaToken, mode: 'totp', message: 'کد برنامه تأیید دومرحله‌ای را وارد کنید.' }); return; }
       await afterLogin();
     } catch (err) {
+      handleCaptchaError(err);
+      if (captcha) refreshCaptcha();
       if (err instanceof ApiFailure && (err.status === 0 || err.status >= 500 || err.code === 'unexpected_response')) setCanCheckSession(true);
       setError(err instanceof ApiFailure ? err.message : 'کد وارد شده معتبر نیست');
     } finally {
@@ -149,7 +165,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
     setError('');
     setLoading(true);
     try {
-      const res = await api.post<any>(`/api/auth/${audience}/login`, { identifier, password });
+      const res = await api.post<any>(`/api/auth/${audience}/login`, { identifier, password, ...(captcha ? { captcha } : {}) });
       if (res.data?.mfaRequired) {
         setMfa({ token: res.data.mfaToken, mode: res.data.mode, message: res.data.message });
         setDebugCode(res.data.debugCode ?? '');
@@ -159,6 +175,8 @@ function LoginPanel({ audience }: { audience: Audience }) {
       if (audience === 'customer') clearReferral();
       await afterLogin();
     } catch (err) {
+      handleCaptchaError(err);
+      if (captcha) refreshCaptcha();
       if (err instanceof ApiFailure && (err.status === 0 || err.status >= 500 || err.code === 'unexpected_response')) setCanCheckSession(true);
       setError(err instanceof ApiFailure ? err.message : 'ورود ناموفق بود');
     } finally {
@@ -277,6 +295,14 @@ function LoginPanel({ audience }: { audience: Audience }) {
                   <span>حالت توسعه: پیامک واقعی ارسال نشده است. کد آزمایشی: <b dir="ltr">{debugCode}</b></span>
                 </div>
               )}
+              <SliderCaptcha
+                purpose={audience === 'staff' ? 'login_staff' : 'login_customer'}
+                audience={audience}
+                identifier={mobile}
+                resetKey={captchaResetKey}
+                onSolve={setCaptcha}
+                onClear={() => setCaptcha(null)}
+              />
               {error && <p className="text-xs text-rose-700">{error}</p>}
           {sessionCheck}
               <Button className="w-full" loading={loading} onClick={verifyOtp} disabled={code.length < 4}>ورود</Button>
@@ -312,6 +338,14 @@ function LoginPanel({ audience }: { audience: Audience }) {
               </button>
             </div>
           </Field>
+          <SliderCaptcha
+            purpose={audience === 'staff' ? 'login_staff' : 'login_customer'}
+            audience={audience}
+            identifier={identifier}
+            resetKey={captchaResetKey}
+            onSolve={setCaptcha}
+            onClear={() => setCaptcha(null)}
+          />
           {error && <p className="text-xs text-rose-700">{error}</p>}
           {sessionCheck}
           <Button type="submit" className="w-full" loading={loading}>ورود</Button>

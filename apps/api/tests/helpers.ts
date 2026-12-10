@@ -1,4 +1,4 @@
-import { run } from '../src/db/index.js';
+import { one, run } from '../src/db/index.js';
 import fs from 'node:fs';
 import request from 'supertest';
 import type { Express } from 'express';
@@ -89,9 +89,32 @@ export async function resetDb() {
 export interface Session { cookie: string[] }
 
 /** Log in through one of the two separated doors and return a cookie jar. */
+export async function solveCaptcha(server: Express, purpose: 'login_staff' | 'login_customer', audience: 'customer' | 'staff', identifier: string) {
+  const res = await request(server).post('/api/captcha/public/challenge').send({ purpose, audience, identifier });
+  if (!res.body?.ok) throw new Error(`captcha challenge failed: ${JSON.stringify(res.body)}`);
+  const data = res.body.data;
+  if (!data?.required) return null;
+  if (data.provider === 'basic_slider') {
+    const row = await one<any>('SELECT answer_payload FROM captcha_challenges WHERE id=?', [data.challengeId]);
+    const payload = JSON.parse(row?.answer_payload ?? '{}');
+    return { challengeId: data.challengeId, x: Number(payload.answerX) };
+  }
+  throw new Error(`Unsupported captcha provider in tests: ${data.provider}`);
+}
+
+export async function staffCaptcha(server: Express, identifier: string) {
+  return solveCaptcha(server, 'login_staff', 'staff', identifier);
+}
+
+
 export async function login(identifier: string, password: string, audience: 'customer' | 'staff' = 'staff'): Promise<Session> {
   const server = await app();
-  const res = await request(server).post(`/api/auth/${audience}/login`).send({ identifier, password });
+  const purpose = audience === 'staff' ? 'login_staff' : 'login_customer';
+  let res = await request(server).post(`/api/auth/${audience}/login`).send({ identifier, password });
+  if (!res.body.ok && res.body?.error?.code === 'captcha_required') {
+    const captcha = await solveCaptcha(server, purpose, audience, identifier);
+    res = await request(server).post(`/api/auth/${audience}/login`).send({ identifier, password, captcha });
+  }
   if (!res.body.ok) throw new Error(`login failed for ${identifier}: ${JSON.stringify(res.body)}`);
   const cookie = res.headers['set-cookie'] as unknown as string[];
   return { cookie };

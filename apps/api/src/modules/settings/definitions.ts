@@ -30,7 +30,7 @@ export interface SettingDef {
 }
 
 export type SettingGroupCode =
-  | 'general' | 'landing' | 'domain' | 'auth' | 'sms' | 'notifications' | 'email' | 'security' | 'services'
+  | 'general' | 'landing' | 'domain' | 'auth' | 'captcha' | 'sms' | 'notifications' | 'email' | 'security' | 'services'
   | 'accounting' | 'wallet' | 'workforce' | 'payroll' | 'assistant' | 'files' | 'backup'
   | 'maintenance' | 'monitoring' | 'multibranch' | 'support' | 'android_app' | 'tours'
   | 'guard' | 'seo' | 'broadcasts';
@@ -46,6 +46,7 @@ export const SETTING_GROUPS: {
   { code: 'landing', title: 'صفحهٔ فرود و هویت بصری', description: 'برند و لوگو، متن و تصویر صفحهٔ اصلی، بخش اپلیکیشن و پیوندهای نصب (دانلود مستقیم، کافه‌بازار، مایکت)، آمار نمایشی و HTML سفارشی — هر تغییری بلافاصله در صفحهٔ اصلی و پنل مشتری دیده می‌شود', icon: 'sparkles', order: 2 },
   { code: 'domain', title: 'دامنه و نشانی‌ها', description: 'دامنه اصلی، زیردامنه API، HTTPS و اتصال Cloudflare', icon: 'globe', order: 3 },
   { code: 'auth', title: 'ورود و ثبت‌نام', description: 'روش ورود مشتریان و کارکنان، ثبت‌نام و سیاست رمز عبور', icon: 'key', order: 4 },
+  { code: 'captcha', title: 'کپچا و اعتبارسنجی امنیتی ورود', description: 'کپچای تعاملی ورود کارکنان و مشتریان، حالت Basic/Premium، کلیدها و تست اتصال', icon: 'shield', order: 4.5 },
   { code: 'sms', title: 'پیامک', description: 'ارائه‌دهنده پیامک، خط، الگوها و آزمایش ارسال', icon: 'message', order: 5 },
   { code: 'notifications', title: 'اعلان‌ها', description: 'اعلان لحظه‌ای، Firebase، وضعیت ارسال و اعلان‌های پیامکی و ایمیلی', icon: 'bell', order: 6 },
   { code: 'email', title: 'ایمیل', description: 'اتصال سرویس ایمیل، صندوق‌ها و آزمایش ارسال', icon: 'mail', order: 7 },
@@ -192,6 +193,20 @@ export const SETTINGS: SettingDef[] = [
   { key: 'auth.otp_daily_limit', group: 'auth', type: 'number', label: 'حداکثر ارسال کد در روز برای هر شماره', default: 10, min: 3, max: 50 },
   { key: 'auth.allow_customer_password_reset', group: 'auth', type: 'boolean', label: 'امکان بازیابی رمز عبور با پیامک', default: bool(true) },
   { key: 'auth.otp_code_length', group: 'auth', type: 'number', label: 'طول کد یک‌بارمصرف', default: 5, min: 4, max: 8 },
+
+  /* -------------------------------- captcha -------------------------------- */
+  { key: 'captcha.provider', group: 'captcha', type: 'select', label: 'ارائه‌دهنده کپچا', hint: 'Basic: پازل کشیدنی داخلی (رایگان، بدون وابستگی خارجی). Premium: سرویس تجاری خارجی. کپچای کارکنان همیشه فعال است.', options: [
+    { value: 'basic_slider', label: 'Basic — پازل کشیدنی داخلی (رایگان)' },
+    { value: 'arcaptcha', label: 'Premium — Arcaptcha (تجاری)' },
+  ], default: 'basic_slider' },
+  { key: 'captcha.customer_mode', group: 'captcha', type: 'select', label: 'سیاست کپچا برای مشتریان', hint: 'حالت پیشنهادی «فقط هنگام ریسک» است: در ورود عادی کپچا نمایش داده نمی‌شود و فقط در رفتار مشکوک فعال می‌شود.', options: [
+    { value: 'risk', label: 'فقط هنگام رفتار مشکوک (پیشنهادی)' },
+    { value: 'always', label: 'همیشه برای ورود مشتری' },
+  ], default: 'risk' },
+  { key: 'captcha.risk_fail_threshold', group: 'captcha', type: 'number', label: 'آستانه تلاش ناموفق برای فعال‌شدن کپچای مشتری', hint: 'تعداد تلاش ناموفق اخیر (شناسه/IP) که پس از آن کپچا برای ورود مشتری فعال می‌شود.', default: 5, min: 2, max: 20 },
+  { key: 'captcha.risk_velocity_threshold', group: 'captcha', type: 'number', label: 'آستانه نرخ تلاش برای فعال‌شدن کپچای مشتری', hint: 'تعداد تلاش ورود اخیر از یک IP در ۱۰ دقیقه که نشانه رفتار غیرعادی محسوب می‌شود.', default: 60, min: 10, max: 300 },
+  { key: 'captcha.arcaptcha_site_key', group: 'captcha', type: 'text', label: 'Arcaptcha Site Key', hint: 'کلید سایت از داشبورد Arcaptcha. این مقدار عمومی است اما فقط در تنظیمات مدیریت نگهداری می‌شود.', default: '' },
+  { key: 'captcha.arcaptcha_secret_key', group: 'captcha', type: 'password', secret: true, label: 'Arcaptcha Secret Key', hint: 'کلید محرمانه Arcaptcha. فقط در سرور ذخیره می‌شود و هرگز به مرورگر/لاگ ارسال نمی‌شود.', default: '' },
 
   /* ---------------------------------- sms --------------------------------- */
   { key: 'sms.enabled', group: 'sms', type: 'boolean', label: 'ارسال پیامک فعال باشد', default: bool(true) },

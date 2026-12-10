@@ -217,7 +217,7 @@ export async function handleGatewayCallback(input: {
     // Replay of a legitimate callback: report success without moving money twice.
     await recordCallback({
       paymentId: payment.id, provider: providerCode, event: 'callback', status: 'duplicate',
-      reference: input.params.authority ?? input.params.token, ip: input.ip,
+      reference: input.params.Authority ?? input.params.authority ?? input.params.token, ip: input.ip,
     });
     await logEvent({
       level: 'WARNING', category: 'gateway', action: 'payment.callback.duplicate', result: 'success',
@@ -235,13 +235,36 @@ export async function handleGatewayCallback(input: {
     return { confirmed: false, status: payment.status, purpose };
   }
 
+  const storedAuthority = String(payment.gateway_authority ?? '').trim();
+  const callbackAuthority = String(input.params.Authority ?? input.params.authority ?? '').trim();
+  if (callbackAuthority && storedAuthority && callbackAuthority !== storedAuthority) {
+    await recordCallback({
+      paymentId: payment.id, provider: providerCode, event: 'callback', status: 'rejected',
+      code: 'authority_mismatch', detail: 'callback authority does not match payment', ip: input.ip,
+    });
+    await logEvent({
+      level: 'SECURITY', category: 'gateway', action: 'payment.callback.invalid', result: 'failure',
+      entityType: 'payment', entityId: payment.id, transactionId: payment.id, ip: input.ip,
+      message: 'Callback authority did not match the stored payment authority.', details: { provider: providerCode, reason: 'authority_mismatch' },
+    });
+    return { confirmed: false, status: 'pending', purpose };
+  }
+  if (!storedAuthority) {
+    await recordCallback({
+      paymentId: payment.id, provider: providerCode, event: 'callback', status: 'rejected',
+      code: 'missing_authority', detail: 'payment has no stored authority', ip: input.ip,
+    });
+    return { confirmed: false, status: 'pending', purpose };
+  }
+
   let result;
   setRequestStage('gateway_verify');
   try {
     result = await provider.verify({
       paymentId: payment.id,
       amount: Number(payment.amount),
-      authority: String(input.params.authority ?? payment.gateway_authority ?? ''),
+      authority: storedAuthority,
+      sandbox: Boolean(Number(payment.gateway_sandbox)),
       params: input.params,
     });
   } catch (error) {

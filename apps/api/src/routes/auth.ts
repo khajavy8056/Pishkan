@@ -8,6 +8,7 @@ import {
   passwordLogin, permissionsOf, publicUser, registerCustomer, requestOtp, resetPasswordWithOtp,
   revokeAllSessions, revokeSession, validatePasswordAgainstPolicy, verifyOtpAndLogin,
 } from '../modules/auth/service.js';
+import { assertCaptchaForLogin } from '../modules/captcha/service.js';
 import { generateSecret, otpauthUrl, verifyTotp } from '../modules/auth/totp.js';
 import { sendMfaSms, consumeMfaSms } from '../modules/auth/mfa-sms.js';
 import { encryptSecret, decryptSecret, verifyPassword } from '../lib/crypto.js';
@@ -66,8 +67,12 @@ authRouter.post('/otp/request',
       mobile: z.string().min(10).max(20),
       kind: z.enum(['customer', 'staff']),
       purpose: z.enum(['login', 'register', 'reset']).optional(),
+      captcha: z.object({ challengeId: z.string().min(1).max(120), x: z.number().optional(), token: z.string().max(4096).optional() }).optional(),
     }).parse(req.body);
-    const result = await requestOtp(body.mobile, body.purpose ?? 'login', { ip: req.ip, userAgent: req.header('user-agent') }, body.kind);
+    const purpose = body.purpose ?? 'login';
+    // For OTP login, enforce captcha at session-issuing verification step.
+    // Keep SMS request protected by rate limiting; requiring captcha here too would double-solve.
+    const result = await requestOtp(body.mobile, purpose, { ip: req.ip, userAgent: req.header('user-agent') }, body.kind);
     res.json({ ok: true, data: result });
   }));
 
@@ -80,8 +85,19 @@ authRouter.post('/otp/verify',
       kind: z.enum(['customer', 'staff']),
       purpose: z.enum(['login', 'register', 'reset']).optional(),
       referralCode: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/).optional(),
+      captcha: z.object({ challengeId: z.string().min(1).max(120), x: z.number().optional(), token: z.string().max(4096).optional() }).optional(),
     }).parse(req.body);
-    const result = await verifyOtpAndLogin(body.mobile, body.code, { ip: req.ip, userAgent: req.header('user-agent') }, { purpose: body.purpose ?? 'login', kind: body.kind, referralCode: body.referralCode });
+    const purpose = body.purpose ?? 'login';
+    if (purpose === 'login') {
+      await assertCaptchaForLogin({
+        purpose: body.kind === 'staff' ? 'login_staff' : 'login_customer',
+        audience: body.kind,
+        identifier: body.mobile,
+        ip: req.ip,
+        captcha: body.captcha,
+      });
+    }
+    const result = await verifyOtpAndLogin(body.mobile, body.code, { ip: req.ip, userAgent: req.header('user-agent') }, { purpose, kind: body.kind, referralCode: body.referralCode });
     if(result.mfaRequired)return res.json({ok:true,data:{mfaRequired:true,mfaToken:result.mfaToken,mfaMode:result.mfaMode}});
     setSessionCookie(res, result.token, result.expiresAt);
     res.json({ ok: true, data: { ...(await sessionPayload(result.context, result.token, result.expiresAt)), isNewUser: result.isNewUser } });
@@ -95,7 +111,15 @@ async function runPasswordLogin(req: any, res: any, audience: 'customer' | 'staf
   const body = z.object({
     identifier: z.string().min(3).max(120),
     password: z.string().min(1).max(200),
+    captcha: z.object({ challengeId: z.string().min(1).max(120), x: z.number().optional(), token: z.string().max(4096).optional() }).optional(),
   }).parse(req.body);
+  await assertCaptchaForLogin({
+    purpose: audience === 'staff' ? 'login_staff' : 'login_customer',
+    audience,
+    identifier: body.identifier,
+    ip: req.ip,
+    captcha: body.captcha,
+  });
   const result = await passwordLogin(body.identifier, body.password, { ip: req.ip, userAgent: req.header('user-agent') }, audience);
   if (result.mfaRequired) {
     return res.json({

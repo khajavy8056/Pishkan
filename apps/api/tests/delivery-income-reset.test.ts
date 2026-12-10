@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { adminSession, app, createStaff, customerSession, newCustomer } from './helpers.js';
+import { adminSession, app, createStaff, customerSession, newCustomer, staffCaptcha } from './helpers.js';
 import { one, q, run } from '../src/db/index.js';
 import { updateSettings } from '../src/modules/settings/service.js';
 import { createPayment } from '../src/modules/accounting/service.js';
@@ -27,7 +27,8 @@ let serviceId: string;
 const expertCreds = { username: 'fix_percent', password: 'FixExpert#12345', fullName: 'کارشناس درصدی اصلاحات' };
 
 async function sessionOf(username: string, password: string) {
-  const res = await request(server).post('/api/auth/staff/login').send({ identifier: username, password });
+  const captcha = await staffCaptcha(server, username);
+  const res = await request(server).post('/api/auth/staff/login').send({ identifier: username, password, captcha });
   return { cookie: res.headers['set-cookie'] as unknown as string[], status: res.status, body: res.body };
 }
 

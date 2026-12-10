@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { adminSession, app, createStaff, login } from './helpers.js';
+import { adminSession, app, createStaff, login, staffCaptcha } from './helpers.js';
 import { one, run } from '../src/db/index.js';
 import { updateSettings } from '../src/modules/settings/service.js';
 import { notifyUser } from '../src/modules/notifications/service.js';
@@ -172,7 +172,8 @@ describe.skipIf(!hasPython)('password reset by email (staff and customer)', () =
 
     // New password works, old one does not, old session is dead.
     await login(username, 'After#67890');
-    const bad = await request(server).post('/api/auth/staff/login').send({ identifier: username, password: 'Before#12345' });
+    const captcha = await staffCaptcha(server, username);
+    const bad = await request(server).post('/api/auth/staff/login').send({ identifier: username, password: 'Before#12345', captcha });
     expect(bad.status).toBe(401);
     const me = await request(server).get('/api/auth/me').set('Cookie', oldSession.cookie);
     expect(me.status).toBe(401);
