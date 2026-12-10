@@ -42,8 +42,8 @@ export function ScrollTopButton() {
   // the 17.5rem sidebar; everything else uses the bottom-left corner.
   const isPanel = /^\/(app|staff|admin)(\/|$)/.test(pathname);
   const position = isPanel
-    ? 'bottom-36 right-4 lg:bottom-[5.75rem] lg:right-[19rem]'
-    : 'bottom-36 left-4 lg:bottom-[5.75rem] lg:left-6';
+    ? 'bottom-[calc(9rem+env(safe-area-inset-bottom))] right-4 xl:bottom-[5.75rem] xl:right-[19rem]'
+    : 'bottom-[calc(9rem+env(safe-area-inset-bottom))] left-4 lg:bottom-[5.75rem] lg:left-6';
 
   return (
     <button

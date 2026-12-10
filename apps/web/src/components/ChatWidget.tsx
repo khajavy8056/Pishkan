@@ -226,11 +226,11 @@ export function ChatWidget({ placement = 'shell' }: { placement?: 'shell' | 'pag
   // widget parks beside it instead of covering the navigation (sidebar 17.5rem).
   // On mobile both placements float above the bottom navigation dock.
   const fabPosition = placement === 'page'
-    ? 'bottom-20 left-4 lg:bottom-6 lg:left-6'
-    : 'bottom-20 right-4 lg:bottom-6 lg:right-[19rem]';
+    ? 'bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 lg:bottom-6 lg:left-6'
+    : 'bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 xl:bottom-6 xl:right-[19rem]';
   const panelPosition = placement === 'page'
-    ? 'bottom-36 left-4 lg:bottom-24 lg:left-6'
-    : 'bottom-36 right-4 lg:bottom-24 lg:right-[19rem]';
+    ? 'bottom-[calc(9rem+env(safe-area-inset-bottom))] left-4 lg:bottom-24 lg:left-6 lg:h-[min(34rem,calc(100dvh-7rem))]'
+    : 'bottom-[calc(9rem+env(safe-area-inset-bottom))] right-4 xl:bottom-24 xl:right-[19rem] xl:h-[min(34rem,calc(100dvh-7rem))]';
   const unreadOf = (ticket: any) => (isCustomer ? ticket.unreadForCustomer : ticket.unreadForStaff) ?? 0;
 
   return (
@@ -253,7 +253,7 @@ export function ChatWidget({ placement = 'shell' }: { placement?: 'shell' | 'pag
       {open && (
         <section
           aria-label="پنجرهٔ گفت‌وگو"
-          className={clsx('animate-pop fixed z-40 flex h-[min(34rem,calc(100dvh-10rem))] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-3xl border border-line bg-surface shadow-2xl', panelPosition)}
+          className={clsx('animate-pop fixed z-40 flex h-[min(34rem,calc(100dvh-10rem-env(safe-area-inset-bottom)))] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-3xl border border-line bg-surface shadow-2xl', panelPosition)}
         >
           {/* Header */}
           <header className="flex items-center gap-2 bg-gradient-to-l from-brand-700 to-[#0b2b4a] px-4 py-3 text-white">

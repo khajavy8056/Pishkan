@@ -38,7 +38,7 @@ import { BlogHome, BlogPostPage } from './pages/public/Blog';
 const lazyPage = <T extends Record<string, any>>(loader: () => Promise<T>, name: keyof T) =>
   lazy(() => loader().then((module) => ({ default: module[name] as React.ComponentType<any> })));
 
-const OfficePage = lazyPage(() => import('./pages/shared/Office'), 'OfficePage');
+const LegacyOfficeRedirect = lazyPage(() => import('./pages/shared/LegacyOfficeRedirect'), 'LegacyOfficeRedirect');
 const TechnicalSettings = lazyPage(() => import('./pages/shared/Office'), 'TechnicalSettings');
 const CustomerDashboard = lazyPage(() => import('./pages/customer/CustomerPages'), 'CustomerDashboard');
 const CustomerInvoices = lazyPage(() => import('./pages/customer/CustomerPages'), 'CustomerInvoices');
@@ -189,7 +189,7 @@ function App() {
               <Route path="/app/referrals" element={customer(<CustomerReferrals />)} />
 
               {/* staff */}
-              <Route path="/staff/office" element={staffOnly(<OfficePage />)} />
+              <Route path="/staff/office" element={staffOnly(<LegacyOfficeRedirect variant="staff" />)} />
               <Route path="/staff/technical-settings" element={staffOnly(<TechnicalSettings />)} />
               <Route path="/staff" element={staffOnly(<StaffWorkbench />)} />
               <Route path="/staff/requests" element={staffOnly(<StaffRequests />,'requests.view')} />
@@ -208,8 +208,8 @@ function App() {
               <Route path="/staff/accounting" element={financial(<AdminFinance />,'invoices.view')} />
               <Route path="/staff/reports" element={financial(<AdminReports />,'reports.view')} />
               <Route path="/staff/payroll" element={financial(<AdminPayroll />,'payroll.view')} />
-              <Route path="/staff/automation" element={staffOnly(<AutomationInbox />,'requests.view')} />
-              <Route path="/admin/automation" element={adminOnly(<AutomationInbox variant="admin" />,'requests.view')} />
+              <Route path="/staff/automation" element={staffOnly(<AutomationInbox />)} />
+              <Route path="/admin/automation" element={adminOnly(<AutomationInbox variant="admin" />)} />
               <Route path="/staff/finance" element={staffOnly(<StaffEarnings />)} />
               <Route path="/staff/performance" element={staffOnly(<StaffPerformance />)} />
               <Route path="/staff/blog" element={staffOnly(<BlogAdmin variant="staff" />,'blog.view')} />
@@ -217,7 +217,7 @@ function App() {
               <Route path="/staff/blog/:id/edit" element={staffOnly(<BlogEditor variant="staff" />,'blog.edit')} />
 
               {/* admin */}
-              <Route path="/admin/office" element={adminOnly(<OfficePage variant="admin" />)} />
+              <Route path="/admin/office" element={adminOnly(<LegacyOfficeRedirect variant="admin" />)} />
               <Route path="/admin" element={adminOnly(<AdminDashboard />)} />
               <Route path="/admin/account" element={adminOnly(<StaffAccount />)} />
               <Route path="/admin/queue" element={adminOnly(<Navigate to="/admin/requests?tab=available" replace />)} />

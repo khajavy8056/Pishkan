@@ -101,6 +101,9 @@ describe('public mobile navigation', () => {
     expect(hrefs).toEqual(['/', '/services', '/blog', '/assistant', '/login']);
     expect(within(dock).getByText('خانه')).toBeTruthy();
     expect(within(dock).getByText('ورود')).toBeTruthy();
+    const chat=screen.getByRole('button',{name:'پیام‌ها و پشتیبانی'});
+    expect(chat.className).toContain('bottom-[calc(5rem+env(safe-area-inset-bottom))]');
+    expect(chat.className).toContain('lg:bottom-6');
   });
 
   it('swaps the dock login cell for «پنل من» once signed in', async () => {
@@ -177,6 +180,47 @@ describe('panel mobile dock', () => {
     const sideMenu = screen.getByRole('complementary', { name: 'منوی اصلی' });
     expect(within(sideMenu).queryByRole('img', { name: 'ربات پشتیبانی هوشمند' })).toBeNull();
     expect(within(sideMenu).queryByRole('link', { name: /دستیار هوشمند/ })).toBeNull();
+  });
+
+  it('orders the admin groups and keeps dashboard and requests in the dock on other pages', async () => {
+    setAuthUser(adminUser);
+    installApi();
+    renderAt(<AppShell variant="admin"><p>محتوا</p></AppShell>, '/admin/settings');
+    const sideMenu = await screen.findByRole('complementary', { name: 'منوی اصلی' });
+    await waitFor(() => expect(within(sideMenu).getByRole('link', {name:'درخواست‌ها'})).toBeTruthy());
+    const nav = sideMenu.querySelector('nav')!;
+    const links = within(nav).getAllByRole('link').map(a => a.getAttribute('href'));
+    expect(links.slice(0, 3)).toEqual(['/admin','/admin/requests','/admin/automation']);
+    expect(links).not.toContain('/admin/office');
+    const groups = [...nav.querySelectorAll('.nav-group-label')].map(x => x.textContent);
+    expect(groups).toEqual(['درخواست‌ها و عملیات','مشتریان و نیروی انسانی','پیام و پشتیبانی','مالی و درآمد','خدمات و محتوا','سامانه و امنیت']);
+    const dockLinks = within(dockOf()).getAllByRole('link').map(a=>a.getAttribute('href'));
+    expect(dockLinks.slice(0,2)).toEqual(['/admin','/admin/requests']);
+    expect(dockLinks).toContain('/admin/settings');
+  });
+
+  it('starts the accountant menu with dashboard and requests, not finance', async () => {
+    setAuthUser({...contentUser, roleCode:'accountant', roleName:'حسابدار', permissions:['dashboard.view','requests.view','invoices.view','reports.view']});
+    installApi();
+    renderAt(<AppShell variant="staff"><p>محتوا</p></AppShell>, '/staff/accounting');
+    const sideMenu = await screen.findByRole('complementary', {name:'منوی اصلی'});
+    await waitFor(()=>expect(within(sideMenu).getByRole('link',{name:'حسابداری دفتر'})).toBeTruthy());
+    const links=within(sideMenu.querySelector('nav')!).getAllByRole('link').map(a=>a.getAttribute('href'));
+    expect(links.slice(0,3)).toEqual(['/staff','/staff/requests','/staff/automation']);
+    expect(within(dockOf()).getAllByRole('link').map(a=>a.getAttribute('href')).slice(0,2)).toEqual(['/staff','/staff/requests']);
+  });
+
+  it('keeps the chat above the mobile dock and respects safe areas at panel breakpoints', async () => {
+    setAuthUser(adminUser); installApi();
+    renderAt(<AppShell variant="admin"><p>محتوا</p></AppShell>, '/admin');
+    const chat = await screen.findByRole('button', {name:'پیام‌ها و پشتیبانی'});
+    expect(chat.className).toContain('bottom-[calc(5rem+env(safe-area-inset-bottom))]');
+    expect(chat.className).toContain('xl:bottom-6');
+    expect(chat.className).not.toContain('lg:bottom-6');
+    fireEvent.click(chat);
+    const panel=screen.getByRole('region',{name:'پنجرهٔ گفت‌وگو'});
+    expect(panel.className).toContain('bottom-[calc(9rem+env(safe-area-inset-bottom))]');
+    expect(panel.className).toContain('100dvh-10rem-env(safe-area-inset-bottom)');
   });
 
   it('mirrors the approved phone mock for the customer', async () => {
