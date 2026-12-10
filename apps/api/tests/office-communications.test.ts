@@ -111,6 +111,22 @@ describe('private office communications and technical role',()=>{
     const view=await request(server).get(`/api/office/tickets/${id}`).set('Cookie',admin.cookie).expect(200);
     expect(view.body.data.events.map((e:any)=>e.kind)).toEqual(['message','forward']);
   });
+  it('paginates member tickets and counts every open assignment, not just the page',async()=>{
+    const baseline=(await request(server).get('/api/office/tickets').set('Cookie',employee.cookie).expect(200)).body.meta;
+    const ts=new Date().toISOString();
+    for(let i=0;i<30;i++) {
+      const id=`pagination_ticket_${i}`;
+      await run("INSERT INTO office_tickets(id,subject,created_by,assigned_to,status,created_at,updated_at) VALUES(?,?,?,?,'open',?,?)",[id,`صفحه ${i}`,adminId,employeeId,ts,ts]);
+      await run('INSERT INTO office_ticket_members(ticket_id,user_id) VALUES(?,?)',[id,employeeId]);
+    }
+    const first=(await request(server).get('/api/office/tickets?page=1').set('Cookie',employee.cookie).expect(200)).body;
+    const second=(await request(server).get('/api/office/tickets?page=2').set('Cookie',employee.cookie).expect(200)).body;
+    expect(first.meta.total).toBe(baseline.total+30);
+    expect(first.meta.pendingMine).toBe(baseline.pendingMine+30);
+    expect(first.data).toHaveLength(25);
+    expect(second.data.length).toBeGreaterThanOrEqual(5);
+    expect(new Set([...first.data,...second.data].map((t:any)=>t.id)).size).toBe(first.data.length+second.data.length);
+  });
   it('serves 50 distinct simulated customer sessions concurrently without exposing staff communications',async()=>{
     const sessions:string[]=[];
     for (let i=0;i<50;i++) {
