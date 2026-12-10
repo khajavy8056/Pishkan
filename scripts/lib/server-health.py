@@ -1135,6 +1135,242 @@ def collect_backup(ctx):
         data['status'] = 'unknown'
     return data
 
+def _read_proc_file(path):
+    try:
+        with open(path, 'r', encoding='utf-8', errors='ignore') as f:
+            return f.read()
+    except Exception:
+        return ''
+
+
+def collect_capacity(ctx, snap=None):
+    data = {
+        'status': 'unknown',
+        'issues': [],
+        'checks': [],
+        'estimate': None,
+        'details': {},
+    }
+    snap = snap or {}
+    cpu = snap.get('cpu') or {}
+    mem = snap.get('memory') or {}
+    db = snap.get('database') or {}
+    web = snap.get('website') or {}
+
+    cores = cpu.get('cores') or os.cpu_count() or 1
+    load1 = cpu.get('load_1')
+    ram_total = (mem.get('ram') or {}).get('total')
+    ram_avail = (mem.get('ram') or {}).get('available')
+    db_driver = ((db.get('driver')) or (ctx.get('db_driver')) or '').lower()
+
+    # local API latency sample
+    api_latency_ms = None
+    local_url = 'http://127.0.0.1:3000/api/health'
+    t0 = time.time()
+    rc, out, err = run(['curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}', '-m', '5', local_url], timeout=8)
+    dt = int((time.time() - t0) * 1000)
+    if rc == 0 and out.strip().isdigit():
+        code = int(out.strip())
+        data['details']['local_api'] = {'url': local_url, 'status_code': code, 'latency_ms': dt}
+        if 200 <= code < 500:
+            api_latency_ms = dt
+    else:
+        data['details']['local_api'] = {'url': local_url, 'status_code': None, 'latency_ms': None, 'error': trunc(err or out, 120)}
+
+    # TCP connection counts
+    conns = {'established': None, 'time_wait': None, 'listen': None}
+    if which('ss'):
+        rc, out, _ = run(['ss', '-tanH'], timeout=8)
+        if rc == 0:
+            est = tw = lis = 0
+            for line in out.splitlines():
+                parts = line.split()
+                if not parts:
+                    continue
+                st = parts[0]
+                if st == 'ESTAB':
+                    est += 1
+                elif st == 'TIME-WAIT':
+                    tw += 1
+                elif st == 'LISTEN':
+                    lis += 1
+            conns = {'established': est, 'time_wait': tw, 'listen': lis}
+    data['details']['tcp'] = conns
+
+    # file descriptors / limits
+    ulimit_nofile = None
+    rc, out, _ = run(['bash', '-lc', 'ulimit -n'], timeout=5)
+    if rc == 0 and out.strip().isdigit():
+        ulimit_nofile = int(out.strip())
+    data['details']['ulimit_nofile'] = ulimit_nofile
+
+    # nginx worker settings (best effort)
+    nginx_workers = None
+    nginx_worker_connections = None
+    if which('nginx'):
+        rc, out, err = run(['nginx', '-T'], timeout=10)
+        conf = out if rc == 0 else ''
+        m = re.search(r'\bworker_processes\s+([^;]+);', conf)
+        if m:
+            val = m.group(1).strip()
+            nginx_workers = cores if val == 'auto' else (int(val) if val.isdigit() else val)
+        m = re.search(r'\bworker_connections\s+(\d+);', conf)
+        if m:
+            nginx_worker_connections = int(m.group(1))
+    data['details']['nginx_workers'] = nginx_workers
+    data['details']['nginx_worker_connections'] = nginx_worker_connections
+
+    # node/app process memory (rough)
+    node_procs = []
+    rc, out, _ = run(['bash', '-lc', "ps -eo pid,rss,pcpu,pmem,comm,args --sort=-rss | grep -E 'node|pishkan' | grep -v grep | head -n 8"], timeout=8)
+    if rc == 0 and out.strip():
+        for line in out.splitlines()[:8]:
+            line = line.strip()
+            if line:
+                node_procs.append(trunc(line, 180))
+    data['details']['processes'] = node_procs
+
+    # load per core
+    load_per_core = None
+    if isinstance(load1, (int, float)) and cores:
+        load_per_core = round(float(load1) / max(1, int(cores)), 2)
+    data['details']['load_per_core'] = load_per_core
+
+    # rough capacity estimate (conservative)
+    # Assumptions: typical small API/web requests, mixed read/write.
+    est = {
+        'concurrent_active_users': None,
+        'concurrent_logins_burst': None,
+        'confidence': 'low',
+        'notes': [],
+    }
+    # baseline by DB
+    if db_driver == 'postgres':
+        base = 80
+        est['notes'].append('PostgreSQL backend detected: good for concurrent mixed workloads.')
+    elif db_driver == 'sqlite':
+        base = 25
+        est['notes'].append('SQLite backend detected: safe for moderate load; writes are serialized.')
+    else:
+        base = 35
+        est['notes'].append('Database driver unknown; using conservative estimate.')
+
+    # adjust by RAM/CPU
+    if isinstance(ram_total, (int, float)):
+        ram_gb = ram_total / (1024**3)
+        if ram_gb < 1.5:
+            base = min(base, 15)
+            est['notes'].append('Low RAM (<1.5 GB) limits safe concurrency.')
+        elif ram_gb < 3:
+            base = min(base, 40)
+            est['notes'].append('Moderate RAM (<3 GB): keep concurrency moderate.')
+        elif ram_gb >= 8:
+            base = int(base * 1.3)
+            est['notes'].append('8GB+ RAM gives better concurrency headroom.')
+    if cores <= 1:
+        base = min(base, 25)
+        est['notes'].append('Single CPU core limits concurrent request handling.')
+    elif cores >= 4:
+        base = int(base * 1.2)
+        est['notes'].append('4+ CPU cores improve request handling capacity.')
+
+    if isinstance(load_per_core, (int, float)) and load_per_core > 1.5:
+        base = max(5, int(base * 0.5))
+        est['notes'].append('Current load is already high; available headroom is reduced.')
+    elif isinstance(load_per_core, (int, float)) and load_per_core > 0.8:
+        base = max(8, int(base * 0.75))
+        est['notes'].append('Current load is moderate/high.')
+
+    # API latency penalty
+    if isinstance(api_latency_ms, int):
+        if api_latency_ms > 1500:
+            base = max(5, int(base * 0.5))
+            est['notes'].append(f'Local API latency is high ({api_latency_ms} ms).')
+        elif api_latency_ms > 500:
+            base = max(8, int(base * 0.75))
+            est['notes'].append(f'Local API latency is moderate ({api_latency_ms} ms).')
+        else:
+            est['notes'].append(f'Local API latency looks good ({api_latency_ms} ms).')
+
+    # connection/file descriptor hints
+    if isinstance(nginx_worker_connections, int) and nginx_worker_connections < 512:
+        est['notes'].append(f'nginx worker_connections is low ({nginx_worker_connections}).')
+    if isinstance(ulimit_nofile, int) and ulimit_nofile < 1024:
+        est['notes'].append(f'Low file descriptor limit ({ulimit_nofile}).')
+
+    est['concurrent_active_users'] = max(5, int(base))
+    est['concurrent_logins_burst'] = max(3, min(30, int(base // 2)))
+    est['confidence'] = 'medium' if db_driver in ('postgres', 'sqlite') else 'low'
+    est['disclaimer'] = 'Rough estimate for mixed panel/API usage (not a load-test result). Real capacity depends on request type, DB queries, network, and external services.'
+    data['estimate'] = est
+
+    # checks for status
+    warns = []
+    crits = []
+    if isinstance(load_per_core, (int, float)) and load_per_core >= 2.0:
+        crits.append(f'High CPU load per core ({load_per_core}).')
+    elif isinstance(load_per_core, (int, float)) and load_per_core >= 1.0:
+        warns.append(f'Elevated CPU load per core ({load_per_core}).')
+    if isinstance(api_latency_ms, int) and api_latency_ms > 1500:
+        warns.append(f'Local API health latency is slow ({api_latency_ms} ms).')
+    if db_driver == 'sqlite':
+        warns.append('SQLite is active: acceptable for moderate load, but heavy concurrent writes can queue.')
+    if isinstance(ulimit_nofile, int) and ulimit_nofile < 1024:
+        warns.append(f'Low file descriptor limit ({ulimit_nofile}).')
+    if isinstance(conns.get('time_wait'), int) and conns['time_wait'] > 5000:
+        warns.append(f'High TIME_WAIT socket count ({conns["time_wait"]}).')
+
+    data['issues'] = crits + warns
+    if crits:
+        data['status'] = 'crit'
+    elif warns:
+        data['status'] = 'warn'
+    else:
+        data['status'] = 'ok'
+
+    # human checks list
+    data['checks'] = [
+        {'name': 'CPU cores', 'value': cores, 'status': 'ok'},
+        {'name': 'Load per core', 'value': load_per_core, 'status': 'crit' if isinstance(load_per_core,(int,float)) and load_per_core>=2 else 'warn' if isinstance(load_per_core,(int,float)) and load_per_core>=1 else 'ok' if load_per_core is not None else 'unknown'},
+        {'name': 'RAM total', 'value': fmt_bytes(ram_total) if ram_total else 'unknown', 'status': 'warn' if isinstance(ram_total,(int,float)) and ram_total < 1.5*1024**3 else 'ok' if ram_total else 'unknown'},
+        {'name': 'DB driver', 'value': db_driver or 'unknown', 'status': 'warn' if db_driver == 'sqlite' else 'ok' if db_driver == 'postgres' else 'unknown'},
+        {'name': 'Local API latency', 'value': (f"{api_latency_ms} ms" if isinstance(api_latency_ms,int) else 'unknown'), 'status': 'warn' if isinstance(api_latency_ms,int) and api_latency_ms>1500 else 'ok' if isinstance(api_latency_ms,int) else 'unknown'},
+        {'name': 'TCP established', 'value': conns.get('established'), 'status': 'ok' if conns.get('established') is not None else 'unknown'},
+        {'name': 'Nginx worker_connections', 'value': nginx_worker_connections, 'status': 'warn' if isinstance(nginx_worker_connections,int) and nginx_worker_connections < 512 else 'ok' if nginx_worker_connections else 'unknown'},
+        {'name': 'File descriptor limit', 'value': ulimit_nofile, 'status': 'warn' if isinstance(ulimit_nofile,int) and ulimit_nofile < 1024 else 'ok' if ulimit_nofile else 'unknown'},
+    ]
+    return data
+
+
+def render_capacity(cap):
+    section_header('11) Performance / Capacity (Read-only analysis)', cap.get('status', 'unknown'))
+    est = cap.get('estimate') or {}
+    if est.get('concurrent_active_users') is not None:
+        kv('Estimated safe concurrent active users (rough)', c(str(est['concurrent_active_users']), CYAN + BOLD))
+        kv('Estimated safe concurrent login burst (rough)', c(str(est.get('concurrent_logins_burst')), CYAN))
+        kv('Confidence', est.get('confidence', 'low'))
+    for chk in cap.get('checks') or []:
+        kv(chk['name'], chk.get('value'), chk.get('status'))
+    details = cap.get('details') or {}
+    tcp = details.get('tcp') or {}
+    if tcp:
+        kv('TCP sockets', f"established={tcp.get('established')} time_wait={tcp.get('time_wait')} listen={tcp.get('listen')}")
+    procs = details.get('processes') or []
+    if procs:
+        print('  Top processes (node/pishkan):')
+        for p in procs[:5]:
+            print(f"    - {p}")
+    notes = est.get('notes') or []
+    if notes:
+        print('  Notes:')
+        for n in notes:
+            print(f"    - {n}")
+    if est.get('disclaimer'):
+        print(c(f"  Disclaimer: {est['disclaimer']}", DIM))
+    for issue in cap.get('issues') or []:
+        print(f"  {c('!', YELLOW)} {issue}")
+
+
 # ------------------------------- scoring -----------------------------------
 
 def _score_from_status(status, max_points):
@@ -1196,6 +1432,13 @@ def compute_score(snapshot):
 
     bkp = snapshot['backup']
     add('backup', 'Backup', bkp['status'], 10, '; '.join(bkp.get('issues') or []) or 'Recent backup and timer are healthy.')
+
+    cap = snapshot.get('capacity') or {}
+    cap_reason = '; '.join(cap.get('issues') or [])
+    est = cap.get('estimate') or {}
+    if not cap_reason and est.get('concurrent_active_users'):
+        cap_reason = f"Estimated safe concurrent active users: ~{est.get('concurrent_active_users')} (rough)."
+    add('capacity', 'Performance / Capacity', cap.get('status', 'unknown'), 10, cap_reason or 'Capacity signals look acceptable.')
 
     checkable = [s for s in sections if s['earned'] is not None]
     total_max = sum(s['max'] for s in checkable)
@@ -1566,7 +1809,7 @@ def render_score(score):
 
 
 def snapshot(ctx):
-    return {
+    snap = {
         'timestamp': now_iso(),
         'context': {
             'hostname': socket.gethostname(),
@@ -1588,6 +1831,8 @@ def snapshot(ctx):
         'email': collect_email(ctx),
         'backup': collect_backup(ctx),
     }
+    snap['capacity'] = collect_capacity(ctx, snap)
+    return snap
 
 def render_dashboard(snap, score):
     print(c('╔══════════════════════════════════════════════════════════════════════╗', CYAN))
@@ -1610,6 +1855,8 @@ def render_dashboard(snap, score):
     render_services(snap['services'])
     render_email(snap['email'])
     render_backup(snap['backup'])
+    if snap.get('capacity'):
+        render_capacity(snap['capacity'])
     render_score(score)
 
 
@@ -2220,6 +2467,36 @@ def repair(ctx, dry_run=False, assume_yes=False):
                 log.add(f'email-port:{label}', 'sensitive', f'Port {label} is not reachable.', 'Check mail port/config', 'manual', 'Port is closed/unreachable. Possible causes: firewall, docker port mapping, or mailserver config; no automatic repair was attempted.')
     else:
         log.add('email', 'info', 'Organizational email is not configured.', 'none', 'skipped', 'Email section is not configured/enabled on this server.')
+
+    # 6b) Mail/webmail auto-repair (uses pishkan-mail repair when available)
+    print(c('[6b] Checking mail/webmail auto-repair...', CYAN))
+    mail_cli = shutil.which('pishkan-mail') or '/usr/local/bin/pishkan-mail'
+    if (email.get('configured') or email.get('detected', {}).get('mail_env_exists')) and os.path.exists(mail_cli):
+        mail_needs_fix = False
+        if not (email.get('webmail') or {}).get('ok'):
+            mail_needs_fix = True
+        for ctn in email.get('containers', []):
+            if not ctn.get('running') or ctn.get('health') == 'unhealthy':
+                mail_needs_fix = True
+        mail_tpl = os.path.join(ctx.get('mail_root', '/opt/pishkan/mail'), 'webmail-login.html')
+        if not os.path.exists(mail_tpl) or os.path.isdir(mail_tpl):
+            mail_needs_fix = True
+        if mail_needs_fix:
+            if is_root() and not dry_run:
+                rc, out, err = run([mail_cli, 'repair'], timeout=180)
+                detail = trunc((out or '')[-800:] or err, 800)
+                if rc == 0:
+                    log.add('mail-repair', 'sensitive', 'Mail/webmail issues detected.', f'{mail_cli} repair', 'fixed', detail or 'pishkan-mail repair completed.')
+                else:
+                    log.add('mail-repair', 'sensitive', 'Mail/webmail issues detected.', f'{mail_cli} repair', 'failed', detail or trunc(err, 300))
+            elif not is_root():
+                log.add('mail-repair', 'sensitive', 'Mail/webmail issues detected.', f'{mail_cli} repair', 'skipped', 'Root access required.')
+            else:
+                log.add('mail-repair', 'sensitive', 'Mail/webmail issues detected.', f'{mail_cli} repair', 'skipped', 'dry-run')
+        else:
+            log.add('mail-repair', 'info', 'Mail/webmail appears healthy.', 'none', 'skipped', 'No mail/webmail repair needed.')
+    else:
+        log.add('mail-repair', 'info', 'Mail auto-repair not applicable.', 'none', 'skipped', 'Mail not configured or pishkan-mail CLI not found.')
 
     # 7) Backup timer
     print(c('[7/8] Checking backups...', CYAN))

@@ -87,8 +87,10 @@ export async function createSqliteDb(file: string, readonly = false): Promise<Db
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const conn = new DatabaseSync(file, { readOnly: readonly });
   conn.exec('PRAGMA journal_mode = WAL');
+  conn.exec('PRAGMA synchronous = NORMAL');
   conn.exec('PRAGMA foreign_keys = ON');
   conn.exec('PRAGMA busy_timeout = 5000');
+  conn.exec('PRAGMA temp_store = MEMORY');
 
   const make = (connection: typeof conn): Db => ({
     driver: 'sqlite',

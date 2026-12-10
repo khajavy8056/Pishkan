@@ -886,7 +886,7 @@ export async function createRequest(input: CreateRequestInput, actor?: { id: str
     level: 'INFO', category: 'request', action: 'request.create', actorId: actor?.id ?? input.customerId,
     actorName: actor?.name ?? customer.full_name, ip: actor?.ip,
     entityType: 'request', entityId: requestId, transactionId: createdInvoice?.id ?? undefined,
-    message: 'درخواست خدمت ثبت شد.',
+    message: 'Service request was created.',
     details: { trackingCode, serviceId: service.id, total, method, priority: input.priority ?? 'normal' },
   });
   if (idempotencyKey) {
@@ -2053,7 +2053,7 @@ export async function claimRequest(requestId: string, staffId: string, name: str
       await logEvent({
         level: 'INFO', category: 'request', action: 'request.claim', result: 'success',
         actorId: staffId, actorName: name, entityType: 'request', entityId: requestId,
-        message: 'پرونده از صف پذیرش برداشته شد.', details: { trackingCode: r.tracking_code },
+        message: 'Case was picked from the acceptance queue.', details: { trackingCode: r.tracking_code },
       });
       outcome = { result: 'won' };
       await refreshWorkBucket(requestId);
@@ -2174,7 +2174,7 @@ export async function forceAssignSweep(options: { now?: Date; limit?: number } =
     });
     await logEvent({
       level: 'INFO', category: 'staff', action: 'request.force_assign', result: 'success',
-      message: 'واگذاری اجباری پرونده انجام شد.',
+      message: 'Forced case assignment was completed.',
       entityType: 'request', entityId: request.id,
       details: { staffId: chosen.id, cooperationType: chosen.type, reason: 'deadline' },
     });

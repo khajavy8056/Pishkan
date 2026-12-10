@@ -158,13 +158,13 @@ export async function pruneOffsiteBackups(selected: ExternalTarget[], destinatio
         throw error;
       }
     }
-    await logEvent({ level: 'INFO', category: 'backup', action: 'backup.external_retention', result: 'success', message: `حذف خودکار ${pruned} فایل قدیمی مقصد انجام شد.`, details: { pruned } }).catch(() => undefined);
+    await logEvent({ level: 'INFO', category: 'backup', action: 'backup.external_retention', result: 'success', message: `Automatic external-backup retention removed ${pruned} old file(s).`, details: { pruned } }).catch(() => undefined);
     return { pruned };
   } catch {
-    const message = 'حذف خودکار مقصد متوقف شد؛ تاریخچه و مقصدها را برای نتیجهٔ نامشخص بررسی کنید.';
+    const message = 'External backup auto-cleanup was stopped; review history and destinations for an unknown outcome.';
     await logEvent({ level: 'ERROR', category: 'backup', action: 'backup.external_retention', result: 'failure', message, details: { pruned } }).catch(() => undefined);
-    await notifyRole(['super_admin'], { title: 'حذف خودکار پشتیبان متوقف شد', body: message,
-      sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'ثبت شد' } },
+    await notifyRole(['super_admin'], { title: 'Backup auto-cleanup stopped', body: message,
+      sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'Recorded' } },
       kind: 'error', link: '/admin/operations?tab=backup', idempotencyKey: `backup-retention-failed:${currentBatch}` }).catch(() => undefined);
     return { pruned, error: message };
   } finally {

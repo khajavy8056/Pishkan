@@ -296,7 +296,7 @@ bootstrap().catch((err) => {
   console.error(`[boot] fatal: ${safeErrorText(err)}`);
   void logEvent({
     level: 'EMERGENCY', category: 'server', action: 'server.boot.fatal', result: 'failure',
-    message: 'راه‌اندازی سرویس با خطای بحرانی متوقف شد.', errorCode: 'boot_fatal',
+    message: 'Service startup failed with a critical error.', errorCode: 'boot_fatal',
     details: { stage: 'boot', error: safeErrorText(err, 800) },
   }).catch(() => undefined);
   setTimeout(() => process.exit(1), 500).unref();

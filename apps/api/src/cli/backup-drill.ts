@@ -8,8 +8,8 @@ if (!target || !['local', 'sftp', 'ftp', 'gdrive'].includes(target) || extra.len
   process.exitCode = 2;
 } else {
   try {
-    const result = await runBackupDrill(target as DrillTarget, { id: 'system', name: 'آزمون سرور' }, async (_progress, message) => console.log(message));
-    await writeAudit({ actorName: 'کنسول سرور', action: 'backup.drill', entityType: 'backup', entityId: result.backupId,
+    const result = await runBackupDrill(target as DrillTarget, { id: 'system', name: 'Server test' }, async (_progress, message) => console.log(message));
+    await writeAudit({ actorName: 'Server console', action: 'backup.drill', entityType: 'backup', entityId: result.backupId,
       after: { target, ok: result.ok, failedSteps: result.steps.filter(step => step.status === 'failed').map(step => step.name) } });
     for (const step of result.steps) console.log(`${step.status === 'done' ? 'OK' : 'ERROR'} ${step.name}: ${step.message}`);
     console.log(result.message);

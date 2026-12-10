@@ -73,7 +73,7 @@ export async function checkDependencies(triggeredBy: string): Promise<{ id: stri
   let report: DepsReport;
   try {
     const lockfile = path.join(REPO_ROOT, 'package-lock.json');
-    if (!fs.existsSync(lockfile)) throw new Error('package-lock.json در ریشهٔ استقرار پیدا نشد.');
+    if (!fs.existsSync(lockfile)) throw new Error('package-lock.json was not found at the deployment root.');
     // npm audit exits 1 when vulnerabilities exist — that is a successful scan.
     let stdout = '';
     try {
@@ -81,7 +81,7 @@ export async function checkDependencies(triggeredBy: string): Promise<{ id: stri
       stdout = result.stdout;
     } catch (error: any) {
       if (typeof error?.stdout === 'string' && error.stdout.trim().startsWith('{')) stdout = error.stdout;
-      else throw new Error(`اجرای npm audit ناموفق بود: ${String(error?.message ?? error).slice(0, 200)}`);
+      else throw new Error(`npm audit execution failed: ${String(error?.message ?? error).slice(0, 200)}`);
     }
     const parsed = parseAuditReport(JSON.parse(stdout));
     report = { checkedAt: nowIso(), ok: true, ...parsed };
@@ -102,7 +102,7 @@ export async function checkDependencies(triggeredBy: string): Promise<{ id: stri
   if (report.ok && vulnerable.length > 0) {
     await recordEvent({
       severity: 'critical', kind: 'deps_vulnerable',
-      message: `${vulnerable.length} وابستگی با آسیب‌پذیری بالا/بحرانی شناسایی شد — به‌روزرسانی کنترل‌شده لازم است.`,
+      message: `${vulnerable.length} high/critical dependency vulnerabilities were detected — controlled update is required.`,
       details: { packages: vulnerable.map((v) => ({ name: v.name, severity: v.severity, fix: v.fixAvailable })) },
     });
   }

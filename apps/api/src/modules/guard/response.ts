@@ -49,14 +49,14 @@ export async function sendGuardSms(kind: string, severity: GuardSeverity, messag
   if (!mobileRaw || !isValidMobile(mobileRaw)) {
     void logEvent({
       level: 'WARNING', category: 'security', action: 'guard.sms_skipped', result: 'failure',
-      message: 'شمارهٔ مدیر برای هشدار امنیتی تنظیم نشده است.', details: { kind, refId },
+      message: 'Admin mobile number is not configured for security alerts.', details: { kind, refId },
     });
     return false;
   }
   if (!(await smsBudgetLeft())) {
     void logEvent({
       level: 'WARNING', category: 'security', action: 'guard.sms_budget', result: 'failure',
-      message: 'سقف ساعتی پیامک امنیتی پر شد؛ این هشدار فقط در پنل ثبت شد.', details: { kind, refId },
+      message: 'Hourly security SMS limit was reached; this alert was recorded in the panel only.', details: { kind, refId },
     });
     return false;
   }
@@ -74,7 +74,7 @@ export async function sendGuardSms(kind: string, severity: GuardSeverity, messag
   }
   void logEvent({
     level: 'WARNING', category: 'security', action: 'guard.sms_failed', result: 'failure',
-    message: `پیامک هشدار امنیتی ارسال نشد: ${result.error ?? result.errorCode ?? 'نامشخص'}`,
+    message: `Security alert SMS was not sent: ${result.error ?? result.errorCode ?? 'unknown'}`,
     details: { kind, refId, errorCode: result.errorCode },
   });
   return false;
@@ -116,7 +116,7 @@ export async function sendGuardEmail(kind: string, severity: GuardSeverity, mess
   if (!(await emailBudgetLeft())) {
     void logEvent({
       level: 'WARNING', category: 'security', action: 'guard.email_budget', result: 'failure',
-      message: 'سقف ساعتی ایمیل امنیتی پر شد؛ این هشدار فقط در پنل ثبت شد.', details: { kind, refId },
+      message: 'Hourly security email limit was reached; this alert was recorded in the panel only.', details: { kind, refId },
     });
     return false;
   }
@@ -176,7 +176,7 @@ export async function notifyGuardEvent(event: GuardEventRow): Promise<void> {
   } catch (error) {
     void logEvent({
       level: 'WARNING', category: 'security', action: 'guard.notify_failed', result: 'failure',
-      message: 'اطلاع‌رسانی رویداد امنیتی ناموفق بود.',
+      message: 'Security event notification failed.',
       details: { error: safeErrorText(error) },
     });
   }

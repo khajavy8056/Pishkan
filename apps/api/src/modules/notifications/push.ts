@@ -145,12 +145,12 @@ export async function sendPushToUsersDetailed(
       // contain device URLs. Counts help distinguish stale, rejected and
       // unreachable services without leaking subscription credentials.
       await logEvent({ level: 'WARNING', category: 'network', action: 'web_push.delivery_failed', result: 'failure',
-        message: 'ارسال Web Push به بعضی دستگاه‌ها ناموفق بود.', details: failures }).catch(() => undefined);
+        message: 'Web Push delivery failed for some devices.', details: failures }).catch(() => undefined);
     }
     return { sent, unconfirmed, skipped: '', unknown: false };
   } catch {
     await logEvent({ level: 'WARNING', category: 'network', action: 'web_push.unavailable', result: 'failure',
-      message: 'سرویس ارسال Web Push آماده نشد.' }).catch(() => undefined);
+      message: 'Web Push service could not be initialized.' }).catch(() => undefined);
     // A failure after sending to some devices is not proof that no others were
     // accepted. Keep known counts and flag the overall outcome as uncertain.
     return { sent, unconfirmed, skipped: 'unavailable', unknown: true };

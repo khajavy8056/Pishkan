@@ -30,7 +30,7 @@ async function tick() {
   } catch (error) {
     void logEvent({
       level: 'WARNING', category: 'security', action: 'guard.scheduler', result: 'failure',
-      message: 'اجرای دوره‌ای گارد ناموفق بود.',
+      message: 'Scheduled guard run failed.',
       details: { error: safeErrorText(error) },
     });
   } finally {

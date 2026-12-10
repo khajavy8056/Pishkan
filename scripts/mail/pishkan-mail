@@ -413,6 +413,221 @@ cmd_uninstall() {
   say "${G}✓ Mail server stopped. Data preserved in ${MAIL_ROOT}.${R}"
 }
 
+_mail_fqdn() {
+  load_env
+  [ -n "${MAIL_DOMAIN:-}" ] || return 1
+  printf '%s.%s' "${MAIL_HOSTNAME:-mail}" "$MAIL_DOMAIN"
+}
+
+_webmail_template_source() {
+  local src=""
+  if [ -f "/usr/local/share/pishkan/webmail-login.html" ]; then
+    src="/usr/local/share/pishkan/webmail-login.html"
+  elif [ -n "${CURRENT_LINK:-}" ] && [ -f "${CURRENT_LINK}/scripts/mail/webmail-login.html" ]; then
+    src="${CURRENT_LINK}/scripts/mail/webmail-login.html"
+  elif [ -f "/opt/pishkan/current/scripts/mail/webmail-login.html" ]; then
+    src="/opt/pishkan/current/scripts/mail/webmail-login.html"
+  elif [ -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/webmail-login.html" ]; then
+    src="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/webmail-login.html"
+  fi
+  [ -n "$src" ] && printf '%s' "$src"
+}
+
+cmd_doctor() {
+  load_env
+  local json=0
+  [ "${1:-}" = "--json" ] && json=1
+  local problems=0
+  local fqdn=""
+  fqdn="$(_mail_fqdn 2>/dev/null || true)"
+
+  _ok() { say "${G}[OK]${R} $*"; }
+  _warn() { say "${Y}[WARN]${R} $*"; problems=$((problems+1)); }
+  _bad() { say "${RED}[FAIL]${R} $*"; problems=$((problems+1)); }
+  _info() { say "${C}[INFO]${R} $*"; }
+
+  say "${B}${C}== Pishkan Mail Status / Diagnostics ==${R}"
+  say "Time: $(date -Is 2>/dev/null || date)"
+
+  if [ -f "$ENV_FILE" ]; then _ok "Mail config exists: $ENV_FILE (domain=${MAIL_DOMAIN:-?}, host=${MAIL_HOSTNAME:-mail})"; else _bad "Mail config missing: $ENV_FILE (run install)"; fi
+  if command -v docker >/dev/null 2>&1; then _ok "Docker installed: $(docker --version 2>/dev/null | head -1)"; else _bad "Docker is not installed"; fi
+
+  local running_mail=false running_web=false running_db=false
+  if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$CONTAINER"; then running_mail=true; _ok "Container running: $CONTAINER"; else _bad "Container not running: $CONTAINER"; fi
+  if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "pishkan-webmail"; then running_web=true; _ok "Container running: pishkan-webmail"; else _bad "Container not running: pishkan-webmail"; fi
+  if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "pishkan-webmail-db"; then running_db=true; _ok "Container running: pishkan-webmail-db"; else _bad "Container not running: pishkan-webmail-db"; fi
+
+  if [ -f "${MAIL_ROOT}/docker-compose.yml" ]; then _ok "Compose file exists: ${MAIL_ROOT}/docker-compose.yml"; else _bad "Compose file missing: ${MAIL_ROOT}/docker-compose.yml"; fi
+  if [ -f "${MAIL_ROOT}/mail.env" ]; then _ok "mail.env exists"; else _bad "mail.env missing"; fi
+
+  # webmail login template (common breakage)
+  if [ -L "${MAIL_ROOT}/webmail-login.html" ] || [ -f "${MAIL_ROOT}/webmail-login.html" ]; then
+    _ok "Webmail login template exists: ${MAIL_ROOT}/webmail-login.html"
+  elif [ -d "${MAIL_ROOT}/webmail-login.html" ]; then
+    _bad "Webmail login template path is a DIRECTORY (should be a file): ${MAIL_ROOT}/webmail-login.html"
+  else
+    _bad "Webmail login template missing: ${MAIL_ROOT}/webmail-login.html"
+  fi
+  local tpl_src=""
+  tpl_src="$(_webmail_template_source || true)"
+  if [ -n "$tpl_src" ]; then _ok "Template source available: $tpl_src"; else _warn "Template source not found (install share/current release missing)"; fi
+
+  # webmail local endpoint
+  local web_code=""
+  web_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8081/ 2>/dev/null || true)"
+  if [ "$web_code" = "200" ] || [ "$web_code" = "302" ] || [ "$web_code" = "301" ]; then
+    _ok "Webmail local endpoint responds: http://127.0.0.1:8081/ (HTTP $web_code)"
+  else
+    _bad "Webmail local endpoint not healthy: http://127.0.0.1:8081/ (HTTP ${web_code:-no-response})"
+  fi
+
+  # nginx vhost
+  local vhost="/etc/nginx/sites-available/pishkan-webmail.conf"
+  local vhost_link="/etc/nginx/sites-enabled/pishkan-webmail.conf"
+  if [ -f "$vhost" ]; then _ok "Nginx webmail vhost exists: $vhost"; else _bad "Nginx webmail vhost missing: $vhost"; fi
+  if [ -L "$vhost_link" ] || [ -f "$vhost_link" ]; then _ok "Nginx webmail vhost enabled: $vhost_link"; else _bad "Nginx webmail vhost not enabled: $vhost_link"; fi
+  if command -v nginx >/dev/null 2>&1; then
+    if nginx -t >/tmp/pishkan-mail-nginx-test.log 2>&1; then _ok "nginx -t: OK"; else _bad "nginx -t failed (see /tmp/pishkan-mail-nginx-test.log)"; tail -n 5 /tmp/pishkan-mail-nginx-test.log 2>/dev/null | sed 's/^/  /' || true; fi
+  fi
+
+  # TLS cert
+  if [ -n "$fqdn" ]; then
+    local cert="/etc/letsencrypt/live/${fqdn}/fullchain.pem"
+    if [ -f "$cert" ]; then
+      _ok "TLS cert exists: $cert"
+      local enddate=""
+      enddate="$(openssl x509 -enddate -noout -in "$cert" 2>/dev/null | sed 's/notAfter=//')"
+      [ -n "$enddate" ] && _info "TLS cert expiry: $enddate"
+    else
+      _warn "TLS cert not found for $fqdn: $cert"
+    fi
+  fi
+
+  # ports
+  if command -v ss >/dev/null 2>&1; then
+    for p in 25 465 587 993 8081; do
+      if ss -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "(^|:)${p}$"; then _ok "Port listening: $p"; else _warn "Port not listening: $p"; fi
+    done
+  fi
+
+  # DNS
+  if [ -n "$fqdn" ] && command -v dig >/dev/null 2>&1; then
+    local a ip
+    a="$(dig +short A "$fqdn" 2>/dev/null | head -1 || true)"
+    ip="$(curl -4 -s --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}')"
+    if [ -n "$a" ]; then _ok "DNS A $fqdn -> $a"; else _warn "DNS A record not resolved for $fqdn"; fi
+    if [ -n "$a" ] && [ -n "$ip" ] && [ "$a" != "$ip" ]; then
+      _warn "DNS A ($a) differs from detected server IP ($ip). If using Cloudflare proxy for webmail this may be intentional; for mail delivery MX target must resolve to the mail server IP."
+    fi
+  fi
+
+  # container health details
+  if [ "$running_mail" = true ]; then
+    local health=""
+    health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$CONTAINER" 2>/dev/null || true)"
+    [ -n "$health" ] && _info "Mail container state/health: $health"
+  fi
+  if [ "$running_web" = true ]; then
+    local mnts=""
+    mnts="$(docker inspect pishkan-webmail --format '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{println}}{{end}}' 2>/dev/null | grep webmail-login || true)"
+    if [ -n "$mnts" ]; then _info "Webmail login mount: $mnts"; else _warn "Webmail container has no webmail-login.html mount (restart/recreate may be needed)"; fi
+  fi
+
+  echo
+  if [ "$problems" -eq 0 ]; then
+    say "${G}Mail diagnostics: no problems detected.${R}"
+  else
+    say "${Y}Mail diagnostics: ${problems} issue(s) found.${R} Run: pishkan-mail repair"
+  fi
+  return 0
+}
+
+cmd_repair() {
+  load_env
+  [ -f "$ENV_FILE" ] || die "Mail is not installed (missing $ENV_FILE). Run: pishkan-mail install --domain <domain>"
+  local fqdn=""
+  fqdn="$(_mail_fqdn 2>/dev/null || true)"
+  local problems=0 fixed=0
+
+  _step() { say "\n${B}== $* ==${R}"; }
+  _ok() { say "${G}[FIXED/OK]${R} $*"; fixed=$((fixed+1)); }
+  _warn() { say "${Y}[WARN]${R} $*"; problems=$((problems+1)); }
+  _bad() { say "${RED}[FAIL]${R} $*"; problems=$((problems+1)); }
+
+  say "${B}${C}== Pishkan Mail Auto-Repair ==${R}"
+  say "Time: $(date -Is 2>/dev/null || date)"
+  say "Domain: ${MAIL_DOMAIN:-?}  Host: ${MAIL_HOSTNAME:-mail}  FQDN: ${fqdn:-?}"
+
+  ensure_docker || true
+
+  _step "Webmail login template"
+  local tpl_src=""
+  tpl_src="$(_webmail_template_source || true)"
+  if [ -n "$tpl_src" ]; then
+    if [ -d "${MAIL_ROOT}/webmail-login.html" ]; then
+      rm -rf "${MAIL_ROOT}/webmail-login.html"
+      say "Removed invalid directory: ${MAIL_ROOT}/webmail-login.html"
+    fi
+    install -d -m 0750 "$MAIL_ROOT"
+    install -m 0644 "$tpl_src" "${MAIL_ROOT}/webmail-login.html"
+    _ok "Webmail login template synced: $tpl_src -> ${MAIL_ROOT}/webmail-login.html"
+  else
+    _bad "No webmail login template source found (expected /usr/local/share/pishkan/webmail-login.html or /opt/pishkan/current/scripts/mail/webmail-login.html)"
+  fi
+
+  _step "Compose / containers"
+  if [ -f "${MAIL_ROOT}/docker-compose.yml" ]; then
+    ( cd "$MAIL_ROOT" && docker compose up -d ) && _ok "docker compose up -d completed" || _bad "docker compose up -d failed"
+  else
+    _bad "Compose file missing: ${MAIL_ROOT}/docker-compose.yml (cannot auto-repair without template context)"
+  fi
+
+  # If webmail was broken due to bad/missing mount, recreate it.
+  if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx "pishkan-webmail"; then
+    ( cd "$MAIL_ROOT" && docker compose up -d --force-recreate webmail ) && _ok "Webmail container recreated" || _warn "Could not force-recreate webmail container"
+  fi
+
+  _step "Nginx webmail vhost"
+  if [ -n "$fqdn" ]; then
+    if [ ! -f "/etc/nginx/sites-available/pishkan-webmail.conf" ]; then
+      cmd_tls || _warn "TLS/vhost provisioning did not complete; check DNS/certbot"
+    else
+      ln -sfn /etc/nginx/sites-available/pishkan-webmail.conf /etc/nginx/sites-enabled/pishkan-webmail.conf
+      if nginx -t >/tmp/pishkan-mail-nginx-test.log 2>&1; then
+        systemctl reload nginx 2>/dev/null || systemctl restart nginx 2>/dev/null || true
+        _ok "Nginx config valid and reloaded"
+      else
+        _bad "nginx -t failed after repair attempt"
+        tail -n 10 /tmp/pishkan-mail-nginx-test.log 2>/dev/null | sed 's/^/  /' || true
+      fi
+    fi
+  else
+    _warn "Domain/hostname missing; cannot validate nginx vhost"
+  fi
+
+  _step "Service health"
+  for name in pishkan-webmail pishkan-webmail-db "$CONTAINER"; do
+    if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$name"; then
+      _ok "Container running: $name"
+    else
+      docker start "$name" >/dev/null 2>&1 && _ok "Container started: $name" || _bad "Container not running: $name"
+    fi
+  done
+
+  local web_code=""
+  web_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8081/ 2>/dev/null || true)"
+  if [ "$web_code" = "200" ] || [ "$web_code" = "302" ] || [ "$web_code" = "301" ]; then
+    _ok "Webmail local endpoint healthy (HTTP $web_code)"
+  else
+    _bad "Webmail local endpoint still unhealthy (HTTP ${web_code:-no-response})"
+  fi
+
+  echo
+  say "${B}Mail repair summary:${R} fixed/ok steps=${fixed}, issues=${problems}"
+  say "If webmail is still not reachable from a browser but local endpoint is OK, check DNS/Cloudflare (mail host should be DNS-only/grey) and client network/firewall."
+  return 0
+}
+
 case "${1:-}" in
   install) shift; cmd_install "$@" ;;
   add) shift; cmd_add "$@" ;;
@@ -422,10 +637,12 @@ case "${1:-}" in
   del) shift; cmd_del "$@" ;;
   list) shift; cmd_list "$@" ;;
   status) shift; cmd_status "$@" ;;
+  doctor|diagnose) shift; cmd_doctor "$@" ;;
+  repair|fix) shift; cmd_repair "$@" ;;
   dns) shift; cmd_dns "$@" ;;
   gmail) shift; cmd_gmail "$@" ;;
   webmail) load_env; [ -n "$MAIL_DOMAIN" ] || die "Run install first."; say "https://${MAIL_HOSTNAME}.${MAIL_DOMAIN}/" ;;
   tls) shift; cmd_tls "$@" ;;
   uninstall) shift; cmd_uninstall "$@" ;;
-  *) die "Unknown command. usage: pishkan-mail {install|add|passwd|enable|disable|del|list|status|dns|gmail|webmail|tls|uninstall}" ;;
+  *) die "Unknown command. usage: pishkan-mail {install|add|passwd|enable|disable|del|list|status|doctor|repair|dns|gmail|webmail|tls|uninstall}" ;;
 esac

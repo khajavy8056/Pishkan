@@ -527,7 +527,7 @@ async function transferPreparedBackup(backupId: string, requestedTarget?: Extern
     category: 'backup', action: 'backup.external_transfer', result: summary.failed > 0 ? 'failure' : 'success',
     entityType: 'backup', entityId: backupId,
     message: summary.failed > 0
-      ? `انتقال پشتیبان به ${target} ناقص ماند (${summary.uploaded} موفق، ${summary.failed} ناموفق).`
+      ? `Backup transfer to ${target} was incomplete (${summary.uploaded} succeeded, ${summary.failed} failed).`
       : `پشتیبان به مقصد خارجی ${target} منتقل شد (${summary.uploaded} فایل).`,
     details: { target, uploaded: summary.uploaded, failed: summary.failed, pruned: summary.pruned, errors: summary.errors.slice(0, 5) },
   });
@@ -535,7 +535,7 @@ async function transferPreparedBackup(backupId: string, requestedTarget?: Extern
   if (summary.failed > 0) {
     await notifyRole(['super_admin'], {
       title: 'انتقال پشتیبان به مقصد خارجی ناموفق بود',
-      sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'ثبت شد' } },
+      sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'Recorded' } },
       body: `نسخهٔ ${backup.filename} به ${target} کامل منتقل و بازخوانی نشد: ${summary.errors[0] ?? ''} — نسخهٔ محلی خودکار حذف نشده است؛ تنظیمات مقصد را بررسی کنید.`,
       kind: 'error', link: '/admin/operations?tab=backup',
       idempotencyKey: `backup-external-failed:${backupId}:${target}`,
@@ -581,8 +581,8 @@ async function transferBackupToConfiguredTargetsUnlocked(backupId: string): Prom
         await logEvent({ level: 'ERROR', category: 'backup', action: 'backup.external_transfer', result: 'failure',
           entityType: 'backup', entityId: backupId, message, details: { target } }).catch(() => undefined);
         await notifyRole(['super_admin'], {
-          title: 'نتیجهٔ انتقال پشتیبان نامشخص است', body: `${target}: ${message}`,
-          sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'ثبت شد' } },
+          title: 'Backup transfer result is unknown', body: `${target}: ${message}`,
+          sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'Recorded' } },
           kind: 'error', link: '/admin/operations?tab=backup', idempotencyKey: `backup-external-failed:${backupId}:${target}`,
         }).catch(() => undefined);
       }
@@ -600,7 +600,7 @@ async function transferBackupToConfiguredTargetsUnlocked(backupId: string): Prom
       retentionError = outcome.error;
     } catch {
       if (await getBool('backup.external_prune_enabled').catch(() => false)) {
-        retentionError = 'حذف خودکار متوقف شد؛ ثبت تاریخچهٔ کامل یا تنظیمات مقصد قابل تأیید نیست.';
+        retentionError = 'Auto-cleanup was stopped; transfer history or destination settings could not be fully verified.';
         await logEvent({ level: 'ERROR', category: 'backup', action: 'backup.external_retention', result: 'failure', entityType: 'backup', entityId: backupId, message: retentionError }).catch(() => undefined);
       }
     }
@@ -624,14 +624,14 @@ export async function maybeTransferBackup(backupId: string): Promise<TransferSum
     await logEvent({
       level: 'ERROR', category: 'backup', action: 'backup.external_transfer', result: 'failure',
       entityType: 'backup', entityId: backupId,
-      message: 'انتقال خارجی پشتیبان اجرا نشد.',
+      message: 'External backup transfer did not run.',
       details: { error: safeErrorText(error) },
     }).catch(() => undefined);
     const target = 'unknown';
     const message = 'انتقال خارجی اجرا نشد؛ نسخهٔ محلی خودکار حذف نشده است. تنظیمات و دسترسی را بررسی کنید.';
     await notifyRole(['super_admin'], {
       title: 'انتقال پشتیبان به مقصد خارجی ناموفق بود', body: message,
-      sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'ثبت شد' } },
+      sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'Recorded' } },
       kind: 'error', link: '/admin/operations?tab=backup',
       idempotencyKey: `backup-external-failed:${backupId}`,
     }).catch(() => undefined);

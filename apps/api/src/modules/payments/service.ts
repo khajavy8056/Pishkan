@@ -87,7 +87,7 @@ async function begin(input: {
     await logEvent({
       level: 'ERROR', category: 'gateway', action: 'payment.start.error', result: 'failure',
       entityType: 'payment', entityId: payment.id, transactionId: payment.id,
-      errorCode: 'provider_start_error', message: 'شروع پرداخت در درگاه با خطا مواجه شد؛ نتیجه سمت درگاه باید بررسی شود.',
+      errorCode: 'provider_start_error', message: 'Payment gateway start failed; provider-side result must be verified.',
       details: { stage: 'gateway_start', provider: provider.code },
     });
     // Preserve existing local failure handling; a remote result may be unknown.
@@ -111,7 +111,7 @@ async function begin(input: {
     level: 'INFO', category: 'gateway', action: 'payment.start', result: 'success',
     actorId: input.actor.id, actorName: input.actor.name, ip: input.actor.ip,
     entityType: 'payment', entityId: payment.id, transactionId: payment.id,
-    message: 'درخواست پرداخت در درگاه ایجاد شد.',
+    message: 'Payment request was created at the gateway.',
     details: { provider: provider.code, amount: input.amount, purpose: input.purpose, sandbox: started.sandbox },
   });
   return { paymentId: payment.id, paymentUrl: started.paymentUrl, provider: provider.code, sandbox: started.sandbox };
@@ -222,7 +222,7 @@ export async function handleGatewayCallback(input: {
     await logEvent({
       level: 'WARNING', category: 'gateway', action: 'payment.callback.duplicate', result: 'success',
       entityType: 'payment', entityId: payment.id, transactionId: payment.id, ip: input.ip,
-      message: 'Callback تکراری دریافت و بدون اثر مالی نادیده گرفته شد.',
+      message: 'Duplicate callback was received and ignored (no financial effect).',
       details: { provider: providerCode },
     });
     return { confirmed: true, duplicate: true, reference: payment.reference, purpose };
@@ -252,7 +252,7 @@ export async function handleGatewayCallback(input: {
     await logEvent({
       level: 'ERROR', category: 'gateway', action: 'payment.verify.error', result: 'failure',
       entityType: 'payment', entityId: payment.id, transactionId: payment.id, ip: input.ip,
-      message: 'استعلام پرداخت از درگاه با خطا مواجه شد.',
+      message: 'Gateway payment verification failed.',
       details: { provider: providerCode },
     });
     throw error;
@@ -269,7 +269,7 @@ export async function handleGatewayCallback(input: {
       await logEvent({
         level: 'SECURITY', category: 'gateway', action: 'payment.callback.invalid', result: 'failure',
         entityType: 'payment', entityId: payment.id, transactionId: payment.id, ip: input.ip,
-        message: 'Callback با امضای نامعتبر رد شد و وضعیت پرداخت تغییر نکرد.',
+        message: 'Callback with invalid signature was rejected; payment status was not changed.',
         details: { provider: providerCode },
       });
       return { confirmed: false, status: 'pending', purpose };
@@ -283,9 +283,9 @@ export async function handleGatewayCallback(input: {
     await logEvent({
       level: 'WARNING', category: 'gateway', action: 'payment.failed', result: 'failure',
       entityType: 'payment', entityId: payment.id, transactionId: payment.id, ip: input.ip,
-      message: 'پرداخت در درگاه تأیید نشد.', details: { provider: providerCode, code: result.code },
+      message: 'Payment was not confirmed by the gateway.', details: { provider: providerCode, code: result.code },
     });
-    await notifyPaymentStatus(payment.id, 'پرداخت تأیید نشد').catch(() => undefined);
+    await notifyPaymentStatus(payment.id, 'Payment was not confirmed').catch(() => undefined);
     return { confirmed: false, status: 'failed', purpose };
   }
 
@@ -301,7 +301,7 @@ export async function handleGatewayCallback(input: {
   await logEvent({
     level: 'INFO', category: 'gateway', action: 'payment.confirmed', result: 'success',
     entityType: 'payment', entityId: payment.id, transactionId: payment.id, ip: input.ip,
-    message: 'پرداخت با استعلام سروری تأیید شد.',
+    message: 'Payment was confirmed by server-side verification.',
     details: { provider: providerCode, amount: Number(payment.amount), purpose: payment.purpose },
   });
   await notifyPaymentStatus(payment.id, 'پرداخت تأیید شد').catch(() => undefined);
@@ -361,7 +361,7 @@ export async function settleInvoiceWithWallet(
       level: 'INFO', category: 'wallet', action: 'wallet.purchase', result: 'success',
       actorId: actor.id, actorName: actor.name, ip: actor.ip,
       entityType: 'payment', entityId: payment.id, transactionId: payment.id,
-      message: 'هزینه خدمت از کیف پول پرداخت شد.',
+      message: 'Service fee was paid from wallet.',
       details: { invoiceId, amount: Number(invoice.remaining), requestId: invoice.requestId ?? null },
     });
     return { payment: confirmed, invoice: await getInvoice(invoiceId) };

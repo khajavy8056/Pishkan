@@ -45,27 +45,27 @@ const SPECS: Record<CounterKind, DetectionSpec> = {
   auth_fail: {
     kind: 'auth_fail', eventKind: 'auth_bruteforce', thresholdKey: 'guard.auth_fail_threshold',
     severity: 'critical', blockable: true,
-    message: (ip, n) => `${n} تلاش ورود ناموفق از ${ip} — الگوی حملهٔ جست‌وجوی رمز (Brute Force).`,
+    message: (ip, n) => `${n} failed login attempts from ${ip} — possible brute-force pattern.`,
   },
   forbidden: {
     kind: 'forbidden', eventKind: 'forbidden_burst', thresholdKey: 'guard.forbidden_threshold',
     severity: 'warning', blockable: true,
-    message: (ip, n) => `${n} درخواست غیرمجاز (403) از ${ip} — تلاش برای دسترسی به بخش‌های بدون مجوز.`,
+    message: (ip, n) => `${n} forbidden (403) responses for ${ip} — possible unauthorized access probing.`,
   },
   notfound: {
     kind: 'notfound', eventKind: 'path_scan', thresholdKey: 'guard.notfound_threshold',
     severity: 'warning', blockable: true,
-    message: (ip, n) => `${n} درخواست به مسیر ناموجود (404) از ${ip} — الگوی پویشگر/اسکنر آسیب‌پذیری.`,
+    message: (ip, n) => `${n} not-found (404) requests from ${ip} — possible scanner/probe pattern.`,
   },
   rate_abuse: {
     kind: 'rate_abuse', eventKind: 'rate_abuse', thresholdKey: 'guard.rate_abuse_threshold',
     severity: 'warning', blockable: true,
-    message: (ip, n) => `${n} بار محدودیت نرخ برای ${ip} شکسته شد — سوءاستفادهٔ پرتعداد از API.`,
+    message: (ip, n) => `${n} rate-limit hits from ${ip} — possible API abuse.`,
   },
   upload_reject: {
     kind: 'upload_reject', eventKind: 'upload_attack', thresholdKey: 'guard.upload_reject_threshold',
     severity: 'critical', blockable: true,
-    message: (ip, n) => `${n} آپلود ردشده از ${ip} — تلاش برای بارگذاری فایل غیرمجاز/مخرب.`,
+    message: (ip, n) => `${n} rejected uploads from ${ip} — possible malicious/unauthorized file upload attempts.`,
   },
 };
 
@@ -137,7 +137,7 @@ export function observeRequestPath(ip: string | null | undefined, path: string, 
     await raiseAlarm({
       severity: 'warning', kind: 'exploit_probe', sourceIp: normalizeIp(ip),
       method, path: probe,
-      message: `درخواست به مسیر شناخته‌شدهٔ حمله (${probe}) رد شد.`,
+      message: `Request to a known attack path was rejected (${probe}).`,
       details: { path: probe },
       blockable: false,
     });
