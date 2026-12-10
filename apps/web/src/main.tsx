@@ -77,7 +77,7 @@ const AdminServices = lazyPage(() => import('./pages/admin/CatalogAdmin'), 'Admi
 const AdminCustomers = lazyPage(() => import('./pages/admin/PeopleAdmin'), 'AdminCustomers');
 const AdminStaff = lazyPage(() => import('./pages/admin/PeopleAdmin'), 'AdminStaff');
 const AdminFinance = lazyPage(() => import('./pages/admin/FinanceAdmin'), 'AdminFinance');
-const AdminReports = lazyPage(() => import('./pages/admin/FinanceAdmin'), 'AdminReports');
+const AdminReports = lazyPage(() => import('./pages/admin/AccountingReports'), 'AdminReports');
 const AdminAudit = lazyPage(() => import('./pages/admin/Operations'), 'AdminAudit');
 const AdminShifts = lazyPage(() => import('./pages/admin/Operations'), 'AdminShifts');
 const AdminSystem = lazyPage(() => import('./pages/admin/Operations'), 'AdminSystem');

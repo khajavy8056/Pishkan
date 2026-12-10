@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Plus, Search, Trash2, Download, Receipt, Wallet, TrendingUp, TrendingDown, CheckCircle2,
@@ -7,7 +7,7 @@ import {
 import clsx from 'clsx';
 import { AppShell, PageHeader } from '../../components/shell';
 import {
-  BarChart, Button, Card, EmptyState, Field, Input, Loading, Modal, Select, StatCard, StatusBadge,
+  Button, Card, EmptyState, Field, Input, Loading, Modal, Select, StatCard, StatusBadge,
   Textarea, useToast,
 } from '../../components/ui';
 import { api, ApiFailure } from '../../lib/api';
@@ -18,7 +18,7 @@ import { JalaliDateField } from '../../components/JalaliDateField';
 /* --------------------------------- finance -------------------------------- */
 
 export function AdminFinance() {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const { notify } = useToast();
   const [tab, setTab] = useState<'invoices' | 'payments' | 'expenses'>('invoices');
   const [invoices, setInvoices] = useState<any[]>([]);
@@ -26,6 +26,11 @@ export function AdminFinance() {
   const [expenses, setExpenses] = useState<any[]>([]);
   const [expenseCategories, setExpenseCategories] = useState<any[]>([]);
   const [summary, setSummary] = useState<any>(null);
+  const [analytics, setAnalytics] = useState<any>(null);
+  const [organizationInvoice, setOrganizationInvoice] = useState<any>(null);
+  const [organizationBusy, setOrganizationBusy] = useState(false);
+  const [organizationForm, setOrganizationForm] = useState({operationKey:'',amount:'',date:'',recipient:'',method:'transfer',reference:'',note:''});
+  const pendingOrganization = useRef<Record<string, typeof organizationForm>>({});
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
@@ -43,9 +48,10 @@ export function AdminFinance() {
       api.list<any>('/api/accounting/expenses', { pageSize: 50 }),
       api.list<any>('/api/accounting/expenses/categories'),
       api.get<{ data: any }>('/api/accounting/reports/summary').catch(() => null),
-    ]).then(([inv, pay, exp, cats, sum]) => {
+      api.get<{ data: any }>('/api/accounting/reports/analytics').catch(() => null),
+    ]).then(([inv, pay, exp, cats, sum, analysis]) => {
       setInvoices(inv.data); setPayments(pay.data); setExpenses(exp.data);
-      setExpenseCategories(cats.data); setSummary(sum?.data ?? null);
+      setExpenseCategories(cats.data); setSummary(sum?.data ?? null); setAnalytics(analysis?.data ?? null);
     }).catch((err) => notify(err instanceof ApiFailure ? err.message : 'خطا', 'error'))
       .finally(() => setLoading(false));
   };
@@ -135,12 +141,29 @@ export function AdminFinance() {
     }
   };
 
+  const openOrganization = (invoice: any) => {
+    setOrganizationForm(pendingOrganization.current[invoice.id] ?? {operationKey:Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join(''),amount:'',date:new Date().toISOString().slice(0,10),recipient:'',method:'transfer',reference:'',note:''});
+    setOrganizationInvoice(invoice);
+  };
+  const recordOrganization = async () => {
+    if (organizationBusy || !organizationInvoice) return;
+    setOrganizationBusy(true);
+    pendingOrganization.current[organizationInvoice.id]=organizationForm;
+    try {
+      await api.post('/api/accounting/organization-disbursements', {...organizationForm,invoiceId:organizationInvoice.id,amount:Number(organizationForm.amount)});
+      delete pendingOrganization.current[organizationInvoice.id];
+      notify('ثبت پرداخت سازمان انجام شد؛ انتقال بانکی توسط سامانه تأیید نشده است.', 'success');
+      setOrganizationInvoice(null); load();
+    } catch (err) { notify(err instanceof ApiFailure && err.status ? err.message : 'نتیجه ثبت مشخص نیست؛ قبل از ثبت مجدد سوابق را بررسی کنید.', 'error'); }
+    finally { setOrganizationBusy(false); }
+  };
+
   const exportCsv = (type: 'invoices' | 'payments' | 'expenses') => {
     window.location.href = `/api/accounting/reports/export?type=${type}`;
   };
 
   return (
-    <AppShell variant="admin">
+    <AppShell variant={user?.kind === 'admin' ? 'admin' : 'staff'}>
       <PageHeader
         title="حسابداری"
         description="فاکتورها، پرداخت‌ها، هزینه‌ها و گزارش‌های مالی دفتر."
@@ -152,14 +175,15 @@ export function AdminFinance() {
         }
       />
 
+      {summary && analytics ? <>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="درآمد دریافتی" value={rial(summary?.summary?.revenue ?? 0)} tone="emerald" icon={<TrendingUp className="size-5" />} />
-        <StatCard label="مطالبات" value={rial(summary?.summary?.receivable ?? 0)} tone="amber" icon={<Wallet className="size-5" />} />
-        <StatCard label="هزینه‌ها" value={rial(summary?.summary?.expenses ?? 0)} tone="rose" icon={<TrendingDown className="size-5" />} />
-        <StatCard label="سود عملیاتی" value={rial(summary?.summary?.operatingProfit ?? 0)} tone={(summary?.summary?.operatingProfit ?? 0) >= 0 ? 'emerald' : 'rose'} icon={<BarChart3 className="size-5" />} />
+        <StatCard label="کل دریافتی بابت فاکتورها" value={rial(analytics.totals.collected)} hint="بدون شارژ کیف پول" tone="emerald" icon={<Wallet className="size-5" />} />
+        <StatCard label="حق‌الزحمه دریافتی بدون مالیات" value={rial(analytics.totals.fee)} hint="پیش از هزینه و حقوق" icon={<TrendingUp className="size-5" />} />
+        <StatCard label="دریافتی هزینه سازمانی" value={rial(analytics.totals.external)} hint="جزو سود دفتر نیست" tone="amber" icon={<Receipt className="size-5" />} />
+        <StatCard label="مانده پس از هزینه و حقوق ثبت‌شده" value={rial(analytics.totals.fee-summary.summary.expenses-summary.summary.payrollAccrued)} hint="برآورد؛ جزئیات و محدودیت‌ها در گزارش" icon={<BarChart3 className="size-5" />} />
       </div>
-
-      <div className="mt-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-950">دریافت هزینهٔ سازمانی (خارج از درآمد و سود): <b>{rial(summary?.summary?.externalCostReceived ?? 0)}</b> · ماندهٔ فعلی فاکتورهای قابل وصول: <b>{rial(summary?.summary?.externalCostReceivable ?? 0)}</b><div className="mt-1">دریافتی، بدهی تسویه‌نشده به سازمان نیست؛ مبلغ پرداخت‌شده به سازمان در این گزارش کسر نشده است.</div></div>
+      <div className="mt-4 rounded-xl bg-amber-50 p-4 text-sm leading-7 text-amber-950">پرداخت‌های ثبت‌شده به سازمان: <b>{rial(analytics.organization.recordedPaid)}</b> · مالیات منتسب به وصول: <b>{rial(analytics.totals.tax)}</b> · مطالبات فعلی: <b>{rial(summary.summary.receivable + summary.summary.externalCostReceivable)}</b><div>پرداخت به سازمان ثبت دستی است، نه تأیید بانکی؛ اطلاعات قدیمی فقط در صورت ثبت نمایش داده می‌شوند.</div>{can('reports.view') && <Link className="font-bold underline" to={user?.kind === 'admin' ? '/admin/reports' : '/staff/reports'}>مشاهده گزارش کامل و سودآوری</Link>}</div>
+      </> : <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">خلاصه مالی در دسترس نیست؛ مجوز گزارش یا اتصال را بررسی کنید.</p>}
       <div className="mt-4 flex flex-wrap gap-1 rounded-xl bg-surface p-1 ring-1 ring-line sm:w-fit">
         {[
           { key: 'invoices', label: `فاکتورها (${faNum(invoices.length)})` },
@@ -201,6 +225,7 @@ export function AdminFinance() {
                       <td className="text-[11px] text-navy-500">{faDate(invoice.createdAt)}</td>
                       <td>
                         <div className="flex justify-end gap-1">
+                          {invoice.purpose === 'external_cost' && !['draft','void'].includes(invoice.status) && can('expenses.create') && <Button size="sm" variant="ghost" onClick={() => openOrganization(invoice)}>ثبت پرداخت سازمان</Button>}
                           {invoice.remaining > 0 && invoice.status !== 'void' && (
                             <Link to="/admin/wallet" className="text-[11px] text-brand-700 hover:underline">کیف پول مشتری</Link>
                           )}
@@ -329,6 +354,20 @@ export function AdminFinance() {
         </div>
       </Modal>
 
+      <Modal open={!!organizationInvoice} onClose={() => {if (!organizationBusy) setOrganizationInvoice(null)}} title="ثبت پرداخت به سازمان"
+        footer={<><Button variant="ghost" disabled={organizationBusy} onClick={() => setOrganizationInvoice(null)}>انصراف</Button><Button loading={organizationBusy} onClick={recordOrganization} disabled={!organizationForm.amount || !organizationForm.recipient.trim() || !organizationForm.reference.trim() || !organizationForm.date}>ثبت پرداخت</Button></>}>
+        <div className="space-y-3">
+          <p className="text-sm leading-7">فاکتور {organizationInvoice?.number} — {organizationInvoice?.title}. فقط پرداختی را ثبت کنید که واقعاً خارج از سامانه انجام شده است. این ثبت انتقال بانکی انجام یا تأیید نمی‌کند و هزینه دفتر محسوب نمی‌شود.</p>
+          <Field label="مبلغ پرداخت (ریال)" required><Input type="number" min="1" step="1" value={organizationForm.amount} onChange={e=>setOrganizationForm({...organizationForm,amount:e.target.value})}/></Field>
+          {Number(organizationForm.amount)>Number(organizationInvoice?.total ?? 0) && <p role="alert" className="text-sm text-rose-700">مبلغ واردشده از کل فاکتور بیشتر است؛ مرجع و مبلغ را با دقت بررسی کنید.</p>}
+          <Field label="نام سازمان یا گیرنده" required><Input value={organizationForm.recipient} onChange={e=>setOrganizationForm({...organizationForm,recipient:e.target.value})}/></Field>
+          <JalaliDateField label="تاریخ پرداخت" required value={organizationForm.date} onChange={date=>setOrganizationForm({...organizationForm,date})}/>
+          <Field label="روش پرداخت"><Select value={organizationForm.method} onChange={e=>setOrganizationForm({...organizationForm,method:e.target.value})} options={[{value:'transfer',label:'انتقال بانکی'},{value:'online',label:'آنلاین'},{value:'pos',label:'کارت‌خوان'},{value:'cash',label:'نقدی'},{value:'other',label:'سایر'}]}/></Field>
+          <Field label="شماره پیگیری یا مرجع پرداخت" required><Input value={organizationForm.reference} onChange={e=>setOrganizationForm({...organizationForm,reference:e.target.value})}/></Field>
+          <Field label="توضیح"><Textarea value={organizationForm.note} onChange={e=>setOrganizationForm({...organizationForm,note:e.target.value})}/></Field>
+        </div>
+      </Modal>
+
       <Modal open={expenseModal} onClose={() => setExpenseModal(false)} title="ثبت هزینه"
         footer={<><Button variant="ghost" onClick={() => setExpenseModal(false)}>انصراف</Button><Button onClick={createExpense} disabled={!expenseForm.title || Number(expenseForm.amount) <= 0}>ثبت هزینه</Button></>}>
         <div className="space-y-3">
@@ -348,140 +387,6 @@ export function AdminFinance() {
           <Field label="توضیح"><Textarea value={expenseForm.note} onChange={(e) => setExpenseForm({ ...expenseForm, note: e.target.value })} /></Field>
         </div>
       </Modal>
-    </AppShell>
-  );
-}
-
-/* --------------------------------- reports -------------------------------- */
-
-export function AdminReports() {
-  const [data, setData] = useState<any>(null);
-  const [transactions, setTransactions] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [tab, setTab] = useState<'summary' | 'service' | 'staff' | 'ledger'>('summary');
-
-  const load = () => {
-    setLoading(true);
-    Promise.all([
-      api.get<{ data: any }>('/api/accounting/reports/summary', { from: from || undefined, to: to || undefined }),
-      api.list<any>('/api/accounting/reports/transactions', { pageSize: 100 }),
-    ]).then(([sum, tx]) => { setData(sum.data); setTransactions(tx.data); })
-      .finally(() => setLoading(false));
-  };
-  useEffect(load, [from, to]);
-
-  return (
-    <AppShell variant="admin">
-      <PageHeader title="گزارش‌ها" description="گزارش درآمد، تفکیک خدمت و کارمند، و دفتر تراکنش‌ها."
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="ghost" onClick={() => { window.location.href = '/api/accounting/reports/export?type=invoices'; }}>
-              <FileSpreadsheet className="size-4" /> فاکتورها (CSV)
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => { window.location.href = '/api/accounting/reports/export?type=payments'; }}>
-              <Download className="size-4" /> پرداخت‌ها (CSV)
-            </Button>
-          </div>
-        } />
-
-      <div className="card mb-4 flex flex-col gap-2 p-3 sm:flex-row sm:items-end">
-        <Field label="از تاریخ" className="flex-1"><JalaliDateField value={from} onChange={(e) => setFrom(e)} /></Field>
-        <Field label="تا تاریخ" className="flex-1"><JalaliDateField value={to} onChange={(e) => setTo(e)} /></Field>
-        <Button size="sm" variant="ghost" onClick={() => { setFrom(''); setTo(''); }}>حذف فیلتر</Button>
-      </div>
-
-      {loading && <Loading />}
-
-      {data && (
-        <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard label="درآمد خالص" value={rial(data.summary.revenue)} tone="emerald" icon={<Receipt className="size-5" />} />
-            <StatCard label="مبلغ فاکتورشده" value={rial(data.summary.invoiced)} icon={<FileSpreadsheet className="size-5" />} />
-            <StatCard label="مطالبات" value={rial(data.summary.receivable)} tone="amber" icon={<Wallet className="size-5" />} />
-            <StatCard label="سود عملیاتی" value={rial(data.summary.operatingProfit)} tone={data.summary.operatingProfit >= 0 ? 'emerald' : 'rose'} icon={<TrendingUp className="size-5" />} hint={`حاشیه ${faNum(data.summary.margin)}٪`} />
-          </div>
-
-          <div className="mt-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-950">دریافت هزینهٔ سازمانی در بازهٔ گزارش (خارج از درآمد و سود): <b>{rial(data.summary.externalCostReceived ?? 0)}</b> · ماندهٔ فعلی فاکتورهای قابل وصول: <b>{rial(data.summary.externalCostReceivable ?? 0)}</b><div className="mt-1">دریافتی، بدهی تسویه‌نشده به سازمان نیست؛ مبلغ پرداخت‌شده به سازمان در این گزارش کسر نشده است.</div></div>
-          <div className="mt-4 flex gap-1 rounded-xl bg-surface p-1 ring-1 ring-line sm:w-fit">
-            {[
-              { key: 'summary', label: 'روند ماهانه' },
-              { key: 'service', label: 'درآمد به تفکیک خدمت' },
-              { key: 'staff', label: 'عملکرد کارکنان' },
-              { key: 'ledger', label: 'دفتر تراکنش' },
-            ].map((item) => (
-              <button key={item.key} onClick={() => setTab(item.key as any)}
-                className={clsx('rounded-lg px-3 py-1.5 text-xs transition', tab === item.key ? 'bg-brand-700 text-white' : 'text-navy-600 hover:bg-surface-3')}>
-                {item.label}
-              </button>
-            ))}
-          </div>
-
-          <Card className="mt-4">
-            {tab === 'summary' && (
-              <>
-                <h2 className="mb-3 font-bold text-navy-900">درآمد ماهانه</h2>
-                <BarChart data={data.monthly.map((m: any) => ({ label: m.month, value: m.total }))} />
-              </>
-            )}
-            {tab === 'service' && (
-              <>
-                <h2 className="mb-3 font-bold text-navy-900">درآمد و سهم دفتر</h2>
-                <div className="table-wrap">
-                  <table className="table">
-                    <thead><tr><th>خدمت</th><th>تعداد پرداخت</th><th>درآمد</th></tr></thead>
-                    <tbody>
-                      {data.byService.map((row: any) => (
-                        <tr key={row.title}><td className="text-xs">{row.title}</td><td>{faNum(row.paymentCount)}</td><td className="text-xs font-medium">{rial(row.amount)}</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {data.byService.length === 0 && <EmptyState title="داده‌ای در این بازه نیست" />}
-              </>
-            )}
-            {tab === 'staff' && (
-              <>
-                <h2 className="mb-3 font-bold text-navy-900">درآمد منتسب به کارکنان</h2>
-                <div className="table-wrap">
-                  <table className="table">
-                    <thead><tr><th>کارمند</th><th>تعداد پرونده</th><th>درآمد</th></tr></thead>
-                    <tbody>
-                      {data.byStaff.map((row: any, index: number) => (
-                        <tr key={index}><td className="text-xs">{row.name}</td><td>{faNum(row.requestCount)}</td><td className="text-xs font-medium">{rial(row.amount)}</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {data.byStaff.length === 0 && <EmptyState title="داده‌ای در این بازه نیست" />}
-              </>
-            )}
-            {tab === 'ledger' && (
-              <>
-                <h2 className="mb-3 font-bold text-navy-900">دفتر تراکنش‌ها</h2>
-                <div className="table-wrap">
-                  <table className="table">
-                    <thead><tr><th>تاریخ</th><th>حساب</th><th>نوع</th><th>مبلغ</th><th>شرح</th></tr></thead>
-                    <tbody>
-                      {transactions.map((row) => (
-                        <tr key={row.id}>
-                          <td className="text-[11px]">{faDate(row.date)}</td>
-                          <td dir="ltr" className="text-[11px]">{row.account}</td>
-                          <td className="text-xs">{row.direction === 'debit' ? 'بدهکار' : 'بستانکار'}</td>
-                          <td className="text-xs">{rial(row.amount)}</td>
-                          <td className="max-w-72 truncate text-[11px] text-navy-500">{row.description}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {transactions.length === 0 && <EmptyState title="تراکنشی ثبت نشده است" />}
-              </>
-            )}
-          </Card>
-        </>
-      )}
     </AppShell>
   );
 }
