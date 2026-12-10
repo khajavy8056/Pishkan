@@ -38,6 +38,8 @@ import { BlogHome, BlogPostPage } from './pages/public/Blog';
 const lazyPage = <T extends Record<string, any>>(loader: () => Promise<T>, name: keyof T) =>
   lazy(() => loader().then((module) => ({ default: module[name] as React.ComponentType<any> })));
 
+const OfficePage = lazyPage(() => import('./pages/shared/Office'), 'OfficePage');
+const TechnicalSettings = lazyPage(() => import('./pages/shared/Office'), 'TechnicalSettings');
 const CustomerDashboard = lazyPage(() => import('./pages/customer/CustomerPages'), 'CustomerDashboard');
 const CustomerInvoices = lazyPage(() => import('./pages/customer/CustomerPages'), 'CustomerInvoices');
 const CustomerMessages = lazyPage(() => import('./pages/customer/CustomerPages'), 'CustomerMessages');
@@ -187,6 +189,8 @@ function App() {
               <Route path="/app/referrals" element={customer(<CustomerReferrals />)} />
 
               {/* staff */}
+              <Route path="/staff/office" element={staffOnly(<OfficePage />)} />
+              <Route path="/staff/technical-settings" element={staffOnly(<TechnicalSettings />)} />
               <Route path="/staff" element={staffOnly(<StaffWorkbench />)} />
               <Route path="/staff/requests" element={staffOnly(<StaffRequests />,'requests.view')} />
               <Route path="/staff/requests/:id" element={staffOnly(<RequestDetail />,'requests.view')} />
@@ -213,6 +217,7 @@ function App() {
               <Route path="/staff/blog/:id/edit" element={staffOnly(<BlogEditor variant="staff" />,'blog.edit')} />
 
               {/* admin */}
+              <Route path="/admin/office" element={adminOnly(<OfficePage variant="admin" />)} />
               <Route path="/admin" element={adminOnly(<AdminDashboard />)} />
               <Route path="/admin/account" element={adminOnly(<StaffAccount />)} />
               <Route path="/admin/queue" element={adminOnly(<Navigate to="/admin/requests?tab=available" replace />)} />

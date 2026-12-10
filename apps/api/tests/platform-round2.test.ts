@@ -4,7 +4,7 @@ import { adminSession, app, createStaff, customerSession } from './helpers.js';
 import { updateSettings } from '../src/modules/settings/service.js';
 import { saveSmsTemplate } from '../src/modules/sms/templates.js';
 import { one, q, run } from '../src/db/index.js';
-import { createPayment } from '../src/modules/accounting/service.js';
+import { createInvoice, createPayment, refundPayment, voidInvoice } from '../src/modules/accounting/service.js';
 import { createContract } from '../src/modules/payroll/service.js';
 import { followUpReminderSweep, forceAssignSweep } from '../src/modules/requests/service.js';
 
@@ -172,7 +172,14 @@ describe('organization-fee invoices', () => {
 
     // Pay the organization fee: pass-through → liability, zero commission,
     // and the parked case resumes on its own.
+    const beforeReport = await request(server).get('/api/accounting/reports/summary').set('Cookie', admin.cookie).expect(200);
     const payment: any = await payInvoiceFull(external.id);
+    const afterReport = await request(server).get('/api/accounting/reports/summary').set('Cookie', admin.cookie).expect(200);
+    expect(afterReport.body.data.summary.externalCostReceived - beforeReport.body.data.summary.externalCostReceived).toBe(777000);
+    expect(afterReport.body.data.summary.revenue).toBe(beforeReport.body.data.summary.revenue);
+    expect(afterReport.body.data.summary.operatingProfit).toBe(beforeReport.body.data.summary.operatingProfit);
+    expect(afterReport.body.data.byService).toEqual(beforeReport.body.data.byService);
+    expect(afterReport.body.data.monthly).toEqual(beforeReport.body.data.monthly);
     const entries = await q<any>('SELECT id FROM compensation_entries WHERE payment_id = ?', [payment.id]);
     expect(entries).toHaveLength(0);
     const ledger = await one<any>(
@@ -213,6 +220,29 @@ describe('organization-fee invoices', () => {
     const byAdmin = await request(server).post(`/api/requests/${created.id}/external-invoices`)
       .set('Cookie', admin.cookie).send({ title: 'هزینه سازمانی آزمون', amount: 1000 });
     expect(byAdmin.status).toBe(201);
+  });
+});
+
+describe('organization fee accrual ledger', () => {
+  it('settles and reverses the original accounts even if the recognition policy changes', async () => {
+    const actor = { id: 'test-accounting', name: 'آزمون حسابداری' };
+    await updateSettings({ 'accounting.revenue_recognition': 'on_invoice' }, actor);
+    try {
+      const invoice = (await createInvoice({ customerId, purpose: 'external_cost', title: 'هزینه امانی', subtotal: 12000 }, actor))!;
+      expect(invoice.purpose).toBe('external_cost');
+      await updateSettings({ 'accounting.revenue_recognition': 'on_payment' }, actor);
+      const payment: any = await payInvoiceFull(invoice.id);
+      const credits = await q<any>("SELECT account FROM ledger_entries WHERE ref_type='payment' AND ref_id=? AND direction='credit'", [payment.id]);
+      expect(credits.map((entry) => entry.account)).toEqual([`receivable:${customerId}`]);
+      await refundPayment(payment.id, 'آزمون بازگشت', actor);
+      const refunds = await q<any>("SELECT account FROM ledger_entries WHERE ref_type='refund' AND ref_id=? AND direction='debit'", [payment.id]);
+      expect(refunds.map((entry) => entry.account)).toEqual([`receivable:${customerId}`]);
+      await voidInvoice(invoice.id, 'آزمون لغو', actor);
+      const reversals = await q<any>("SELECT account FROM ledger_entries WHERE ref_type='invoice-void' AND ref_id=? AND direction='debit'", [invoice.id]);
+      expect(reversals.map((entry) => entry.account)).toEqual(['external:liability']);
+    } finally {
+      await updateSettings({ 'accounting.revenue_recognition': 'on_payment' }, actor);
+    }
   });
 });
 

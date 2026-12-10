@@ -21,7 +21,7 @@ import { writeAudit } from '../modules/audit/service.js';
 
 export const payrollRouter = Router();
 payrollRouter.use(requireAuth, (req, _res, next) => {
-  if (req.auth!.user.kind === 'customer') return next(forbidden());
+  if (req.auth!.user.kind === 'customer' || req.auth!.user.roleCode === 'technical_lead') return next(forbidden());
   next();
 });
 

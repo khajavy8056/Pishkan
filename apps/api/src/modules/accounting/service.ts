@@ -140,6 +140,7 @@ export function mapInvoice(row: any, payments: any[] = []) {
     serviceId: row.service_id,
     customOfferId: row.custom_offer_id,
     kind: row.kind,
+    purpose: row.purpose ?? 'service',
     title: row.title,
     items: JSON.parse(row.items || '[]'),
     subtotal: Number(row.subtotal),
@@ -199,9 +200,12 @@ export async function voidInvoice(invoiceId: string, reason: string, actor: { id
     throw conflict('ابتدا تمام پرداخت‌های این فاکتور را بازپرداخت کنید؛ لغو فاکتور به‌تنهایی وجه را بازنمی‌گرداند.');
   }
   await run('UPDATE invoices SET status = ?, voided_at = ?, updated_at = ? WHERE id = ?', ['void', nowIso(), nowIso(), invoiceId]);
-  if (invoice.status !== 'draft' && (await getString('accounting.revenue_recognition')) === 'on_invoice') {
+  const issuedEntry = await one<{ account: string }>(
+    "SELECT account FROM ledger_entries WHERE ref_type='invoice' AND ref_id=? AND direction='credit' LIMIT 1", [invoiceId],
+  );
+  if (issuedEntry) {
     await addLedgerEntry({
-      account: `revenue:${invoice.serviceId ?? 'other'}`, direction: 'debit', amount: invoice.total,
+      account: issuedEntry.account, direction: 'debit', amount: invoice.total,
       refType: 'invoice-void', refId: invoiceId, description: `لغو فاکتور ${invoice.number} — ${reason}`,
     });
     await addLedgerEntry({
@@ -357,6 +361,12 @@ async function applyConfirmedPayment(paymentId: string) {
       ? await db.one<any>('SELECT purpose FROM invoices WHERE id = ?', [payment.invoice_id])
       : null;
     const isExternalCost = invoiceForLedger?.purpose === 'external_cost';
+    // An accrual invoice already credited the organization liability on issue;
+    // payment settles its receivable rather than crediting that liability again.
+    // Use the actual entry, not the policy which may have changed since issue.
+    const accruedExternal = isExternalCost && Boolean(await db.one(
+      "SELECT id FROM ledger_entries WHERE ref_type='invoice' AND ref_id=? AND direction='credit' AND account='external:liability' LIMIT 1", [payment.invoice_id],
+    ));
     await db.run(
       `INSERT INTO ledger_entries (id, entry_date, account, direction, amount, ref_type, ref_id, description, created_at)
        VALUES (?, ?, ?, 'debit', ?, 'payment', ?, ?, ?)`,
@@ -365,8 +375,8 @@ async function applyConfirmedPayment(paymentId: string) {
     await db.run(
       `INSERT INTO ledger_entries (id, entry_date, account, direction, amount, ref_type, ref_id, description, created_at)
        VALUES (?, ?, ?, 'credit', ?, 'payment', ?, ?, ?)`,
-      [id('led'), ts, isExternalCost ? 'external:liability' : (mode === 'on_invoice' ? 'receivable' : 'revenue'),
-       amount, paymentId, isExternalCost ? 'دریافت هزینهٔ سازمانی (امانی)' : 'ثبت درآمد', ts],
+      [id('led'), ts, isExternalCost ? (accruedExternal ? `receivable:${payment.customer_id}` : 'external:liability') : (mode === 'on_invoice' ? 'receivable' : 'revenue'),
+       amount, paymentId, isExternalCost ? (accruedExternal ? 'تسویه دریافتنی هزینهٔ سازمانی' : 'دریافت هزینهٔ سازمانی (امانی)') : 'ثبت درآمد', ts],
     );
 
     if (payment.invoice_id) {
@@ -491,8 +501,11 @@ export async function refundPayment(paymentId: string, reason: string, actor: { 
   const refundInvoice = payment.invoice_id
     ? await one<any>('SELECT service_id, purpose FROM invoices WHERE id=?', [payment.invoice_id])
     : null;
+  const externalPaymentEntry = refundInvoice?.purpose === 'external_cost'
+    ? await one<{ account: string }>("SELECT account FROM ledger_entries WHERE ref_type='payment' AND ref_id=? AND direction='credit' LIMIT 1", [paymentId])
+    : null;
   await addLedgerEntry({
-    account: refundInvoice?.purpose === 'external_cost' ? 'external:liability'
+    account: refundInvoice?.purpose === 'external_cost' ? (externalPaymentEntry?.account ?? 'external:liability')
       : recognition === 'on_invoice' ? `receivable:${payment.customer_id}` : `revenue:${refundInvoice?.service_id ?? 'other'}`,
     direction: 'debit', amount: Number(payment.amount), refType: 'refund', refId: paymentId,
     description: `برگشت دریافت — ${reason}`,
@@ -607,23 +620,27 @@ export async function financeSummary(range: ReportRange = {}) {
   const to = range.to ?? '2999-12-31';
 
   const received = await one<{ total: number; c: number }>(
-    `SELECT COALESCE(SUM(amount),0) AS total, COUNT(*) AS c FROM payments
-     WHERE status = 'confirmed' AND created_at >= ? AND created_at <= ?`, [from, `${to}T23:59:59.999Z`],
+    `SELECT COALESCE(SUM(p.amount),0) AS total, COUNT(*) AS c FROM payments p LEFT JOIN invoices i ON i.id=p.invoice_id
+     WHERE p.status='confirmed' AND p.purpose <> 'wallet_topup' AND COALESCE(i.purpose,'service')='service' AND p.created_at >= ? AND p.created_at <= ?`, [from, `${to}T23:59:59.999Z`],
   );
   const refunded = await one<{ total: number }>(
-    `SELECT COALESCE(SUM(amount),0) AS total FROM payments WHERE status = 'refunded' AND created_at >= ? AND created_at <= ?`,
+    `SELECT COALESCE(SUM(p.amount),0) AS total FROM payments p LEFT JOIN invoices i ON i.id=p.invoice_id WHERE p.status='refunded' AND p.purpose <> 'wallet_topup' AND COALESCE(i.purpose,'service')='service' AND p.created_at >= ? AND p.created_at <= ?`,
     [from, `${to}T23:59:59.999Z`],
   );
   const invoiced = await one<{ total: number }>(
-    `SELECT COALESCE(SUM(total),0) AS total FROM invoices WHERE status <> 'void' AND status <> 'draft' AND created_at >= ? AND created_at <= ?`,
+    `SELECT COALESCE(SUM(total),0) AS total FROM invoices WHERE purpose='service' AND status <> 'void' AND status <> 'draft' AND created_at >= ? AND created_at <= ?`,
     [from, `${to}T23:59:59.999Z`],
   );
   const unpaid = await one<{ total: number }>(
-    `SELECT COALESCE(SUM(total - paid_amount),0) AS total FROM invoices WHERE status IN ('issued','partially_paid')`,
+    `SELECT COALESCE(SUM(total - paid_amount),0) AS total FROM invoices WHERE purpose='service' AND status IN ('issued','partially_paid')`,
   );
   const expenses = await one<{ total: number }>(
     `SELECT COALESCE(SUM(amount),0) AS total FROM expenses WHERE spent_on >= ? AND spent_on <= ?`, [from, to],
   );
+  const external = await one<{ received: number; c: number }>(
+    `SELECT COALESCE(SUM(p.amount),0) AS received, COUNT(*) AS c FROM payments p JOIN invoices i ON i.id=p.invoice_id WHERE p.status='confirmed' AND i.purpose='external_cost' AND p.created_at>=? AND p.created_at<=?`, [from, `${to}T23:59:59.999Z`],
+  );
+  const externalUnpaid = await one<{ total: number }>("SELECT COALESCE(SUM(total-paid_amount),0) AS total FROM invoices WHERE purpose='external_cost' AND status IN ('issued','partially_paid')");
   const pending = await one<{ total: number; c: number }>(
     `SELECT COALESCE(SUM(amount),0) AS total, COUNT(*) AS c FROM payments WHERE status = 'pending'`,
   );
@@ -635,6 +652,9 @@ export async function financeSummary(range: ReportRange = {}) {
   return {
     range: { from, to },
     revenue: netReceived,
+    externalCostReceived: Number(external?.received ?? 0),
+    externalCostPaymentsCount: Number(external?.c ?? 0),
+    externalCostReceivable: Number(externalUnpaid?.total ?? 0),
     grossReceived: Number(received?.total ?? 0) + Number(refunded?.total ?? 0),
     refunded: Number(refunded?.total ?? 0),
     paymentsCount: Number(received?.c ?? 0),
@@ -656,7 +676,7 @@ export async function revenueByService(range: ReportRange = {}) {
      FROM payments p
      LEFT JOIN invoices i ON i.id = p.invoice_id
      LEFT JOIN services s ON s.id = i.service_id
-     WHERE p.status = 'confirmed' AND p.created_at >= ? AND p.created_at <= ?
+     WHERE p.status = 'confirmed' AND p.purpose <> 'wallet_topup' AND COALESCE(i.purpose,'service')='service' AND p.created_at >= ? AND p.created_at <= ?
      GROUP BY s.title ORDER BY amount DESC LIMIT 50`,
     [from, `${to}T23:59:59.999Z`],
   ).then((rows) => rows.map((r) => ({ title: r.title ?? 'سایر', paymentCount: Number(r.payment_count), amount: Number(r.amount) })));
@@ -666,11 +686,12 @@ export async function revenueByStaff(range: ReportRange = {}) {
   const from = range.from ?? '1970-01-01';
   const to = range.to ?? '2999-12-31';
   return q<any>(
-    `SELECT u.full_name AS name, COUNT(r.id) AS request_count,
-            COALESCE(SUM(CASE WHEN p.status = 'confirmed' THEN p.amount ELSE 0 END), 0) AS amount
+    `SELECT u.full_name AS name, COUNT(DISTINCT r.id) AS request_count,
+            COALESCE(SUM(CASE WHEN p.status = 'confirmed' AND p.purpose <> 'wallet_topup' AND COALESCE(i.purpose,'service')='service' THEN p.amount ELSE 0 END), 0) AS amount
      FROM requests r
      JOIN users u ON u.id = r.assigned_to
      LEFT JOIN payments p ON p.request_id = r.id
+     LEFT JOIN invoices i ON i.id = p.invoice_id
      WHERE r.created_at >= ? AND r.created_at <= ?
      GROUP BY u.full_name ORDER BY amount DESC`,
     [from, `${to}T23:59:59.999Z`],

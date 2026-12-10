@@ -18,11 +18,14 @@ export function AutomationInbox({variant='staff'}:{variant?:'staff'|'admin'}){
  return <AppShell variant={variant}><PageHeader title="کارتابل و ارجاعات" description="بررسی مستندات تحویل، تأیید مدیریت و پیگیری ارجاع مالی؛ تمام تصمیم‌ها با نام کاربر و زمان ثبت می‌شوند." actions={<Button variant="ghost" onClick={load}>تازه‌سازی</Button>} /><div className="mb-5 grid gap-3 sm:grid-cols-3">{['pending','approved','returned'].map(s=><button key={s} onClick={()=>setFilter(s)} className={`card flex items-center justify-between p-4 text-sm ${filter===s?'ring-2 ring-brand-500':''}`}><span>{stateName(s)}</span><b className={`badge ${tone(s)}`}>{faNum(rows?.filter(r=>r.status===s).length??0)}</b></button>)}</div>{error&&<ErrorState message={error} onRetry={load} />}{!rows&&!error&&<Loading />}{rows?.filter(r=>r.status===filter).length===0&&<EmptyState title="ارجاعی در این بخش وجود ندارد" />}<div className="grid gap-4 xl:grid-cols-2">{rows?.filter(r=>r.status===filter).map(r=><Card key={r.id}><div className="flex items-start justify-between gap-3"><div><p className="mb-2 text-xs text-navy-500">{r.tracking_code} · از {r.sender_name}</p><Link to={`/${variant}/requests/${r.request_id}`} className="font-bold text-accent">{r.service_title}</Link></div><span className={`badge ${tone(r.status)}`}>{departmentName(r.department)}</span></div><p className="my-4 whitespace-pre-wrap rounded-xl bg-surface-3 p-4 text-sm leading-7">{r.reason}</p><p className="text-[11px] text-navy-500">{faDateTime(r.created_at)}</p>{r.decision_note&&<p className="mt-3 border-t border-navy-100 pt-3 text-sm leading-7">پاسخ: {r.decision_note}</p>}{r.status==='pending'&&canDecide(r.department)&&<div className="mt-4 space-y-3"><Textarea aria-label="توضیح تصمیم" placeholder="نتیجه بررسی یا علت برگشت…" value={note[r.id]??''} onChange={e=>setNote({...note,[r.id]:e.target.value})} /><p className="hint">{r.department==='accounting'?'تأیید مالی صرفاً نتیجه بررسی است؛ ثبت پرداخت باید جداگانه در حسابداری انجام شود.':'با تأیید، فایل‌های نتیجه در انتظار بررسی برای مشتری قابل دریافت خواهند شد.'}</p><div className="flex gap-2"><Button loading={busy===r.id} onClick={()=>decide(r,'approved')}><CheckCircle2 className="size-4" />تأیید بررسی</Button><Button variant="ghost" disabled={!!busy} onClick={()=>decide(r,'returned')}><CornerDownLeft className="size-4" />برگشت برای اصلاح</Button></div></div>}</Card>)}</div></AppShell>;
 }
 export function CaseAutomation({ request, onChange }: { request: any; onChange: () => void }) {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const { notify } = useToast();
   const [rows, setRows] = useState<any[]>([]);
   const [error, setError] = useState('');
   const [department, setDepartment] = useState('management');
+  const [technicalTargets, setTechnicalTargets] = useState<any[]>([]);
+  const [technicalTarget, setTechnicalTarget] = useState('');
+  const [technicalNote, setTechnicalNote] = useState('');
   const [reason, setReason] = useState('');
   const [summary, setSummary] = useState('');
   const [files, setFiles] = useState<{ fileId: string; title: string; file?: any; replacesDocumentId?: string }[]>([]);
@@ -35,6 +38,7 @@ export function CaseAutomation({ request, onChange }: { request: any; onChange: 
       .catch((cause) => setError(cause.message));
   };
   useEffect(load, [request.id, request.updatedAt, request.status]);
+  useEffect(() => { if (['super_admin','manager'].includes(user?.roleCode ?? '')) api.get<{data:any[]}>('/api/office/destinations').then(r=>setTechnicalTargets(r.data.filter(x=>x.roleCode==='technical_lead'))).catch(()=>{}); }, [user?.roleCode]);
 
   const documents = Array.isArray(request.documents) ? request.documents : [];
   const replacedDocumentIds = new Set(documents.map((document: any) => document.replacesDocumentId).filter(Boolean));
@@ -78,6 +82,19 @@ export function CaseAutomation({ request, onChange }: { request: any; onChange: 
           : 'تحویل این پرونده مستقیم است: با ثبت تحویل، توضیحات و فایل‌های نتیجه برای مشتری منتشر و پرونده بسته می‌شود. ارجاع مالی پرداخت یا تسویهٔ خودکار ایجاد نمی‌کند.'}
       </p>
       {error && <p className="text-sm text-rose-700">{error}</p>}
+
+      {['super_admin','manager'].includes(user?.roleCode ?? '') && !closed && (
+        <form className="mb-4 space-y-3 rounded-xl border border-navy-100 p-4" onSubmit={(event) => {
+          event.preventDefault();
+          void perform(async () => { await api.post('/api/office/tickets', { subject: `ارجاع فنی پرونده ${request.trackingCode}`, body: technicalNote, targetId: technicalTarget, requestId: request.id }); setTechnicalNote(''); setTechnicalTarget(''); });
+        }}>
+          <h3 className="font-bold">ارجاع فنی این پرونده</h3>
+          <p className="hint">ارجاع به صورت تیکت داخلی ثبت می‌شود. گیرنده فقط خلاصه پرونده و متن ارسالی را می‌بیند، نه جزئیات و مدارک پرونده.</p>
+          <Field label="مسئول فنی"><Select required value={technicalTarget} onChange={e=>setTechnicalTarget(e.target.value)} options={[{value:'',label:'انتخاب مسئول فنی'},...technicalTargets.map(t=>({value:t.id,label:t.name}))]} /></Field>
+          <Field label="شرح ارجاع"><Textarea required minLength={2} maxLength={4000} value={technicalNote} onChange={e=>setTechnicalNote(e.target.value)} /></Field>
+          <Button type="submit" loading={busy}>ارسال به کارتابل فنی</Button>
+        </form>
+      )}
 
       {can('requests.edit') && !closed && (
         <div className="grid items-start gap-5 xl:grid-cols-2">

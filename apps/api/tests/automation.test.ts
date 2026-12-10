@@ -32,7 +32,9 @@ describe('role-aware professional case automation',()=>{
   await request(server).post('/api/staff').set('Cookie',operator.cookie).send({}).expect(403);
   await request(server).post('/api/catalog/services').set('Cookie',operator.cookie).send({}).expect(403);
   await request(server).post('/api/catalog/services').set('Cookie',manager.cookie).send({title:'خدمت مدیر',baseFee:250000,form:[]}).expect(201);
-  await request(server).post('/api/staff').set('Cookie',manager.cookie).send({fullName:'کارمند ساخته‌شده توسط سرپرست',mobile:'09128881122',username:'manager_created_worker',password:'Manager#Created123',roleCode:'operator'}).expect(201);
+  const newStaff={fullName:'کارمند جدید',mobile:'09128881122',username:'manager_created_worker',password:'Manager#Created123',roleCode:'operator'};
+  await request(server).post('/api/staff').set('Cookie',manager.cookie).send(newStaff).expect(403);
+  await request(server).post('/api/staff').set('Cookie',admin.cookie).send(newStaff).expect(201);
   await request(server).get('/api/accounting/invoices').set('Cookie',operator.cookie).expect(403);
   await request(server).get('/api/accounting/invoices').set('Cookie',accountant.cookie).expect(200);
  });

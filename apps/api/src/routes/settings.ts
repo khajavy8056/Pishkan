@@ -21,6 +21,39 @@ import { verifyPassword } from '../lib/crypto.js';
 export const settingsRouter = Router();
 settingsRouter.use(requireAuth);
 
+// A narrow reviewed allow-list, not settings.edit: the full settings API can
+// alter payment policy, credentials, authorization and backups.
+const TECHNICAL_SETTINGS = new Set([
+  'services.auto_assign', 'services.auto_assign_strategy', 'services.max_active_cases_per_staff',
+  'services.require_document_approval', 'services.default_estimated_days',
+  'files.max_size_mb', 'files.allowed_types', 'files.process_images',
+  'files.image_quality_mode', 'files.preview_max_width', 'support.intro',
+]);
+const requireTechnicalSettings = asyncRoute(async (req, _res, next) => {
+  if (!['technical_lead', 'super_admin'].includes(req.auth!.user.roleCode ?? '')) throw forbidden();
+  next();
+});
+settingsRouter.get('/technical/diagnostics', requireTechnicalSettings, asyncRoute(async (_req, res) => {
+  const { dbLatency, memorySnapshot, diskSnapshot, requestStats } = await import('../modules/monitoring/metrics.js');
+  const database=await dbLatency();
+  const logs=await q<any>(`SELECT created_at,level,category,action,result,request_id,duration_ms FROM system_logs
+    WHERE category IN ('api','server','database','network','background') AND level IN ('WARNING','ERROR','CRITICAL')
+    ORDER BY created_at DESC LIMIT 50`);
+  ok(res, { version:env.version, database, memory:memorySnapshot(), disk:diskSnapshot(env.uploadDir), api:requestStats().window,
+    logs:logs.map(r=>({createdAt:r.created_at,level:r.level,category:r.category,action:r.action,result:r.result,requestId:r.request_id,durationMs:r.duration_ms})) });
+}));
+settingsRouter.get('/technical', requireTechnicalSettings, asyncRoute(async (_req, res) => {
+  const view = await adminSettingsView();
+  ok(res, { settings: view.settings.filter((item) => TECHNICAL_SETTINGS.has(item.key) && !item.isSecret) });
+}));
+settingsRouter.put('/technical', requireTechnicalSettings, asyncRoute(async (req, res) => {
+  const body = z.object({ values: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])) }).strict().parse(req.body);
+  if (!Object.keys(body.values).length || Object.keys(body.values).some((key) => !TECHNICAL_SETTINGS.has(key))) throw forbidden('تنظیم خارج از محدودهٔ فنی است.');
+  const result = await updateSettings(body.values, { id: req.auth!.user.id, name: req.auth!.user.fullName, ip: req.ip });
+  invalidateSettingsCache();
+  ok(res, { updated: result.updated });
+}));
+
 /** Full admin settings view, grouped for the UI. Secrets never leave the server. */
 settingsRouter.get('/admin', requirePermission('settings.view'), asyncRoute(async (_req, res) => {
   const view = await adminSettingsView();

@@ -159,6 +159,7 @@ export function AdminFinance() {
         <StatCard label="سود عملیاتی" value={rial(summary?.summary?.operatingProfit ?? 0)} tone={(summary?.summary?.operatingProfit ?? 0) >= 0 ? 'emerald' : 'rose'} icon={<BarChart3 className="size-5" />} />
       </div>
 
+      <div className="mt-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-950">دریافت هزینهٔ سازمانی (خارج از درآمد و سود): <b>{rial(summary?.summary?.externalCostReceived ?? 0)}</b> · ماندهٔ فعلی فاکتورهای قابل وصول: <b>{rial(summary?.summary?.externalCostReceivable ?? 0)}</b><div className="mt-1">دریافتی، بدهی تسویه‌نشده به سازمان نیست؛ مبلغ پرداخت‌شده به سازمان در این گزارش کسر نشده است.</div></div>
       <div className="mt-4 flex flex-wrap gap-1 rounded-xl bg-surface p-1 ring-1 ring-line sm:w-fit">
         {[
           { key: 'invoices', label: `فاکتورها (${faNum(invoices.length)})` },
@@ -402,6 +403,7 @@ export function AdminReports() {
             <StatCard label="سود عملیاتی" value={rial(data.summary.operatingProfit)} tone={data.summary.operatingProfit >= 0 ? 'emerald' : 'rose'} icon={<TrendingUp className="size-5" />} hint={`حاشیه ${faNum(data.summary.margin)}٪`} />
           </div>
 
+          <div className="mt-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-950">دریافت هزینهٔ سازمانی در بازهٔ گزارش (خارج از درآمد و سود): <b>{rial(data.summary.externalCostReceived ?? 0)}</b> · ماندهٔ فعلی فاکتورهای قابل وصول: <b>{rial(data.summary.externalCostReceivable ?? 0)}</b><div className="mt-1">دریافتی، بدهی تسویه‌نشده به سازمان نیست؛ مبلغ پرداخت‌شده به سازمان در این گزارش کسر نشده است.</div></div>
           <div className="mt-4 flex gap-1 rounded-xl bg-surface p-1 ring-1 ring-line sm:w-fit">
             {[
               { key: 'summary', label: 'روند ماهانه' },

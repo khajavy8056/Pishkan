@@ -4,7 +4,7 @@ import {
   encryptSecret, decryptSecret, hashPassword, id, randomToken,
   sha256, verifyPassword,
 } from '../../lib/crypto.js';
-import { expandPermissions, hasPermission } from '../../lib/permissions.js';
+import { DEFAULT_ROLES, expandPermissions, hasPermission } from '../../lib/permissions.js';
 import { getBool, getNumber, getString, getJson } from '../settings/service.js';
 import { splitFullName } from '../profiles/service.js';
 import { sendOtpSms, isValidMobile, maskMobile, normalizeMobile } from '../sms/provider.js';
@@ -88,6 +88,12 @@ async function roleOf(user: UserRow): Promise<{ code: string; name: string; perm
     perms = parsed === '*' ? '*' : expandPermissions(Array.isArray(parsed) ? parsed : []);
   } catch {
     perms = [];
+  }
+  // A modified role row (including a wildcard) must never widen the technical
+  // role beyond its reviewed capabilities. Changes to defaults are intentional.
+  if (role.code === 'technical_lead') {
+    const allowed = DEFAULT_ROLES.find((r) => r.code === 'technical_lead')!.permissions as string[];
+    perms = perms === '*' ? allowed : perms.filter((p) => allowed.includes(p));
   }
   return { code: role.code, name: role.name, permissions: perms };
 }
