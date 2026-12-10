@@ -290,6 +290,70 @@ export async function detectConditions(): Promise<{ detections: Detection[]; che
     });
   }
 
+  // 14. Repeated same error in a short window (noise + root-cause hint).
+  const repeated = await q<{ action: string; error_code: string | null; c: number }>(
+    `SELECT action, error_code, COUNT(*) AS c FROM system_logs
+     WHERE level IN ('ERROR','CRITICAL','ALERT','EMERGENCY') AND created_at >= ?
+     GROUP BY action, error_code HAVING COUNT(*) >= 5 ORDER BY c DESC LIMIT 5`,
+    [minutesAgo(15)],
+  );
+  checks.repeatedErrors15m = repeated.map((r) => ({ action: r.action, errorCode: r.error_code, count: Number(r.c) }));
+  if (repeated.length > 0) {
+    const top = repeated[0]!;
+    detections.push({
+      key: 'logs.repeated_errors', severity: Number(top.c) >= 20 ? 'critical' : 'warning', category: 'server',
+      title: 'تکرار غیرعادی خطا',
+      message: `خطای «${top.action}»${top.error_code ? ` (${top.error_code})` : ''} در ۱۵ دقیقه اخیر ${Number(top.c)} بار تکرار شده است. بررسی لاگ‌های ساختاریافته برای یافتن علت مشترک توصیه می‌شود.`,
+      metadata: { top: { action: top.action, errorCode: top.error_code, count: Number(top.c) }, totalGroups: repeated.length },
+    });
+  }
+
+  // 15. Background job/worker failures.
+  const bgFailed = await one<{ c: number }>(
+    `SELECT COUNT(*) AS c FROM system_logs
+     WHERE category='background' AND result='failure' AND created_at >= ?`,
+    [minutesAgo(30)],
+  );
+  checks.backgroundFailures30m = Number(bgFailed?.c ?? 0);
+  if (Number(bgFailed?.c ?? 0) >= 3) {
+    detections.push({
+      key: 'background.failures', severity: Number(bgFailed?.c ?? 0) >= 10 ? 'critical' : 'warning', category: 'background',
+      title: 'شکست مکرر پردازش‌های پس‌زمینه',
+      message: `${Number(bgFailed?.c ?? 0)} خطای پردازش پس‌زمینه در ۳۰ دقیقه اخیر ثبت شده است (Worker/Cron/Scheduler).`,
+      metadata: { count: Number(bgFailed?.c ?? 0), windowMinutes: 30 },
+    });
+  }
+
+  // 16. Incomplete/partial operations.
+  const partial = await one<{ c: number }>(
+    `SELECT COUNT(*) AS c FROM system_logs WHERE result='partial' AND created_at >= ?`,
+    [minutesAgo(60)],
+  );
+  checks.partialOperations60m = Number(partial?.c ?? 0);
+  if (Number(partial?.c ?? 0) > 0) {
+    detections.push({
+      key: 'operations.partial', severity: Number(partial?.c ?? 0) >= 10 ? 'warning' : 'info', category: 'server',
+      title: 'عملیات ناقص یا نیمه‌کاره ثبت شده است',
+      message: `${Number(partial?.c ?? 0)} عملیات با نتیجه ناقص/نیمه‌کاره در ۶۰ دقیقه اخیر ثبت شده است. جزئیات را در گزارش رخدادها بررسی کنید.`,
+      metadata: { count: Number(partial?.c ?? 0), windowMinutes: 60 },
+    });
+  }
+
+  // 17. DB disconnect signals from structured logs (complements live probe).
+  const dbDisconnects = await one<{ c: number }>(
+    `SELECT COUNT(*) AS c FROM system_logs WHERE action='db.connection.lost' AND created_at >= ?`,
+    [minutesAgo(15)],
+  );
+  checks.dbDisconnects15m = Number(dbDisconnects?.c ?? 0);
+  if (Number(dbDisconnects?.c ?? 0) > 0) {
+    detections.push({
+      key: 'database.disconnects', severity: Number(dbDisconnects?.c ?? 0) >= 3 ? 'critical' : 'warning', category: 'database',
+      title: 'قطع/اختلال ارتباط با پایگاه داده',
+      message: `${Number(dbDisconnects?.c ?? 0)} مورد قطع ارتباط پایگاه داده در ۱۵ دقیقه اخیر ثبت شده است.`,
+      metadata: { count: Number(dbDisconnects?.c ?? 0), windowMinutes: 15 },
+    });
+  }
+
   return { detections, checks };
 }
 

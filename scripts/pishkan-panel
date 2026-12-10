@@ -35,17 +35,89 @@ run_cmd() {
 
 # Ctrl+C should stop the foreground log reader, not the SSH menu itself.
 run_live_logs() {
-  printf '\n%s▶ Following live logs — Ctrl+C to return%s\n\n' "$C" "$R"
-  trap ':' INT
-  $SUDO "$PISHKAN_BIN" logs live -f -n 60
-  local rc=$?
-  trap - INT
-  if [ "$rc" -eq 130 ] || [ "$rc" -eq 0 ]; then
-    printf '\n%sLive logs stopped.%s\n' "$G" "$R"
-  else
-    printf '\n%sLive log reader exited with code %d.%s\n' "$Y" "$rc" "$R"
-  fi
-  pause
+  while true; do
+    clear
+    printf '%s=== Logs (Option 3) ===%s\n\n' "$B" "$R"
+    printf '  1) Live Logs (last 1-2h history + follow)\n'
+    printf '  2) Daily Log Archive (last 7 days)\n'
+    printf '  0) Back\n\n'
+    local choice
+    read -r -p "Select [0-2]: " choice
+    case "$choice" in
+      1)
+        clear
+        printf '%s=== Live Logs ===%s\n' "$B" "$R"
+        printf 'Shows recent history (default: last 2 hours) then follows new events.\n'
+        printf 'Keys during follow: space/p pause, r/enter resume, q quit, Ctrl+C return.\n\n'
+        local since_hours level service action search request_id correlation_id
+        read -r -p "History window hours [2]: " since_hours
+        [ -n "$since_hours" ] || since_hours="2"
+        case "$since_hours" in ''|*[!0-9]*) since_hours="2" ;; esac
+        if [ "$since_hours" -lt 1 ]; then since_hours=1; fi
+        if [ "$since_hours" -gt 24 ]; then since_hours=24; fi
+        read -r -p "Level filter (ERROR,WARNING,CRITICAL,... / blank=all): " level
+        read -r -p "Service/category filter (api,nginx,auth,payment,background,... / blank=all): " service
+        read -r -p "Action/event type filter (blank=all): " action
+        read -r -p "Search text (blank=none): " search
+        read -r -p "Request ID (blank=none): " request_id
+        read -r -p "Correlation ID (blank=none): " correlation_id
+        printf '\n%s▶ Starting live logs — Ctrl+C to return%s\n\n' "$C" "$R"
+        trap ':' INT
+        local args=("$PISHKAN_BIN" logs live -f -n 60 --since-hours "$since_hours")
+        [ -n "$level" ] && args+=(--level "$level")
+        [ -n "$service" ] && args+=(--service "$service")
+        [ -n "$action" ] && args+=(--action "$action")
+        [ -n "$search" ] && args+=(--search "$search")
+        [ -n "$request_id" ] && args+=(--request-id "$request_id")
+        [ -n "$correlation_id" ] && args+=(--correlation-id "$correlation_id")
+        $SUDO "${args[@]}"
+        local rc=$?
+        trap - INT
+        if [ "$rc" -eq 130 ] || [ "$rc" -eq 0 ]; then
+          printf '\n%sLive logs stopped.%s\n' "$G" "$R"
+        else
+          printf '\n%sLive log viewer exited with code %d.%s\n' "$Y" "$rc" "$R"
+        fi
+        pause
+        ;;
+      2)
+        clear
+        printf '%s=== Daily Log Archive (last 7 days) ===%s\n\n' "$B" "$R"
+        $SUDO "$PISHKAN_BIN" logs list-days || true
+        printf '\n'
+        local day level service action search request_id correlation_id
+        read -r -p "Select day (YYYY-MM-DD, blank=cancel): " day
+        [ -n "$day" ] || continue
+        if ! [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+          printf '%sInvalid day format.%s\n' "$Y" "$R"; sleep 1; continue
+        fi
+        read -r -p "Level filter (ERROR,WARNING,CRITICAL,... / blank=all): " level
+        read -r -p "Service/category filter (blank=all): " service
+        read -r -p "Action/event type filter (blank=all): " action
+        read -r -p "Search text (blank=none): " search
+        read -r -p "Request ID (blank=none): " request_id
+        read -r -p "Correlation ID (blank=none): " correlation_id
+        printf '\n'
+        trap ':' INT
+        local args=("$PISHKAN_BIN" logs archive --day "$day")
+        [ -n "$level" ] && args+=(--level "$level")
+        [ -n "$service" ] && args+=(--service "$service")
+        [ -n "$action" ] && args+=(--action "$action")
+        [ -n "$search" ] && args+=(--search "$search")
+        [ -n "$request_id" ] && args+=(--request-id "$request_id")
+        [ -n "$correlation_id" ] && args+=(--correlation-id "$correlation_id")
+        $SUDO "${args[@]}"
+        local rc=$?
+        trap - INT
+        if [ "$rc" -ne 0 ] && [ "$rc" -ne 130 ]; then
+          printf '\n%sArchive viewer exited with code %d.%s\n' "$Y" "$rc" "$R"
+        fi
+        pause
+        ;;
+      0|'') return 0 ;;
+      *) printf '%sInvalid choice.%s\n' "$Y" "$R"; sleep 1 ;;
+    esac
+  done
 }
 
 watch_deploy_session() {
@@ -263,7 +335,7 @@ menu() {
     printf '  Service: %s  |  URL: %s%s%s\n\n' "$status_line" "$C" "${url:-not set}" "$R"
     printf '  %s1)%s  Status (pishkan status)\n' "$B" "$R"
     printf '  %s2)%s  Full Diagnostics (pishkan doctor)\n' "$B" "$R"
-    printf '  %s3)%s  Live Logs (API + nginx, Ctrl+C to stop)\n' "$B" "$R"
+    printf '  %s3)%s  Live Logs / Daily Archive (unified, filterable)\n' "$B" "$R"
     printf '  %s4)%s  Restart API (systemctl restart pishkan-api)\n' "$B" "$R"
     printf '  %s5)%s  Update application, then review server packages\n' "$B" "$R"
     printf '  %s6)%s  Apply deploy.conf / TLS (pishkan provision)\n' "$B" "$R"

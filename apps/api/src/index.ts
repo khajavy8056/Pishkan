@@ -18,10 +18,32 @@ import { startDeliverySweeper, stopDeliverySweeper } from './modules/notificatio
 import { startGuardScheduler, stopGuardScheduler } from './modules/guard/scheduler.js';
 import { startCampaignWorker, stopCampaignWorker } from './modules/sms/campaigns.js';
 import { startBroadcastQueueWorker, stopBroadcastQueueWorker } from './modules/notifications/broadcast-queue.js';
-import { setMinimumLevel } from './modules/logging/service.js';
+import { logEvent, setMinimumLevel, pruneLogsToPolicy } from './modules/logging/service.js';
 import { getString } from './modules/settings/service.js';
 
+function registerProcessHandlers() {
+  process.on('unhandledRejection', (reason) => {
+    console.error(`[process] unhandled rejection: ${safeErrorText(reason)}`);
+    void logEvent({
+      level: 'CRITICAL', category: 'server', action: 'process.unhandled_rejection', result: 'failure',
+      message: 'Promise rejection مدیریت‌نشده رخ داد.', errorCode: 'unhandled_rejection',
+      details: { error: safeErrorText(reason, 800), stage: 'runtime' },
+    }).catch(() => undefined);
+  });
+  process.on('uncaughtException', (error) => {
+    console.error(`[process] uncaught exception: ${safeErrorText(error)}`);
+    void logEvent({
+      level: 'EMERGENCY', category: 'server', action: 'process.uncaught_exception', result: 'failure',
+      message: 'خطای مدیریت‌نشده فرایند رخ داد؛ وضعیت فرایند ممکن است نامطمئن باشد.', errorCode: 'uncaught_exception',
+      details: { error: safeErrorText(error, 800), stage: 'runtime' },
+    }).catch(() => undefined);
+    // Give the log a moment to flush to file/journal, then exit.
+    setTimeout(() => process.exit(1), 1000).unref();
+  });
+}
+
 async function bootstrap() {
+  registerProcessHandlers();
   const problems = assertProductionSafety();
   if (problems.length) {
     console.error('[boot] unsafe production configuration:');
@@ -91,6 +113,11 @@ async function bootstrap() {
   }
 
   const app = await createApp();
+  void logEvent({
+    level: 'INFO', category: 'server', action: 'server.boot.ready', result: 'success',
+    message: 'سرویس API پس از راه‌اندازی آماده دریافت درخواست است.',
+    details: { stage: 'boot', version: env.version, nodeEnv: env.nodeEnv, dbDriver: env.dbDriver },
+  }).catch(() => undefined);
   // Simple LAN mode (default): an explicit installer opt-in
   // (HOST=0.0.0.0 + LAN_ACCESS=true) is enough to serve the office Wi-Fi; the
   // firewall rule is best-effort and must never stop the service. Strict mode
@@ -135,14 +162,47 @@ async function bootstrap() {
     console.error(`[boot] alert evaluation failed: ${safeErrorText(error)}`);
   });
 
+  // Log retention policy (7 days): prune DB logs and daily file archives.
+  const logPruneTimer = setInterval(() => {
+    void pruneLogsToPolicy().then((r) => {
+      if (r.dbRemoved > 0 || r.filesRemoved.length > 0 || r.fileErrors.length > 0) {
+        void logEvent({
+          level: r.fileErrors.length > 0 ? 'WARNING' : 'INFO',
+          category: 'background', action: 'log.retention.prune',
+          result: r.fileErrors.length > 0 ? 'partial' : 'success',
+          message: 'پاک‌سازی خودکار لاگ‌های قدیمی انجام شد.',
+          details: { stage: 'scheduler', dbRemoved: r.dbRemoved, filesRemoved: r.filesRemoved.length, fileErrors: r.fileErrors.length },
+        });
+      }
+    }).catch((error) => {
+      void logEvent({
+        level: 'WARNING', category: 'background', action: 'log.retention.prune', result: 'failure',
+        message: 'پاک‌سازی خودکار لاگ‌ها ناموفق بود.', errorCode: 'log_prune_failed',
+        details: { stage: 'scheduler', error: safeErrorText(error) },
+      });
+    });
+  }, 6 * 60 * 60_000);
+  logPruneTimer.unref?.();
+  setTimeout(() => { void pruneLogsToPolicy().catch(() => undefined); }, 60_000).unref?.();
+
   const server = app.listen(env.port, listenHost, () => {
     console.log(`[boot] Pishkan API ${env.version} listening on http://${listenHost}:${env.port} (${env.nodeEnv}, db=${env.dbDriver})`);
+    void logEvent({
+      level: 'NOTICE', category: 'server', action: 'server.listen', result: 'success',
+      message: `API روی ${listenHost}:${env.port} در حال گوش دادن است.`,
+      details: { stage: 'boot', host: listenHost, port: env.port, version: env.version },
+    }).catch(() => undefined);
   });
   server.on('error', (error) => {
     // e.g. EADDRINUSE from a leftover process: land a clear line in the error
     // log (which the Windows manager now surfaces) instead of a bare stack.
     console.error(`[boot] server error: ${safeErrorText(error)}`);
-    process.exit(1);
+    void logEvent({
+      level: 'EMERGENCY', category: 'server', action: 'server.listen.error', result: 'failure',
+      message: 'راه‌اندازی شنونده HTTP ناموفق بود.', errorCode: 'listen_error',
+      details: { stage: 'boot', error: safeErrorText(error, 800), host: listenHost, port: env.port },
+    }).catch(() => undefined);
+    setTimeout(() => process.exit(1), 500).unref();
   });
 
   let shuttingDown = false;
@@ -151,6 +211,7 @@ async function bootstrap() {
     if (shuttingDown) return;
     shuttingDown = true;
     if (leaseTimer) clearInterval(leaseTimer);
+    clearInterval(logPruneTimer);
     stopMetricsCollector();
     stopAlertScheduler();
     stopAssignmentScheduler();
@@ -159,6 +220,11 @@ async function bootstrap() {
     stopGuardScheduler();
     stopCampaignWorker();
     stopBroadcastQueueWorker();
+    void logEvent({
+      level: 'NOTICE', category: 'server', action: 'server.shutdown', result: 'success',
+      message: `سرویس در حال خاموش‌شدن است (${signal}).`,
+      details: { stage: 'shutdown', signal, exitCode },
+    }).catch(() => undefined);
     // Open notification streams would otherwise hold `server.close()` open until the
     // forced-exit timer; ending them lets a restart finish in milliseconds and
     // tells each client to reconnect to the new process.
@@ -228,5 +294,10 @@ async function bootstrap() {
 
 bootstrap().catch((err) => {
   console.error(`[boot] fatal: ${safeErrorText(err)}`);
-  process.exit(1);
+  void logEvent({
+    level: 'EMERGENCY', category: 'server', action: 'server.boot.fatal', result: 'failure',
+    message: 'راه‌اندازی سرویس با خطای بحرانی متوقف شد.', errorCode: 'boot_fatal',
+    details: { stage: 'boot', error: safeErrorText(err, 800) },
+  }).catch(() => undefined);
+  setTimeout(() => process.exit(1), 500).unref();
 });

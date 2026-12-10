@@ -108,6 +108,7 @@ export async function ensureSettingDefaults(): Promise<number> {
     inserted += 1;
   }
   await migrateStoreLinks();
+  await normalizeLogRetentionPolicy();
   cache = null;
   return inserted;
 }
@@ -135,6 +136,23 @@ async function migrateStoreLinks(): Promise<void> {
     'UPDATE settings SET value = ?, updated_at = ? WHERE key = ?',
     ['دانلود مستقیم', nowIso(), 'landing.app_button_label'],
   );
+}
+
+/**
+ * Mission policy: log retention is exactly 7 days. Normalize legacy installs
+ * that still carry the old 90-day (or any other) value so the effective policy
+ * is consistent across DB, file archives and rotation.
+ */
+async function normalizeLogRetentionPolicy(): Promise<void> {
+  const keys = ['monitoring.log_retention_days', 'maintenance.log_retention_days'];
+  const ts = nowIso();
+  for (const key of keys) {
+    const row = await one<{ value: string }>('SELECT value FROM settings WHERE key = ?', [key]);
+    if (!row) continue;
+    const n = Number(row.value);
+    if (Number.isFinite(n) && n === 7) continue;
+    await run('UPDATE settings SET value = ?, updated_at = ? WHERE key = ?', ['7', ts, key]);
+  }
 }
 
 /* --------------------------------- read API -------------------------------- */

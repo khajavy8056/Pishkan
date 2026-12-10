@@ -47,8 +47,15 @@ const STATUS_TONE: Record<string, string> = {
 };
 const STATUS_LABEL: Record<string, string> = { ok: 'سالم', warning: 'هشدار', critical: 'بحرانی', unknown: 'نامشخص' };
 const LEVEL_TONE: Record<string, string> = {
-  DEBUG: 'text-navy-500', INFO: 'text-emerald-700', WARNING: 'text-amber-700',
-  ERROR: 'text-rose-700', CRITICAL: 'text-rose-800 font-bold', SECURITY: 'text-fuchsia-700 font-semibold',
+  TRACE: 'text-navy-400', DEBUG: 'text-navy-500', INFO: 'text-sky-700',
+  NOTICE: 'text-teal-700', WARNING: 'text-amber-700', ERROR: 'text-rose-700',
+  CRITICAL: 'text-rose-800 font-bold', ALERT: 'text-red-800 font-extrabold',
+  EMERGENCY: 'text-red-900 font-extrabold underline decoration-red-300',
+  SECURITY: 'text-fuchsia-700 font-semibold',
+};
+const LEVEL_LABEL: Record<string, string> = {
+  TRACE: 'TRACE', DEBUG: 'DEBUG', INFO: 'INFO', NOTICE: 'NOTICE', WARNING: 'WARNING',
+  ERROR: 'ERROR', CRITICAL: 'CRITICAL', ALERT: 'ALERT', EMERGENCY: 'EMERGENCY', SECURITY: 'SECURITY',
 };
 const CATEGORY_LABEL: Record<string, string> = {
   auth: 'احراز هویت', admin: 'مدیریت', staff: 'کارکنان', request: 'درخواست', document: 'مدرک',
@@ -498,7 +505,7 @@ export function AdminMonitoring() {
             <Select value={logCategory} onChange={(e) => { setLogPage(1); setLogCategory(e.target.value); }} aria-label="دسته"
               options={[{ value: '', label: 'همه دسته‌ها' }, ...(meta?.categories ?? []).map((category: string) => ({ value: category, label: CATEGORY_LABEL[category] ?? category }))]} className="w-40" />
             <Select value={logResult} onChange={(e) => { setLogPage(1); setLogResult(e.target.value); }} aria-label="نتیجه"
-              options={[{ value: '', label: 'همه نتایج' }, { value: 'success', label: 'موفق' }, { value: 'failure', label: 'ناموفق' }, { value: 'denied', label: 'رد دسترسی' }]} className="w-36" />
+              options={[{ value: '', label: 'همه نتایج' }, { value: 'success', label: 'موفق' }, { value: 'failure', label: 'ناموفق' }, { value: 'denied', label: 'رد دسترسی' }, { value: 'partial', label: 'ناقص / نیمه‌کاره' }]} className="w-40" />
             {can('logs.export') && <Button size="sm" variant="ghost" onClick={exportCsv}><Download className="size-4" /> CSV</Button>}
             {can('logs.delete') && <Button size="sm" variant="ghost" onClick={() => setPruneOpen(true)}><Trash2 className="size-4" /> پاک‌سازی</Button>}
           </div>
@@ -516,7 +523,7 @@ export function AdminMonitoring() {
                         <td className="text-[11px] text-navy-600">{CATEGORY_LABEL[log.category] ?? log.category}</td>
                         <td className="max-w-56 truncate text-[11px] text-navy-800" title={log.action}>{log.action}</td>
                         <td className="text-[11px] text-navy-500">{log.actorName ?? 'نامشخص / سامانه'}</td>
-                        <td className="text-[10px]"><StatusBadge status={log.result === 'success' ? 'confirmed' : log.result === 'denied' ? 'rejected' : 'failed'} label={log.result === 'success' ? 'موفق' : log.result === 'denied' ? 'رد دسترسی' : 'ناموفق'} /></td>
+                        <td className="text-[10px]"><StatusBadge status={log.result === 'success' ? 'confirmed' : log.result === 'denied' ? 'rejected' : log.result === 'partial' ? 'pending' : 'failed'} label={log.result === 'success' ? 'موفق' : log.result === 'denied' ? 'رد دسترسی' : log.result === 'partial' ? 'ناقص' : 'ناموفق'} /></td>
                         <td className="text-[10px] text-navy-400" dir="ltr">{log.requestId ?? log.correlationId ?? '—'}</td>
                         <td className="text-left"><Button size="sm" variant="ghost" onClick={() => setSelectedLog(log)}>جزئیات</Button></td>
                       </tr>

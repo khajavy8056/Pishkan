@@ -56,7 +56,12 @@ Pishkan — install lifecycle management
   pishkan status                 service status, version and API health
   pishkan health                 health check (exit 0 means healthy)
   pishkan version                installed version and release id (commit)
-  pishkan logs [api|nginx|live] [-f] [-n lines]  view logs (live combines API and new nginx access rows)
+  pishkan logs [api|nginx|live] [-f] [-n lines] [--since-hours H] [filters]
+                                 live: unified API+nginx history then follow (Ctrl+C stop)
+  pishkan logs archive --day YYYY-MM-DD [--level L] [--service S] [--search T]
+                                 browse daily log archive (last 7 days)
+  pishkan logs list-days         list available daily archives
+  pishkan logs menu              interactive logs menu (Live / Daily Archive)
   pishkan restart                restart the API service
   pishkan update [--ref SHA]     update from a pinned full commit; rolls back on failure
   pishkan provision [--tls]      re-apply deploy.conf to nginx, TLS and settings
@@ -143,8 +148,279 @@ cmd_status() {
   fi
 }
 
+_log_viewer() {
+  local viewer="${SCRIPT_DIR}/lib/log-viewer.py"
+  if [ ! -f "$viewer" ] && [ -n "${CURRENT_LINK:-}" ] && [ -f "${CURRENT_LINK}/scripts/lib/log-viewer.py" ]; then
+    viewer="${CURRENT_LINK}/scripts/lib/log-viewer.py"
+  fi
+  [ -f "$viewer" ] || die "log viewer not found (expected scripts/lib/log-viewer.py)."
+  command -v python3 >/dev/null 2>&1 || die "python3 is required for structured log viewing."
+  printf '%s' "$viewer"
+}
+
+_log_dir() {
+  if [ -n "${PISHKAN_LOG_DIR:-}" ]; then printf '%s' "$PISHKAN_LOG_DIR"; return; fi
+  if [ -n "${LOG_DIR:-}" ] && [ -d "${LOG_DIR:-}" ]; then printf '%s' "$LOG_DIR"; return; fi
+  if [ -d "/var/log/pishkan" ]; then printf '%s' "/var/log/pishkan"; return; fi
+  printf '%s' "${LOG_DIR:-/var/log/pishkan}"
+}
+
+install_log_maintenance_assets() {
+  local src="${CURRENT_LINK:-}"
+  [ -n "$src" ] && [ -d "$src/deploy" ] || src="${SCRIPT_DIR}/.."
+  [ -d "$src/deploy" ] || return 0
+  if [ -f "$src/deploy/logrotate/pishkan" ]; then
+    install -m 0644 "$src/deploy/logrotate/pishkan" /etc/logrotate.d/pishkan 2>/dev/null || true
+  fi
+  if [ -f "$src/deploy/journald/pishkan.conf" ]; then
+    mkdir -p /etc/systemd/journald.conf.d 2>/dev/null || true
+    install -m 0644 "$src/deploy/journald/pishkan.conf" /etc/systemd/journald.conf.d/pishkan.conf 2>/dev/null || true
+    systemctl restart systemd-journald >/dev/null 2>&1 || true
+  fi
+  if [ -f "$src/deploy/systemd/pishkan-log-maintenance.service" ]; then
+    install -m 0644 "$src/deploy/systemd/pishkan-log-maintenance.service" /etc/systemd/system/pishkan-log-maintenance.service 2>/dev/null || true
+  fi
+  if [ -f "$src/deploy/systemd/pishkan-log-maintenance.timer" ]; then
+    install -m 0644 "$src/deploy/systemd/pishkan-log-maintenance.timer" /etc/systemd/system/pishkan-log-maintenance.timer 2>/dev/null || true
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl enable --now pishkan-log-maintenance.timer >/dev/null 2>&1 || true
+  fi
+}
+
+cmd_logs_maintenance() {
+  local days=7
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --days) shift; days="${1:-7}" ;;
+      --days=*) days="${1#--days=}" ;;
+      -h|--help) echo "Usage: pishkan logs maintenance [--days 7]"; return 0 ;;
+      *) die "Invalid argument for logs maintenance: $1" ;;
+    esac
+    shift
+  done
+  case "$days" in ''|*[!0-9]*) days=7 ;; esac
+  if [ "$days" -lt 1 ]; then days=1; fi
+  if [ "$days" -gt 7 ]; then days=7; fi  # policy: exactly 7 days
+
+  local dir; dir="$(_log_dir)"
+  local removed=0
+  if [ -d "$dir" ]; then
+    # Remove daily JSONL archives older than N days.
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      rm -f -- "$f" && removed=$((removed + 1))
+    done < <(find "$dir" -maxdepth 1 -type f -name 'api-????-??-??.jsonl' -mtime +"$days" 2>/dev/null || true)
+    # Remove rotated/compressed old log files in pishkan log dir.
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      rm -f -- "$f" && removed=$((removed + 1))
+    done < <(find "$dir" -maxdepth 1 -type f \( -name '*.log.*' -o -name '*.jsonl.*' -o -name '*.gz' -o -name '*.1' \) -mtime +"$days" 2>/dev/null || true)
+  fi
+
+  # Nginx pishkan-specific rotated logs (do not touch active trace/error files).
+  local nginx_removed=0
+  for f in /var/log/nginx/pishkan.trace.log.* /var/log/nginx/pishkan.error.log.*; do
+    [ -e "$f" ] || continue
+    # only remove if older than N days
+    if find "$f" -maxdepth 0 -mtime +"$days" >/dev/null 2>&1; then
+      rm -f -- "$f" && nginx_removed=$((nginx_removed + 1))
+    fi
+  done
+
+  # Journald vacuum (system-wide) to honor 7-day policy.
+  local journal_vacuum="skipped"
+  if command -v journalctl >/dev/null 2>&1; then
+    if journalctl --vacuum-time="${days}d" >/dev/null 2>&1; then
+      journal_vacuum="ok"
+    else
+      journal_vacuum="failed"
+    fi
+  fi
+
+  printf 'log_maintenance: removed_api_archives=%s removed_nginx_rotated=%s journal_vacuum=%s retention_days=%s dir=%s\n' \
+    "$removed" "$nginx_removed" "$journal_vacuum" "$days" "$dir"
+}
+
+cmd_logs_archive() {
+  local day="" level="" service="" action="" search="" request_id="" correlation_id="" max_lines="0" no_color=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --day) shift; day="${1:-}" ;;
+      --day=*) day="${1#--day=}" ;;
+      --level) shift; level="${1:-}" ;;
+      --level=*) level="${1#--level=}" ;;
+      --service) shift; service="${1:-}" ;;
+      --service=*) service="${1#--service=}" ;;
+      --action) shift; action="${1:-}" ;;
+      --action=*) action="${1#--action=}" ;;
+      --search) shift; search="${1:-}" ;;
+      --search=*) search="${1#--search=}" ;;
+      --request-id) shift; request_id="${1:-}" ;;
+      --request-id=*) request_id="${1#--request-id=}" ;;
+      --correlation-id) shift; correlation_id="${1:-}" ;;
+      --correlation-id=*) correlation_id="${1#--correlation-id=}" ;;
+      --max-lines) shift; max_lines="${1:-0}" ;;
+      --max-lines=*) max_lines="${1#--max-lines=}" ;;
+      --no-color) no_color="1" ;;
+      -h|--help)
+        cat <<'LOGSARCHIVE'
+Usage: pishkan logs archive [--day YYYY-MM-DD] [filters]
+Filters:
+  --level ERROR,WARNING      Comma-separated levels
+  --service NAME             Service/module/category (e.g. api,nginx,payment)
+  --action TEXT              Action name contains TEXT
+  --search TEXT              Search message/action/ids
+  --request-id ID            Filter by request id
+  --correlation-id ID        Filter by correlation id
+  --max-lines N              Limit output lines (0 = no limit)
+LOGSARCHIVE
+        return 0 ;;
+      *) die "Invalid argument for logs archive: $1" ;;
+    esac
+    shift
+  done
+  [ -n "$day" ] || die "Use: pishkan logs archive --day YYYY-MM-DD"
+  [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "Invalid --day value: $day (expected YYYY-MM-DD)"
+  local viewer; viewer="$(_log_viewer)"
+  local args=(python3 "$viewer" --archive "$day" --log-dir "$(_log_dir)")
+  [ -n "$level" ] && args+=(--level "$level")
+  [ -n "$service" ] && args+=(--service "$service")
+  [ -n "$action" ] && args+=(--action "$action")
+  [ -n "$search" ] && args+=(--search "$search")
+  [ -n "$request_id" ] && args+=(--request-id "$request_id")
+  [ -n "$correlation_id" ] && args+=(--correlation-id "$correlation_id")
+  [ -n "$max_lines" ] && args+=(--max-lines "$max_lines")
+  [ -n "$no_color" ] && args+=(--no-color)
+  "${args[@]}"
+}
+
+cmd_logs_list_days() {
+  local dir; dir="$(_log_dir)"
+  if [ ! -d "$dir" ]; then
+    printf 'No log archive directory found: %s\n' "$dir"
+    return 0
+  fi
+  local found=0
+  # List last 7 daily archive files by name.
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    found=1
+    local base size
+    base="$(basename "$f")"
+    size="$(du -h "$f" 2>/dev/null | awk '{print $1}')"
+    printf '%s  (%s)\n' "${base#api-}" "${size:-?}"
+  done < <(ls -1 "$dir"/api-????-??-??.jsonl 2>/dev/null | tail -n 7)
+  if [ "$found" = "0" ]; then
+    printf 'No daily log archives found in %s\n' "$dir"
+  fi
+}
+
+
+cmd_logs_menu() {
+  while true; do
+    echo
+    echo "=== Pishkan Logs ==="
+    echo "  1) Live Logs (2h history + follow)"
+    echo "  2) Daily Log Archive (last 7 days)"
+    echo "  0) Back"
+    printf "Select [0-2]: "
+    local choice
+    read -r choice || return 0
+    case "$choice" in
+      1)
+        local since_hours="2" level="" service="" action="" search="" request_id="" correlation_id=""
+        printf "History window hours [2]: "
+        read -r since_hours || true
+        [ -n "$since_hours" ] || since_hours="2"
+        case "$since_hours" in ''|*[!0-9]*) since_hours="2" ;; esac
+        if [ "$since_hours" -lt 1 ]; then since_hours=1; fi
+        if [ "$since_hours" -gt 24 ]; then since_hours=24; fi
+        printf "Level filter (TRACE,DEBUG,INFO,NOTICE,WARNING,ERROR,CRITICAL,ALERT,EMERGENCY,SECURITY / blank=all): "
+        read -r level || true
+        printf "Service/category filter (api,nginx,auth,payment,background,... / blank=all): "
+        read -r service || true
+        printf "Action/event type filter (blank=all): "
+        read -r action || true
+        printf "Search text (blank=none): "
+        read -r search || true
+        printf "Request ID (blank=none): "
+        read -r request_id || true
+        printf "Correlation ID (blank=none): "
+        read -r correlation_id || true
+        echo
+        echo "Starting live logs (Ctrl+C to stop, space/p pause, r/enter resume, q quit)..."
+        local args=(logs live -f --since-hours "$since_hours")
+        [ -n "$level" ] && args+=(--level "$level")
+        [ -n "$service" ] && args+=(--service "$service")
+        [ -n "$action" ] && args+=(--action "$action")
+        [ -n "$search" ] && args+=(--search "$search")
+        [ -n "$request_id" ] && args+=(--request-id "$request_id")
+        [ -n "$correlation_id" ] && args+=(--correlation-id "$correlation_id")
+        cmd_logs "${args[@]:1}" || true
+        ;;
+      2)
+        echo
+        echo "Available daily archives (last 7 days):"
+        cmd_logs_list_days
+        echo
+        printf "Select day (YYYY-MM-DD) or blank to cancel: "
+        local day
+        read -r day || true
+        [ -n "$day" ] || continue
+        [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "Invalid day format."; continue; }
+        local level="" service="" action="" search="" request_id="" correlation_id=""
+        printf "Level filter (ERROR,WARNING,CRITICAL,... / blank=all): "
+        read -r level || true
+        printf "Service/category filter (blank=all): "
+        read -r service || true
+        printf "Action/event type filter (blank=all): "
+        read -r action || true
+        printf "Search text (blank=none): "
+        read -r search || true
+        printf "Request ID (blank=none): "
+        read -r request_id || true
+        printf "Correlation ID (blank=none): "
+        read -r correlation_id || true
+        local args=(--day "$day")
+        [ -n "$level" ] && args+=(--level "$level")
+        [ -n "$service" ] && args+=(--service "$service")
+        [ -n "$action" ] && args+=(--action "$action")
+        [ -n "$search" ] && args+=(--search "$search")
+        [ -n "$request_id" ] && args+=(--request-id "$request_id")
+        [ -n "$correlation_id" ] && args+=(--correlation-id "$correlation_id")
+        cmd_logs_archive "${args[@]}" || true
+        printf "\n(End of archive for %s)\n" "$day"
+        ;;
+      0|'') return 0 ;;
+      *) echo "Invalid choice." ;;
+    esac
+  done
+}
 cmd_logs() {
-  local target="api" follow=0 lines=""
+  local target="api" follow=0 lines="" since_hours="2"
+  local level="" service="" action="" search="" request_id="" correlation_id="" day="" no_color=""
+  # Subcommand: archive
+  if [ "${1:-}" = "archive" ]; then
+    shift
+    cmd_logs_archive "$@"
+    return
+  fi
+  if [ "${1:-}" = "list-days" ]; then
+    shift
+    cmd_logs_list_days "$@"
+    return
+  fi
+  # Subcommand: menu (interactive, for SSH panel)
+  if [ "${1:-}" = "menu" ]; then
+    shift
+    cmd_logs_menu "$@"
+    return
+  fi
+  if [ "${1:-}" = "maintenance" ]; then
+    shift
+    cmd_logs_maintenance "$@"
+    return
+  fi
   while [ $# -gt 0 ]; do
     case "$1" in
       -f|--follow) follow=1 ;;
@@ -164,6 +440,23 @@ cmd_logs() {
         case "$lines" in
           ''|*[!0-9]*) die "Invalid argument for logs: $1 (expected a positive number of lines)" ;;
         esac ;;
+      --since-hours) shift; since_hours="${1:-2}" ;;
+      --since-hours=*) since_hours="${1#--since-hours=}" ;;
+      --level) shift; level="${1:-}" ;;
+      --level=*) level="${1#--level=}" ;;
+      --service) shift; service="${1:-}" ;;
+      --service=*) service="${1#--service=}" ;;
+      --action) shift; action="${1:-}" ;;
+      --action=*) action="${1#--action=}" ;;
+      --search) shift; search="${1:-}" ;;
+      --search=*) search="${1#--search=}" ;;
+      --request-id) shift; request_id="${1:-}" ;;
+      --request-id=*) request_id="${1#--request-id=}" ;;
+      --correlation-id) shift; correlation_id="${1:-}" ;;
+      --correlation-id=*) correlation_id="${1#--correlation-id=}" ;;
+      --day) shift; day="${1:-}" ;;
+      --day=*) day="${1#--day=}" ;;
+      --no-color) no_color="1" ;;
       api|nginx|live) target="$1" ;;
       *) die "Invalid argument for logs: $1" ;;
     esac
@@ -172,37 +465,61 @@ cmd_logs() {
   [ -z "$lines" ] && lines=$([ "$target" = "nginx" ] && echo 100 || echo 150)
   if [ "$lines" -lt 1 ]; then lines=1; fi
   if [ "$lines" -gt 10000 ]; then lines=10000; fi
+  case "$since_hours" in ''|*[!0-9]*) since_hours=2 ;; esac
+  if [ "$since_hours" -lt 1 ]; then since_hours=1; fi
+  if [ "$since_hours" -gt 24 ]; then since_hours=24; fi
+
   case "$target" in
     live)
-      # Old access rows may contain raw query strings, so never replay them.
-      # The new nginx format is privacy-limited. Follow through log rotation.
+      # Backward-compatible: `pishkan logs live -f` still works.
+      # Upgraded: shows last 1-2h structured history then follows live.
       if [ "$follow" != "1" ]; then die "Use: pishkan logs live -f"; fi
-      (
-        journal_pid='' tail_pid=''
-        cleanup_live() {
-          [ -z "$journal_pid" ] || kill "$journal_pid" 2>/dev/null || true
-          [ -z "$tail_pid" ] || kill "$tail_pid" 2>/dev/null || true
-          wait 2>/dev/null || true
-        }
-        trap cleanup_live EXIT
-        trap 'exit 130' INT TERM
-        printf 'Live API/nginx journal and new nginx access events. Ctrl+C to stop.\n'
-        printf 'Historical nginx access rows are omitted; older journal entries may contain sensitive data.\n'
-        journalctl -u "$SERVICE_NAME" -u nginx -n "$lines" -f --no-pager & journal_pid=$!
-        tail -n 0 -F /var/log/nginx/pishkan.trace.log & tail_pid=$!
-        # Stop if either reader unexpectedly exits; never silently pretend both
-        # layers are still being followed. The EXIT trap cleans up the other.
-        set +e
-        wait -n "$journal_pid" "$tail_pid"
-        rc=$?
-        printf '\nLive log reader stopped unexpectedly (exit %s).\n' "$rc" >&2
-        [ "$rc" -ne 0 ] || rc=1
-        exit "$rc"
-      ) ;;
+      local viewer; viewer="$(_log_viewer)"
+      local dir; dir="$(_log_dir)"
+      local jsonl_count=0
+      jsonl_count=$(find "$dir" -maxdepth 1 -name 'api-*.jsonl' -type f 2>/dev/null | wc -l | tr -d ' ')
+
+      if [ "${jsonl_count:-0}" = "0" ]; then
+        # Fallback for servers where structured JSONL archive hasn't been created yet.
+        printf 'No structured JSONL archive found in %s yet.\n' "$dir"
+        printf 'Showing journald history (fallback) then following journald. New structured logs will appear after API events are emitted.\n\n'
+        local stdin_args=(python3 "$viewer" --stdin)
+        [ -n "$level" ] && stdin_args+=(--level "$level")
+        [ -n "$service" ] && stdin_args+=(--service "$service")
+        [ -n "$action" ] && stdin_args+=(--action "$action")
+        [ -n "$search" ] && stdin_args+=(--search "$search")
+        [ -n "$request_id" ] && stdin_args+=(--request-id "$request_id")
+        [ -n "$correlation_id" ] && stdin_args+=(--correlation-id "$correlation_id")
+        [ -n "$no_color" ] && stdin_args+=(--no-color)
+        journalctl -u "$SERVICE_NAME" -u nginx --since "${since_hours} hours ago" -o short-iso --no-pager 2>/dev/null | "${stdin_args[@]}" || true
+        printf '\n--- following journald (fallback) ---\n'
+        journalctl -u "$SERVICE_NAME" -u nginx -f -o short-iso -n 0 2>/dev/null | "${stdin_args[@]}"
+        return $?
+      fi
+
+      local tmpj=""
+      tmpj="$(mktemp /tmp/pishkan-journal.XXXXXX 2>/dev/null || true)"
+      if [ -n "$tmpj" ]; then
+        journalctl -u "$SERVICE_NAME" -u nginx --since "${since_hours} hours ago" -o short-iso --no-pager >"$tmpj" 2>/dev/null || true
+      fi
+      local args=(python3 "$viewer" --live --since-hours "$since_hours" --log-dir "$dir" --nginx-trace /var/log/nginx/pishkan.trace.log)
+      [ -n "$level" ] && args+=(--level "$level")
+      [ -n "$service" ] && args+=(--service "$service")
+      [ -n "$action" ] && args+=(--action "$action")
+      [ -n "$search" ] && args+=(--search "$search")
+      [ -n "$request_id" ] && args+=(--request-id "$request_id")
+      [ -n "$correlation_id" ] && args+=(--correlation-id "$correlation_id")
+      [ -n "$no_color" ] && args+=(--no-color)
+      [ -n "$tmpj" ] && [ -s "$tmpj" ] && args+=(--also-file "$tmpj")
+      "${args[@]}"
+      local rc=$?
+      [ -n "$tmpj" ] && rm -f "$tmpj"
+      return $rc
+      ;;
     nginx) if [ "$follow" = "1" ]; then journalctl -u nginx -f; else journalctl -u nginx -n "$lines" --no-pager; fi ;;
     api|""|"*") if [ "$follow" = "1" ]; then journalctl -u "$SERVICE_NAME" -f
                else journalctl -u "$SERVICE_NAME" -n "$lines" --no-pager; fi ;;
-    *) die "Invalid log target. Use api or nginx." ;;
+    *) die "Invalid log target. Use api, nginx, live, or archive." ;;
   esac
 }
 
@@ -1112,6 +1429,8 @@ cmd_update() {
         install -m 0755 "${CURRENT_LINK}/scripts/${tool}" "/usr/local/bin/${tool}"
       fi
     done
+    # Keep log-retention assets (7-day policy) aligned with the release.
+    install_log_maintenance_assets || true
     # Keep the separately-installed mail CLI and its compose template aligned
     # with the release too (webmail/DNS changes otherwise stay stranded in git).
     if [ -f "${CURRENT_LINK}/scripts/mail/pishkan-mail" ]; then
@@ -2427,6 +2746,10 @@ cmd_provision() {
   if command -v install_update_sudoers >/dev/null 2>&1; then
     install_update_sudoers "${APP_USER:-pishkan}" /usr/local/bin/pishkan || warn "Panel update permission was not applied."
   fi
+
+  # --- 5c. log retention assets (7-day policy) --------------------------------
+  install_log_maintenance_assets || true
+  ok "Log retention assets applied (7-day policy)."
 
   # --- 6. verify the path a browser actually takes ---------------------------
   if [ -n "$domain" ]; then

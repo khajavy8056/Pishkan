@@ -20,6 +20,7 @@ import {
 } from '../modules/system/restore-package.js';
 import { invalidateSettingsCache } from '../modules/settings/service.js';
 import { writeAudit } from '../modules/audit/service.js';
+import { logAsync } from '../modules/logging/service.js';
 import { getBool, getNumber, getString } from '../modules/settings/service.js';
 import { param } from '../http/params.js';
 import { lanAccessInfo } from '../lib/server-bind.js';
@@ -140,6 +141,7 @@ systemRouter.post('/backups', requirePermission('backup.create'), asyncRoute(asy
     actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'backup.create',
     entityType: 'backup', entityId: backup.id, after: { filename: backup.filename, size: backup.size }, ip: req.ip,
   });
+  logAsync({ level: 'INFO', category: 'backup', action: 'backup.create', result: 'success', actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, actorRole: req.auth!.user.roleCode, ip: req.ip, requestId: req.requestId, entityType: 'backup', entityId: backup.id, message: 'نسخه پشتیبان دستی ایجاد شد.', details: { filename: backup.filename, size: backup.size } });
   const { maybeTransferBackup } = await import('../modules/system/backup-external.js');
   const transfer = await maybeTransferBackup(backup.id);
   await run("UPDATE backup_local_managed SET state = 'verified' WHERE backup_id = ? AND state = 'pending'", [backup.id]);
