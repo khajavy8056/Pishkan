@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
+import express from 'express';
+import { captureRouteMount, errorHandler, requestId } from '../src/http/middleware.js';
 import { app, adminSession } from './helpers.js';
 import { q, run, tx } from '../src/db/index.js';
 import { updateSettings } from '../src/modules/settings/service.js';
@@ -58,6 +60,53 @@ describe('safe request diagnostics', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].error_code).toBe('invalid_body');
     expect(JSON.stringify(rows)).not.toContain('SECRET_BODY_987');
+    expect(JSON.parse(rows[0].details)).toMatchObject({ route: '/api/auth', routeMatch: 'namespace', method: 'POST' });
+  });
+
+  it('logs mounted templates, never actual parameters, query, body or exception text', async () => {
+    const testApp = express();
+    const router = express.Router();
+    const mounts = ['/api/payroll', '/api/v1/payroll'];
+    testApp.use(requestId, express.json());
+    router.post('/:id/submit', (_req, _res, next) => next(new Error('EXCEPTION_SECRET')));
+    router.post('/', (_req, _res, next) => next(new Error('EXCEPTION_SECRET')));
+    testApp.use(mounts, captureRouteMount(mounts), router);
+    testApp.use(errorHandler);
+    const infos = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const [url, expected] of [
+        ['/api/payroll/PATH_SECRET/submit?token=QUERY_SECRET', '/api/payroll/:id/submit'],
+        ['/api/v1/payroll/PATH_SECRET/submit?token=QUERY_SECRET', '/api/v1/payroll/:id/submit'],
+        ['/api/payroll/', '/api/payroll'],
+      ]) {
+        const res = await request(testApp).post(url).send({ password: 'BODY_SECRET' }).expect(500);
+        const rows = await q<any>("SELECT * FROM system_logs WHERE action='api.error' AND request_id=?", [res.headers['x-request-id']]);
+        expect(rows).toHaveLength(1);
+        expect(JSON.parse(rows[0].details)).toMatchObject({ method: 'POST', route: expected, routeMatch: 'template', status: 500 });
+        const output = JSON.stringify([rows, infos.mock.calls, errors.mock.calls]);
+        expect(output).toContain('route=' + expected);
+        expect(output).toContain(res.headers['x-request-id']);
+        for (const secret of ['PATH_SECRET', 'QUERY_SECRET', 'BODY_SECRET', 'EXCEPTION_SECRET']) expect(output).not.toContain(secret);
+      }
+    } finally { infos.mockRestore(); errors.mockRestore(); }
+  });
+
+  it('distinguishes a matched router path from unmatched and pre-router requests', async () => {
+    const infos = vi.spyOn(console, 'info').mockImplementation(() => {});
+    try {
+      const missing = await request(server).get('/api/v1/requests/PATH_SECRET?token=QUERY_SECRET').expect(401);
+      const rows = await q<any>("SELECT details FROM system_logs WHERE action='api.rejected' AND request_id=?", [missing.headers['x-request-id']]);
+      expect(JSON.parse(rows[0].details)).toMatchObject({ route: '/api/v1/requests', routeMatch: 'namespace', method: 'GET', routeClass: 'request' });
+      const admin = await adminSession();
+      const matched = await request(server).get('/api/v1/requests/PATH_SECRET?token=QUERY_SECRET').set('Cookie', admin.cookie).expect(404);
+      const matchedRows = await q<any>("SELECT details FROM system_logs WHERE action='api.rejected' AND request_id=?", [matched.headers['x-request-id']]);
+      expect(JSON.parse(matchedRows[0].details)).toMatchObject({ route: '/api/v1/requests/:id', routeMatch: 'template', method: 'GET', routeClass: 'request' });
+      const notFound = await request(server).get('/api/UNKNOWN_SECRET/PATH_SECRET?token=QUERY_SECRET').expect(404);
+      const unknown = await q<any>("SELECT details FROM system_logs WHERE action='api.rejected' AND request_id=?", [notFound.headers['x-request-id']]);
+      expect(JSON.parse(unknown[0].details)).toMatchObject({ route: '[unmatched]', routeMatch: 'unmatched' });
+      expect(JSON.stringify([rows, matchedRows, unknown, infos.mock.calls])).not.toMatch(/PATH_SECRET|QUERY_SECRET|UNKNOWN_SECRET/);
+    } finally { infos.mockRestore(); }
   });
 
   it('marks transaction-scoped journal events provisional and rolls back their database rows', async () => {

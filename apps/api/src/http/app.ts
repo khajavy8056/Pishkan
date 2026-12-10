@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { env } from '../env.js';
 import { resolveSession } from '../modules/auth/service.js';
-import { errorHandler, notFoundHandler, requestId, rateLimit } from './middleware.js';
+import { errorHandler, notFoundHandler, requestId, rateLimit, captureRouteMount, safeRouteDiagnostic } from './middleware.js';
 import { forbidden } from './errors.js';
 import { getBool, getString } from '../modules/settings/service.js';
 import { healthRouter } from '../routes/health.js';
@@ -222,7 +222,7 @@ export async function createApp(): Promise<Express> {
       // monitoring panel while telling nobody anything true about the API.
       if (!apiPath.startsWith('/notifications/stream')) recordRequest({ durationMs, status: res.statusCode, path: routeClass(`/api${apiPath}`) });
       if (apiPath.startsWith('/health') || apiPath.startsWith('/notifications/stream')) return;
-      if (res.statusCode >= 500) return; // errorHandler records the details
+      if (res.statusCode >= 500 && req.traceErrorCode) return; // errorHandler already recorded it
       // A successful live-log refresh must not create another DEBUG entry in
       // the very list it is refreshing. Failed/denied reads remain visible.
       if (req.method === 'GET' && apiPath === '/monitoring/logs' && res.statusCode < 400) return;
@@ -239,14 +239,14 @@ export async function createApp(): Promise<Express> {
       const method = ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) ? req.method : 'OTHER';
       const group = routeClass(`/api${apiPath}`);
       void logEvent({
-        level: isDenied ? 'SECURITY' : res.statusCode >= 400 || slow ? 'WARNING' : 'DEBUG',
-        category: isDenied ? 'security' : 'api',
-        action: res.statusCode >= 400 ? 'api.rejected' : slow ? 'api.slow' : 'api.request',
+        level: res.statusCode >= 500 ? 'ERROR' : isDenied ? 'SECURITY' : res.statusCode >= 400 || slow ? 'WARNING' : 'DEBUG',
+        category: res.statusCode >= 500 ? 'server' : isDenied ? 'security' : 'api',
+        action: res.statusCode >= 500 ? 'api.error' : res.statusCode >= 400 ? 'api.rejected' : slow ? 'api.slow' : 'api.request',
         result: isDenied ? 'denied' : res.statusCode >= 400 ? 'failure' : 'success',
         actorId: req.auth?.user.id, actorName: req.auth?.user.fullName, actorRole: req.auth?.user.roleCode,
         ip: req.ip, requestId: req.requestId, durationMs, errorCode: req.traceErrorCode,
         message: `API ${group}: ${res.statusCode}`,
-        details: { stage: 'api', status: res.statusCode, method, routeClass: group },
+        details: { stage: 'api', status: res.statusCode, method, routeClass: group, ...safeRouteDiagnostic(req) },
       });
     });
     next();
@@ -316,40 +316,40 @@ export async function createApp(): Promise<Express> {
 
   /* ------------------------------- API routes ------------------------------ */
   app.use('/api',(_req,res,next)=>{res.setHeader('Cache-Control','no-store');next()});
-  app.use(['/api/guard','/api/v1/guard'],guardRouter);
-  app.use(['/api/health','/api/v1/health'],healthRouter);
-  app.use(['/api/public','/api/v1/public'],publicRouter);
-  app.use(['/api/auth','/api/v1/auth'],authRouter);
-  app.use(['/api/catalog','/api/v1/catalog'],catalogRouter);
-  app.use(['/api/automation','/api/v1/automation'],automationRouter);
-  app.use(['/api/office','/api/v1/office'],officeRouter);
-  app.use(['/api/requests','/api/v1/requests'],requestsRouter);
-  app.use(['/api/customers','/api/v1/customers'],customersRouter);
-  app.use(['/api/staff','/api/v1/staff'],staffRouter);
-  app.use(['/api/shifts','/api/v1/shifts'],shiftsRouter);
-  app.use(['/api/accounting','/api/v1/accounting'],accountingRouter);
-  app.use(['/api/payroll','/api/v1/payroll'],payrollRouter);
-  app.use(['/api/messages','/api/v1/messages'],messagesRouter);
-  app.use(['/api/settings','/api/v1/settings'],settingsRouter);
-  app.use(['/api/files','/api/v1/files'],filesRouter);
-  app.use(['/api/documents','/api/v1/documents'],documentsRouter);
-  app.use(['/api/assistant','/api/v1/assistant'],assistantRouter);
-  app.use(['/api/tours','/api/v1/tours'],toursRouter);
-  app.use(['/api/dashboard','/api/v1/dashboard'],dashboardRouter);
-  app.use(['/api/system','/api/v1/system'],systemRouter);
-  app.use(['/api/payments','/api/v1/payments'],paymentsRouter);
-  app.use(['/api/wallet','/api/v1/wallet'],walletRouter);
-  app.use(['/api/monitoring','/api/v1/monitoring'],monitoringRouter);
-  app.use(['/api/discount-codes','/api/v1/discount-codes'],discountsRouter);
-  app.use(['/api/referrals','/api/v1/referrals'],referralsRouter);
-  app.use(['/api/support','/api/v1/support'],supportRouter);
-  app.use(['/api/maintenance-chat','/api/v1/maintenance-chat'],maintenanceChatRouter);
-  app.use(['/api/push','/api/v1/push'],pushRouter);
-  app.use(['/api/notifications','/api/v1/notifications'],notificationsRouter);
-  app.use(['/api/mailboxes','/api/v1/mailboxes'],mailboxesRouter);
-  app.use(['/api/app','/api/v1/app'],mobileRouter);
-  app.use(['/api/blog','/api/v1/blog'],blogRouter);
-  app.use(['/api/public/blog','/api/v1/public/blog'],publicBlogRouter);
+  app.use(['/api/guard','/api/v1/guard'], captureRouteMount(['/api/guard','/api/v1/guard']), guardRouter);
+  app.use(['/api/health','/api/v1/health'], captureRouteMount(['/api/health','/api/v1/health']), healthRouter);
+  app.use(['/api/public','/api/v1/public'], captureRouteMount(['/api/public','/api/v1/public']), publicRouter);
+  app.use(['/api/auth','/api/v1/auth'], captureRouteMount(['/api/auth','/api/v1/auth']), authRouter);
+  app.use(['/api/catalog','/api/v1/catalog'], captureRouteMount(['/api/catalog','/api/v1/catalog']), catalogRouter);
+  app.use(['/api/automation','/api/v1/automation'], captureRouteMount(['/api/automation','/api/v1/automation']), automationRouter);
+  app.use(['/api/office','/api/v1/office'], captureRouteMount(['/api/office','/api/v1/office']), officeRouter);
+  app.use(['/api/requests','/api/v1/requests'], captureRouteMount(['/api/requests','/api/v1/requests']), requestsRouter);
+  app.use(['/api/customers','/api/v1/customers'], captureRouteMount(['/api/customers','/api/v1/customers']), customersRouter);
+  app.use(['/api/staff','/api/v1/staff'], captureRouteMount(['/api/staff','/api/v1/staff']), staffRouter);
+  app.use(['/api/shifts','/api/v1/shifts'], captureRouteMount(['/api/shifts','/api/v1/shifts']), shiftsRouter);
+  app.use(['/api/accounting','/api/v1/accounting'], captureRouteMount(['/api/accounting','/api/v1/accounting']), accountingRouter);
+  app.use(['/api/payroll','/api/v1/payroll'], captureRouteMount(['/api/payroll','/api/v1/payroll']), payrollRouter);
+  app.use(['/api/messages','/api/v1/messages'], captureRouteMount(['/api/messages','/api/v1/messages']), messagesRouter);
+  app.use(['/api/settings','/api/v1/settings'], captureRouteMount(['/api/settings','/api/v1/settings']), settingsRouter);
+  app.use(['/api/files','/api/v1/files'], captureRouteMount(['/api/files','/api/v1/files']), filesRouter);
+  app.use(['/api/documents','/api/v1/documents'], captureRouteMount(['/api/documents','/api/v1/documents']), documentsRouter);
+  app.use(['/api/assistant','/api/v1/assistant'], captureRouteMount(['/api/assistant','/api/v1/assistant']), assistantRouter);
+  app.use(['/api/tours','/api/v1/tours'], captureRouteMount(['/api/tours','/api/v1/tours']), toursRouter);
+  app.use(['/api/dashboard','/api/v1/dashboard'], captureRouteMount(['/api/dashboard','/api/v1/dashboard']), dashboardRouter);
+  app.use(['/api/system','/api/v1/system'], captureRouteMount(['/api/system','/api/v1/system']), systemRouter);
+  app.use(['/api/payments','/api/v1/payments'], captureRouteMount(['/api/payments','/api/v1/payments']), paymentsRouter);
+  app.use(['/api/wallet','/api/v1/wallet'], captureRouteMount(['/api/wallet','/api/v1/wallet']), walletRouter);
+  app.use(['/api/monitoring','/api/v1/monitoring'], captureRouteMount(['/api/monitoring','/api/v1/monitoring']), monitoringRouter);
+  app.use(['/api/discount-codes','/api/v1/discount-codes'], captureRouteMount(['/api/discount-codes','/api/v1/discount-codes']), discountsRouter);
+  app.use(['/api/referrals','/api/v1/referrals'], captureRouteMount(['/api/referrals','/api/v1/referrals']), referralsRouter);
+  app.use(['/api/support','/api/v1/support'], captureRouteMount(['/api/support','/api/v1/support']), supportRouter);
+  app.use(['/api/maintenance-chat','/api/v1/maintenance-chat'], captureRouteMount(['/api/maintenance-chat','/api/v1/maintenance-chat']), maintenanceChatRouter);
+  app.use(['/api/push','/api/v1/push'], captureRouteMount(['/api/push','/api/v1/push']), pushRouter);
+  app.use(['/api/notifications','/api/v1/notifications'], captureRouteMount(['/api/notifications','/api/v1/notifications']), notificationsRouter);
+  app.use(['/api/mailboxes','/api/v1/mailboxes'], captureRouteMount(['/api/mailboxes','/api/v1/mailboxes']), mailboxesRouter);
+  app.use(['/api/app','/api/v1/app'], captureRouteMount(['/api/app','/api/v1/app']), mobileRouter);
+  app.use(['/api/blog','/api/v1/blog'], captureRouteMount(['/api/blog','/api/v1/blog']), blogRouter);
+  app.use(['/api/public/blog','/api/v1/public/blog'], captureRouteMount(['/api/public/blog','/api/v1/public/blog']), publicBlogRouter);
   app.use(blogSeoRouter);
 
   /* -------------------------- static web application ----------------------- */

@@ -6,7 +6,7 @@ import { HttpError, forbidden, tooMany, unauthorized } from './errors.js';
 import { translateZodError } from './validation.js';
 import type { AuthContext } from '../modules/auth/types.js';
 import { hasPermission } from '../lib/permissions.js';
-import { safeErrorText, sanitizeLogText } from '../lib/safe-log.js';
+import { safeErrorText } from '../lib/safe-log.js';
 import { logEvent } from '../modules/logging/service.js';
 
 declare global {
@@ -16,6 +16,7 @@ declare global {
       auth?: AuthContext;
       requestId?: string;
       traceErrorCode?: string;
+      traceRouteMount?: string;
     }
   }
 }
@@ -27,6 +28,32 @@ export function requestId(req: Request, res: Response, next: NextFunction) {
   req.requestId = incoming && /^[a-f0-9]{32}$/.test(incoming) ? incoming : randomBytes(16).toString('hex');
   res.setHeader('X-Request-Id', req.requestId);
   runWithRequestId(req.requestId, next);
+}
+
+/** Record only a configured mount; Express restores baseUrl while unwinding. */
+export function captureRouteMount(mounts: string[]) {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    req.traceRouteMount = mounts.find((mount) => mount.toLowerCase() === req.baseUrl.toLowerCase());
+    next();
+  };
+}
+
+/** Templates are server-defined, not URL values. Early/unmatched failures only
+ * identify a known namespace: never guess the remainder from the raw URL. */
+export function safeRouteDiagnostic(req: Request): { route: string; routeMatch: 'template' | 'namespace' | 'unmatched' } {
+  const mount = req.traceRouteMount;
+  const template = req.route?.path;
+  if (mount && typeof template === 'string' && /^\/(?:[a-zA-Z0-9_.:-]+(?:\/[a-zA-Z0-9_.:-]+)*\/?)?$/.test(template) && template.length <= 200) {
+    return { route: mount + (template === '/' ? '' : template), routeMatch: 'template' };
+  }
+  // Namespace is chosen only from literal names; do not copy any user segment.
+  const match = /^\/api\/(v1\/)?(guard|health|public|auth|catalog|automation|office|requests|customers|staff|shifts|accounting|payroll|messages|settings|files|documents|assistant|tours|dashboard|system|payments|wallet|monitoring|discount-codes|referrals|support|maintenance-chat|push|notifications|mailboxes|app|blog)(?:\/|\?|$)/i.exec(req.originalUrl ?? '');
+  const namespace = mount ?? (match ? `/api/${match[1] ? 'v1/' : ''}${match[2].toLowerCase()}` : undefined);
+  return namespace ? { route: namespace, routeMatch: 'namespace' } : { route: '[unmatched]', routeMatch: 'unmatched' };
+}
+
+export function safeHttpMethod(method: string): string {
+  return ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'HEAD', 'OPTIONS'].includes(method) ? method : 'OTHER';
 }
 
 /** Require a valid session; attaches `req.auth`. */
@@ -181,26 +208,26 @@ export function errorHandler(err: any, req: Request, res: Response, _next: NextF
       category: status === 401 || status === 403 ? 'security' : 'api',
       action: 'api.rejected', result: 'failure', requestId: req.requestId,
       errorCode: code, message: 'درخواست در API رد شد.',
-      details: { stage: currentRequestStage() ?? 'api_dispatch', reason: currentDiagnosticReason() ?? null, status, routeClass: routeClass((req.originalUrl ?? '').split('?')[0]) },
+      details: { stage: currentRequestStage() ?? 'api_dispatch', reason: currentDiagnosticReason() ?? null, status, method: safeHttpMethod(req.method), ...safeRouteDiagnostic(req), routeClass: routeClass((req.originalUrl ?? '').split('?')[0]) },
     });
   }
   if (status >= 500) {
-    // req.path excludes query parameters (payment authorities/tokens may be there).
-    const routePath = typeof req.route?.path === 'string' ? sanitizeLogText(req.route.path, 300) : '[unmatched]';
-    console.error(sanitizeLogText(`[error] ${req.method} ${routePath} status=${status} code=${code}: ${safeErrorText(err)}`, 3200));
+    const diagnostic = safeRouteDiagnostic(req);
+    const method = safeHttpMethod(req.method);
+    console.error(`[error] request=${req.requestId ?? '-'} method=${method} route=${diagnostic.route} route_match=${diagnostic.routeMatch} status=${status} code=${code}: ${safeErrorText(err)}`);
     void logEvent({
       level: 'ERROR', category: 'server', action: 'api.error', result: 'failure',
       actorId: req.auth?.user.id, actorName: req.auth?.user.fullName, actorRole: req.auth?.user.roleCode,
       ip: req.ip, requestId: req.requestId, errorCode: code,
-      message: `خطای سرور در ${req.method} ${routePath}`,
-      details: { stage: currentRequestStage() ?? 'api_dispatch', status, code, error: safeErrorText(err, 800), routeClass: routeClass((req.originalUrl ?? '').split('?')[0]) },
+      message: `خطای سرور در ${method} ${diagnostic.route}`,
+      details: { stage: currentRequestStage() ?? 'api_dispatch', status, method, ...diagnostic, code, error: safeErrorText(err, 800), routeClass: routeClass((req.originalUrl ?? '').split('?')[0]) },
     });
   } else if (status === 403) {
     void logEvent({
       level: 'SECURITY', category: 'security', action: 'api.forbidden', result: 'denied',
       actorId: req.auth?.user.id, actorName: req.auth?.user.fullName, actorRole: req.auth?.user.roleCode,
       ip: req.ip, requestId: req.requestId, errorCode: code,
-      message: 'درخواست غیرمجاز رد شد.', details: { method: req.method, path: typeof req.route?.path === 'string' ? sanitizeLogText(req.route.path, 200) : '[unmatched]' },
+      message: 'درخواست غیرمجاز رد شد.', details: { method: safeHttpMethod(req.method), ...safeRouteDiagnostic(req) },
     });
   }
 

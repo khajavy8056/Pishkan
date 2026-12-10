@@ -23,6 +23,7 @@ export function setRequestStage(stage: RequestStage): void {
 
 /** Coarse allowlisted route classes; never include raw URLs or path parameters. */
 export function routeClass(path: string): string {
+  path = path.replace(/^\/api\/v1(?=\/|$)/, '/api');
   if (/^\/api\/auth(?:\/|$)/.test(path)) return 'auth';
   if (/^\/api\/(payments|accounting|wallet)(?:\/|$)/.test(path)) return 'finance';
   if (/^\/api\/requests(?:\/|$)/.test(path)) return 'request';
