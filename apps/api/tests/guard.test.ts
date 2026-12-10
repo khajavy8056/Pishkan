@@ -39,6 +39,16 @@ const eventOfKind = (kind: string, ip?: string) => one<any>(
   ip ? [kind, ip] : [kind],
 );
 
+async function staffLoginWithCaptcha(identifier: string, password: string, ip?: string) {
+  const challenge = await request(server).post('/api/captcha/public/challenge').send({ purpose: 'login_staff', audience: 'staff', identifier });
+  const row = await one<any>('SELECT answer_payload FROM captcha_challenges WHERE id=?', [challenge.body.data.challengeId]);
+  const payload = JSON.parse(row?.answer_payload ?? '{}');
+  const captcha = { challengeId: challenge.body.data.challengeId, x: Number(payload.answerX) };
+  let req = request(server).post('/api/auth/staff/login');
+  if (ip) req = req.set('X-Forwarded-For', ip);
+  return req.send({ identifier, password, captcha });
+}
+
 beforeAll(async () => {
   server = await app();
   admin = await adminSession();
@@ -91,9 +101,7 @@ describe('guard access control', () => {
 describe('brute-force detection and reversible blocking', () => {
   it('blocks the attacking IP after repeated failed logins, exempts staff, and unblocks', async () => {
     for (let i = 0; i < 3; i += 1) {
-      await request(server).post('/api/auth/staff/login')
-        .set('X-Forwarded-For', ATTACKER)
-        .send({ identifier: 'testadmin', password: 'WrongPassword#1' });
+      await staffLoginWithCaptcha('testadmin', 'WrongPassword#1', ATTACKER);
     }
     // The event row is inserted first, then the auto-block + action_taken
     // update land asynchronously. Wait for the COMPLETED action so the test
@@ -123,7 +131,7 @@ describe('brute-force detection and reversible blocking', () => {
     await updateSettings({ 'guard.trusted_ips': OTHER }, { id: 'system', name: 'guard-test' }, { confirmCritical: true });
     try {
       for (let i = 0; i < 3; i += 1) {
-        await request(server).post('/api/auth/staff/login').set('X-Forwarded-For', OTHER).send({ identifier: 'testadmin', password: 'WrongPassword#2' });
+        await staffLoginWithCaptcha('testadmin', 'WrongPassword#2', OTHER);
       }
       await waitFor(() => eventOfKind('auth_bruteforce', OTHER));
       const block = await one('SELECT * FROM guard_blocks WHERE ip = ?', [OTHER]);
@@ -279,7 +287,7 @@ describe('guard SMS alerts', () => {
     }, { id: 'system', name: 'guard-test' }, { confirmCritical: true });
     try {
       for (let i = 0; i < 3; i += 1) {
-        await request(server).post('/api/auth/staff/login').set('X-Forwarded-For', ATTACKER).send({ identifier: 'testadmin', password: 'WrongPassword#3' });
+        await staffLoginWithCaptcha('testadmin', 'WrongPassword#3', ATTACKER);
       }
       await waitFor(() => one('SELECT * FROM sms_logs WHERE purpose = ?', ['guard-alert']));
       const sent = await q<any>('SELECT * FROM sms_logs WHERE purpose = ?', ['guard-alert']);
@@ -292,7 +300,7 @@ describe('guard SMS alerts', () => {
       resetDetectors();
       await run("UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE kind IN ('staff','admin')");
       for (let i = 0; i < 3; i += 1) {
-        await request(server).post('/api/auth/staff/login').set('X-Forwarded-For', THIRD).send({ identifier: 'testadmin', password: 'WrongPassword#4' });
+        await staffLoginWithCaptcha('testadmin', 'WrongPassword#4', THIRD);
       }
       await waitFor(() => eventOfKind('auth_bruteforce', THIRD));
       await new Promise((r) => setTimeout(r, 300));

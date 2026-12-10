@@ -31,7 +31,7 @@ interface SettingItem {
 }
 
 const GROUP_ICONS: Record<string, string> = {
-  general: '🏢', landing: '🎨', domain: '🌐', auth: '🔑', sms: '📩', notifications: '🔔', email: '✉️', security: '🛡️', services: '🧾',
+  general: '🏢', landing: '🎨', domain: '🌐', auth: '🔑', captcha: '🧩', sms: '📩', notifications: '🔔', email: '✉️', security: '🛡️', services: '🧾',
   accounting: '💳', wallet: '👛', workforce: '🗓️', payroll: '💰', assistant: '🤖', files: '📁', backup: '💾',
   maintenance: '📊', monitoring: '📈', multibranch: '🏬', support: '🎧', android_app: '📱',
   guard: '🛡️', seo: '🔎', broadcasts: '📣',
@@ -58,6 +58,9 @@ export function SettingsCenter() {
   const [emailTesting, setEmailTesting] = useState<'connection' | 'send' | null>(null);
   const [testing, setTesting] = useState<'connection' | 'send' | 'voice' | null>(null);
   const [domainCheck, setDomainCheck] = useState<any>(null);
+  const [captchaDiag, setCaptchaDiag] = useState<any>(null);
+  const [captchaGuide, setCaptchaGuide] = useState<any>(null);
+  const [captchaBusy, setCaptchaBusy] = useState(false);
   // Native push (FCM). Kept separate from the SMS test above because they fail
   // for completely different reasons, and telling an operator "the message
   // failed" when the phone simply never registered is the kind of ambiguity
@@ -237,6 +240,33 @@ export function SettingsCenter() {
       notify(err instanceof ApiFailure ? err.message : 'خطا در بررسی دامنه', 'error');
     }
   };
+
+  const loadCaptcha = async () => {
+    try {
+      const res = await api.get<{ data: any }>('/api/captcha/admin/diagnostics');
+      setCaptchaDiag(res.data);
+      const provider = res.data?.activeProvider ?? 'basic_slider';
+      const guide = await api.get<{ data: any }>(`/api/captcha/admin/guide/${provider}`).catch(() => null);
+      setCaptchaGuide((guide as any)?.data?.guide ?? null);
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'خطا در دریافت وضعیت کپچا', 'error');
+    }
+  };
+
+  const testCaptcha = async () => {
+    setCaptchaBusy(true);
+    try {
+      const res = await api.post<{ data: any }>('/api/captcha/admin/test', { provider: draft['captcha.provider'] || captchaDiag?.activeProvider });
+      notify(res.data?.message ?? 'تست انجام شد.', res.data?.ok ? 'success' : 'error');
+      await loadCaptcha();
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'تست کپچا ناموفق بود', 'error');
+    } finally {
+      setCaptchaBusy(false);
+    }
+  };
+
+  useEffect(() => { if (activeGroup === 'captcha') void loadCaptcha(); }, [activeGroup]);
 
   if (loading) return <AppShell variant="admin"><Loading rows={6} /></AppShell>;
   if (error) return <AppShell variant="admin"><ErrorState message={error} onRetry={load} /></AppShell>;
@@ -547,6 +577,88 @@ export function SettingsCenter() {
                       </div>
                     </div>
                   ))}
+                </div>
+              )}
+            </Card>
+          )}
+
+          {activeGroup === 'captcha' && (
+            <Card>
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="flex items-center gap-2 font-bold text-navy-900"><ShieldCheck className="size-4 text-accent" /> وضعیت کپچا و تست اتصال</h2>
+                  <p className="mt-1 text-[11px] leading-5 text-navy-500">ورود کارکنان همیشه با کپچای تعاملی محافظت می‌شود. برای مشتریان، حالت پیشفرض فقط هنگام رفتار مشکوک است.</p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="ghost" onClick={loadCaptcha}>به‌روزرسانی وضعیت</Button>
+                  <Button size="sm" variant="soft" loading={captchaBusy} onClick={testCaptcha}>تست اتصال/پیکربندی</Button>
+                </div>
+              </div>
+              {!captchaDiag ? <p className="text-sm text-navy-400">در حال دریافت وضعیت...</p> : (
+                <div className="space-y-3">
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="rounded-xl bg-surface-3 px-3 py-2 text-xs">
+                      <p className="text-navy-500">ارائه‌دهنده فعال</p>
+                      <p className="mt-1 font-semibold text-navy-900">{captchaDiag.activeProviderLabel || captchaDiag.activeProvider}</p>
+                    </div>
+                    <div className="rounded-xl bg-surface-3 px-3 py-2 text-xs">
+                      <p className="text-navy-500">وضعیت پیکربندی</p>
+                      <p className={clsx('mt-1 font-semibold', captchaDiag.configured ? 'text-emerald-700' : 'text-rose-700')}>
+                        {captchaDiag.configured ? 'آماده' : (captchaDiag.reason || 'نیازمند تنظیم')}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-surface-3 px-3 py-2 text-xs">
+                      <p className="text-navy-500">سیاست کارکنان</p>
+                      <p className="mt-1 font-semibold text-navy-900">همیشه فعال (اجباری)</p>
+                    </div>
+                    <div className="rounded-xl bg-surface-3 px-3 py-2 text-xs">
+                      <p className="text-navy-500">سیاست مشتریان</p>
+                      <p className="mt-1 font-semibold text-navy-900">{captchaDiag.customerMode === 'always' ? 'همیشه فعال' : 'فقط هنگام رفتار مشکوک'}</p>
+                    </div>
+                  </div>
+                  {captchaDiag.statsLastHour && (
+                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] text-navy-600">
+                      آمار ۱ ساعت اخیر: کل {faNum(captchaDiag.statsLastHour.total)}، موفق {faNum(captchaDiag.statsLastHour.solved)}، ناموفق {faNum(captchaDiag.statsLastHour.failed)}، منقضی {faNum(captchaDiag.statsLastHour.expired)}
+                    </div>
+                  )}
+                  {(captchaDiag.activeProvider === 'basic_slider') && (
+                    <div className="rounded-xl bg-emerald-50 px-3 py-3 text-[11px] leading-6 text-emerald-900 ring-1 ring-emerald-200">
+                      حالت Basic فعال است: پازل کشیدنی داخلی، رایگان، بدون وابستگی خارجی و بدون ارسال داده کاربر به سرویس شخص ثالث. این حالت برای جلوگیری از ورود خودکار ساده مناسب است؛ برای حفاظت پیشرفته‌تر در برابر بات‌های حرفه‌ای، حالت Premium را با کلید واقعی فعال کنید.
+                    </div>
+                  )}
+                  {captchaGuide && (
+                    <div className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4">
+                      <p className="text-sm font-bold text-navy-900">راهنمای اتصال {captchaGuide.label || 'Arcaptcha'}</p>
+                      <p className="mt-1 text-[11px] text-navy-600">راهنما بر اساس اطلاعات رسمی سرویس است. قبل از خرید/فعال‌سازی واقعی، قیمت و محدودیت‌ها را در سایت رسمی بررسی کنید.</p>
+                      <div className="mt-3 grid gap-2 text-[11px] sm:grid-cols-2">
+                        <a className="rounded-xl bg-white px-3 py-2 text-indigo-700 ring-1 ring-indigo-100 hover:bg-indigo-50" href={captchaGuide.website} target="_blank" rel="noreferrer">سایت رسمی</a>
+                        <a className="rounded-xl bg-white px-3 py-2 text-indigo-700 ring-1 ring-indigo-100 hover:bg-indigo-50" href={captchaGuide.docs} target="_blank" rel="noreferrer">مستندات رسمی</a>
+                        <a className="rounded-xl bg-white px-3 py-2 text-indigo-700 ring-1 ring-indigo-100 hover:bg-indigo-50" href={captchaGuide.dashboard} target="_blank" rel="noreferrer">داشبورد/مدیریت کلید</a>
+                        <a className="rounded-xl bg-white px-3 py-2 text-indigo-700 ring-1 ring-indigo-100 hover:bg-indigo-50" href={captchaGuide.officialPurchaseAndSignup} target="_blank" rel="noreferrer">ثبت‌نام/خرید (رسمی)</a>
+                      </div>
+                      <div className="mt-3 grid gap-3 md:grid-cols-2">
+                        <div>
+                          <p className="text-xs font-semibold text-navy-900">مراحل اتصال</p>
+                          <ol className="mt-1 list-decimal space-y-1 pr-5 text-[11px] leading-5 text-navy-700">
+                            {(captchaGuide.steps || []).map((s: string) => <li key={s}>{s}</li>)}
+                          </ol>
+                        </div>
+                        <div>
+                          <p className="text-xs font-semibold text-navy-900">خطاهای رایج</p>
+                          <ul className="mt-1 space-y-1 text-[11px] leading-5 text-navy-700">
+                            {(captchaGuide.commonErrors || []).map((s: string) => <li key={s}>• {s}</li>)}
+                          </ul>
+                        </div>
+                      </div>
+                      <div className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-[11px] leading-5 text-amber-900 ring-1 ring-amber-200">
+                        هزینه/پلن/محدودیت‌ها ممکن است تغییر کند؛ قبل از خرید در سایت رسمی بررسی کنید. پیشخوان بدون تأیید شما خرید یا فعال‌سازی پرداختی انجام نمی‌دهد.
+                      </div>
+                    </div>
+                  )}
+                  <div className="rounded-xl bg-surface-3 px-3 py-3 text-[11px] leading-6 text-navy-600">
+                    <p className="font-semibold text-navy-800">نکته امنیتی</p>
+                    <p>کلیدهای محرمانه فقط در سرور ذخیره می‌شوند و در پاسخ API یا لاگ نمایش داده نمی‌شوند. اگر کپچا برای ورود الزامی باشد و سرویس در دسترس نباشد، ورود به‌صورت ایمن متوقف می‌شود (Fail-closed).</p>
+                  </div>
                 </div>
               )}
             </Card>

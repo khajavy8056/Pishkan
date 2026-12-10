@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { ADMIN, CUSTOMER, adminSession, app, customerSession, login } from './helpers.js';
+import { ADMIN, CUSTOMER, adminSession, app, customerSession, login, staffCaptcha } from './helpers.js';
 import { one, run } from '../src/db/index.js';
 import { ensureSettingDefaults } from '../src/modules/settings/service.js';
 
@@ -41,8 +41,9 @@ describe('separated login doors', () => {
     expect(wrongDoor.body.error.message).toContain('صحیح نیست');
     expect(wrongDoor.headers['set-cookie']).toBeUndefined();
 
+    const rightDoorCaptcha = await staffCaptcha(server, ADMIN.username);
     const rightDoor = await request(server).post('/api/auth/staff/login')
-      .send({ identifier: ADMIN.username, password: ADMIN.password });
+      .send({ identifier: ADMIN.username, password: ADMIN.password, captcha: rightDoorCaptcha });
     expect(rightDoor.status).toBe(200);
     expect(rightDoor.body.data.user.kind).toBe('admin');
   });
@@ -51,8 +52,9 @@ describe('separated login doors', () => {
     await customerSession(); // ensures the fixture customer exists
     const server = await app();
 
+    const wrongDoorCaptcha = await staffCaptcha(server, CUSTOMER.mobile);
     const wrongDoor = await request(server).post('/api/auth/staff/login')
-      .send({ identifier: CUSTOMER.mobile, password: CUSTOMER.password });
+      .send({ identifier: CUSTOMER.mobile, password: CUSTOMER.password, captcha: wrongDoorCaptcha });
     expect(wrongDoor.status).toBe(401);
 
     const rightDoor = await request(server).post('/api/auth/customer/login')
@@ -65,8 +67,15 @@ describe('separated login doors', () => {
     const server = await app();
     const staff = await createStaffWithMobile('r4_door_expert', '09129990001');
     for (let i = 0; i < 3; i += 1) {
-      const res = await request(server).post('/api/auth/customer/login')
+      let res = await request(server).post('/api/auth/customer/login')
         .send({ identifier: staff.username, password: staff.password });
+      if (res.status === 400 && res.body?.error?.code === 'captcha_required') {
+        const ch = await request(server).post('/api/captcha/public/challenge').send({ purpose: 'login_customer', audience: 'customer', identifier: staff.username });
+        const row = await one<any>('SELECT answer_payload FROM captcha_challenges WHERE id=?', [ch.body.data.challengeId]);
+        const payload = JSON.parse(row?.answer_payload ?? '{}');
+        res = await request(server).post('/api/auth/customer/login')
+          .send({ identifier: staff.username, password: staff.password, captcha: { challengeId: ch.body.data.challengeId, x: Number(payload.answerX) } });
+      }
       expect(res.status).toBe(401);
     }
     // The account is untouched: the correct door still opens immediately.
@@ -82,12 +91,20 @@ describe('separated login doors', () => {
       .send({ identifier: ADMIN.username, password: ADMIN.password });
     expect(missing.status).toBe(400);
 
+    const captcha = await staffCaptcha(server, ADMIN.username);
     const explicit = await request(server).post('/api/auth/login')
-      .send({ identifier: ADMIN.username, password: ADMIN.password, audience: 'staff' });
+      .send({ identifier: ADMIN.username, password: ADMIN.password, audience: 'staff', captcha });
     expect(explicit.status).toBe(200);
 
-    const wrongAudience = await request(server).post('/api/auth/login')
+    let wrongAudience = await request(server).post('/api/auth/login')
       .send({ identifier: ADMIN.username, password: ADMIN.password, audience: 'customer' });
+    if (wrongAudience.status === 400 && wrongAudience.body?.error?.code === 'captcha_required') {
+      const ch = await request(server).post('/api/captcha/public/challenge').send({ purpose: 'login_customer', audience: 'customer', identifier: ADMIN.username });
+      const row = await one<any>('SELECT answer_payload FROM captcha_challenges WHERE id=?', [ch.body.data.challengeId]);
+      const payload = JSON.parse(row?.answer_payload ?? '{}');
+      wrongAudience = await request(server).post('/api/auth/login')
+        .send({ identifier: ADMIN.username, password: ADMIN.password, audience: 'customer', captcha: { challengeId: ch.body.data.challengeId, x: Number(payload.answerX) } });
+    }
     expect(wrongAudience.status).toBe(401);
   });
 
@@ -101,8 +118,15 @@ describe('separated login doors', () => {
     const code = otpRequest.body.data.debugCode;
     expect(code).toBeTruthy();
 
-    const verify = await request(server).post('/api/auth/otp/verify')
+    let verify = await request(server).post('/api/auth/otp/verify')
       .send({ mobile: staff.mobile, code, kind: 'customer' });
+    if (verify.status === 400 && verify.body?.error?.code === 'captcha_required') {
+      const ch = await request(server).post('/api/captcha/public/challenge').send({ purpose: 'login_customer', audience: 'customer', identifier: staff.mobile });
+      const row = await one<any>('SELECT answer_payload FROM captcha_challenges WHERE id=?', [ch.body.data.challengeId]);
+      const payload = JSON.parse(row?.answer_payload ?? '{}');
+      verify = await request(server).post('/api/auth/otp/verify')
+        .send({ mobile: staff.mobile, code, kind: 'customer', captcha: { challengeId: ch.body.data.challengeId, x: Number(payload.answerX) } });
+    }
     expect(verify.status).toBe(200);
     expect(verify.body.data.user.kind).toBe('customer');
     expect(verify.body.data.user.id).not.toBe(staff.id);

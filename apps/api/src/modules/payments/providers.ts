@@ -37,6 +37,8 @@ export interface VerifyInput {
   paymentId: string;
   amount: number;
   authority: string;
+  /** Trusted environment of the original payment, stored in DB (not callback). */
+  sandbox: boolean;
   /** Provider callback parameters (authority/status/token ...). */
   params: Record<string, string>;
 }
@@ -194,14 +196,23 @@ const zarinpalProvider: PaymentProvider = {
     };
   },
   async verify(input) {
-    const store = input.params.sandbox === '1';
-    if (String(input.params.status ?? '').toUpperCase() !== 'OK') {
+    // Trust the environment stored with the payment record, never callback params.
+    const sandbox = Boolean(input.sandbox);
+    const callbackAuthority = String(input.params.Authority ?? input.params.authority ?? '').trim();
+    const authority = String(input.authority ?? '').trim();
+    if (!authority) {
+      return { confirmed: false, code: 'missing_authority', reason: 'شناسه authority پرداخت موجود نیست.' };
+    }
+    if (callbackAuthority && callbackAuthority !== authority) {
+      return { confirmed: false, code: 'authority_mismatch', reason: 'شناسه authority با تراکنش هم‌خوانی ندارد.' };
+    }
+    if (String(input.params.Status ?? input.params.status ?? '').toUpperCase() !== 'OK') {
       return { confirmed: false, code: 'not_ok', reason: 'وضعیت بازگشتی درگاه تأیید نیست.' };
     }
-    const data = await zarinpalCall(store, 'verify', {
+    const data = await zarinpalCall(sandbox, 'verify', {
       merchant_id: await merchantId(),
       amount: input.amount,
-      authority: input.authority,
+      authority,
     });
     if (![100, 101].includes(data.code) || !data.ref_id) {
       return { confirmed: false, code: String(data.code), reason: 'تأیید سروری پرداخت موفق نبود.' };

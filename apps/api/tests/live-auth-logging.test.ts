@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
-import { ADMIN, adminSession, app, customerSession } from './helpers.js';
+import { ADMIN, adminSession, app, customerSession, staffCaptcha } from './helpers.js';
 import { q } from '../src/db/index.js';
 import { logEvent, setMinimumLevel } from '../src/modules/logging/service.js';
 
@@ -16,9 +16,11 @@ describe('authentication and live log safety', () => {
     setMinimumLevel('SECURITY');
     try {
       const before = await q<any>("SELECT * FROM system_logs WHERE action = 'auth.login.success'");
-      const successful = await request(server).post('/api/auth/staff/login').send({ identifier: ADMIN.username, password: ADMIN.password }).expect(200);
+      const captcha1 = await staffCaptcha(server, ADMIN.username);
+      const successful = await request(server).post('/api/auth/staff/login').send({ identifier: ADMIN.username, password: ADMIN.password, captcha: captcha1 }).expect(200);
       expect(await q<any>("SELECT * FROM system_logs WHERE action = 'auth.login.success'")).toHaveLength(before.length);
-      const failed = await request(server).post('/api/auth/staff/login').send({ identifier: ADMIN.username, password: 'sensitive-wrong-password' }).expect(401);
+      const captcha2 = await staffCaptcha(server, ADMIN.username);
+      const failed = await request(server).post('/api/auth/staff/login').send({ identifier: ADMIN.username, password: 'sensitive-wrong-password', captcha: captcha2 }).expect(401);
       const rows = await q<any>("SELECT * FROM system_logs WHERE action = 'auth.login.failure' AND actor_name = ?", ['مدیر آزمایشی']);
       expect(rows.some(row => row.action === 'auth.login.failure' && row.request_id === failed.headers['x-request-id'] && row.error_code === 'bad_password')).toBe(true);
       const journal = JSON.stringify(consoleInfo.mock.calls);

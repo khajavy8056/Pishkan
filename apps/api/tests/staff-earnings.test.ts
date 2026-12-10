@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
-import { ACCOUNTANT, adminSession, app, createStaff, customerSession, EXPERT, newCustomer } from './helpers.js';
+import { ACCOUNTANT, adminSession, app, createStaff, customerSession, EXPERT, newCustomer, staffCaptcha } from './helpers.js';
 import { updateSettings } from '../src/modules/settings/service.js';
 import { one, q, run } from '../src/db/index.js';
 import { createPayment, refundPayment } from '../src/modules/accounting/service.js';
@@ -32,7 +32,8 @@ const otherExpert = { username: 'earn_other_expert', password: 'Expert#12345', f
 function cookieOf(session: any) { return session.cookie; }
 
 async function sessionOf(username: string, password: string) {
-  const res = await request(server).post('/api/auth/staff/login').send({ identifier: username, password });
+  const captcha = await staffCaptcha(server, username);
+  const res = await request(server).post('/api/auth/staff/login').send({ identifier: username, password, captcha });
   return { cookie: res.headers['set-cookie'] as unknown as string[] };
 }
 

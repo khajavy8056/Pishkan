@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { describe, it, expect, beforeAll } from 'vitest';
-import { app, login, createStaff } from './helpers.js';
+import { app, login, createStaff, staffCaptcha } from './helpers.js';
 import { upsertInstallerAdmin } from '../src/modules/catalog/seed.js';
 
 /**
@@ -42,7 +42,8 @@ describe('installer admin upsert', () => {
     expect(changed.status).toBe('updated');
     await login(USER, PASS2);
     const server = await app();
-    const oldLogin = await request(server).post('/api/auth/staff/login').send({ identifier: USER, password: PASS1 });
+    const oldCaptcha = await staffCaptcha(server, USER);
+    const oldLogin = await request(server).post('/api/auth/staff/login').send({ identifier: USER, password: PASS1, captcha: oldCaptcha });
     expect(oldLogin.status).toBe(401);
   });
 
@@ -54,7 +55,8 @@ describe('installer admin upsert', () => {
     // The staff account is untouched: original password works, installer password does not.
     await login('taken_user', staffPassword);
     const server = await app();
-    const wrong = await request(server).post('/api/auth/staff/login').send({ identifier: 'taken_user', password: PASS2 });
+    const wrongCaptcha = await staffCaptcha(server, 'taken_user');
+    const wrong = await request(server).post('/api/auth/staff/login').send({ identifier: 'taken_user', password: PASS2, captcha: wrongCaptcha });
     expect(wrong.status).toBe(401);
   });
 });

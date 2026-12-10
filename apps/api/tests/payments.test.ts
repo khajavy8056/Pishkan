@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { adminSession, app, customerSession, createStaff } from './helpers.js';
 import { updateSettings } from '../src/modules/settings/service.js';
@@ -289,5 +289,223 @@ describe('online gateway payments', () => {
     await request(server).post('/api/payments/admin/pay_1/cancel').set('Cookie', customer.cookie).send({ reason: 'تلاش مشتری' }).expect(403);
     // A customer can only read its own payment status.
     await request(server).get('/api/payments/my/pay_missing').set('Cookie', customer.cookie).expect(404);
+  });
+});
+
+describe('zarinpal gateway (mocked)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  const MERCHANT = '12345678-1234-1234-1234-123456789abc';
+  const AUTH = 'A00000000000000000000000000012345678';
+  let authSeq = 1;
+  const nextAuth = () => `A${String(authSeq++).padStart(35, '0')}`;
+
+  async function zarinpalSettings(extra: Record<string, unknown> = {}) {
+    await sandboxSettings({
+      'accounting.gateway': 'zarinpal',
+      'accounting.gateway_sandbox': true,
+      'accounting.gateway_merchant_id': MERCHANT,
+      ...extra,
+    } as any);
+  }
+
+  function mockZarinpal(handlers: { request?: any; verify?: any }) {
+    const calls: Array<{ url: string; body: any }> = [];
+    const fetchMock = vi.fn(async (url: string, init?: any) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      calls.push({ url: String(url), body });
+      const isRequest = String(url).includes('/payment/request.json');
+      const isVerify = String(url).includes('/payment/verify.json');
+      const payload = isRequest ? handlers.request : isVerify ? handlers.verify : undefined;
+      const data = typeof payload === 'function' ? payload({ url: String(url), body }) : payload;
+      if (!data) return new Response(JSON.stringify({ errors: { code: -9, message: 'unexpected call' } }), { status: 400, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify({ data, errors: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return { calls, fetchMock };
+  }
+
+  it('verifies sandbox payment using stored payment sandbox even when callback has no sandbox param', async () => {
+    await zarinpalSettings({ 'accounting.gateway_sandbox': true });
+    const { invoiceId } = await createOnlineRequest(54000);
+    const AUTH1 = nextAuth();
+    const mock = mockZarinpal({
+      request: { code: 100, authority: AUTH1, fee_type: 'Merchant', fee: 0 },
+      verify: ({ body }: any) => {
+        expect(body.merchant_id).toBe(MERCHANT);
+        expect(body.amount).toBe(54000);
+        expect(body.authority).toBe(AUTH1);
+        return { code: 100, ref_id: 987654321, card_pan: '6274****1234', fee: 0 };
+      },
+    });
+
+    const started = await startPayment(invoiceId);
+    expect(started.provider).toBe('zarinpal');
+    expect(started.sandbox).toBe(true);
+    expect(started.paymentUrl).toContain('sandbox.zarinpal.com/pg/StartPay/' + AUTH1);
+    expect(mock.calls[0].url).toContain('https://sandbox.zarinpal.com/pg/v4/payment/request.json');
+
+    // Callback intentionally omits sandbox param; verify must still use stored sandbox=true.
+    const callback = await request(server)
+      .get(`/api/payments/callback/zarinpal?paymentId=${started.paymentId}&Authority=${AUTH1}&Status=OK`);
+    expect(callback.status).toBe(303);
+    expect(callback.headers.location).toContain('payment=confirmed');
+
+    expect(mock.calls[1].url).toContain('https://sandbox.zarinpal.com/pg/v4/payment/verify.json');
+    const payment = await one<any>('SELECT * FROM payments WHERE id=?', [started.paymentId]);
+    expect(payment.status).toBe('confirmed');
+    expect(payment.gateway).toBe('zarinpal');
+    expect(Number(payment.gateway_sandbox)).toBe(1);
+    expect(payment.provider_reference).toBe('987654321');
+    const ledger = await ledgerFor(started.paymentId);
+    expect(ledger.reduce((s: number, r: any) => s + (r.direction === 'debit' ? Number(r.amount) : 0), 0)).toBe(54000);
+  });
+
+  it('verifies production payment against production endpoint (no sandbox leak)', async () => {
+    await zarinpalSettings({ 'accounting.gateway_sandbox': false });
+    const { invoiceId } = await createOnlineRequest(65000);
+    const AUTH2 = nextAuth();
+    const mock = mockZarinpal({
+      request: { code: 100, authority: AUTH2, fee_type: 'Merchant', fee: 0 },
+      verify: { code: 100, ref_id: 222333444, fee: 0 },
+    });
+
+    const started = await startPayment(invoiceId);
+    expect(started.sandbox).toBe(false);
+    expect(started.paymentUrl).toContain('https://payment.zarinpal.com/pg/StartPay/' + AUTH2);
+    expect(mock.calls[0].url).toContain('https://payment.zarinpal.com/pg/v4/payment/request.json');
+
+    // Even if callback includes a tampered sandbox=1, stored production flag must win.
+    const callback = await request(server)
+      .get(`/api/payments/callback/zarinpal?paymentId=${started.paymentId}&Authority=${AUTH2}&Status=OK&sandbox=1`);
+    expect(callback.status).toBe(303);
+    expect(callback.headers.location).toContain('payment=confirmed');
+    expect(mock.calls[1].url).toContain('https://payment.zarinpal.com/pg/v4/payment/verify.json');
+    expect(mock.calls[1].url).not.toContain('sandbox.zarinpal.com/pg/v4/payment/verify.json');
+
+    const payment = await one<any>('SELECT * FROM payments WHERE id=?', [started.paymentId]);
+    expect(Number(payment.gateway_sandbox)).toBe(0);
+    expect(payment.status).toBe('confirmed');
+  });
+
+  it('accepts valid verification codes (100/101) and rejects unsuccessful verification', async () => {
+    await zarinpalSettings({ 'accounting.gateway_sandbox': false });
+    // code 101 (already verified) should be accepted
+    const ok101 = await createOnlineRequest(12000);
+    const mock101 = mockZarinpal({
+      request: { code: 100, authority: 'A00000000000000000000000000012345001' },
+      verify: { code: 101, ref_id: 555001, fee: 0 },
+    });
+    const started101 = await startPayment(ok101.invoiceId);
+    const cb101 = await request(server).get(`/api/payments/callback/zarinpal?paymentId=${started101.paymentId}&Authority=A00000000000000000000000000012345001&Status=OK`);
+    expect(cb101.headers.location).toContain('payment=confirmed');
+    expect((await one<any>('SELECT * FROM payments WHERE id=?', [started101.paymentId])).status).toBe('confirmed');
+
+    // unsuccessful verification code
+    const fail = await createOnlineRequest(13000);
+    mockZarinpal({
+      request: { code: 100, authority: 'A00000000000000000000000000012345002' },
+      verify: { code: -51, ref_id: 0, fee: 0 },
+    });
+    const startedFail = await startPayment(fail.invoiceId);
+    const cbFail = await request(server).get(`/api/payments/callback/zarinpal?paymentId=${startedFail.paymentId}&Authority=A00000000000000000000000000012345002&Status=OK`);
+    expect(cbFail.headers.location).toContain('payment=failed');
+    const pFail = await one<any>('SELECT * FROM payments WHERE id=?', [startedFail.paymentId]);
+    expect(pFail.status).toBe('failed');
+    expect(pFail.paid_at).toBeNull();
+    expect(await ledgerFor(startedFail.paymentId)).toHaveLength(0);
+  });
+
+  it('treats gateway cancel (Status=NOK) as failed without calling verify and without side effects', async () => {
+    await zarinpalSettings({ 'accounting.gateway_sandbox': false });
+    const { invoiceId } = await createOnlineRequest(14000);
+    const mock = mockZarinpal({
+      request: { code: 100, authority: 'A00000000000000000000000000012345003' },
+      verify: { code: 100, ref_id: 1, fee: 0 },
+    });
+    const started = await startPayment(invoiceId);
+    const cb = await request(server).get(`/api/payments/callback/zarinpal?paymentId=${started.paymentId}&Authority=A00000000000000000000000000012345003&Status=NOK`);
+    expect(cb.status).toBe(303);
+    expect(cb.headers.location).toContain('payment=failed');
+    // only request call, no verify call
+    expect(mock.calls.filter((c) => c.url.includes('/verify.json'))).toHaveLength(0);
+    const payment = await one<any>('SELECT * FROM payments WHERE id=?', [started.paymentId]);
+    expect(payment.status).toBe('failed');
+    expect(await ledgerFor(started.paymentId)).toHaveLength(0);
+  });
+
+  it('does not double-apply a repeated Zarinpal callback', async () => {
+    await zarinpalSettings({ 'accounting.gateway_sandbox': false });
+    const { invoiceId } = await createOnlineRequest(15000);
+    mockZarinpal({
+      request: { code: 100, authority: 'A00000000000000000000000000012345004' },
+      verify: { code: 100, ref_id: 777001, fee: 0 },
+    });
+    const started = await startPayment(invoiceId);
+    for (let i = 0; i < 3; i++) {
+      const cb = await request(server).get(`/api/payments/callback/zarinpal?paymentId=${started.paymentId}&Authority=A00000000000000000000000000012345004&Status=OK`);
+      expect(cb.headers.location).toContain('payment=confirmed');
+    }
+    const payment = await one<any>('SELECT * FROM payments WHERE id=?', [started.paymentId]);
+    expect(payment.status).toBe('confirmed');
+    expect((await ledgerFor(started.paymentId)).length).toBe(2); // one balanced pair
+    const callbacks = await q<any>("SELECT * FROM payment_callbacks WHERE payment_id=? AND status='duplicate'", [started.paymentId]);
+    expect(callbacks.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('rejects authority mismatch and keeps payment pending', async () => {
+    await zarinpalSettings({ 'accounting.gateway_sandbox': false });
+    const { invoiceId } = await createOnlineRequest(16000);
+    const mock = mockZarinpal({
+      request: { code: 100, authority: 'A00000000000000000000000000012345005' },
+      verify: { code: 100, ref_id: 1, fee: 0 },
+    });
+    const started = await startPayment(invoiceId);
+    const cb = await request(server).get(`/api/payments/callback/zarinpal?paymentId=${started.paymentId}&Authority=A_WRONG_AUTHORITY_0000000000000000&Status=OK`);
+    expect(cb.status).toBe(303);
+    expect(cb.headers.location).toContain('payment=failed'); // browser redirect
+    const payment = await one<any>('SELECT * FROM payments WHERE id=?', [started.paymentId]);
+    expect(payment.status).toBe('pending'); // actual money state unchanged
+    expect(mock.calls.filter((c) => c.url.includes('/verify.json'))).toHaveLength(0);
+    const sec = await q<any>("SELECT * FROM system_logs WHERE action='payment.callback.invalid' AND entity_id=?", [started.paymentId]);
+    expect(sec.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('rejects callback when provider does not match stored payment provider', async () => {
+    await zarinpalSettings({ 'accounting.gateway_sandbox': false });
+    const { invoiceId } = await createOnlineRequest(17000);
+    mockZarinpal({
+      request: { code: 100, authority: 'A00000000000000000000000000012345006' },
+      verify: { code: 100, ref_id: 1, fee: 0 },
+    });
+    const started = await startPayment(invoiceId);
+    // Try to hit callback as sandbox provider for a zarinpal payment
+    const cb = await request(server).get(`/api/payments/callback/sandbox?paymentId=${started.paymentId}&Authority=A00000000000000000000000000012345006&Status=OK&token=fake`);
+    expect(cb.status).toBe(303);
+    expect(cb.headers.location).toContain('payment=failed');
+    const payment = await one<any>('SELECT * FROM payments WHERE id=?', [started.paymentId]);
+    expect(payment.status).toBe('pending');
+  });
+
+  it('uses stored amount (rials) for verify and does not trust callback amount', async () => {
+    await zarinpalSettings({ 'accounting.gateway_sandbox': false });
+    const { invoiceId } = await createOnlineRequest(99000);
+    const mock = mockZarinpal({
+      request: { code: 100, authority: 'A00000000000000000000000000012345007' },
+      verify: ({ body }: any) => {
+        // verify must be called with the stored rial amount, not any callback-supplied amount
+        expect(body.amount).toBe(99000);
+        expect(body.merchant_id).toBe(MERCHANT);
+        return { code: 100, ref_id: 9001, fee: 0 };
+      },
+    });
+    const started = await startPayment(invoiceId);
+    // callback has no amount field; even if tampered in URL it should not affect verification
+    const cb = await request(server).get(`/api/payments/callback/zarinpal?paymentId=${started.paymentId}&Authority=A00000000000000000000000000012345007&Status=OK&Amount=1`);
+    expect(cb.headers.location).toContain('payment=confirmed');
+    const verifyCall = mock.calls.find((c) => c.url.includes('/verify.json'));
+    expect(verifyCall?.body.amount).toBe(99000);
   });
 });

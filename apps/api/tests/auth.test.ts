@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
+import { one } from '../src/db/index.js';
 import { ADMIN, CUSTOMER, adminSession, app, createStaff, customerSession, login } from './helpers.js';
+
+async function staffCaptcha(server: any, identifier: string) {
+  const challenge = await request(server).post('/api/captcha/public/challenge').send({ purpose: 'login_staff', audience: 'staff', identifier });
+  const row = await one<any>('SELECT answer_payload FROM captcha_challenges WHERE id=?', [challenge.body.data.challengeId]);
+  const payload = JSON.parse(row?.answer_payload ?? '{}');
+  return { challengeId: challenge.body.data.challengeId, x: Number(payload.answerX) };
+}
 
 describe('authentication', () => {
   it('logs an admin in and exposes permissions', async () => {
     const server = await app();
-    const res = await request(server).post('/api/auth/staff/login').send({ identifier: ADMIN.username, password: ADMIN.password });
+    const captcha = await staffCaptcha(server, ADMIN.username);
+    const res = await request(server).post('/api/auth/staff/login').send({ identifier: ADMIN.username, password: ADMIN.password, captcha });
     expect(res.status).toBe(200);
     expect(res.body.data.user.kind).toBe('admin');
     expect(res.body.data.user.permissions).toBe('*');
@@ -14,7 +23,8 @@ describe('authentication', () => {
 
   it('rejects a wrong password without revealing whether the user exists', async () => {
     const server = await app();
-    const res = await request(server).post('/api/auth/staff/login').send({ identifier: ADMIN.username, password: 'wrong-password' });
+    const captcha = await staffCaptcha(server, ADMIN.username);
+    const res = await request(server).post('/api/auth/staff/login').send({ identifier: ADMIN.username, password: 'wrong-password', captcha });
     expect(res.status).toBe(401);
     expect(res.body.error.message).toContain('صحیح نیست');
   });

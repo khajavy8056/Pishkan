@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { adminSession, app, createStaff } from './helpers.js';
+import { adminSession, app, createStaff, staffCaptcha } from './helpers.js';
 import { one, run } from '../src/db/index.js';
 import { updateSettings } from '../src/modules/settings/service.js';
 import { totp } from '../src/modules/auth/totp.js';
@@ -14,7 +14,8 @@ describe('personal MFA enrollment and profile security', () => {
     const session = await createStaff('service_expert', { username: 'mfa_security_case', password, fullName: 'کارمند امنیت' });
     const me = await request(server).get('/api/auth/me').set('Cookie', session.cookie).expect(200);
     const userId = me.body.data.id;
-    const otherLogin = await request(server).post('/api/auth/staff/login').send({ identifier: 'mfa_security_case', password }).expect(200);
+    const c1 = await staffCaptcha(server, 'mfa_security_case');
+    const otherLogin = await request(server).post('/api/auth/staff/login').send({ identifier: 'mfa_security_case', password, captcha: c1 }).expect(200);
     const otherCookie = otherLogin.headers['set-cookie'] as unknown as string[];
     await request(server).post('/api/auth/mfa/setup').set('Cookie', session.cookie).send({ password: 'wrong' }).expect(400);
     const setup = await request(server).post('/api/auth/mfa/setup').set('Cookie', session.cookie).send({ password }).expect(200);
@@ -30,7 +31,8 @@ describe('personal MFA enrollment and profile security', () => {
     await request(server).post('/api/auth/otp/verify').send({ mobile: me.body.data.mobile, kind: 'staff', purpose: 'register', code: '12345' }).expect(403);
     const admin = await adminSession();
     await request(server).patch(`/api/staff/${userId}`).set('Cookie', admin.cookie).send({ mfaRequired: false }).expect(400);
-    const challenge = await request(server).post('/api/auth/staff/login').send({ identifier: 'mfa_security_case', password }).expect(200);
+    const c2 = await staffCaptcha(server, 'mfa_security_case');
+    const challenge = await request(server).post('/api/auth/staff/login').send({ identifier: 'mfa_security_case', password, captcha: c2 }).expect(200);
     expect(challenge.body.data.mfaRequired).toBe(true);
     await request(server).post('/api/auth/mfa/verify').send({ ticket: challenge.body.data.mfaToken, code: totp(secret), mode: 'totp' }).expect(200);
     await request(server).post('/api/auth/mfa/disable').set('Cookie', session.cookie).send({ password, code: totp(secret) }).expect(200);

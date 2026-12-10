@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
 import sharp from 'sharp';
-import { adminSession, app, createStaff, customerSession, ACCOUNTANT } from './helpers.js';
+import { adminSession, app, createStaff, customerSession, ACCOUNTANT, staffCaptcha } from './helpers.js';
 import { env } from '../src/env.js';
 import { run } from '../src/db/index.js';
 
@@ -48,7 +48,8 @@ describe('private file authorization and upload validation', () => {
     const serviceId = (await request(server).get('/api/public/services?pageSize=1')).body.data[0].id;
     const expert = await createStaff('service_expert', { username: 'files_assigned', password: 'Expert#12345', fullName: 'کارشناس تخصیص‌یافته' });
     const otherExpert = await createStaff('service_expert', { username: 'files_unassigned', password: 'Expert#12345', fullName: 'کارشناس دیگر' });
-    const expertLogin = await request(server).post('/api/auth/staff/login').send({ identifier: 'files_assigned', password: 'Expert#12345' });
+    const captcha = await staffCaptcha(server, 'files_assigned');
+    const expertLogin = await request(server).post('/api/auth/staff/login').send({ identifier: 'files_assigned', password: 'Expert#12345', captcha });
     const requestId = `request-files-${Date.now()}`;
     const fileId = await storedFile(customerId);
     await run(

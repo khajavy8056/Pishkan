@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
-import { app, adminSession, createStaff, ADMIN } from './helpers.js';
+import { app, adminSession, createStaff, ADMIN, staffCaptcha } from './helpers.js';
 import { totp } from '../src/modules/auth/totp.js';
 
 describe('staff MFA enrollment policy', () => {
@@ -15,7 +15,8 @@ describe('staff MFA enrollment policy', () => {
     // Sessions predating the policy are gated too; the API cannot be bypassed.
     await request(server).get('/api/v1/staff').set('Cookie', staff.cookie).expect(403);
     for (let i = 0; i < 5; i++) {
-      const login = await request(server).post('/api/auth/staff/login').send({ identifier: 'grace_staff', password: 'GraceStaff#12345' }).expect(200);
+      const captcha = await staffCaptcha(server, 'grace_staff');
+      const login = await request(server).post('/api/auth/staff/login').send({ identifier: 'grace_staff', password: 'GraceStaff#12345', captcha }).expect(200);
       const cookie = login.headers['set-cookie'] as unknown as string[];
       const me = await request(server).get('/api/auth/me').set('Cookie', cookie).expect(200);
       expect(me.body.data.mfaEnrollmentPending).toBe(true);
@@ -26,7 +27,8 @@ describe('staff MFA enrollment policy', () => {
       expect((await request(server).get('/api/auth/me').set('Cookie', cookie)).body.data.mfaEnrollmentPending).toBe(false);
       await request(server).post('/api/auth/logout').set('Cookie', cookie).expect(200);
     }
-    const sixth = await request(server).post('/api/auth/staff/login').send({ identifier: 'grace_staff', password: 'GraceStaff#12345' }).expect(200);
+    const captcha6 = await staffCaptcha(server, 'grace_staff');
+    const sixth = await request(server).post('/api/auth/staff/login').send({ identifier: 'grace_staff', password: 'GraceStaff#12345', captcha: captcha6 }).expect(200);
     const cookie = sixth.headers['set-cookie'] as unknown as string[];
     expect((await request(server).get('/api/auth/me').set('Cookie', cookie)).body.data.mfaDeferralsRemaining).toBe(0);
     await request(server).post('/api/auth/mfa/defer').set('Cookie', cookie).expect(403);
