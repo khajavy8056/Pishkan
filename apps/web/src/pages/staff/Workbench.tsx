@@ -658,7 +658,7 @@ export function StaffWorkbench() {
     <AppShell variant="staff">
       <OfficeWidget variant="staff" />
       <FreeRequestsWidget />
-      {user?.roleCode === 'technical_lead' ? <><AvailabilityStrip ctx={ctx} /><Card><h1 className="text-xl font-bold">میز کار مسئول فنی</h1><p className="mt-2 text-sm leading-7">پرونده‌های ارجاع‌شده، صف پذیرش و تیکت‌های داخلی از اینجا قابل پیگیری هستند.</p><div className="mt-4 flex flex-wrap gap-3"><Link className="btn-soft" to="/staff/requests">پرونده‌ها</Link><Link className="btn-soft" to="/staff/office">کارتابل داخلی</Link><Link className="btn-soft" to="/staff/technical-settings">تنظیمات فنی</Link></div></Card></> : payroll?.cooperationType === 'commission' ? <PercentHome ctx={ctx} /> : <FixedHome ctx={ctx} />}
+      {user?.roleCode === 'technical_lead' ? <><AvailabilityStrip ctx={ctx} /><Card><h1 className="text-xl font-bold">میز کار مسئول فنی</h1><p className="mt-2 text-sm leading-7">پرونده‌های ارجاع‌شده، صف پذیرش و تیکت‌های داخلی از اینجا قابل پیگیری هستند.</p><div className="mt-4 flex flex-wrap gap-3"><Link className="btn-soft" to="/staff/requests">پرونده‌ها</Link><Link className="btn-soft" to="/staff/automation?tab=tickets">کارتابل داخلی</Link><Link className="btn-soft" to="/staff/technical-settings">تنظیمات فنی</Link></div></Card></> : payroll?.cooperationType === 'commission' ? <PercentHome ctx={ctx} /> : <FixedHome ctx={ctx} />}
     </AppShell>
   );
 }

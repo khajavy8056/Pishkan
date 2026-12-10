@@ -44,7 +44,7 @@ async function alertUser(userId: string, ticketId: string) {
     // No SMS: internal ticket notifications must not create an unreviewed paid
     // out-of-band message or disclose a confidential workflow by phone.
     sms: undefined,
-    link: `${user.kind === 'admin' ? '/admin/office' : '/staff/office'}?ticket=${encodeURIComponent(ticketId)}` }).catch(() => undefined);
+    link: `${user.kind === 'admin' ? '/admin/automation' : '/staff/automation'}?tab=tickets&ticket=${encodeURIComponent(ticketId)}` }).catch(() => undefined);
 }
 const note = z.string().trim().min(1).max(4000);
 

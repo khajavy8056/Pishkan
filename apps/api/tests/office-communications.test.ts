@@ -52,6 +52,9 @@ describe('private office communications and technical role',()=>{
     const before=await one<any>('SELECT COUNT(*) AS c FROM payments');
     const created=await request(server).post('/api/office/tickets').set('Cookie',employee.cookie).send({subject:'هزینه دفتر',body:'خرید کاغذ',targetId:adminId}).expect(201);
     ticketId=created.body.data.id;
+    const notification=await one<any>("SELECT link,body FROM notifications WHERE user_id=? AND title=? ORDER BY created_at DESC LIMIT 1",[adminId,'به‌روزرسانی تیکت داخلی']);
+    expect(notification.link).toBe(`/admin/automation?tab=tickets&ticket=${ticketId}`);
+    expect(notification.body).not.toContain('خرید کاغذ');
     await request(server).get(`/api/office/tickets/${ticketId}`).set('Cookie',other.cookie).expect(404);
     await request(server).get(`/api/office/tickets/${ticketId}`).set('Cookie',accountant.cookie).expect(404);
     await request(server).get(`/api/office/tickets/${ticketId}`).set('Cookie',customer.cookie).expect(403);
@@ -100,6 +103,8 @@ describe('private office communications and technical role',()=>{
   it('allows management to route to technical and technical to management',async()=>{
     const created=await request(server).post('/api/office/tickets').set('Cookie',admin.cookie).send({subject:'درخواست فنی',body:'بررسی مورد',targetId:techId}).expect(201);
     const id=created.body.data.id;
+    const notice=await one<any>("SELECT link FROM notifications WHERE user_id=? AND link=?",[techId,`/staff/automation?tab=tickets&ticket=${id}`]);
+    expect(notice?.link).toBe(`/staff/automation?tab=tickets&ticket=${id}`);
     await request(server).post(`/api/office/tickets/${id}/actions`).set('Cookie',tech.cookie).send({kind:'forward',body:'پاسخ به مدیریت',targetId:adminId}).expect(200);
     await request(server).post('/api/office/tickets').set('Cookie',tech.cookie).send({subject:'مورد فنی',body:'درخواست تصمیم',targetId:adminId}).expect(201);
   });

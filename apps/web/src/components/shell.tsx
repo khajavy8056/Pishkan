@@ -45,8 +45,8 @@ const SECTION_SUPPORT = 'پیام و پشتیبانی';
 
 const customerNav: NavItem[] = [
   { to: '/app', label: 'داشبورد', icon: <LayoutDashboard className="size-5" />, end: true, section: SECTION_WORK },
-  { to: '/app/services', label: 'ثبت درخواست جدید', short: 'درخواست جدید', icon: <CirclePlus className="size-5" />, section: SECTION_WORK },
   { to: '/app/requests', label: 'پیگیری درخواست‌ها', short: 'پیگیری', icon: <Search className="size-5" />, section: SECTION_WORK },
+  { to: '/app/services', label: 'ثبت درخواست جدید', short: 'درخواست جدید', icon: <CirclePlus className="size-5" />, section: SECTION_WORK },
   { to: '/app/wallet', label: 'کیف پول و پرداخت‌ها', short: 'کیف پول', icon: <Wallet className="size-5" />, section: SECTION_ACCOUNT },
   { to: '/app/invoices', label: 'فاکتورها', icon: <Receipt className="size-5" />, section: SECTION_ACCOUNT },
   { to: '/app/documents', label: 'مدارک من', short: 'مدارک', icon: <FileText className="size-5" />, section: SECTION_WORK },
@@ -59,16 +59,15 @@ const customerNav: NavItem[] = [
 ];
 
 const staffNav: NavItem[] = [
-  { to: '/staff/office', label: 'تیکت و اطلاعیه داخلی', icon: <MessageSquare className="size-5" />, section: SECTION_SUPPORT },
-  { to: '/staff', label: 'میز کار من', short: 'میز کار', icon: <LayoutDashboard className="size-5" />, end: true, section: SECTION_OPS },
-  { to: '/staff/automation', label: 'کارتابل و ارجاعات', short: 'کارتابل', icon: <ClipboardCheck className="size-5" />, permission: 'requests.view', section: SECTION_OPS },
+  { to: '/staff', label: 'داشبورد و میز کار', short: 'داشبورد', icon: <LayoutDashboard className="size-5" />, end: true, section: SECTION_OPS },
   { to: '/staff/requests', label: 'درخواست‌ها', icon: <ClipboardList className="size-5" />, permission: 'requests.view', section: SECTION_OPS },
+  { to: '/staff/automation', label: 'کارتابل و ارجاعات', short: 'کارتابل', icon: <ClipboardCheck className="size-5" />, section: SECTION_OPS },
   { to: '/staff/documents', label: 'بررسی مدارک', short: 'مدارک', icon: <ClipboardCheck className="size-5" />, permission: 'documents.view', section: SECTION_OPS },
-  { to: '/staff/customers', label: 'مشتریان', icon: <Users className="size-5" />, permission: 'customers.view', section: SECTION_OPS },
-  { to: '/staff/custom-services', label: 'خدمت اختصاصی', short: 'سفارشی', icon: <Sparkles className="size-5" />, permission: 'services.create', section: SECTION_CONTENT },
+  { to: '/staff/customers', label: 'مشتریان', icon: <Users className="size-5" />, permission: 'customers.view', section: SECTION_MANAGE },
+  { to: '/staff/custom-services', label: 'خدمت اختصاصی', short: 'سفارشی', icon: <Sparkles className="size-5" />, permission: 'services.create', section: SECTION_OPS },
   { to: '/staff/messages', label: 'پیام‌ها', icon: <MessageSquare className="size-5" />, permission: 'messages.view', section: SECTION_SUPPORT },
   { to: '/staff/support', label: 'تیکت‌های پشتیبانی', short: 'تیکت‌ها', icon: <Headset className="size-5" />, permission: 'support.view', section: SECTION_SUPPORT },
-  { to: '/staff/shifts', label: 'شیفت و حضور', short: 'شیفت', icon: <CalendarClock className="size-5" />, section: SECTION_TEAM },
+  { to: '/staff/shifts', label: 'شیفت و حضور', short: 'شیفت', icon: <CalendarClock className="size-5" />, section: SECTION_MANAGE },
   { to: '/staff/finance', label: 'درآمد، عملکرد و تسویه', icon: <Receipt className="size-5" />, section: SECTION_FINANCE },
   { to: '/staff/performance', label: 'عملکرد من', short: 'عملکرد', icon: <BarChart3 className="size-5" />, section: SECTION_FINANCE },
   { to: '/staff/blog', label: 'بلاگ و تولید محتوا', short: 'بلاگ', icon: <Newspaper className="size-5" />, permission: 'blog.view', section: SECTION_CONTENT },
@@ -83,15 +82,14 @@ const accountantNav: NavItem[] = [
 ];
 
 const adminNav: NavItem[] = [
-  { to: '/admin/office', label: 'تیکت و اطلاعیه داخلی', icon: <MessageSquare className="size-5" />, section: SECTION_SUPPORT },
-  { to: '/admin/automation', label: 'کارتابل تأیید و ارجاع', short: 'کارتابل', icon: <ClipboardCheck className="size-5" />, permission: 'requests.view', section: SECTION_OPS },
   { to: '/admin', label: 'داشبورد مدیریت', short: 'داشبورد', icon: <LayoutDashboard className="size-5" />, end: true, section: SECTION_OPS },
   { to: '/admin/requests', label: 'درخواست‌ها', icon: <ClipboardList className="size-5" />, permission: 'requests.view', section: SECTION_OPS },
-  { to: '/admin/services', label: 'خدمات و دسته‌ها', short: 'خدمات', icon: <Shapes className="size-5" />, permission: 'services.view', section: SECTION_CONTENT },
+  { to: '/admin/automation', label: 'کارتابل و ارجاعات', short: 'کارتابل', icon: <ClipboardCheck className="size-5" />, section: SECTION_OPS },
+  { to: '/admin/services', label: 'خدمات و دسته‌ها', short: 'خدمات', icon: <Shapes className="size-5" />, permission: 'services.view', section: SECTION_OPS },
   { to: '/admin/blog', label: 'بلاگ و تولید محتوا', short: 'بلاگ', icon: <Newspaper className="size-5" />, permission: 'blog.view', section: SECTION_CONTENT },
-  { to: '/admin/customers', label: 'مشتریان', icon: <Users className="size-5" />, permission: 'customers.view', section: SECTION_MANAGE },
   { to: '/admin/staff', label: 'کارکنان و نقش‌ها', short: 'کارکنان', icon: <BadgeCheck className="size-5" />, permission: 'staff.view', section: SECTION_MANAGE },
-  { to: '/admin/shifts', label: 'شیفت و حضور', short: 'شیفت', icon: <CalendarClock className="size-5" />, permission: 'shifts.view', section: SECTION_TEAM },
+  { to: '/admin/shifts', label: 'شیفت و حضور', short: 'شیفت', icon: <CalendarClock className="size-5" />, permission: 'shifts.view', section: SECTION_MANAGE },
+  { to: '/admin/customers', label: 'مشتریان', icon: <Users className="size-5" />, permission: 'customers.view', section: SECTION_MANAGE },
   { to: '/admin/messages', label: 'گفت‌وگوها', icon: <MessageSquare className="size-5" />, permission: 'messages.view', section: SECTION_SUPPORT },
   { to: '/admin/support', label: 'پشتیبانی و تیکت‌ها', short: 'پشتیبانی', icon: <Headset className="size-5" />, permission: 'support.view', section: SECTION_SUPPORT },
   { to: '/admin/finance', label: 'حسابداری', icon: <Wallet className="size-5" />, permission: 'invoices.view', section: SECTION_FINANCE },
@@ -121,7 +119,8 @@ function groupNav(items: NavItem[]): { section: string; items: NavItem[] }[] {
     if (group) group.items.push(item);
     else groups.push({ section, items: [item] });
   }
-  return groups;
+  const order = [SECTION_WORK, SECTION_OPS, SECTION_MANAGE, SECTION_TEAM, SECTION_SUPPORT, SECTION_FINANCE, SECTION_ACCOUNT, SECTION_CONTENT, SECTION_SYSTEM];
+  return groups.sort((a, b) => order.indexOf(a.section) - order.indexOf(b.section));
 }
 
 /** Live clock + Jalali date pill in the staff/admin topbar (design mock). */
@@ -236,7 +235,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
   const nav = useMemo(() => {
     const list = navFor(user?.kind === 'admin' ? 'admin' : variant === 'customer' ? 'customer' : 'staff');
     const base = user?.roleCode === 'accountant'
-      ? [...accountantNav, ...staffNav.filter((n) => n.to !== '/staff/custom-services')]
+      ? [...staffNav.filter((n) => n.to !== '/staff/custom-services'), ...accountantNav]
       : list;
     // The money page is named by the server-decided contract: percentage
     // employees get income wording, fixed-salary employees get salary wording.
@@ -692,7 +691,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
         </nav>
 
         <footer className="border-t border-line px-6 pt-4 pb-24 text-center text-xs text-navy-400 xl:pb-4">
-          {brand.name}{variant !== 'customer' && <> — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1243'}</>}
+          {brand.name}{variant !== 'customer' && <> — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1244'}</>}
         </footer>
 
         <ChatWidget />
