@@ -78,6 +78,7 @@ Pishkan — install lifecycle management
    during `pishkan update` it arms itself and reopens 10 minutes after the update completes;
    if maintenance was already on, the update leaves it alone)
   pishkan maintenance status     whether the holding page is armed
+  pishkan diagnose-site          read-only site health snapshot (no credentials or raw logs)
   pishkan doctor                 full check of prerequisites and configuration
 EOF
 }
@@ -203,6 +204,45 @@ cmd_logs() {
                else journalctl -u "$SERVICE_NAME" -n "$lines" --no-pager; fi ;;
     *) die "Invalid log target. Use api or nginx." ;;
   esac
+}
+
+# Read-only, bounded snapshot: never print env, config, cookies or raw logs.
+cmd_diagnose_site() {
+  [ "$#" -eq 0 ] || die 'Use: pishkan diagnose-site'
+  local unit port domain code rc
+  printf '=== Site diagnostics (UTC) ===\n'
+  date -u '+time=%Y-%m-%dT%H:%M:%SZ'
+  if is_installed; then cmd_version || true; else printf 'installation=not_found\n'; fi
+  for unit in "$SERVICE_NAME" nginx postgresql; do
+    printf '\n[service %s]\n' "$unit"
+    systemctl show "$unit" --property=LoadState,ActiveState,SubState,Result,NRestarts --no-pager 2>/dev/null || printf 'status=unavailable\n'
+  done
+  printf '\n[resources]\n'
+  uptime || true
+  free -h 2>/dev/null || true
+  df -hP / /var 2>/dev/null || true
+  df -iP / /var 2>/dev/null || true
+  printf '\n[nginx configuration]\n'
+  if nginx -t >/dev/null 2>&1; then printf 'nginx_config=ok\n'; else printf 'nginx_config=failed_or_unavailable\n'; fi
+  printf '\n[local API health]\n'
+  port="$(api_port)"
+  if [[ "$port" =~ ^[0-9]{1,5}$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] && command -v curl >/dev/null 2>&1; then
+    code="$(curl --noproxy '*' -sS -o /dev/null --max-time 5 -w '%{http_code}' "http://127.0.0.1:${port}/api/health" 2>/dev/null)" && rc=0 || rc=$?
+    printf 'api_health_http=%s curl_exit=%s\n' "$code" "$rc"
+  else printf 'api_health=unavailable\n'; fi
+  printf '\n[local HTTPS through nginx]\n'
+  domain=''
+  if config_resolve_file >/dev/null 2>&1 && config_load "$(config_resolve_file)" >/dev/null 2>&1 && config_validate >/dev/null 2>&1; then domain="$(config_get DOMAIN)"; fi
+  if [[ "$domain" =~ ^[a-zA-Z0-9.-]+$ ]] && command -v curl >/dev/null 2>&1; then
+    for path in / /api/health; do
+      code="$(curl --noproxy '*' --resolve "${domain}:443:127.0.0.1" -sS -o /dev/null --max-time 7 -w '%{http_code}' "https://${domain}${path}" 2>/dev/null)" && rc=0 || rc=$?
+      printf 'nginx_path=%s http=%s curl_exit=%s\n' "$path" "$code" "$rc"
+    done
+  else printf 'https_probe=unavailable_no_valid_domain_or_curl\n'; fi
+  printf '\n[maintenance]\n'
+  if [ -f "${MAINTENANCE_SNIPPET:-/etc/nginx/snippets/pishkan-maintenance.conf}" ] && grep -q '^# PISHAKN-MAINTENANCE: ON' "${MAINTENANCE_SNIPPET:-/etc/nginx/snippets/pishkan-maintenance.conf}"; then printf 'maintenance=on\n'; else printf 'maintenance=off_or_unknown\n'; fi
+  printf '\nSnapshot only: repeat during the incident. HTTPS here bypasses DNS/CDN; browser/network problems may occur elsewhere.\n'
+  printf 'Live traces: sudo pishkan logs live -f -n 60 (review before sharing).\n'
 }
 
 cmd_restart() {
@@ -2437,6 +2477,7 @@ case "$CMD" in
   reset-admin-mfa) cmd_reset_admin_mfa "$@" ;;
   provision) require_root; cmd_provision "$@" ;;
   maintenance) cmd_maintenance "$@" ;;
+  diagnose-site) require_root; cmd_diagnose_site "$@" ;;
   doctor)   require_root; cmd_doctor ;;
   help|-h|--help) usage ;;
   *) err "Unknown command: $CMD"; echo; usage; exit 1 ;;

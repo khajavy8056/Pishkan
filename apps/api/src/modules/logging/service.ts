@@ -134,7 +134,12 @@ function journalProjection(input: LogInput, httpRequestId?: string) {
   const duration = typeof input.durationMs === 'number' && Number.isFinite(input.durationMs) ? Math.max(0, Math.round(input.durationMs)) : '-';
   const stage = typeof input.details?.stage === 'string' && ['http_parse', 'api_dispatch', 'request_validation', 'request_pricing', 'request_write', 'payment_precheck', 'payment_create', 'gateway_start', 'gateway_persist', 'payment_callback', 'gateway_verify', 'payment_confirm'].includes(input.details.stage) ? input.details.stage : '-';
   const reason = typeof input.details?.reason === 'string' && ['payment_disabled', 'gateway_unconfigured', 'service_not_accepting', 'service_archived', 'insufficient_balance', 'wallet_disabled', 'bad_password', 'unknown_user', 'wrong_code', 'bad_totp', 'wrong_audience', 'session_missing', 'session_unknown', 'session_revoked', 'session_expired', 'session_ip_changed', 'session_user_unavailable', 'session_invalid'].includes(input.details.reason) ? input.details.reason : '-';
-  console.info(`[trace] action=${input.action} result=${input.result ?? 'success'} request=${request} entity=${entity} code=${errorCode} reason=${reason} status=${status} group=${group} stage=${stage} ms=${duration} scope=${scope}`);
+  const method = typeof input.details?.method === 'string' && ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'OTHER'].includes(input.details.method) ? input.details.method : '-';
+  const match = input.details?.routeMatch;
+  const candidate = input.details?.route;
+  const route = ['api.error', 'api.rejected', 'api.slow'].includes(input.action) && (match === 'template' || match === 'namespace') && typeof candidate === 'string' && /^\/api\/[a-zA-Z0-9_.:/-]{1,240}$/.test(candidate) ? candidate : '-';
+  const routeMatch = route !== '-' ? match : 'unmatched';
+  console.info(`[trace] method=${method} route=${route} route_match=${routeMatch} action=${input.action} result=${input.result ?? 'success'} request=${request} entity=${entity} code=${errorCode} reason=${reason} status=${status} group=${group} stage=${stage} ms=${duration} scope=${scope}`);
 }
 
 /** Persist one log line. Never throws. */

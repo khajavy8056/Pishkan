@@ -62,6 +62,7 @@ check "CLI backup readback and unsafe uploads" python3 "$REPO_ROOT/tools/checks/
 check "CLI SQLite restore preflight and failure cleanup" python3 "$REPO_ROOT/tools/checks/test_cli_restore_preflight.py"
 check "Portable backup authenticated encryption" node --test "$REPO_ROOT/tools/checks/test_backup_crypto.mjs"
 check "PostgreSQL connection parsing and secret handling" python3 "$REPO_ROOT/tools/checks/test_pg_connection.py"
+check "Read-only site diagnostic snapshot" python3 "$REPO_ROOT/tools/checks/test_site_diagnostics.py"
 
 section "config: parsing"
 # ---------------------------------------------------------------------------
