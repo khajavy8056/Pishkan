@@ -214,8 +214,8 @@ accountingRouter.get('/reports/summary', requirePermission('reports.view'), asyn
     revenueByStaff(range),
   ]);
   const monthly = await q<any>(
-    `SELECT substr(created_at, 1, 7) AS month, SUM(amount) AS total, COUNT(*) AS c
-     FROM payments WHERE status = 'confirmed' GROUP BY substr(created_at, 1, 7) ORDER BY month DESC LIMIT 12`,
+    `SELECT substr(p.created_at, 1, 7) AS month, SUM(p.amount) AS total, COUNT(*) AS c
+     FROM payments p LEFT JOIN invoices i ON i.id=p.invoice_id WHERE p.status='confirmed' AND p.purpose <> 'wallet_topup' AND COALESCE(i.purpose,'service')='service' GROUP BY substr(p.created_at, 1, 7) ORDER BY month DESC LIMIT 12`,
   );
   ok(res, {
     summary,

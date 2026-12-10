@@ -1,3 +1,4 @@
+import { technicalStats } from '../lib/technical-privacy.js';
 import { officeScope } from '../lib/scope.js';
 import { Router } from 'express';
 import { asyncRoute, requireAuth } from '../http/middleware.js';
@@ -70,7 +71,8 @@ dashboardRouter.get('/summary', asyncRoute(async (req, res) => {
        LEFT JOIN users cu ON cu.id=r.customer_id
        WHERE r.assigned_to=? ORDER BY r.created_at DESC LIMIT 10`,[auth.user.id]);
     const notes = await listNotifications(auth.user.id, { limit: 8 });
-    return ok(res,{kind,stats:await requestStats({assignedTo:auth.user.id}),
+    const stats = await requestStats({assignedTo:auth.user.id});
+    return ok(res,{kind,stats:auth.user.roleCode === 'technical_lead' ? technicalStats(stats) : stats,
       recentRequests: recent.map((r) => ({
         id: r.id, trackingCode: r.tracking_code, status: r.status,
         statusLabel: STATUS_LABELS[r.status as keyof typeof STATUS_LABELS] ?? r.status,
@@ -169,8 +171,8 @@ dashboardRouter.get('/summary', asyncRoute(async (req, res) => {
   ))?.c ?? 0);
   const revenueBetween = async (from: string, to?: string) => Number((await one<{ t: number }>(
     to
-      ? "SELECT COALESCE(SUM(amount),0) AS t FROM payments WHERE status='confirmed' AND created_at >= ? AND created_at < ?"
-      : "SELECT COALESCE(SUM(amount),0) AS t FROM payments WHERE status='confirmed' AND created_at >= ?",
+      ? "SELECT COALESCE(SUM(p.amount),0) AS t FROM payments p LEFT JOIN invoices i ON i.id=p.invoice_id WHERE p.status='confirmed' AND p.purpose <> 'wallet_topup' AND COALESCE(i.purpose,'service')='service' AND p.created_at >= ? AND p.created_at < ?"
+      : "SELECT COALESCE(SUM(p.amount),0) AS t FROM payments p LEFT JOIN invoices i ON i.id=p.invoice_id WHERE p.status='confirmed' AND p.purpose <> 'wallet_topup' AND COALESCE(i.purpose,'service')='service' AND p.created_at >= ?",
     to ? [from, to] : [from],
   ))?.t ?? 0);
   const pctDelta = (cur: number, prev: number) => prev > 0 ? Math.round(((cur - prev) / prev) * 1000) / 10 : (cur > 0 ? 100 : 0);

@@ -201,6 +201,19 @@ export const DEFAULT_ROLES: {
     ],
   },
   {
+    code: 'technical_lead',
+    name: 'مسئول فنی',
+    description: 'عملیات، پشتیبانی و تنظیمات فنی مجاز، بدون دسترسی مالی و مدیریت نقش‌ها',
+    system: true,
+    permissions: [
+      'dashboard.view', 'requests.view', 'requests.edit', 'requests.approve',
+      'customers.view', 'services.view', 'categories.view',
+      'messages.view', 'messages.create', 'documents.view', 'documents.approve',
+      'support.view', 'support.create', 'support.edit', 'shifts.view',
+      'blog.view', 'blog.create', 'blog.edit', 'blog.publish', 'blog.comments', 'blog.categories', 'blog.manage',
+    ],
+  },
+  {
     code: 'service_expert',
     name: 'کارشناس خدمات',
     description: 'پاسخ‌گویی به درخواست‌ها، بررسی مدارک و صدور خدمت اختصاصی',

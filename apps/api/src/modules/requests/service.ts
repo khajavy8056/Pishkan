@@ -304,7 +304,7 @@ export async function candidatesForService(
        JOIN roles r ON r.id = u.role_id
        WHERE u.id IN (${explicitIds.map(() => '?').join(',')})
          AND u.kind = 'staff' AND u.status = 'active' AND sp.accepts_new_cases = 1
-         AND r.code IN ('service_expert','operator','manager')`, explicitIds,
+         AND r.code IN ('service_expert','operator','manager','technical_lead')`, explicitIds,
     );
   } else {
     staffRows = await q<any>(
@@ -313,7 +313,7 @@ export async function candidatesForService(
        JOIN staff_profiles sp ON sp.user_id = u.id
        JOIN roles r ON r.id = u.role_id
        WHERE u.kind = 'staff' AND u.status = 'active' AND sp.accepts_new_cases = 1
-         AND r.code IN ('service_expert','operator','manager')`,
+         AND r.code IN ('service_expert','operator','manager','technical_lead')`,
     );
     const linked = await q<{ user_id: string }>('SELECT user_id FROM service_staff WHERE service_id = ?', [service.id]);
     if (linked.length) {
@@ -1796,7 +1796,7 @@ export async function quoteRequest(serviceId: string, customerId: string, priori
  *    employee must never see a percentage they do not earn)
  *  - the claim that somebody else already accepted it (server-side truth)
  */
-export async function eligibleQueue(staffId: string, options: { managerMode?: boolean } = {}) {
+export async function eligibleQueue(staffId: string, options: { managerMode?: boolean; hideEarnings?: boolean } = {}) {
   const rows = await q<any>(
     `SELECT r.id, r.tracking_code, r.service_id, r.created_at, r.priority, r.status, r.total,
             r.estimated_completion_at, r.force_assign_at, s.title,
@@ -1844,7 +1844,7 @@ export async function eligibleQueue(staffId: string, options: { managerMode?: bo
       cooperationType: type,
       // Only commission employees get an income preview; there is no number
       // to show for a fixed-salary employee (their pay is a monthly contract).
-      earnings: type === 'commission'
+      earnings: type === 'commission' && !options.hideEarnings
         ? { percent, officeRevenue, amount: commissionAmount(officeRevenue, percent), estimate: true }
         : null,
     });

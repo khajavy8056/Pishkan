@@ -203,7 +203,7 @@ export function StaffRequests({ variant = 'staff' }: { variant?: 'staff' | 'admi
                 </span>
               )}
               {item.workBucket && <Badge tone={BUCKET_TONES[item.workBucket] ?? 'default'}>{BUCKET_LABELS[item.workBucket] ?? item.workBucket}</Badge>}
-              <StatusBadge status={item.paymentStatus} />
+              {item.paymentStatus && <StatusBadge status={item.paymentStatus} />}
               <StatusBadge status={item.status} label={item.statusLabel} />
             </div>
           </Link>
@@ -576,11 +576,11 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge status={request.status} label={request.statusLabel} />
-                <StatusBadge status={request.paymentStatus} />
+                {user?.roleCode !== 'technical_lead' && <StatusBadge status={request.paymentStatus} />}
                 {request.estimatedCompletionAt && <span className="text-xs text-navy-500">برآورد پایان: {faDate(request.estimatedCompletionAt)}</span>}
                 {request.deadlineAt && <span className="text-xs font-medium text-rose-700">مهلت قطعی: {faDate(request.deadlineAt)}</span>}
               </div>
-              <span className="text-sm font-bold text-navy-900">{rial(request.total)}</span>
+              {user?.roleCode !== 'technical_lead' && <span className="text-sm font-bold text-navy-900">{rial(request.total)}</span>}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {request.workBucket && <Badge tone={BUCKET_TONES[request.workBucket] ?? 'default'}>{BUCKET_LABELS[request.workBucket] ?? request.workBucket}</Badge>}
@@ -734,7 +734,7 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
             </dl>
           </Card>
 
-          <Card>
+          {user?.roleCode !== 'technical_lead' && <Card>
             <h2 className="mb-3 flex items-center gap-2 font-bold text-navy-900"><Wallet className="size-4 text-accent" /> مالی پرونده</h2>
             {request.invoices.length === 0 && <p className="text-xs text-navy-400">فاکتوری صادر نشده است.</p>}
             <div className="space-y-2">
@@ -756,7 +756,7 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
                 </div>
               ))}
             </div>
-            {can('requests.edit') && managerCanWork && (request.externalCosts?.enabled || office)
+            {user?.roleCode !== 'technical_lead' && can('requests.edit') && managerCanWork && (request.externalCosts?.enabled || office)
               && !['completed', 'cancelled', 'rejected'].includes(request.status) && (
               <Button size="sm" variant="ghost" className="mt-3 w-full" onClick={() => setExternalModal(true)}>
                 <Landmark className="size-4" /> صدور فاکتور هزینهٔ سازمانی برای مشتری
@@ -765,7 +765,7 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
             {variant === 'admin' && can('invoices.create') && (
               <Link to="/admin/finance" className="btn-ghost btn-sm mt-3 w-full">مدیریت فاکتورها</Link>
             )}
-          </Card>
+          </Card>}
         </div>
       </div>
 

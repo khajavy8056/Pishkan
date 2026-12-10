@@ -1,3 +1,4 @@
+import { technicalCase, technicalStats } from '../lib/technical-privacy.js';
 import { handoff,deliver,handoffsForCase } from '../modules/automation/service.js';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -29,9 +30,12 @@ const requestViewer = (req: any) => ({
   actorId: req.auth.user.id,
   isCustomer: req.auth.user.kind === 'customer',
   canViewDocuments: req.auth.user.kind === 'customer' || hasPermission(req.auth.permissions, 'documents.view'),
-  canViewEarnings: !managerExecutor(req.auth),
+  canViewEarnings: !managerExecutor(req.auth) && req.auth.user.roleCode !== 'technical_lead',
 });
-const safeRequest = (req: any, requestId: string) => getRequest(requestId, requestViewer(req));
+const safeRequest = async (req: any, requestId: string) => {
+  const result = await getRequest(requestId, requestViewer(req));
+  return req.auth.user.roleCode === 'technical_lead' ? technicalCase(result) : result;
+};
 const managerExecutor = (auth: any) => ['super_admin', 'manager'].includes(auth?.user?.roleCode);
 
 /** A manager may inspect or reassign any case, but must explicitly claim it before doing the work. */
@@ -47,7 +51,7 @@ async function requireManagerClaim(reqId: string, req: any) {
 
 /** Load a request and enforce object-level access control. */
 async function loadAuthorized(reqId: string, req: any) {
-  const request = await getRequest(reqId, requestViewer(req));
+  const request = await safeRequest(req, reqId);
   if (!request) throw notFound('درخواست یافت نشد.');
   const auth = req.auth;
   if (auth.user.kind === 'customer') {
@@ -74,7 +78,7 @@ requestsRouter.get('/', asyncRoute(async (req, res) => {
     page, pageSize,
     // Staff cards carry the viewer's own share (percentage staff only —
     // the helper returns nothing for fixed-salary contracts).
-    viewerId: isCustomer || managerExecutor(auth) ? undefined : auth.user.id,
+    viewerId: isCustomer || managerExecutor(auth) || auth.user.roleCode === 'technical_lead' ? undefined : auth.user.id,
     customerId: isCustomer ? auth.user.id : (typeof req.query.customerId === 'string' ? req.query.customerId : undefined),
     assignedTo: !isCustomer && !officeScope(auth) ? auth.user.id : typeof req.query.assignedTo === 'string'
       ? req.query.assignedTo
@@ -86,13 +90,13 @@ requestsRouter.get('/', asyncRoute(async (req, res) => {
     unassigned: req.query.unassigned === 'true',
     ...dateRange(req),
   });
-  ok(res, result.items, { total: result.total, page: result.page, pageSize: result.pageSize });
+  ok(res, auth.user.roleCode === 'technical_lead' ? result.items.map(technicalCase) : result.items, { total: result.total, page: result.page, pageSize: result.pageSize });
 }));
 
 requestsRouter.get('/queue/eligible', requirePermission('requests.view'), asyncRoute(async (req, res) => {
   if (!hasPermission(req.auth!.permissions, 'requests.edit')) throw forbidden('دسترسی به صف پذیرش برای شما فعال نیست.');
   const managerMode = managerExecutor(req.auth);
-  ok(res, await eligibleQueue(req.auth!.user.id, { managerMode }));
+  ok(res, await eligibleQueue(req.auth!.user.id, { managerMode, hideEarnings: req.auth!.user.roleCode === 'technical_lead' }));
 }));
 requestsRouter.post('/:id/claim', requirePermission('requests.edit'), asyncRoute(async (req, res) => {
   const managerMode = managerExecutor(req.auth);
@@ -116,7 +120,8 @@ requestsRouter.get('/stats', asyncRoute(async (req, res) => {
   const scope = auth.user.kind === 'customer'
     ? { customerId: auth.user.id }
     : { assignedTo: !officeScope(auth) || req.query.mine === 'true' ? auth.user.id : undefined };
-  ok(res, await requestStats(scope));
+  const stats = await requestStats(scope);
+  ok(res, auth.user.roleCode === 'technical_lead' ? technicalStats(stats) : stats);
 }));
 
 /** Review queue: every document still waiting for a decision. */
@@ -280,8 +285,8 @@ for (const [path, direction] of [['advance', 1], ['back', -1]] as const) {
   requestsRouter.post(`/:id/steps/${path}`, requirePermission('requests.edit'), asyncRoute(async (req, res) => {
     const body = stepBody.parse(req.body ?? {});
     await requireManagerClaim(param(req, 'id'), req);
-    const updated = await moveStep(param(req, 'id'), direction, { id: req.auth!.user.id, name: req.auth!.user.fullName, ip: req.ip }, body.note);
-    ok(res, updated);
+    await moveStep(param(req, 'id'), direction, { id: req.auth!.user.id, name: req.auth!.user.fullName, ip: req.ip }, body.note);
+    ok(res, await safeRequest(req, param(req, 'id')));
   }));
 }
 
@@ -289,6 +294,7 @@ for (const [path, direction] of [['advance', 1], ['back', -1]] as const) {
 // just looked up). Only for services flagged as carrying such fees — the
 // customer was warned up front — unless an office manager issues it.
 requestsRouter.post('/:id/external-invoices', requirePermission('requests.edit'), asyncRoute(async (req, res) => {
+  if (req.auth!.user.roleCode === 'technical_lead') throw forbidden('صدور فاکتور در اختیار مسئول فنی نیست.');
   const body = z.object({
     title: z.string().trim().min(3).max(200),
     amount: z.number().int().positive().max(10_000_000_000),

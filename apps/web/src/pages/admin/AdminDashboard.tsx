@@ -1,3 +1,4 @@
+import { OfficeWidget } from '../shared/Office';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -99,6 +100,7 @@ export function AdminDashboard() {
         </div>
       </HeroShell>
 
+      <OfficeWidget variant="admin" />
       <FreeRequestsWidget variant="admin" />
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">

@@ -1,3 +1,4 @@
+import { technicalCase, technicalStats } from '../lib/technical-privacy.js';
 import { officeScope } from '../lib/scope.js';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -271,8 +272,8 @@ customersRouter.get('/:id', requirePermission('customers.view'), asyncRoute(asyn
       address: profile.address, postalCode: profile.postal_code, birthDate: profile.birth_date,
       jobTitle: profile.job_title, province: profile.province, city: profile.city,
     } : null,
-    stats: await requestStats({ customerId: user.id,assignedTo:office?undefined:req.auth!.user.id }),
-    requests: requests.items,
+    stats: await requestStats({ customerId: user.id,assignedTo:office?undefined:req.auth!.user.id }).then(s => req.auth!.user.roleCode === 'technical_lead' ? technicalStats(s) : s),
+    requests: req.auth!.user.roleCode === 'technical_lead' ? requests.items.map(technicalCase) : requests.items,
     invoices: invoices.items,
     documents: documents.map((d) => ({
       id: d.id, title: d.title, status: d.status, createdAt: d.created_at,

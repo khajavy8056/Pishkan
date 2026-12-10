@@ -59,6 +59,7 @@ const customerNav: NavItem[] = [
 ];
 
 const staffNav: NavItem[] = [
+  { to: '/staff/office', label: 'تیکت و اطلاعیه داخلی', icon: <MessageSquare className="size-5" />, section: SECTION_SUPPORT },
   { to: '/staff', label: 'میز کار من', short: 'میز کار', icon: <LayoutDashboard className="size-5" />, end: true, section: SECTION_OPS },
   { to: '/staff/automation', label: 'کارتابل و ارجاعات', short: 'کارتابل', icon: <ClipboardCheck className="size-5" />, permission: 'requests.view', section: SECTION_OPS },
   { to: '/staff/requests', label: 'درخواست‌ها', icon: <ClipboardList className="size-5" />, permission: 'requests.view', section: SECTION_OPS },
@@ -82,6 +83,7 @@ const accountantNav: NavItem[] = [
 ];
 
 const adminNav: NavItem[] = [
+  { to: '/admin/office', label: 'تیکت و اطلاعیه داخلی', icon: <MessageSquare className="size-5" />, section: SECTION_SUPPORT },
   { to: '/admin/automation', label: 'کارتابل تأیید و ارجاع', short: 'کارتابل', icon: <ClipboardCheck className="size-5" />, permission: 'requests.view', section: SECTION_OPS },
   { to: '/admin', label: 'داشبورد مدیریت', short: 'داشبورد', icon: <LayoutDashboard className="size-5" />, end: true, section: SECTION_OPS },
   { to: '/admin/requests', label: 'درخواست‌ها', icon: <ClipboardList className="size-5" />, permission: 'requests.view', section: SECTION_OPS },
@@ -238,7 +240,8 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
       : list;
     // The money page is named by the server-decided contract: percentage
     // employees get income wording, fixed-salary employees get salary wording.
-    return base.map((item) => item.to === '/staff/finance'
+    const scoped: NavItem[] = user?.roleCode === 'technical_lead' ? [...base.filter(item => !['/staff/finance','/staff/performance'].includes(item.to)), { to: '/staff/technical-settings', label: 'تنظیمات فنی مجاز', icon: <Settings className="size-5" />, section: SECTION_SYSTEM }] : base;
+    return scoped.map((item) => item.to === '/staff/finance'
       ? { ...item, label: user?.cooperationType === 'commission' ? 'درآمد و کمیسیون من' : 'اطلاعات مالی و حقوق', short: user?.cooperationType === 'commission' ? 'درآمد من' : 'حقوق من' }
       : item);
   }, [variant, user?.kind, user?.roleCode, user?.cooperationType]);
@@ -689,7 +692,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
         </nav>
 
         <footer className="border-t border-line px-6 pt-4 pb-24 text-center text-xs text-navy-400 xl:pb-4">
-          {brand.name}{variant !== 'customer' && <> — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1242'}</>}
+          {brand.name}{variant !== 'customer' && <> — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1243'}</>}
         </footer>
 
         <ChatWidget />

@@ -158,11 +158,11 @@ catalogRouter.get('/admin/services/:id', requirePermission('services.view'), asy
        0 AS revenue
      FROM requests WHERE service_id = ?`, [service.id],
   );
-  const revenue = await one<{ total: number }>(
+  const revenue = req.auth!.user.roleCode === 'technical_lead' ? null : await one<{ total: number }>(
     `SELECT COALESCE(SUM(p.amount),0) AS total FROM payments p JOIN invoices i ON i.id = p.invoice_id
-     WHERE i.service_id = ? AND p.status = 'confirmed'`, [service.id],
+     WHERE i.service_id = ? AND i.purpose='service' AND p.purpose <> 'wallet_topup' AND p.status = 'confirmed'`, [service.id],
   );
-  ok(res, { ...service, stats: { total: Number(stats?.total ?? 0), open: Number(stats?.open ?? 0), revenue: Number(revenue?.total ?? 0) } });
+  ok(res, { ...service, stats: { total: Number(stats?.total ?? 0), open: Number(stats?.open ?? 0), revenue: revenue ? Number(revenue.total ?? 0) : null } });
 }));
 
 /* --------------------------- admin: field palette -------------------------- */

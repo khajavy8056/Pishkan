@@ -140,6 +140,7 @@ staffRouter.post('/', requirePermission('staff.create'), asyncRoute(async (req, 
     kind: z.enum(['staff', 'admin']).optional(),
   }).parse(req.body);
 
+  if (req.auth!.user.roleCode !== 'super_admin') throw forbidden('تخصیص نقش تنها توسط مدیر کل مجاز است.');
   await validatePasswordAgainstPolicy(body.password);
   const role = await one<{ id: string; code: string }>('SELECT id, code FROM roles WHERE code = ?', [body.roleCode]);
   if (!role) throw badRequest('نقش انتخابی وجود ندارد.');
@@ -228,12 +229,15 @@ staffRouter.patch('/:id', requirePermission('staff.edit'), asyncRoute(async (req
   if (user.id === req.auth!.user.id && body.status === 'suspended') throw badRequest('نمی‌توانید حساب خودتان را غیرفعال کنید.');
 
   let roleId = user.role_id;
+  let accountKind = user.kind;
   if (body.roleCode) {
+    if (body.roleCode !== targetRole?.code && req.auth!.user.roleCode !== 'super_admin') throw forbidden('تغییر نقش تنها توسط مدیر کل مجاز است.');
     if (!hasPermission(req.auth!.permissions, 'roles.edit') && !hasPermission(req.auth!.permissions, 'staff.edit')) throw forbidden();
     const role = await one<{ id: string; code: string }>('SELECT id, code FROM roles WHERE code = ?', [body.roleCode]);
     if (!role) throw badRequest('نقش انتخابی وجود ندارد.');
     if (role.code === 'super_admin' && !hasPermission(req.auth!.permissions, 'roles.edit')) throw forbidden();
     roleId = role.id;
+    if (role.id !== user.role_id) accountKind = ['super_admin', 'manager'].includes(role.code) ? 'admin' : 'staff';
   }
 
   if (body.newPassword) {
@@ -248,15 +252,16 @@ staffRouter.patch('/:id', requirePermission('staff.edit'), asyncRoute(async (req
   const nextEmail = body.email !== undefined ? (body.email || null) : user.email;
   const emailChanged = String(nextEmail ?? '').toLowerCase() !== String(user.email ?? '').toLowerCase();
   const changed = await run(
-    `UPDATE users SET full_name = ?, email = ?, role_id = ?, status = ?, password_hash = ?, email_verified = ?, updated_at = ? WHERE id = ? AND COALESCE(password_hash, '') = ? AND COALESCE(email, '') = ? AND COALESCE(email_verified, 0) = ? AND role_id = ? AND status = ?`,
+    `UPDATE users SET full_name = ?, email = ?, role_id = ?, kind = ?, status = ?, password_hash = ?, email_verified = ?, updated_at = ? WHERE id = ? AND COALESCE(password_hash, '') = ? AND COALESCE(email, '') = ? AND COALESCE(email_verified, 0) = ? AND role_id = ? AND status = ? AND kind = ?`,
     [
       body.fullName ?? user.full_name,
       nextEmail,
       roleId,
+      accountKind,
       body.status ?? user.status,
       body.newPassword ? await hashPassword(body.newPassword) : user.password_hash,
       emailChanged ? 0 : Number(user.email_verified ?? 0),
-      nowIso(), user.id, user.password_hash ?? '', user.email ?? '', Number(user.email_verified ?? 0), user.role_id, user.status,
+      nowIso(), user.id, user.password_hash ?? '', user.email ?? '', Number(user.email_verified ?? 0), user.role_id, user.status, user.kind,
     ],
   );
   if (!changed.changes) throw badRequest('اطلاعات حساب همزمان تغییر کرده است؛ دوباره تلاش کنید.');
@@ -276,7 +281,7 @@ staffRouter.patch('/:id', requirePermission('staff.edit'), asyncRoute(async (req
     );
   }
 
-  if (body.newPassword || body.status === 'suspended') await revokeAllSessions(user.id);
+  if (body.newPassword || body.status === 'suspended' || roleId !== user.role_id) await revokeAllSessions(user.id);
 
   await writeAudit({
     actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'staff.update',
@@ -361,6 +366,7 @@ staffRouter.get('/meta/permissions', asyncRoute(async (req, res) => {
 }));
 
 staffRouter.post('/meta/roles', requirePermission('roles.create'), asyncRoute(async (req, res) => {
+  if (req.auth!.user.roleCode !== 'super_admin') throw forbidden('مدیریت نقش‌ها تنها توسط مدیر کل مجاز است.');
   const body = z.object({
     code: z.string().min(2).max(40).regex(/^[a-z][a-z0-9_]*$/),
     name: z.string().min(2).max(80),
@@ -379,6 +385,7 @@ staffRouter.post('/meta/roles', requirePermission('roles.create'), asyncRoute(as
 }));
 
 staffRouter.patch('/meta/roles/:id', requirePermission('roles.edit'), asyncRoute(async (req, res) => {
+  if (req.auth!.user.roleCode !== 'super_admin') throw forbidden('مدیریت نقش‌ها تنها توسط مدیر کل مجاز است.');
   const body = z.object({
     name: z.string().min(2).max(80).optional(),
     description: z.string().max(300).optional(),
@@ -402,6 +409,7 @@ staffRouter.patch('/meta/roles/:id', requirePermission('roles.edit'), asyncRoute
 }));
 
 staffRouter.delete('/meta/roles/:id', requirePermission('roles.delete'), asyncRoute(async (req, res) => {
+  if (req.auth!.user.roleCode !== 'super_admin') throw forbidden('مدیریت نقش‌ها تنها توسط مدیر کل مجاز است.');
   const role = await one<any>('SELECT * FROM roles WHERE id = ?', [param(req, 'id')]);
   if (!role) throw notFound('نقش یافت نشد.');
   if (role.is_system) throw forbidden('نقش‌های سیستمی حذف نمی‌شوند.');
