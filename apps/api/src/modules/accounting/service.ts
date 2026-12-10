@@ -609,11 +609,14 @@ export interface ReportRange { from?: string; to?: string }
 /**
  * Operational finance summary.
  *
- * revenue      = money actually received (confirmed payments), cash basis
- * invoiced     = value of issued invoices in the range (accrual view)
- * receivable   = invoiced − received
- * expenses     = recorded office expenses
- * operatingProfit = received − expenses
+ * revenue      = currently confirmed service payments in the range (including tax)
+ * feeReceived  = service payments less proportional invoice tax
+ * invoiced     = value of issued service invoices in the range
+ * receivable   = current open service invoice balance (not a period movement)
+ * expenses     = recorded office expenses by spent date
+ * operatingProfit = feeReceived − expenses − recorded payroll accruals
+ * Payment ranges use creation timestamps and current status, not historical
+ * cash flows; organization receipts and wallet top-ups are excluded from revenue.
  */
 export async function financeSummary(range: ReportRange = {}) {
   const from = range.from ?? '1970-01-01';
@@ -646,12 +649,16 @@ export async function financeSummary(range: ReportRange = {}) {
   );
 
   const netReceived = Number(received?.total ?? 0);
+  const taxReceived = await one<{total:number}>(`SELECT COALESCE(SUM(CASE WHEN i.total>0 THEN ROUND(1.0*p.amount*i.tax/i.total) ELSE 0 END),0) AS total
+    FROM payments p LEFT JOIN invoices i ON i.id=p.invoice_id WHERE p.status='confirmed' AND p.purpose <> 'wallet_topup' AND COALESCE(i.purpose,'service')='service' AND p.created_at>=? AND p.created_at<=?`, [from, `${to}T23:59:59.999Z`]);
+  const feeReceived = netReceived - Number(taxReceived?.total ?? 0);
   const payroll=await one<any>("SELECT COALESCE(SUM(CASE WHEN kind<>'settlement' THEN amount ELSE 0 END),0) AS accrued,COALESCE(SUM(amount),0) AS liability,COALESCE(SUM(CASE WHEN kind='settlement' THEN -amount ELSE 0 END),0) AS settled FROM compensation_entries WHERE created_at>=? AND created_at<=?",[from,`${to}T23:59:59.999Z`]);
-  const opProfit = netReceived - Number(expenses?.total ?? 0) - Number(payroll.accrued);
+  const opProfit = feeReceived - Number(expenses?.total ?? 0) - Number(payroll.accrued);
 
   return {
     range: { from, to },
     revenue: netReceived,
+    feeReceived, taxReceived: Number(taxReceived?.total ?? 0),
     externalCostReceived: Number(external?.received ?? 0),
     externalCostPaymentsCount: Number(external?.c ?? 0),
     externalCostReceivable: Number(externalUnpaid?.total ?? 0),
@@ -664,7 +671,7 @@ export async function financeSummary(range: ReportRange = {}) {
     expenses: Number(expenses?.total ?? 0),
     payrollAccrued:Number(payroll.accrued),payrollLiability:Number(payroll.liability),payrollSettled:Number(payroll.settled),
     operatingProfit: opProfit,
-    margin: netReceived > 0 ? Math.round((opProfit / netReceived) * 1000) / 10 : 0,
+    margin: feeReceived > 0 ? Math.round((opProfit / feeReceived) * 1000) / 10 : 0,
   };
 }
 
@@ -686,16 +693,17 @@ export async function revenueByStaff(range: ReportRange = {}) {
   const from = range.from ?? '1970-01-01';
   const to = range.to ?? '2999-12-31';
   return q<any>(
-    `SELECT u.full_name AS name, COUNT(DISTINCT r.id) AS request_count,
-            COALESCE(SUM(CASE WHEN p.status = 'confirmed' AND p.purpose <> 'wallet_topup' AND COALESCE(i.purpose,'service')='service' THEN p.amount ELSE 0 END), 0) AS amount
-     FROM requests r
+    `SELECT u.id AS user_id, u.full_name AS name, COUNT(DISTINCT r.id) AS request_count,
+            COALESCE(SUM(p.amount), 0) AS amount
+     FROM payments p
+     JOIN requests r ON r.id = p.request_id
      JOIN users u ON u.id = r.assigned_to
-     LEFT JOIN payments p ON p.request_id = r.id
      LEFT JOIN invoices i ON i.id = p.invoice_id
-     WHERE r.created_at >= ? AND r.created_at <= ?
-     GROUP BY u.full_name ORDER BY amount DESC`,
+     WHERE p.status = 'confirmed' AND p.purpose <> 'wallet_topup' AND COALESCE(i.purpose,'service')='service'
+       AND p.created_at >= ? AND p.created_at <= ?
+     GROUP BY u.id, u.full_name ORDER BY amount DESC`,
     [from, `${to}T23:59:59.999Z`],
-  ).then((rows) => rows.map((r) => ({ name: r.name, requestCount: Number(r.request_count), amount: Number(r.amount) })));
+  ).then((rows) => rows.map((r) => ({ userId: r.user_id, name: r.name, requestCount: Number(r.request_count), amount: Number(r.amount) })));
 }
 
 /** Payment reconciliation: gateway logs vs. confirmed payments. */

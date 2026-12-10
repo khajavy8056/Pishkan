@@ -11,6 +11,7 @@ import {
   getInvoice, listExpenses, listInvoices, listPayments, reconciliation, refundPayment,
   revenueByService, revenueByStaff, voidInvoice,
 } from '../modules/accounting/service.js';
+import { accountingAnalytics, listOrganizationDisbursements, recordOrganizationDisbursement, reportBounds, reportReceipts, reverseOrganizationDisbursement, staffCompensationReport } from '../modules/accounting/analytics.js';
 import { getBool, getNumber, getString } from '../modules/settings/service.js';
 import { writeAudit } from '../modules/audit/service.js';
 import { notifyUser } from '../modules/notifications/service.js';
@@ -206,6 +207,31 @@ accountingRouter.post('/expenses', requirePermission('expenses.create'), asyncRo
 
 /* --------------------------------- reports -------------------------------- */
 
+accountingRouter.get('/reports/analytics', requirePermission('reports.view'), asyncRoute(async (req,res) => {
+  ok(res, await accountingAnalytics(dateRange(req)));
+}));
+accountingRouter.get('/reports/receipts', requirePermission('reports.view'), asyncRoute(async (req,res) => {
+  const {page,pageSize}=pagination(req,{pageSize:25});
+  const result=await reportReceipts(dateRange(req),page,pageSize);
+  ok(res,result.items,{total:result.total,page,pageSize});
+}));
+accountingRouter.get('/reports/staff-compensation', requirePermission('reports.view'), requirePermission('payroll.reports.view'), asyncRoute(async (req,res) => {
+  ok(res,await staffCompensationReport(dateRange(req)));
+}));
+accountingRouter.get('/organization-disbursements', requirePermission('reports.view'), asyncRoute(async (req,res) => {
+  const {page,pageSize}=pagination(req,{pageSize:25});
+  const result=await listOrganizationDisbursements(dateRange(req),page,pageSize);
+  ok(res,result.items,{total:result.total,page,pageSize});
+}));
+accountingRouter.post('/organization-disbursements', requirePermission('expenses.create'), asyncRoute(async (req,res) => {
+  const body=z.object({operationKey:z.string().regex(/^[0-9a-f]{48}$/),invoiceId:z.string().min(1).max(120),amount:z.number().int().positive().max(1_000_000_000_000),date:z.string(),recipient:z.string().trim().min(2).max(200),method:z.enum(['cash','pos','transfer','online','other']),reference:z.string().trim().min(1).max(120),note:z.string().trim().max(1000).optional()}).parse(req.body);
+  created(res,await recordOrganizationDisbursement(body,{id:req.auth!.user.id,name:req.auth!.user.fullName,ip:req.ip}));
+}));
+accountingRouter.post('/organization-disbursements/:id/reverse', requirePermission('expenses.create'), asyncRoute(async (req,res) => {
+  const body=z.object({reason:z.string().trim().min(3).max(1000)}).parse(req.body);
+  ok(res,await reverseOrganizationDisbursement(param(req,'id'),body.reason,{id:req.auth!.user.id,name:req.auth!.user.fullName,ip:req.ip}));
+}));
+
 accountingRouter.get('/reports/summary', requirePermission('reports.view'), asyncRoute(async (req, res) => {
   const range = dateRange(req);
   const [summary, byService, byStaff] = await Promise.all([
@@ -215,7 +241,8 @@ accountingRouter.get('/reports/summary', requirePermission('reports.view'), asyn
   ]);
   const monthly = await q<any>(
     `SELECT substr(p.created_at, 1, 7) AS month, SUM(p.amount) AS total, COUNT(*) AS c
-     FROM payments p LEFT JOIN invoices i ON i.id=p.invoice_id WHERE p.status='confirmed' AND p.purpose <> 'wallet_topup' AND COALESCE(i.purpose,'service')='service' GROUP BY substr(p.created_at, 1, 7) ORDER BY month DESC LIMIT 12`,
+     FROM payments p LEFT JOIN invoices i ON i.id=p.invoice_id WHERE p.status='confirmed' AND p.purpose <> 'wallet_topup' AND COALESCE(i.purpose,'service')='service' AND p.created_at>=? AND p.created_at<=? GROUP BY substr(p.created_at, 1, 7) ORDER BY month DESC LIMIT 12`,
+    [range.from ?? '1970-01-01', `${range.to ?? '2999-12-31'}T23:59:59.999Z`],
   );
   ok(res, {
     summary,
@@ -233,10 +260,11 @@ accountingRouter.get('/reports/transactions', requirePermission('reports.view'),
   const { page, pageSize } = pagination(req, { pageSize: 50 });
   const limit = pageSize;
   const offset = (page - 1) * pageSize;
+  const {from,end}=reportBounds(dateRange(req));
   const rows = await q<any>(
-    `SELECT l.*, '' AS dummy FROM ledger_entries l ORDER BY l.entry_date DESC LIMIT ? OFFSET ?`, [limit, offset],
+    `SELECT l.* FROM ledger_entries l WHERE l.entry_date>=? AND l.entry_date<=? ORDER BY l.entry_date DESC,l.id DESC LIMIT ? OFFSET ?`, [from,end,limit,offset],
   );
-  const total = await one<{ c: number }>('SELECT COUNT(*) AS c FROM ledger_entries');
+  const total = await one<{ c: number }>('SELECT COUNT(*) AS c FROM ledger_entries WHERE entry_date>=? AND entry_date<=?', [from,end]);
   ok(res, rows.map((r) => ({
     id: r.id, date: r.entry_date, account: r.account, direction: r.direction,
     amount: Number(r.amount), refType: r.ref_type, refId: r.ref_id, description: r.description,
@@ -266,6 +294,23 @@ accountingRouter.get('/reports/export', requirePermission('reports.export', 'inv
        FROM payments p JOIN users u ON u.id = p.customer_id
        WHERE p.created_at >= ? AND p.created_at <= ? ORDER BY p.created_at DESC`, [from, `${to}T23:59:59.999Z`],
     );
+  } else if (type === 'receipts') {
+    const checked=reportBounds(range);
+    header = ['تاریخ ایجاد', 'مشتری', 'شماره فاکتور', 'کد پرونده', 'خدمت', 'نوع فاکتور', 'مبلغ', 'روش', 'کد پیگیری'];
+    rows = await q<any>(`SELECT p.created_at,u.full_name,i.number,r.tracking_code,s.title,
+      CASE WHEN i.purpose='external_cost' THEN 'سازمانی' ELSE 'خدمت' END AS purpose,
+      p.amount,p.method,COALESCE(p.provider_reference,p.reference) AS reference
+      FROM payments p JOIN users u ON u.id=p.customer_id LEFT JOIN invoices i ON i.id=p.invoice_id
+      LEFT JOIN requests r ON r.id=COALESCE(p.request_id,i.request_id)
+      LEFT JOIN services s ON s.id=COALESCE(i.service_id,r.service_id)
+      WHERE p.status='confirmed' AND p.purpose <> 'wallet_topup' AND p.created_at>=? AND p.created_at<=?
+      ORDER BY p.created_at DESC,p.id DESC`, [checked.from,checked.end]);
+  } else if (type === 'organization') {
+    const checked=reportBounds(range);
+    header = ['تاریخ پرداخت', 'فاکتور', 'گیرنده', 'روش', 'مرجع', 'مبلغ', 'ثبت کننده', 'شناسه اصلاح', 'توضیح'];
+    rows = await q<any>(`SELECT d.paid_on,i.number,d.recipient,d.method,d.reference,d.amount,u.full_name,d.reversal_of,d.note
+      FROM organization_disbursements d JOIN invoices i ON i.id=d.invoice_id JOIN users u ON u.id=d.created_by
+      WHERE d.paid_on>=? AND d.paid_on<=? ORDER BY d.paid_on DESC,d.created_at DESC,d.id DESC`, [checked.from,checked.to]);
   } else if (type === 'expenses') {
     header = ['عنوان', 'دسته', 'مبلغ', 'تاریخ'];
     rows = await q<any>(
