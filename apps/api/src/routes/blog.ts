@@ -303,5 +303,6 @@ blogSeoRouter.get('/robots.txt', asyncRoute(async (req, res) => {
   res.setHeader('content-type', 'text/plain; charset=utf-8');
   res.setHeader('cache-control', 'public, max-age=3600');
   // Private surfaces are always disallowed; the admin may only ADD lines.
-  res.send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /app/\nDisallow: /admin/\nDisallow: /staff/\nDisallow: /login\nDisallow: /login-admin\nDisallow: /register\nDisallow: /reset-password\n${extra ? `\n${extra}\n` : ''}\nSitemap: ${base}/sitemap.xml\n`);
+  // Auth/entry/token routes are also blocked from indexing (security + no SEO value).
+  res.send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /app/\nDisallow: /admin/\nDisallow: /staff/\nDisallow: /login\nDisallow: /login-admin\nDisallow: /register\nDisallow: /reset-password\nDisallow: /verify-email\nDisallow: /invite/\nDisallow: /panel\n${extra ? `\n${extra}\n` : ''}\nSitemap: ${base}/sitemap.xml\n`);
 }));

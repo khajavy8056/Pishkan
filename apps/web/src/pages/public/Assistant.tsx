@@ -568,6 +568,7 @@ export function AssistantPage() {
     type: 'website',
     ogTitle: `دستیار هوشمند | ${brand.name}`,
     ogDescription: `از دستیار هوشمند ${brand.name} برای پیدا کردن خدمت مناسب و پیگیری امور بپرسید.`,
+    siteName: brand.name,
   });
 
   const [info, setInfo] = useState<AssistantInfo | null>(null);

@@ -72,6 +72,7 @@ export function ServicesPage() {
     noindex: Boolean(query),
     ogTitle: listTitle,
     ogDescription: listDescription,
+    siteName: brand.name,
     jsonLd: {
       '@context': 'https://schema.org',
       '@graph': [
@@ -646,6 +647,7 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
     robots,
     ogTitle,
     ogDescription,
+    siteName: brand.name,
     jsonLd: !inApp && service
       ? {
           '@context': 'https://schema.org',

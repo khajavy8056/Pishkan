@@ -148,6 +148,7 @@ export function BlogHome() {
     noindex: hasFilter,
     ogTitle: blogTitle,
     ogDescription: blogDescription,
+    siteName: brand.name,
     jsonLd: {
       '@context': 'https://schema.org',
       '@graph': [
@@ -372,6 +373,7 @@ export function BlogPostPage() {
     noindex: post.noindex,
     ogTitle: postTitle,
     ogDescription: postDesc,
+    siteName: brand.name,
     jsonLd: {
       '@context': 'https://schema.org',
       '@graph': [

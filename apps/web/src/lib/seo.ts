@@ -18,6 +18,7 @@ export interface SeoInput {
   robots?: string;
   ogTitle?: string;
   ogDescription?: string;
+  siteName?: string;
   jsonLd?: Record<string, unknown> | null;
 }
 
@@ -78,6 +79,7 @@ export function useSeo(input: SeoInput | null) {
     managedMeta('meta[property="og:description"]', { property: 'og:description' }, ogDescription);
     managedMeta('meta[property="og:type"]', { property: 'og:type' }, seo.type ?? 'website');
     managedMeta('meta[property="og:locale"]', { property: 'og:locale' }, 'fa_IR');
+    managedMeta('meta[property="og:site_name"]', { property: 'og:site_name' }, seo.siteName);
     managedMeta('meta[property="og:url"]', { property: 'og:url' }, canonical);
     managedMeta('meta[property="og:image"]', { property: 'og:image' }, image);
     managedMeta('meta[name="twitter:card"]', { name: 'twitter:card' }, image ? 'summary_large_image' : 'summary');
