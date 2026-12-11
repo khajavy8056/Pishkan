@@ -159,8 +159,9 @@ export function PublicLayout({ children }: { children: ReactNode }) {
                 { to: '/services', label: 'خدمات' },
                 { to: '/blog', label: 'بلاگ' },
                 { to: '/assistant', label: 'دستیار هوشمند' },
-                { to: '/legal', label: 'شرایط و حریم خصوصی' },
+                { to: '/download', label: 'دانلود اپلیکیشن' },
                 { to: '/login', label: 'ورود مشتریان' },
+                { to: '/legal', label: 'شرایط و حریم خصوصی' },
               ].map((link, index, arr) => (
                 <span key={link.to} className="flex items-center gap-2">
                   <Link to={link.to} className="rounded-lg px-2 py-1 transition hover:text-shell-fg">{link.label}</Link>

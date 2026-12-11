@@ -288,6 +288,11 @@ export function LandingFooter() {
                   </Link>
                 </li>
                 <li>
+                  <Link to="/download" className="footer-link">
+                    دانلود اپلیکیشن
+                  </Link>
+                </li>
+                <li>
                   <Link to="/legal" className="footer-link">
                     شرایط و حریم خصوصی
                   </Link>

@@ -19,6 +19,7 @@ import {
 } from './pages/public/Auth';
 import { AssistantPage } from './pages/public/Assistant';
 import { BlogHome, BlogPostPage } from './pages/public/Blog';
+import { DownloadAppPage } from './pages/public/DownloadApp';
 
 
 /*
@@ -161,6 +162,7 @@ function App() {
               <Route path="/blog" element={<BlogHome />} />
               <Route path="/blog/:slug" element={<BlogPostPage />} />
               <Route path="/assistant" element={<AssistantPage />} />
+              <Route path="/download" element={<DownloadAppPage />} />
               <Route path="/legal" element={<LegalPage />} />
               <Route path="/login" element={<LoginPage />} />
               {/* Staff/admin door — intentionally not linked from any public page. */}

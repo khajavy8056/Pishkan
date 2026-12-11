@@ -1,0 +1,214 @@
+import { Download, Store, Smartphone, Bell, Send, Wallet, Folder, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { PublicLayout } from '../../components/public-layout';
+import { useSite } from '../../lib/site';
+import { useBrand } from '../../lib/brand';
+import { useSeo } from '../../lib/seo';
+
+function StoreButton({
+  href,
+  icon,
+  title,
+  hint,
+  tone,
+}: {
+  href?: string;
+  icon: React.ReactNode;
+  title: string;
+  hint: string;
+  tone: 'primary' | 'bazaar' | 'myket';
+}) {
+  const base = 'flex items-center gap-3 rounded-2xl border px-4 py-3 text-right transition';
+  const tones: Record<string, string> = {
+    primary: 'border-brand-200 bg-brand-50 text-brand-900 hover:bg-brand-100',
+    bazaar: 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100',
+    myket: 'border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100',
+  };
+  const content = (
+    <>
+      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/80 ring-1 ring-black/5">{icon}</span>
+      <span className="min-w-0">
+        <span className="block text-sm font-bold">{title}</span>
+        <span className="block text-[11px] opacity-75">{href ? hint : 'به‌زودی'}</span>
+      </span>
+    </>
+  );
+  if (!href) {
+    return <div className={`${base} ${tones[tone]} opacity-70`} aria-disabled="true">{content}</div>;
+  }
+  const external = /^https?:\/\//i.test(href);
+  return (
+    <a
+      href={href}
+      className={`${base} ${tones[tone]}`}
+      {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+    >
+      {content}
+    </a>
+  );
+}
+
+export function DownloadAppPage() {
+  const { setting } = useSite();
+  const brand = useBrand();
+  const siteName = brand.name || 'تک پیشخوان';
+
+  const directUrl = String(setting('landing.app_android_url') || setting('landing.app_direct_url') || '').trim();
+  const bazaarUrl = String(setting('landing.app_bazaar_url') || '').trim();
+  const myketUrl = String(setting('landing.app_myket_url') || '').trim();
+  const appTitle = String(setting('landing.app_title') || '').trim() || 'اپلیکیشن اندروید ' + siteName;
+  const appText = String(setting('landing.app_text') || '').trim()
+    || `با اپلیکیشن اندروید ${siteName} می‌توانید خدمات را سریع‌تر ثبت کنید، مدارک را از گوشی بارگذاری کنید، وضعیت پرونده را پیگیری کنید و اعلان‌ها را دریافت کنید.`;
+  const apkNote = String(setting('landing.app_apk_note') || '').trim()
+    || 'نصب با APK مستقیم ممکن است در بعضی دستگاه‌ها نیازمند تأیید منبع باشد.';
+
+  const baseOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const canonical = `${baseOrigin}/download`;
+  const logo = String(setting('site.logo_url') || '').trim();
+  const ogImageSetting = String(setting('seo.og_image_url') || '').trim();
+  const toAbs = (v: string) => {
+    const s = String(v || '').trim();
+    if (!s) return undefined;
+    if (/^https?:\/\//i.test(s)) return s;
+    if (!baseOrigin) return undefined;
+    try { return new URL(s.startsWith('/') ? s : `/${s}`, baseOrigin).toString(); } catch { return undefined; }
+  };
+  const image = toAbs(ogImageSetting) || toAbs(logo);
+
+  const features = [
+    { icon: Send, text: 'ثبت سریع درخواست خدمات' },
+    { icon: Bell, text: 'اعلان فوری تغییر وضعیت پرونده' },
+    { icon: Wallet, text: 'مدیریت کیف پول و پرداخت آنلاین' },
+    { icon: Folder, text: 'بارگذاری و مدیریت مدارک از گوشی' },
+    { icon: ShieldCheck, text: 'ورود امن و پیگیری شفاف' },
+    { icon: Smartphone, text: 'دسترسی آسان به خدمات در هر زمان' },
+  ];
+
+  const pageTitle = `دانلود اپلیکیشن اندروید ${siteName}`;
+  const pageDescription = `دانلود اپلیکیشن اندروید ${siteName} برای ثبت درخواست، پیگیری پرونده، پرداخت آنلاین و دریافت اعلان. ${appText}`.slice(0, 320);
+
+  const storeLinks = [bazaarUrl || undefined, myketUrl || undefined].filter(Boolean) as string[];
+  const softwareAppJsonLd: Record<string, unknown> = {
+    '@type': 'SoftwareApplication',
+    name: `${siteName} Android`,
+    applicationCategory: 'BusinessApplication',
+    operatingSystem: 'Android',
+    description: pageDescription,
+    url: canonical,
+    downloadUrl: directUrl || undefined,
+    installUrl: directUrl || bazaarUrl || myketUrl || undefined,
+    ...(storeLinks.length ? { sameAs: storeLinks } : {}),
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'IRR' },
+    publisher: { '@type': 'Organization', name: siteName, url: baseOrigin || undefined },
+  };
+
+  useSeo({
+    title: pageTitle,
+    description: pageDescription,
+    keywords: [`دانلود اپلیکیشن ${siteName}`, `اپ اندروید ${siteName}`, `اپلیکیشن ${siteName}`, 'دانلود اپلیکیشن پیشخوان', 'اپ خدمات آنلاین', 'پیشخوان اندروید'].join(', '),
+    canonical: '/download',
+    image,
+    type: 'website',
+    siteName,
+    ogTitle: pageTitle,
+    ogDescription: pageDescription,
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'WebPage',
+          '@id': `${canonical}#webpage`,
+          url: canonical,
+          name: pageTitle,
+          description: pageDescription,
+          inLanguage: 'fa-IR',
+          isPartOf: baseOrigin ? { '@id': `${baseOrigin}/#website` } : undefined,
+          about: { '@id': `${canonical}#app` },
+        },
+        { ...softwareAppJsonLd, '@id': `${canonical}#app` },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'خانه', item: baseOrigin ? `${baseOrigin}/` : '/' },
+            { '@type': 'ListItem', position: 2, name: 'دانلود اپلیکیشن', item: canonical },
+          ],
+        },
+        {
+          '@type': 'FAQPage',
+          mainEntity: [
+            { '@type': 'Question', name: `اپلیکیشن ${siteName} برای چه سیستم‌عاملی است؟`, acceptedAnswer: { '@type': 'Answer', text: `اپلیکیشن ${siteName} برای گوشی‌های اندروید ارائه شده است و می‌توانید آن را به‌صورت مستقیم یا از فروشگاه‌های معتبر دریافت کنید.` } },
+            { '@type': 'Question', name: `با اپلیکیشن ${siteName} چه کارهایی می‌توان انجام داد؟`, acceptedAnswer: { '@type': 'Answer', text: `می‌توانید خدمات را ثبت کنید، مدارک را بارگذاری کنید، وضعیت پرونده را پیگیری کنید، اعلان‌ها را دریافت کنید و پرداخت‌ها را انجام دهید.` } },
+            { '@type': 'Question', name: 'نصب مستقیم APK امن است؟', acceptedAnswer: { '@type': 'Answer', text: apkNote } },
+          ],
+        },
+      ],
+    },
+  });
+
+  return (
+    <PublicLayout>
+      <main className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6">
+        <nav aria-label="مسیر صفحه" className="mb-6 flex flex-wrap items-center gap-1.5 text-xs text-navy-500">
+          <Link to="/" className="hover:text-navy-900">خانه</Link>
+          <span aria-hidden="true" className="text-navy-300">/</span>
+          <span className="font-medium text-navy-700" aria-current="page">دانلود اپلیکیشن</span>
+        </nav>
+
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start">
+          <div>
+            <span className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-[0.72rem] font-extrabold text-brand-800">
+              <Smartphone className="size-3.5" />
+              اپلیکیشن اندروید
+            </span>
+            <h1 className="mt-4 text-3xl font-black leading-[1.45] text-navy-900 sm:text-4xl">
+              دانلود اپلیکیشن اندروید {siteName}
+            </h1>
+            <p className="mt-4 max-w-2xl text-sm leading-8 text-navy-600 sm:text-base">
+              {appText}
+            </p>
+
+            <div className="mt-6 grid gap-3 sm:max-w-xl">
+              <StoreButton tone="primary" href={directUrl || undefined} icon={<Download className="size-5 text-brand-700" />} title="دانلود مستقیم APK" hint="نصب مستقیم نسخه اندروید" />
+              <StoreButton tone="bazaar" href={bazaarUrl || undefined} icon={<Store className="size-5 text-emerald-700" />} title="دریافت از کافه‌بازار" hint="صفحه رسمی اپ در بازار" />
+              <StoreButton tone="myket" href={myketUrl || undefined} icon={<Store className="size-5 text-sky-700" />} title="دریافت از مایکت" hint="صفحه رسمی اپ در مایکت" />
+            </div>
+
+            <p className="mt-4 max-w-xl text-[12px] leading-6 text-navy-500">
+              {apkNote}
+            </p>
+          </div>
+
+          <div className="card p-6">
+            <h2 className="text-lg font-black text-navy-900">امکانات اپلیکیشن {siteName}</h2>
+            <p className="mt-2 text-sm leading-7 text-navy-500">
+              همه چیز برای ثبت و پیگیری خدمات، در گوشی شما.
+            </p>
+            <ul className="mt-5 space-y-3">
+              {features.map((feature) => {
+                const Icon = feature.icon;
+                return (
+                  <li key={feature.text} className="flex items-start gap-3 text-sm text-navy-700">
+                    <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100">
+                      <Icon className="size-4" />
+                    </span>
+                    <span className="pt-1">{feature.text}</span>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <div className="mt-6 rounded-2xl bg-surface-2 p-4 ring-1 ring-line">
+              <p className="flex items-center gap-2 text-sm font-bold text-navy-900">
+                <CheckCircle2 className="size-4 text-emerald-600" />
+                مناسب برای استفاده روزمره
+              </p>
+              <p className="mt-2 text-xs leading-6 text-navy-500">
+                برای ثبت درخواست، پیگیری وضعیت، دریافت اعلان و مدیریت مدارک می‌توانید از نسخه وب هم استفاده کنید. اپلیکیشن اندروید تجربه سریع‌تری روی گوشی می‌دهد.
+              </p>
+            </div>
+          </div>
+        </div>
+      </main>
+    </PublicLayout>
+  );
+}
