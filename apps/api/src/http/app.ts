@@ -407,7 +407,7 @@ export async function createApp(): Promise<Express> {
     const spaTemplate = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
 
     const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    const injectMeta = (html: string, meta: { title?: string; description?: string; keywords?: string; canonical?: string; image?: string; noindex?: boolean; robots?: string; ogTitle?: string; ogDescription?: string; ogType?: 'website' | 'article'; jsonLd?: unknown }) => {
+    const injectMeta = (html: string, meta: { title?: string; description?: string; keywords?: string; canonical?: string; image?: string; noindex?: boolean; robots?: string; ogTitle?: string; ogDescription?: string; ogType?: 'website' | 'article'; siteName?: string; jsonLd?: unknown }) => {
       let out = html;
       if (meta.title) out = out.replace(/<title>[^<]*<\/title>/, `<title>${escHtml(meta.title)}</title>`);
       if (meta.description) out = out.replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${escHtml(meta.description)}" />`);
@@ -432,6 +432,7 @@ export async function createApp(): Promise<Express> {
       }
       extra.push(`<meta property="og:type" content="${escHtml(meta.ogType || 'website')}" />`);
       extra.push('<meta property="og:locale" content="fa_IR" />');
+      if (meta.siteName) extra.push(`<meta property="og:site_name" content="${escHtml(meta.siteName)}" />`);
       if (meta.image) {
         const safe = escHtml(meta.image);
         extra.push(`<meta property="og:image" content="${safe}" />`);
@@ -593,6 +594,7 @@ export async function createApp(): Promise<Express> {
               robots,
               ogTitle,
               ogDescription,
+              siteName,
             }));
           }
           return res.type('html').send(injectMeta(spaTemplate, { noindex: true, title: 'خدمت یافت نشد | پیشخوان' }));
@@ -654,6 +656,7 @@ export async function createApp(): Promise<Express> {
             image,
             noindex: hasFilter,
             jsonLd: { '@context': 'https://schema.org', '@graph': graph },
+            siteName,
           }));
         }
 
@@ -713,6 +716,7 @@ export async function createApp(): Promise<Express> {
               noindex: Boolean(post.noindex),
               ogType: 'article',
               jsonLd,
+              siteName,
             }));
           }
           // unknown/unpublished post: fall through to SPA (client renders not-found)
@@ -787,6 +791,7 @@ export async function createApp(): Promise<Express> {
             image,
             noindex: Boolean(q),
             jsonLd: { '@context': 'https://schema.org', '@graph': graph },
+            siteName,
           }));
         }
 
@@ -836,6 +841,7 @@ export async function createApp(): Promise<Express> {
             canonical: `${base}/`,
             image,
             jsonLd: { '@context': 'https://schema.org', '@graph': graph },
+            siteName,
           }));
         }
 
@@ -851,6 +857,7 @@ export async function createApp(): Promise<Express> {
           const description = `از دستیار هوشمند ${siteName} برای پیدا کردن خدمت مناسب، پاسخ به پرسش‌ها و پیگیری امور بپرسید.`;
           return res.type('html').send(injectMeta(spaTemplate, {
             title, description, canonical: `${base}/assistant`, image,
+            siteName,
             jsonLd: { '@context': 'https://schema.org', '@graph': [
               { '@type': 'WebPage', '@id': `${base}/assistant#webpage`, url: `${base}/assistant`, name: title, description, inLanguage: 'fa-IR', isPartOf: { '@id': `${base}/#website` } },
               { '@type': 'BreadcrumbList', itemListElement: [
@@ -869,6 +876,7 @@ export async function createApp(): Promise<Express> {
           const description = `شرایط استفاده و سیاست حریم خصوصی ${siteName}.`;
           return res.type('html').send(injectMeta(spaTemplate, {
             title, description, canonical: `${base}/legal`,
+            siteName,
             jsonLd: { '@context': 'https://schema.org', '@graph': [
               { '@type': 'WebPage', '@id': `${base}/legal#webpage`, url: `${base}/legal`, name: title, description, inLanguage: 'fa-IR', isPartOf: { '@id': `${base}/#website` } },
               { '@type': 'BreadcrumbList', itemListElement: [
@@ -876,6 +884,31 @@ export async function createApp(): Promise<Express> {
                 { '@type': 'ListItem', position: 2, name: 'قوانین و حریم خصوصی', item: `${base}/legal` },
               ] },
             ] },
+          }));
+        }
+
+        // Auth/private/entry routes: never index (security + no SEO value).
+        // robots.txt also disallows these; this adds a server-side meta guard for crawlers.
+        const noindexExact = new Set(['/login', '/login-admin', '/register', '/reset-password', '/verify-email', '/panel']);
+        const isPrivateNoindex =
+          noindexExact.has(urlPath)
+          || urlPath === '/invite' || urlPath.startsWith('/invite/')
+          || urlPath === '/app' || urlPath.startsWith('/app/')
+          || urlPath === '/admin' || urlPath.startsWith('/admin/')
+          || urlPath === '/staff' || urlPath.startsWith('/staff/');
+        if (isPrivateNoindex) {
+          const { getString } = await import('../modules/settings/service.js');
+          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
+          const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
+          const isStaffEntry = urlPath === '/login-admin' || urlPath.startsWith('/admin') || urlPath.startsWith('/staff');
+          const title = isStaffEntry ? `ورود کارکنان | ${siteName}` : siteName;
+          return res.type('html').send(injectMeta(spaTemplate, {
+            title,
+            description: isStaffEntry ? 'صفحه ورود کارکنان.' : `${siteName}`,
+            canonical: `${base}${urlPath === '/' ? '/' : urlPath}`,
+            noindex: true,
+            robots: 'noindex, nofollow, noarchive',
+            siteName,
           }));
         }
       } catch {

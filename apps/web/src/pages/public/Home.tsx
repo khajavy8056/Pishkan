@@ -67,6 +67,7 @@ export function HomePage() {
     canonical,
     image: ogImage,
     type: 'website',
+    siteName,
     jsonLd: {
       '@context': 'https://schema.org',
       '@graph': [

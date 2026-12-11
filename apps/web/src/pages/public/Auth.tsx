@@ -307,9 +307,9 @@ function LoginPanel({ audience }: { audience: Audience }) {
               {error && <p className="text-xs text-rose-700">{error}</p>}
           {sessionCheck}
               <Button className="w-full" loading={loading} onClick={verifyOtp} disabled={code.length < 4}>ورود</Button>
-              <div className="flex items-center justify-between text-xs">
-                <button className="text-navy-500 hover:text-navy-800" onClick={() => { setStep('request'); setCode(''); }}>تغییر شماره</button>
-                <button className="flex items-center gap-1 text-accent hover:underline disabled:text-navy-400" disabled={countdown > 0 || loading} onClick={requestOtp}>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <button type="button" className="btn-ghost btn-sm" onClick={() => { setStep('request'); setCode(''); }}>تغییر شماره</button>
+                <button type="button" className="btn-soft btn-sm" disabled={countdown > 0 || loading} onClick={requestOtp}>
                   <RefreshCw className="size-3.5" />
                   {countdown > 0 ? `ارسال مجدد در ${countdown} ثانیه` : 'ارسال مجدد کد'}
                 </button>
@@ -585,6 +585,7 @@ export function LegalPage() {
     type: 'website',
     ogTitle: `قوانین و حریم خصوصی | ${brand.name}`,
     ogDescription: `شرایط استفاده و سیاست حریم خصوصی ${brand.name}.`,
+    siteName: brand.name,
     jsonLd: {
       '@context': 'https://schema.org',
       '@graph': [

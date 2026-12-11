@@ -23,7 +23,7 @@ beforeAll(async () => {
 describe('SEO endpoints', () => {
   it('robots.txt always disallows private surfaces and appends admin extra lines', async () => {
     const base = await request(server).get('/robots.txt').expect(200);
-    for (const path of ['/api/', '/app/', '/admin/', '/staff/', '/login', '/login-admin', '/register', '/reset-password']) {
+    for (const path of ['/api/', '/app/', '/admin/', '/staff/', '/login', '/login-admin', '/register', '/reset-password', '/verify-email', '/invite/', '/panel']) {
       expect(base.text).toContain(`Disallow: ${path}`);
     }
     expect(base.text).toContain('Sitemap:');
