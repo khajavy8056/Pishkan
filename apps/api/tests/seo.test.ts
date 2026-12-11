@@ -23,9 +23,12 @@ beforeAll(async () => {
 describe('SEO endpoints', () => {
   it('robots.txt always disallows private surfaces and appends admin extra lines', async () => {
     const base = await request(server).get('/robots.txt').expect(200);
-    for (const path of ['/api/', '/app/', '/admin/', '/staff/', '/login', '/login-admin', '/register', '/reset-password', '/verify-email', '/invite/', '/panel']) {
+    for (const path of ['/api/', '/app/', '/admin/', '/staff/', '/login-admin', '/reset-password', '/verify-email', '/invite/', '/panel']) {
       expect(base.text).toContain(`Disallow: ${path}`);
     }
+    // Customer entry pages remain crawlable (public entry points).
+    expect(base.text).not.toMatch(/^Disallow: \/login$/m);
+    expect(base.text).not.toMatch(/^Disallow: \/register$/m);
     expect(base.text).toContain('Sitemap:');
 
     const upd = await set({ 'seo.robots_extra': 'Disallow: /drafts/\nUser-agent: BadBot\nDisallow: /' });

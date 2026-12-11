@@ -261,7 +261,7 @@ async function seoBase(req: any): Promise<string> {
 
 blogSeoRouter.get('/sitemap.xml', asyncRoute(async (req, res) => {
   const base = await seoBase(req);
-  const staticPaths = ['/', '/services', '/blog', '/assistant', '/legal'];
+  const staticPaths = ['/', '/services', '/blog', '/assistant', '/download', '/login', '/register', '/legal'];
   const posts = await sitemapPosts();
   // Published, non-custom services are public catalogue pages and belong in
   // the sitemap; private customer/staff/admin areas never do.
@@ -304,5 +304,5 @@ blogSeoRouter.get('/robots.txt', asyncRoute(async (req, res) => {
   res.setHeader('cache-control', 'public, max-age=3600');
   // Private surfaces are always disallowed; the admin may only ADD lines.
   // Auth/entry/token routes are also blocked from indexing (security + no SEO value).
-  res.send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /app/\nDisallow: /admin/\nDisallow: /staff/\nDisallow: /login\nDisallow: /login-admin\nDisallow: /register\nDisallow: /reset-password\nDisallow: /verify-email\nDisallow: /invite/\nDisallow: /panel\n${extra ? `\n${extra}\n` : ''}\nSitemap: ${base}/sitemap.xml\n`);
+  res.send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /app/\nDisallow: /admin/\nDisallow: /staff/\nDisallow: /login-admin\nDisallow: /reset-password\nDisallow: /verify-email\nDisallow: /invite/\nDisallow: /panel\n${extra ? `\n${extra}\n` : ''}\nSitemap: ${base}/sitemap.xml\n`);
 }));

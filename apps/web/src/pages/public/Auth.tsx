@@ -363,7 +363,14 @@ function LoginPanel({ audience }: { audience: Audience }) {
 export function LoginPage() {
   const { site, setting } = useSite();
   const brand = useBrand();
-  useSeo({ title: `ورود مشتریان | ${brand.name}`, description: `ورود به حساب مشتری ${brand.name}.`, canonical: '/login', noindex: true });
+  useSeo({
+    title: `ورود مشتریان | ${brand.name}`,
+    description: `ورود مشتریان به ${brand.name} برای ثبت درخواست، پیگیری پرونده و استفاده از خدمات آنلاین.`,
+    canonical: '/login',
+    siteName: brand.name,
+    ogTitle: `ورود مشتریان | ${brand.name}`,
+    ogDescription: `ورود به حساب کاربری و دسترسی به خدمات آنلاین ${brand.name}.`,
+  });
 
   return (
     <PublicLayout>
@@ -455,7 +462,14 @@ export function RegisterPage() {
   const [params] = useSearchParams();
   const next = safeNextPath(params.get('next'), 'customer');
   const { notify } = useToast();
-  useSeo({ title: `ثبت‌نام | ${brand.name}`, description: `ایجاد حساب کاربری در ${brand.name}.`, canonical: '/register', noindex: true });
+  useSeo({
+    title: `ثبت‌نام مشتری | ${brand.name}`,
+    description: `ثبت‌نام در ${brand.name} و دسترسی به خدمات آنلاین، پیگیری پرونده و مدیریت درخواست‌ها.`,
+    canonical: '/register',
+    siteName: brand.name,
+    ogTitle: `ثبت‌نام مشتری | ${brand.name}`,
+    ogDescription: `ایجاد حساب کاربری در ${brand.name} برای ثبت و پیگیری درخواست‌ها.`,
+  });
   const [referralCode, setReferralCode] = useState(() => params.get('ref') || getReferral());
   const [form, setForm] = useState({ fullName: '', username: '', mobile: '', password: '', email: '', nationalId: '' });
   const [loading, setLoading] = useState(false);

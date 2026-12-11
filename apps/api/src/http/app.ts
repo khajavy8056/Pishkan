@@ -887,9 +887,90 @@ export async function createApp(): Promise<Express> {
           }));
         }
 
+        if (urlPath === '/download') {
+          const { getString } = await import('../modules/settings/service.js');
+          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
+          const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
+          const logo = (await getString('site.logo_url').catch(() => '')).trim();
+          const ogImageSetting = (await getString('seo.og_image_url').catch(() => '')).trim();
+          const appText = (await getString('landing.app_text').catch(() => '')).trim();
+          const directUrl = ((await getString('landing.app_android_url').catch(() => '')) || (await getString('landing.app_direct_url').catch(() => ''))).trim();
+          const bazaarUrl = (await getString('landing.app_bazaar_url').catch(() => '')).trim();
+          const myketUrl = (await getString('landing.app_myket_url').catch(() => '')).trim();
+          const apkNote = (await getString('landing.app_apk_note').catch(() => '')).trim() || 'نصب با APK مستقیم ممکن است در بعضی دستگاه‌ها نیازمند تأیید منبع باشد.';
+          const resolve = (v: string) => { const s = String(v || '').trim(); if (!s) return undefined; if (/^https?:\/\//i.test(s)) return s; return `${base}${s.startsWith('/') ? '' : '/'}${s}`; };
+          const image = resolve(ogImageSetting) || resolve(logo);
+          const title = `دانلود اپلیکیشن اندروید ${siteName}`;
+          const description = (`دانلود اپلیکیشن اندروید ${siteName} برای ثبت درخواست، پیگیری پرونده، پرداخت آنلاین و دریافت اعلان. ${appText || ''}`).trim().slice(0, 320);
+          const canonical = `${base}/download`;
+          const storeLinks = [bazaarUrl, myketUrl].filter((v) => /^https?:\/\//i.test(v));
+          const graph: Record<string, unknown>[] = [
+            { '@type': 'WebPage', '@id': `${canonical}#webpage`, url: canonical, name: title, description, inLanguage: 'fa-IR', isPartOf: { '@id': `${base}/#website` }, about: { '@id': `${canonical}#app` } },
+            {
+              '@type': 'SoftwareApplication',
+              '@id': `${canonical}#app`,
+              name: `${siteName} Android`,
+              applicationCategory: 'BusinessApplication',
+              operatingSystem: 'Android',
+              description,
+              url: canonical,
+              ...(directUrl ? { downloadUrl: directUrl } : {}),
+              ...((directUrl || bazaarUrl || myketUrl) ? { installUrl: directUrl || bazaarUrl || myketUrl } : {}),
+              ...(storeLinks.length ? { sameAs: storeLinks } : {}),
+              offers: { '@type': 'Offer', price: '0', priceCurrency: 'IRR' },
+              publisher: { '@type': 'Organization', name: siteName, url: base || undefined },
+            },
+            { '@type': 'BreadcrumbList', itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'خانه', item: `${base}/` },
+              { '@type': 'ListItem', position: 2, name: 'دانلود اپلیکیشن', item: canonical },
+            ] },
+            { '@type': 'FAQPage', mainEntity: [
+              { '@type': 'Question', name: `اپلیکیشن ${siteName} برای چه سیستم‌عاملی است؟`, acceptedAnswer: { '@type': 'Answer', text: `اپلیکیشن ${siteName} برای گوشی‌های اندروید ارائه شده است و می‌توانید آن را به‌صورت مستقیم یا از فروشگاه‌های معتبر دریافت کنید.` } },
+              { '@type': 'Question', name: `با اپلیکیشن ${siteName} چه کارهایی می‌توان انجام داد؟`, acceptedAnswer: { '@type': 'Answer', text: `می‌توانید خدمات را ثبت کنید، مدارک را بارگذاری کنید، وضعیت پرونده را پیگیری کنید، اعلان‌ها را دریافت کنید و پرداخت‌ها را انجام دهید.` } },
+              { '@type': 'Question', name: 'نصب مستقیم APK امن است؟', acceptedAnswer: { '@type': 'Answer', text: apkNote } },
+            ] },
+          ];
+          return res.type('html').send(injectMeta(spaTemplate, {
+            title,
+            description,
+            canonical,
+            image,
+            siteName,
+            jsonLd: { '@context': 'https://schema.org', '@graph': graph },
+          }));
+        }
+
+        // Public customer entry pages: indexable (useful landing/entry pages).
+        if (urlPath === '/login' || urlPath === '/register') {
+          const { getString } = await import('../modules/settings/service.js');
+          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
+          const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
+          const isRegister = urlPath === '/register';
+          const title = isRegister ? `ثبت‌نام مشتری | ${siteName}` : `ورود مشتری | ${siteName}`;
+          const description = isRegister
+            ? `ثبت‌نام در ${siteName} و دسترسی به خدمات آنلاین، پیگیری پرونده و مدیریت درخواست‌ها.`
+            : `ورود مشتریان به ${siteName} برای ثبت درخواست، پیگیری پرونده و استفاده از خدمات آنلاین.`;
+          return res.type('html').send(injectMeta(spaTemplate, {
+            title,
+            description,
+            canonical: `${base}${urlPath}`,
+            siteName,
+            jsonLd: {
+              '@context': 'https://schema.org',
+              '@graph': [
+                { '@type': 'WebPage', '@id': `${base}${urlPath}#webpage`, url: `${base}${urlPath}`, name: title, description, inLanguage: 'fa-IR', isPartOf: { '@id': `${base}/#website` } },
+                { '@type': 'BreadcrumbList', itemListElement: [
+                  { '@type': 'ListItem', position: 1, name: 'خانه', item: `${base}/` },
+                  { '@type': 'ListItem', position: 2, name: isRegister ? 'ثبت‌نام' : 'ورود مشتری', item: `${base}${urlPath}` },
+                ] },
+              ],
+            },
+          }));
+        }
+
         // Auth/private/entry routes: never index (security + no SEO value).
         // robots.txt also disallows these; this adds a server-side meta guard for crawlers.
-        const noindexExact = new Set(['/login', '/login-admin', '/register', '/reset-password', '/verify-email', '/panel']);
+        const noindexExact = new Set(['/login-admin', '/reset-password', '/verify-email', '/panel']);
         const isPrivateNoindex =
           noindexExact.has(urlPath)
           || urlPath === '/invite' || urlPath.startsWith('/invite/')
@@ -901,11 +982,11 @@ export async function createApp(): Promise<Express> {
           const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
           const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
           const isStaffEntry = urlPath === '/login-admin' || urlPath.startsWith('/admin') || urlPath.startsWith('/staff');
-          const title = isStaffEntry ? `ورود کارکنان | ${siteName}` : siteName;
+          const title = isStaffEntry ? `${siteName}` : siteName;
           return res.type('html').send(injectMeta(spaTemplate, {
             title,
-            description: isStaffEntry ? 'صفحه ورود کارکنان.' : `${siteName}`,
-            canonical: `${base}${urlPath === '/' ? '/' : urlPath}`,
+            description: siteName,
+            canonical: `${base}${urlPath}`,
             noindex: true,
             robots: 'noindex, nofollow, noarchive',
             siteName,
