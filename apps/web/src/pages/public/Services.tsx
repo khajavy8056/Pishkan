@@ -13,6 +13,8 @@ import { fireTourHint } from '../../lib/tours';
 import { claimAutofillHint } from '../../lib/autofillHint';
 import { formatDuration, useSite, type FormField, type Service } from '../../lib/site';
 import { useAuth, homeFor } from '../../lib/auth';
+import { useBrand } from '../../lib/brand';
+import { useSeo } from '../../lib/seo';
 import { api, ApiFailure } from '../../lib/api';
 import { faNum, rial, STATUS_LABELS } from '../../lib/format';
 import { Button, EmptyState, ErrorState, Field, Input, Loading, Modal, Select, Textarea, useToast } from '../../components/ui';
@@ -22,6 +24,7 @@ import { JalaliDateField } from '../../components/JalaliDateField';
 
 export function ServicesPage() {
   const { site, setting } = useSite();
+  const brand = useBrand();
   const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState(params.get('q') ?? '');
   const [services, setServices] = useState<Service[]>([]);
@@ -31,6 +34,18 @@ export function ServicesPage() {
   const [total, setTotal] = useState(0);
   const category = params.get('category') ?? '';
   const sort = params.get('sort') ?? 'order';
+  const categoryTitle = site?.categories.find((c) => c.slug === category)?.title;
+
+  useSeo({
+    title: categoryTitle
+      ? `${categoryTitle} | خدمات ${brand.name}`
+      : `خدمات ${brand.name} | فهرست خدمات و ثبت درخواست آنلاین`,
+    description: categoryTitle
+      ? `مشاهده و ثبت آنلاین خدمات ${categoryTitle} در ${brand.name}؛ بررسی مدارک، زمان انجام و هزینه تقریبی هر خدمت.`
+      : ((site?.settings['services.catalog_notice'] as string | undefined) || `فهرست خدمات ${brand.name} را ببینید، شرایط و مدارک هر خدمت را بررسی کنید و درخواست خود را آنلاین ثبت کنید.`),
+    canonical: query ? '/services' : (category ? `/services?category=${encodeURIComponent(category)}` : '/services'),
+    noindex: Boolean(query),
+  });
 
   useEffect(() => {
     let active = true;
@@ -58,8 +73,14 @@ export function ServicesPage() {
     <PublicLayout>
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
         <div className="mb-6">
-          <h1 className="text-2xl font-black text-navy-900">خدمات {setting('site.short_name') || 'پیشخوان'}</h1>
-          <p className="mt-1 text-sm text-navy-500">{site?.settings['services.catalog_notice'] ?? ''}</p>
+          <h1 className="text-2xl font-black text-navy-900">
+            {categoryTitle ? `خدمات ${categoryTitle}` : `خدمات ${setting('site.short_name') || 'پیشخوان'}`}
+          </h1>
+          <p className="mt-1 text-sm text-navy-500">
+            {categoryTitle
+              ? `خدمات دسته «${categoryTitle}» را بررسی کنید و درخواست خود را آنلاین ثبت کنید.`
+              : (site?.settings['services.catalog_notice'] ?? '')}
+          </p>
         </div>
 
         <div className="card mb-6 flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
@@ -181,6 +202,7 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
   const navigate = useNavigate();
   const { user } = useAuth();
   const { notify } = useToast();
+  const brand = useBrand();
   const [service, setService] = useState<(Service & { showPrices?: boolean }) | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -515,6 +537,78 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
     }
   };
 
+  const seoDescription = service
+    ? (service.summary || service.description || '').replace(/\s+/g, ' ').trim().slice(0, 160)
+    : '';
+  const serviceUrl = service ? `/services/${encodeURIComponent(service.slug)}` : (slug ? `/services/${encodeURIComponent(slug)}` : '/services');
+  const serviceImage = service?.image ? (typeof window !== 'undefined' ? new URL(service.image, window.location.origin).toString() : service.image) : undefined;
+
+  useSeo({
+    title: service
+      ? `${service.title} | خدمات ${brand.name}`
+      : (error ? `خدمت یافت نشد | ${brand.name}` : `خدمات ${brand.name}`),
+    description: seoDescription || `مشاهده جزئیات خدمت، مدارک لازم، زمان انجام و ثبت درخواست آنلاین در ${brand.name}.`,
+    canonical: serviceUrl,
+    image: serviceImage,
+    type: 'website',
+    noindex: inApp || (!loading && !service),
+    jsonLd: !inApp && service
+      ? {
+          '@context': 'https://schema.org',
+          '@graph': [
+            {
+              '@type': 'Service',
+              name: service.title,
+              description: seoDescription || undefined,
+              url: typeof window !== 'undefined' ? new URL(serviceUrl, window.location.origin).toString() : serviceUrl,
+              image: serviceImage,
+              serviceType: service.categoryTitle || undefined,
+              provider: {
+                '@type': 'Organization',
+                name: brand.name,
+                url: typeof window !== 'undefined' ? window.location.origin : undefined,
+              },
+              areaServed: { '@type': 'Country', name: 'IR' },
+              ...(service.showPrices !== false && Number(service.finalFee) > 0
+                ? {
+                    offers: {
+                      '@type': 'Offer',
+                      priceCurrency: 'IRR',
+                      price: String(Math.round(Number(service.finalFee))),
+                      url: typeof window !== 'undefined' ? new URL(serviceUrl, window.location.origin).toString() : serviceUrl,
+                      availability: service.acceptingRequests ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+                    },
+                  }
+                : {}),
+            },
+            {
+              '@type': 'BreadcrumbList',
+              itemListElement: [
+                {
+                  '@type': 'ListItem',
+                  position: 1,
+                  name: 'صفحه اصلی',
+                  item: typeof window !== 'undefined' ? `${window.location.origin}/` : '/',
+                },
+                {
+                  '@type': 'ListItem',
+                  position: 2,
+                  name: 'خدمات',
+                  item: typeof window !== 'undefined' ? `${window.location.origin}/services` : '/services',
+                },
+                {
+                  '@type': 'ListItem',
+                  position: 3,
+                  name: service.title,
+                  item: typeof window !== 'undefined' ? new URL(serviceUrl, window.location.origin).toString() : serviceUrl,
+                },
+              ],
+            },
+          ],
+        }
+      : null,
+  });
+
   const wrap = (node: React.ReactNode) => (inApp
     ? <AppShell variant="customer">{node}</AppShell>
     : <PublicLayout>{node}</PublicLayout>);
@@ -536,14 +630,30 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
   const page = (
     <>
       <div className={inApp ? undefined : 'mx-auto max-w-6xl px-4 py-8 sm:px-6'}>
-        <Link to={inApp ? '/app/services' : '/services'} className="mb-4 inline-flex items-center gap-1 text-xs text-navy-500 hover:text-navy-900">
-          <ArrowLeft className="size-3.5 rotate-180" /> همه خدمات
-        </Link>
+        {inApp ? (
+          <Link to="/app/services" className="mb-4 inline-flex items-center gap-1 text-xs text-navy-500 hover:text-navy-900">
+            <ArrowLeft className="size-3.5 rotate-180" /> همه خدمات
+          </Link>
+        ) : (
+          <nav aria-label="مسیر صفحه" className="mb-4 flex flex-wrap items-center gap-1.5 text-xs text-navy-500">
+            <Link to="/" className="hover:text-navy-900">خانه</Link>
+            <span aria-hidden="true" className="text-navy-300">/</span>
+            <Link to="/services" className="hover:text-navy-900">خدمات</Link>
+            {service.categoryTitle && service.categorySlug && (
+              <>
+                <span aria-hidden="true" className="text-navy-300">/</span>
+                <Link to={`/services?category=${encodeURIComponent(service.categorySlug)}`} className="hover:text-navy-900">{service.categoryTitle}</Link>
+              </>
+            )}
+            <span aria-hidden="true" className="text-navy-300">/</span>
+            <span className="font-medium text-navy-700" aria-current="page">{service.title}</span>
+          </nav>
+        )}
 
         <div className="grid gap-6 lg:grid-cols-3">
           <div className="lg:col-span-2">
             <div className="card card-pad">
-              {service.image && <img src={service.image} alt="" fetchPriority="high" decoding="async" className="mb-4 h-44 w-full rounded-2xl object-cover sm:h-56" />}
+              {service.image && <img src={service.image} alt={`تصویر خدمت ${service.title}`} fetchPriority="high" decoding="async" className="mb-4 h-44 w-full rounded-2xl object-cover sm:h-56" />}
               <div className="flex flex-wrap items-center gap-2">
                 <span className="flex items-center gap-2"><CategoryIcon name={service.icon} className="size-7" /><span className="badge bg-brand-50 text-accent">{service.categoryTitle ?? 'خدمت'}</span></span>
                 {service.needsReview && (
