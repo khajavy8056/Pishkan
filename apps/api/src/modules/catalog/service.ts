@@ -635,7 +635,7 @@ export async function createService(input: ServiceInput, actor: { id: string; na
 
   const seo = normalizeServiceSeo(input.seo);
   const tags = Array.isArray(input.tags) ? input.tags.map(String).filter(Boolean) : [];
-  const searchText = normalizePersian([title, input.summary ?? '', input.description ?? '', ...tags, seo.metaTitle, seo.focusKeyword, ...seo.keywords, seo.aiSummary].filter(Boolean).join(' '));
+  const searchText = normalizePersian([title, input.summary ?? '', input.description ?? '', ...tags, seo.metaTitle, seo.h1Title, seo.focusKeyword, ...seo.keywords, seo.aiSummary, ...seo.faq.map((f) => f.question)].filter(Boolean).join(' '));
   const estimatedMinutes = durationMinutes(input.estimatedMinutes, input.estimatedDays, 3 * 1440);
   const ts = nowIso();
   const serviceId = id('svc');
@@ -693,7 +693,7 @@ export async function updateService(serviceId: string, input: ServiceInput, acto
   const description = input.description !== undefined ? String(input.description) : existing.description;
   const tags = input.tags !== undefined ? input.tags.map(String).filter(Boolean) : existing.tags;
   const seo = input.seo !== undefined ? normalizeServiceSeo(input.seo) : (existing.seo ?? DEFAULT_SERVICE_SEO);
-  const searchText = normalizePersian([title, summary, description, ...tags, seo.metaTitle, seo.focusKeyword, ...seo.keywords, seo.aiSummary].filter(Boolean).join(' '));
+  const searchText = normalizePersian([title, summary, description, ...tags, seo.metaTitle, seo.h1Title, seo.focusKeyword, ...seo.keywords, seo.aiSummary, ...seo.faq.map((f) => f.question)].filter(Boolean).join(' '));
   const estimatedMinutes = durationMinutes(input.estimatedMinutes, input.estimatedDays, existing.estimatedMinutes);
 
   await run(

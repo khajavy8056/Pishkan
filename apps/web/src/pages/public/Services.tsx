@@ -623,11 +623,22 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
   const robotsNofollow = !inApp && seo?.robotsFollow === false;
   const robots = robotsNoindex
     ? `noindex, ${robotsNofollow ? 'nofollow' : 'follow'}`
-    : (robotsNofollow ? 'index, nofollow' : 'index, follow');
+    : (robotsNofollow
+      ? 'index, nofollow'
+      : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1');
+
+  const seoKeywordsList = [
+    ...((seo?.keywords ?? []).map((k) => String(k || '').trim()).filter(Boolean)),
+    ...((service?.tags ?? []).map((k) => String(k || '').trim()).filter(Boolean)),
+    String(seo?.focusKeyword || '').trim(),
+    service?.categoryTitle || '',
+    service?.title || '',
+  ].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).slice(0, 20);
 
   useSeo({
     title: seoTitle,
     description: seoDescription || `مشاهده جزئیات خدمت، مدارک لازم، زمان انجام و ثبت درخواست آنلاین در ${brand.name}.`,
+    keywords: seoKeywordsList.length ? seoKeywordsList.join(', ') : undefined,
     canonical: canonicalUrl,
     image: serviceImage,
     type: 'website',
@@ -641,19 +652,26 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
           '@graph': [
             {
               '@type': 'Service',
+              '@id': (typeof window !== 'undefined' ? new URL(canonicalUrl, window.location.origin).toString() : canonicalUrl) + '#service',
               name: service.title,
-              alternateName: (seo?.h1Title || '').trim() || undefined,
+              alternateName: [String(seo?.h1Title || '').trim(), String(seo?.focusKeyword || '').trim()].filter((v, i, a) => Boolean(v) && v !== service.title && a.indexOf(v) === i)[0] || undefined,
               description: seoDescription || undefined,
               url: typeof window !== 'undefined' ? new URL(canonicalUrl, window.location.origin).toString() : canonicalUrl,
               image: serviceImage,
               serviceType: service.categoryTitle || undefined,
-              keywords: Array.isArray(seo?.keywords) && seo!.keywords.length ? seo!.keywords.join(', ') : undefined,
+              category: service.categoryTitle || undefined,
+              keywords: seoKeywordsList.length ? seoKeywordsList.join(', ') : undefined,
               provider: {
                 '@type': 'Organization',
                 name: brand.name,
                 url: typeof window !== 'undefined' ? window.location.origin : undefined,
               },
               areaServed: { '@type': 'Country', name: 'IR' },
+              availableChannel: {
+                '@type': 'ServiceChannel',
+                serviceUrl: typeof window !== 'undefined' ? new URL(canonicalUrl, window.location.origin).toString() : canonicalUrl,
+                availableLanguage: ['fa', 'fa-IR'],
+              },
               ...(service.showPrices !== false && Number(service.finalFee) > 0
                 ? {
                     offers: {
@@ -668,13 +686,15 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
             },
             {
               '@type': 'WebPage',
+              '@id': (typeof window !== 'undefined' ? new URL(canonicalUrl, window.location.origin).toString() : canonicalUrl) + '#webpage',
               name: ogTitle,
               description: ogDescription || seoDescription || undefined,
               url: typeof window !== 'undefined' ? new URL(canonicalUrl, window.location.origin).toString() : canonicalUrl,
               inLanguage: 'fa-IR',
               ...(String(seo?.aiSummary || '').trim() ? { abstract: String(seo?.aiSummary).trim() } : {}),
               isPartOf: { '@type': 'WebSite', name: brand.name, url: typeof window !== 'undefined' ? window.location.origin : undefined },
-              about: { '@type': 'Thing', name: service.title },
+              about: { '@id': (typeof window !== 'undefined' ? new URL(canonicalUrl, window.location.origin).toString() : canonicalUrl) + '#service' },
+              mainEntity: { '@id': (typeof window !== 'undefined' ? new URL(canonicalUrl, window.location.origin).toString() : canonicalUrl) + '#service' },
             },
             {
               '@type': 'BreadcrumbList',
@@ -691,17 +711,36 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
                   name: 'خدمات',
                   item: typeof window !== 'undefined' ? `${window.location.origin}/services` : '/services',
                 },
-                {
+                ...(service.categoryTitle ? [{
                   '@type': 'ListItem',
                   position: 3,
+                  name: service.categoryTitle,
+                  item: typeof window !== 'undefined' ? `${window.location.origin}/services?category=${encodeURIComponent(service.categorySlug || service.categoryTitle)}` : `/services?category=${encodeURIComponent(service.categorySlug || service.categoryTitle)}`,
+                }] : []),
+                {
+                  '@type': 'ListItem',
+                  position: service.categoryTitle ? 4 : 3,
                   name: service.title,
                   item: typeof window !== 'undefined' ? new URL(canonicalUrl, window.location.origin).toString() : canonicalUrl,
                 },
               ],
             },
+            ...((service.workflow || []).length >= 2 ? [{
+              '@type': 'HowTo',
+              name: `مراحل انجام ${service.title}`,
+              description: seoDescription || `مراحل ثبت و انجام خدمت ${service.title} در ${brand.name}.`,
+              inLanguage: 'fa-IR',
+              step: (service.workflow || []).map((s: any, i: number) => ({
+                '@type': 'HowToStep',
+                position: i + 1,
+                name: String(s?.title || `مرحله ${i + 1}`).trim(),
+                text: String(s?.description || s?.title || `مرحله ${i + 1}`).trim(),
+              })),
+            }] : []),
             ...(faqItems.length
               ? [{
                   '@type': 'FAQPage',
+                  '@id': (typeof window !== 'undefined' ? new URL(canonicalUrl, window.location.origin).toString() : canonicalUrl) + '#faq',
                   mainEntity: faqItems.map((f) => ({
                     '@type': 'Question',
                     name: f.question.trim(),
@@ -767,8 +806,21 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
                   </span>
                 )}
               </div>
-              <h1 className="mt-3 text-2xl font-bold text-navy-900">{service.title}</h1>
+              <h1 className="mt-3 text-2xl font-bold text-navy-900">{(service.seo?.h1Title || '').trim() || service.title}</h1>
               <p className="mt-2 text-sm leading-8 text-navy-600">{service.description || service.summary}</p>
+              {(service.tags?.length ?? 0) > 0 && (
+                <div className="mt-3 flex flex-wrap gap-1.5" aria-label="برچسب‌ها">
+                  {service.tags.slice(0, 8).map((tag) => (
+                    <span key={tag} className="rounded-full bg-surface-3 px-2.5 py-1 text-[11px] text-navy-500">#{tag}</span>
+                  ))}
+                </div>
+              )}
+              {(service.seo?.aiSummary || '').trim() && (
+                <div className="mt-4 rounded-xl bg-brand-50/60 p-4 text-sm leading-7 text-navy-700 ring-1 ring-brand-100">
+                  <p className="mb-1 text-[11px] font-bold text-brand-700">خلاصه خدمت</p>
+                  <p>{String(service.seo?.aiSummary).trim()}</p>
+                </div>
+              )}
 
               <div className="mt-5 grid gap-3 sm:grid-cols-3">
                 <div className="rounded-xl bg-surface-3 p-4">

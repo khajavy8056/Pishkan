@@ -412,7 +412,7 @@ export async function createApp(): Promise<Express> {
       if (meta.title) out = out.replace(/<title>[^<]*<\/title>/, `<title>${escHtml(meta.title)}</title>`);
       if (meta.description) out = out.replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${escHtml(meta.description)}" />`);
       const extra: string[] = [];
-      const robots = meta.robots || (meta.noindex ? 'noindex, nofollow' : '');
+      const robots = meta.robots || (meta.noindex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1');
       if (robots) extra.push(`<meta name="robots" content="${escHtml(robots)}" />`);
       if (meta.keywords) extra.push(`<meta name="keywords" content="${escHtml(meta.keywords)}" />`);
       if (meta.canonical) {
@@ -431,6 +431,7 @@ export async function createApp(): Promise<Express> {
         extra.push(`<meta name="twitter:description" content="${escHtml(ogDescription)}" />`);
       }
       extra.push(`<meta property="og:type" content="${escHtml(meta.ogType || 'website')}" />`);
+      extra.push('<meta property="og:locale" content="fa_IR" />');
       if (meta.image) {
         const safe = escHtml(meta.image);
         extra.push(`<meta property="og:image" content="${safe}" />`);
@@ -489,17 +490,28 @@ export async function createApp(): Promise<Express> {
             const faqItems = Array.isArray(seo.faq)
               ? seo.faq.filter((f: any) => f && String(f.question || '').trim() && String(f.answer || '').trim()).slice(0, 20)
               : [];
+            const serviceKeywords = [
+              ...((Array.isArray(seo.keywords) ? seo.keywords : []).map((k: any) => String(k || '').trim()).filter(Boolean)),
+              ...(String(seo.focusKeyword || '').trim() ? [String(seo.focusKeyword).trim()] : []),
+              ...((Array.isArray((service as any).tags) ? (service as any).tags : []).map((k: any) => String(k || '').trim()).filter(Boolean)),
+              String((service as any).categoryTitle || '').trim(),
+              String(service.title || '').trim(),
+            ].filter(Boolean).filter((v: string, i: number, a: string[]) => a.indexOf(v) === i).slice(0, 25);
+            const serviceId = `${canonical}#service`;
             const serviceJsonLd: Record<string, unknown> = {
               '@type': 'Service',
+              '@id': serviceId,
               name: service.title,
-              alternateName: String(seo.h1Title || '').trim() || undefined,
+              alternateName: [String(seo.h1Title || '').trim(), String(seo.focusKeyword || '').trim()].filter((v, i, a) => Boolean(v) && v !== service.title && a.indexOf(v) === i)[0] || undefined,
               description: desc || undefined,
               url: canonical,
               image,
-              serviceType: service.categoryTitle || undefined,
-              provider: { '@type': 'Organization', name: siteName, url: base },
+              serviceType: (service as any).categoryTitle || undefined,
+              category: (service as any).categoryTitle || undefined,
+              provider: { '@type': 'Organization', name: siteName, url: base || undefined },
               areaServed: { '@type': 'Country', name: 'IR' },
-              ...(Array.isArray(seo.keywords) && seo.keywords.length ? { keywords: seo.keywords.join(', ') } : {}),
+              availableChannel: { '@type': 'ServiceChannel', serviceUrl: canonical, availableLanguage: ['fa', 'fa-IR'] },
+              ...(serviceKeywords.length ? { keywords: serviceKeywords.join(', ') } : {}),
               ...(showPrices && Number(service.finalFee) > 0
                 ? {
                     offers: {
@@ -512,6 +524,8 @@ export async function createApp(): Promise<Express> {
                   }
                 : {}),
             };
+            const categoryTitle = String((service as any).categoryTitle || '').trim();
+            const categorySlug = String((service as any).categorySlug || '').trim();
             const graph: Record<string, unknown>[] = [
               serviceJsonLd,
               {
@@ -519,23 +533,43 @@ export async function createApp(): Promise<Express> {
                 itemListElement: [
                   { '@type': 'ListItem', position: 1, name: 'صفحه اصلی', item: `${base}/` },
                   { '@type': 'ListItem', position: 2, name: 'خدمات', item: `${base}/services` },
-                  { '@type': 'ListItem', position: 3, name: service.title, item: canonical },
+                  ...(categoryTitle ? [{ '@type': 'ListItem', position: 3, name: categoryTitle, item: `${base}/services?category=${encodeURIComponent(categorySlug || categoryTitle)}` }] : []),
+                  { '@type': 'ListItem', position: categoryTitle ? 4 : 3, name: service.title, item: canonical },
                 ],
               },
               {
                 '@type': 'WebPage',
+                '@id': `${canonical}#webpage`,
                 name: ogTitle,
                 description: ogDescription || desc || undefined,
                 url: canonical,
                 inLanguage: 'fa-IR',
                 ...(String(seo.aiSummary || '').trim() ? { abstract: String(seo.aiSummary).trim() } : {}),
-                isPartOf: { '@type': 'WebSite', name: siteName, url: base },
-                about: { '@type': 'Thing', name: service.title },
+                isPartOf: { '@type': 'WebSite', name: siteName, url: base || undefined },
+                about: { '@id': serviceId },
+                mainEntity: { '@id': serviceId },
               },
             ];
+            const workflowSteps = Array.isArray((service as any).workflow) ? (service as any).workflow : [];
+            if (workflowSteps.length >= 2) {
+              graph.push({
+                '@type': 'HowTo',
+                '@id': `${canonical}#howto`,
+                name: `مراحل انجام ${service.title}`,
+                description: desc || `مراحل ثبت و انجام خدمت ${service.title} در ${siteName}.`,
+                inLanguage: 'fa-IR',
+                step: workflowSteps.map((s: any, i: number) => ({
+                  '@type': 'HowToStep',
+                  position: i + 1,
+                  name: String(s?.title || `مرحله ${i + 1}`).trim(),
+                  text: String(s?.description || s?.title || `مرحله ${i + 1}`).trim(),
+                })),
+              });
+            }
             if (faqItems.length) {
               graph.push({
                 '@type': 'FAQPage',
+                '@id': `${canonical}#faq`,
                 mainEntity: faqItems.map((f: any) => ({
                   '@type': 'Question',
                   name: String(f.question).trim(),
@@ -544,11 +578,10 @@ export async function createApp(): Promise<Express> {
               });
             }
             const jsonLd = { '@context': 'https://schema.org', '@graph': graph };
-            const robots = `${noindex ? 'noindex' : 'index'}, ${nofollow ? 'nofollow' : 'follow'}`;
-            const keywords = [
-              ...((Array.isArray(seo.keywords) ? seo.keywords : []).map((k: any) => String(k || '').trim()).filter(Boolean)),
-              ...(String(seo.focusKeyword || '').trim() ? [String(seo.focusKeyword).trim()] : []),
-            ].filter((v, i, a) => a.indexOf(v) === i).join(', ');
+            const robots = noindex
+              ? `noindex, ${nofollow ? 'nofollow' : 'follow'}`
+              : `index, ${nofollow ? 'nofollow' : 'follow'}, max-image-preview:large, max-snippet:-1, max-video-preview:-1`;
+            const keywords = serviceKeywords.join(', ');
             return res.type('html').send(injectMeta(spaTemplate, {
               title,
               description: desc || `جزئیات خدمت ${service.title}، مدارک لازم، زمان انجام و ثبت درخواست آنلاین در ${siteName}.`,
@@ -657,6 +690,8 @@ export async function createApp(): Promise<Express> {
                   publisher: { '@type': 'Organization', name: siteName, url: base || undefined },
                   mainEntityOfPage: canonical,
                   inLanguage: 'fa-IR',
+                  keywords: Array.isArray((post as any).tags) && (post as any).tags.length ? (post as any).tags.join(', ') : undefined,
+                  articleSection: (post as any).categoryTitle || undefined,
                 },
                 {
                   '@type': 'BreadcrumbList',
@@ -668,9 +703,11 @@ export async function createApp(): Promise<Express> {
                 },
               ],
             };
+            const keywords = Array.isArray((post as any).tags) ? (post as any).tags.filter(Boolean).join(', ') : undefined;
             return res.type('html').send(injectMeta(spaTemplate, {
               title,
               description,
+              keywords: keywords || undefined,
               canonical,
               image,
               noindex: Boolean(post.noindex),
@@ -778,8 +815,10 @@ export async function createApp(): Promise<Express> {
           const address = (await getString('site.address').catch(() => '')).trim();
           const faq = await getJson<any[]>('landing.faq', []).catch(() => [] as any[]);
           const faqItems = Array.isArray(faq) ? faq.filter((f: any) => f && String(f.q || '').trim() && String(f.a || '').trim()).slice(0, 30) : [];
+          const socials = await getJson<any[]>('footer.socials', []).catch(() => [] as any[]);
+          const sameAs = (Array.isArray(socials) ? socials : []).map((s: any) => String(s?.url || '').trim()).filter((u: string) => /^https?:\/\//i.test(u));
           const graph: Record<string, unknown>[] = [
-            { '@type': 'Organization', '@id': `${base}/#organization`, name: siteName, url: base || undefined, logo: image ? { '@type': 'ImageObject', url: image } : undefined, image, email: email || undefined, telephone: phone || undefined, address: address ? { '@type': 'PostalAddress', streetAddress: address, addressCountry: 'IR' } : undefined },
+            { '@type': 'Organization', '@id': `${base}/#organization`, name: siteName, url: base || undefined, logo: image ? { '@type': 'ImageObject', url: image } : undefined, image, email: email || undefined, telephone: phone || undefined, address: address ? { '@type': 'PostalAddress', streetAddress: address, addressCountry: 'IR' } : undefined, ...(sameAs.length ? { sameAs } : {}), contactPoint: phone ? [{ '@type': 'ContactPoint', telephone: phone, contactType: 'customer support', availableLanguage: ['fa'] }] : undefined },
             { '@type': 'WebSite', '@id': `${base}/#website`, name: siteName, url: base || undefined, inLanguage: 'fa-IR', publisher: { '@id': `${base}/#organization` }, potentialAction: { '@type': 'SearchAction', target: `${base}/services?q={search_term_string}`, 'query-input': 'required name=search_term_string' } },
             { '@type': 'WebPage', '@id': `${base}/#webpage`, url: `${base}/`, name: seoTitle, description: seoDescription, inLanguage: 'fa-IR', isPartOf: { '@id': `${base}/#website` }, about: { '@id': `${base}/#organization` } },
           ];

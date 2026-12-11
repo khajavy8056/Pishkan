@@ -32,8 +32,10 @@ async function upsertRoles(log: (m: string) => void) {
   if (created) log(`roles: ${created} created`);
 }
 
-async function buildSearchText(title: string, summary: string, description: string, tags: string[]) {
-  return [title, summary, description, ...tags].join(' ').toLowerCase();
+async function buildSearchText(title: string, summary: string, description: string, tags: string[], seo?: any) {
+  const seoKeywords = Array.isArray(seo?.keywords) ? seo.keywords : [];
+  const faqQuestions = Array.isArray(seo?.faq) ? seo.faq.map((f: any) => f?.question || '') : [];
+  return [title, summary, description, ...tags, seo?.focusKeyword || '', seo?.metaTitle || '', seo?.metaDescription || '', seo?.aiSummary || '', ...seoKeywords, ...faqQuestions].filter(Boolean).join(' ').toLowerCase();
 }
 
 export async function seedCatalog(log: (m: string) => void = () => undefined) {
@@ -61,7 +63,7 @@ export async function seedCatalog(log: (m: string) => void = () => undefined) {
 
   for (const [index, svc] of SEED_SERVICES.entries()) {
     const categoryId = categoryIds.get(svc.category) ?? null;
-    const searchText = await buildSearchText(svc.title, svc.summary, svc.description, svc.tags);
+    const searchText = await buildSearchText(svc.title, svc.summary, svc.description, svc.tags, svc.seo);
     const existing = await one<{ id: string }>('SELECT id FROM services WHERE slug = ?', [svc.slug]);
     if (existing) {
       // Never overwrite admin edits; only refresh search index so new tags are findable.
@@ -76,8 +78,8 @@ export async function seedCatalog(log: (m: string) => void = () => undefined) {
     await run(
       `INSERT INTO services (id, category_id, slug, title, summary, description, icon, image, form_schema, documents,
         workflow_steps, base_fee, discount_percent, estimated_days, estimated_minutes, payment_methods, tags, search_text,
-        contact_notice, is_published, accepting_requests, is_custom, sort_order, needs_review, created_at, updated_at, has_external_costs)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 1, 1, 0, ?, 1, ?, ?, ?)`,
+        contact_notice, is_published, accepting_requests, is_custom, sort_order, needs_review, created_at, updated_at, has_external_costs, seo_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 1, 1, 0, ?, 1, ?, ?, ?, ?)`,
       [
         id('svc'), categoryId, svc.slug, svc.title, svc.summary, svc.description, DEFAULT_SERVICE_ICONS[svc.slug] ?? svc.icon,
         INDIVIDUAL_SERVICE_ARTWORK[svc.slug]?.image ?? SEED_CATEGORIES.find((category) => category.slug === svc.category)?.image?.replace('/images/categories/', '/images/services/').replace(/\.svg$/, '.png') ?? null,
@@ -85,7 +87,7 @@ export async function seedCatalog(log: (m: string) => void = () => undefined) {
         svc.baseFee, svc.estimatedDays, svc.estimatedDays * 1440, jsonStringify(svc.paymentMethods ?? ['online', 'wallet']),
         jsonStringify(svc.tags), searchText,
         svc.contactNotice ?? 'هزینه و زمان نمایش‌داده‌شده نمونه است و پس از بررسی مدارک تأیید می‌شود.',
-        index, ts, ts, hasExternalCosts,
+        index, ts, ts, hasExternalCosts, jsonStringify(svc.seo ?? {}),
       ],
     );
     services += 1;
