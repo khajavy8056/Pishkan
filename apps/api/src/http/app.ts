@@ -407,24 +407,27 @@ export async function createApp(): Promise<Express> {
     const spaTemplate = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
 
     const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    const injectMeta = (html: string, meta: { title?: string; description?: string; canonical?: string; image?: string; noindex?: boolean; jsonLd?: unknown }) => {
+    const injectMeta = (html: string, meta: { title?: string; description?: string; canonical?: string; image?: string; noindex?: boolean; robots?: string; ogTitle?: string; ogDescription?: string; jsonLd?: unknown }) => {
       let out = html;
       if (meta.title) out = out.replace(/<title>[^<]*<\/title>/, `<title>${escHtml(meta.title)}</title>`);
       if (meta.description) out = out.replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${escHtml(meta.description)}" />`);
       const extra: string[] = [];
-      if (meta.noindex) extra.push('<meta name="robots" content="noindex, nofollow" />');
+      const robots = meta.robots || (meta.noindex ? 'noindex, nofollow' : '');
+      if (robots) extra.push(`<meta name="robots" content="${escHtml(robots)}" />`);
       if (meta.canonical) {
         const safe = escHtml(meta.canonical);
         extra.push(`<link rel="canonical" href="${safe}" />`);
         extra.push(`<meta property="og:url" content="${safe}" />`);
       }
-      if (meta.title) {
-        extra.push(`<meta property="og:title" content="${escHtml(meta.title)}" />`);
-        extra.push(`<meta name="twitter:title" content="${escHtml(meta.title)}" />`);
+      const ogTitle = meta.ogTitle || meta.title;
+      const ogDescription = meta.ogDescription || meta.description;
+      if (ogTitle) {
+        extra.push(`<meta property="og:title" content="${escHtml(ogTitle)}" />`);
+        extra.push(`<meta name="twitter:title" content="${escHtml(ogTitle)}" />`);
       }
-      if (meta.description) {
-        extra.push(`<meta property="og:description" content="${escHtml(meta.description)}" />`);
-        extra.push(`<meta name="twitter:description" content="${escHtml(meta.description)}" />`);
+      if (ogDescription) {
+        extra.push(`<meta property="og:description" content="${escHtml(ogDescription)}" />`);
+        extra.push(`<meta name="twitter:description" content="${escHtml(ogDescription)}" />`);
       }
       extra.push('<meta property="og:type" content="website" />');
       if (meta.image) {
@@ -463,53 +466,94 @@ export async function createApp(): Promise<Express> {
           if (service && service.isPublished && !service.isCustom) {
             const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
             const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
-            const desc = (service.summary || service.description || '').replace(/\s+/g, ' ').trim().slice(0, 160);
-            const canonical = `${base}/services/${encodeURIComponent(service.slug)}`;
-            const image = service.image
-              ? (service.image.startsWith('http') ? service.image : `${base}${service.image.startsWith('/') ? '' : '/'}${service.image}`)
-              : undefined;
-            const title = `${service.title} | خدمات ${siteName}`;
-            const showPrices = await getBool('services.show_prices_publicly').catch(() => true);
-            const jsonLd = {
-              '@context': 'https://schema.org',
-              '@graph': [
-                {
-                  '@type': 'Service',
-                  name: service.title,
-                  description: desc || undefined,
-                  url: canonical,
-                  image,
-                  serviceType: service.categoryTitle || undefined,
-                  provider: { '@type': 'Organization', name: siteName, url: base },
-                  areaServed: { '@type': 'Country', name: 'IR' },
-                  ...(showPrices && Number(service.finalFee) > 0
-                    ? {
-                        offers: {
-                          '@type': 'Offer',
-                          priceCurrency: 'IRR',
-                          price: String(Math.round(Number(service.finalFee))),
-                          url: canonical,
-                          availability: service.acceptingRequests ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
-                        },
-                      }
-                    : {}),
-                },
-                {
-                  '@type': 'BreadcrumbList',
-                  itemListElement: [
-                    { '@type': 'ListItem', position: 1, name: 'صفحه اصلی', item: `${base}/` },
-                    { '@type': 'ListItem', position: 2, name: 'خدمات', item: `${base}/services` },
-                    { '@type': 'ListItem', position: 3, name: service.title, item: canonical },
-                  ],
-                },
-              ],
+            const seo = (service as any).seo || {};
+            const fallbackDesc = (service.summary || service.description || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+            const desc = String(seo.metaDescription || '').trim() || fallbackDesc;
+            const canonical = (typeof seo.canonicalUrl === 'string' && /^https?:\/\/[^\s]+$/i.test(seo.canonicalUrl.trim()))
+              ? seo.canonicalUrl.trim()
+              : `${base}/services/${encodeURIComponent(service.slug)}`;
+            const resolveUrl = (value: unknown) => {
+              const v = String(value || '').trim();
+              if (!v) return undefined;
+              if (/^https?:\/\//i.test(v)) return v;
+              return `${base}${v.startsWith('/') ? '' : '/'}${v}`;
             };
+            const image = resolveUrl(seo.ogImage) || resolveUrl(service.image);
+            const title = String(seo.metaTitle || '').trim() || `${service.title} | خدمات ${siteName}`;
+            const ogTitle = String(seo.ogTitle || '').trim() || title;
+            const ogDescription = String(seo.ogDescription || '').trim() || desc;
+            const showPrices = await getBool('services.show_prices_publicly').catch(() => true);
+            const noindex = seo.robotsIndex === false || seo.noindex === true;
+            const nofollow = seo.robotsFollow === false || seo.nofollow === true;
+            const faqItems = Array.isArray(seo.faq)
+              ? seo.faq.filter((f: any) => f && String(f.question || '').trim() && String(f.answer || '').trim()).slice(0, 20)
+              : [];
+            const serviceJsonLd: Record<string, unknown> = {
+              '@type': 'Service',
+              name: service.title,
+              alternateName: String(seo.h1Title || '').trim() || undefined,
+              description: desc || undefined,
+              url: canonical,
+              image,
+              serviceType: service.categoryTitle || undefined,
+              provider: { '@type': 'Organization', name: siteName, url: base },
+              areaServed: { '@type': 'Country', name: 'IR' },
+              ...(Array.isArray(seo.keywords) && seo.keywords.length ? { keywords: seo.keywords.join(', ') } : {}),
+              ...(showPrices && Number(service.finalFee) > 0
+                ? {
+                    offers: {
+                      '@type': 'Offer',
+                      priceCurrency: 'IRR',
+                      price: String(Math.round(Number(service.finalFee))),
+                      url: canonical,
+                      availability: service.acceptingRequests ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+                    },
+                  }
+                : {}),
+            };
+            const graph: Record<string, unknown>[] = [
+              serviceJsonLd,
+              {
+                '@type': 'BreadcrumbList',
+                itemListElement: [
+                  { '@type': 'ListItem', position: 1, name: 'صفحه اصلی', item: `${base}/` },
+                  { '@type': 'ListItem', position: 2, name: 'خدمات', item: `${base}/services` },
+                  { '@type': 'ListItem', position: 3, name: service.title, item: canonical },
+                ],
+              },
+              {
+                '@type': 'WebPage',
+                name: ogTitle,
+                description: ogDescription || desc || undefined,
+                url: canonical,
+                inLanguage: 'fa-IR',
+                ...(String(seo.aiSummary || '').trim() ? { abstract: String(seo.aiSummary).trim() } : {}),
+                isPartOf: { '@type': 'WebSite', name: siteName, url: base },
+                about: { '@type': 'Thing', name: service.title },
+              },
+            ];
+            if (faqItems.length) {
+              graph.push({
+                '@type': 'FAQPage',
+                mainEntity: faqItems.map((f: any) => ({
+                  '@type': 'Question',
+                  name: String(f.question).trim(),
+                  acceptedAnswer: { '@type': 'Answer', text: String(f.answer).trim() },
+                })),
+              });
+            }
+            const jsonLd = { '@context': 'https://schema.org', '@graph': graph };
+            const robots = `${noindex ? 'noindex' : 'index'}, ${nofollow ? 'nofollow' : 'follow'}`;
             return res.type('html').send(injectMeta(spaTemplate, {
               title,
               description: desc || `جزئیات خدمت ${service.title}، مدارک لازم، زمان انجام و ثبت درخواست آنلاین در ${siteName}.`,
               canonical,
               image,
               jsonLd,
+              noindex,
+              robots,
+              ogTitle,
+              ogDescription,
             }));
           }
           return res.type('html').send(injectMeta(spaTemplate, { noindex: true, title: 'خدمت یافت نشد | پیشخوان' }));

@@ -212,6 +212,26 @@ catalogRouter.delete('/admin/form-field-presets/:key', requirePermission('servic
 // `formFieldSchema` lives in `modules/catalog/presets.ts` and is imported here,
 // so a palette entry can never be something the service schema would reject.
 
+const serviceSeoSchema = z.object({
+  metaTitle: z.string().max(120).optional(),
+  metaDescription: z.string().max(320).optional(),
+  keywords: z.union([z.array(z.string().max(60)).max(30), z.string().max(500)]).optional(),
+  focusKeyword: z.string().max(80).optional(),
+  h1Title: z.string().max(140).optional(),
+  canonicalUrl: z.string().max(500).optional(),
+  robotsIndex: z.boolean().optional(),
+  robotsFollow: z.boolean().optional(),
+  ogTitle: z.string().max(120).optional(),
+  ogDescription: z.string().max(320).optional(),
+  ogImage: z.string().max(1000).optional(),
+  twitterCard: z.enum(['summary', 'summary_large_image']).optional(),
+  aiSummary: z.string().max(1200).optional(),
+  faq: z.array(z.object({
+    question: z.string().max(300),
+    answer: z.string().max(2000),
+  })).max(20).optional(),
+}).passthrough().optional();
+
 const serviceSchema = z.object({
   title: z.string().min(3).max(200).optional(),
   slug: z.string().max(80).optional(),
@@ -260,6 +280,7 @@ const serviceSchema = z.object({
   acceptingRequests: z.boolean().optional(),
   needsReview: z.boolean().optional(),
   sortOrder: z.number().int().min(0).max(100000).optional(),
+  seo: serviceSeoSchema,
 });
 
 catalogRouter.post('/categories', requirePermission('categories.create'), asyncRoute(async (req, res) => {

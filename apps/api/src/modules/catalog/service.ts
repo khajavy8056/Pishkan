@@ -38,6 +38,7 @@ export interface ServiceRow {
   archived_at: string | null;
   created_at: string;
   updated_at: string;
+  seo_json?: string | null;
 }
 
 export interface ServiceDocumentRequirement {
@@ -57,6 +58,86 @@ export interface ExternalCostItem {
 /** Default wording shown to customers when a service may incur org fees. */
 export const DEFAULT_EXTERNAL_COSTS_NOTE =
   'در حین انجام این خدمت ممکن است مبالغی بابت هزینهٔ سازمان مربوطه (مانند حق بیمه، عوارض یا هزینهٔ صدور) لازم باشد که جزو حق‌الزحمهٔ دفتر نیست و مبلغ آن برای هر شخص متفاوت است. مبلغ دقیق پس از بررسی کارشناس، با فاکتور جداگانه در همین پرونده اعلام می‌شود و همان‌جا می‌توانید آن را پرداخت کنید.';
+
+export interface ServiceFaqItem { question: string; answer: string; }
+
+export interface ServiceSeo {
+  metaTitle: string;
+  metaDescription: string;
+  keywords: string[];
+  focusKeyword: string;
+  h1Title: string;
+  canonicalUrl: string;
+  robotsIndex: boolean;
+  robotsFollow: boolean;
+  ogTitle: string;
+  ogDescription: string;
+  ogImage: string;
+  twitterCard: 'summary' | 'summary_large_image';
+  aiSummary: string;
+  faq: ServiceFaqItem[];
+}
+
+export const DEFAULT_SERVICE_SEO: ServiceSeo = {
+  metaTitle: '',
+  metaDescription: '',
+  keywords: [],
+  focusKeyword: '',
+  h1Title: '',
+  canonicalUrl: '',
+  robotsIndex: true,
+  robotsFollow: true,
+  ogTitle: '',
+  ogDescription: '',
+  ogImage: '',
+  twitterCard: 'summary_large_image',
+  aiSummary: '',
+  faq: [],
+};
+
+function trimSeoText(v: unknown, max: number): string {
+  return String(v ?? '').trim().slice(0, max);
+}
+
+export function normalizeServiceSeo(input: unknown): ServiceSeo {
+  const raw = (input && typeof input === 'object' && !Array.isArray(input)) ? (input as Record<string, unknown>) : {};
+  const keywordsRaw = raw.keywords ?? raw.seoKeywords ?? raw.metaKeywords;
+  const keywords = Array.isArray(keywordsRaw)
+    ? keywordsRaw.map((k) => trimSeoText(k, 60)).filter(Boolean).slice(0, 30)
+    : typeof keywordsRaw === 'string'
+      ? keywordsRaw.split(/[،,\n]/).map((k) => trimSeoText(k, 60)).filter(Boolean).slice(0, 30)
+      : [];
+  const faqRaw = Array.isArray(raw.faq) ? raw.faq : [];
+  const faq = faqRaw.slice(0, 20).flatMap((item) => {
+    const question = trimSeoText((item as any)?.question, 300);
+    const answer = trimSeoText((item as any)?.answer, 2000);
+    return question && answer ? [{ question, answer }] : [];
+  });
+  const twitterCard = raw.twitterCard === 'summary' ? 'summary' : 'summary_large_image';
+  const canonicalRaw = trimSeoText(raw.canonicalUrl ?? raw.canonical, 500);
+  const canonicalUrl = !canonicalRaw
+    ? ''
+    : /^https?:\/\/[^\s]+$/i.test(canonicalRaw)
+      ? canonicalRaw
+      : '';
+  const ogImage = trimSeoText(raw.ogImage ?? raw.socialImage, 1000);
+  return {
+    metaTitle: trimSeoText(raw.metaTitle ?? raw.seoTitle, 120),
+    metaDescription: trimSeoText(raw.metaDescription ?? raw.seoDescription, 320),
+    keywords,
+    focusKeyword: trimSeoText(raw.focusKeyword, 80),
+    h1Title: trimSeoText(raw.h1Title ?? raw.seoH1, 140),
+    canonicalUrl,
+    robotsIndex: raw.robotsIndex === false || raw.noindex === true ? false : true,
+    robotsFollow: raw.robotsFollow === false || raw.nofollow === true ? false : true,
+    ogTitle: trimSeoText(raw.ogTitle, 120),
+    ogDescription: trimSeoText(raw.ogDescription, 320),
+    ogImage,
+    twitterCard,
+    aiSummary: trimSeoText(raw.aiSummary, 1200),
+    faq,
+  };
+}
 
 export function validateExternalCostItems(items: unknown): ExternalCostItem[] {
   if (items === undefined || items === null) return [];
@@ -142,6 +223,7 @@ export interface ServiceDTO {
   needsReview: boolean;
   archivedAt: string | null;
   sortOrder: number;
+  seo: ServiceSeo;
   createdAt: string;
   updatedAt: string;
 }
@@ -194,6 +276,7 @@ export function mapService(row: ServiceRow & { category_title?: string | null; c
     needsReview: Boolean(row.needs_review),
     archivedAt: row.archived_at,
     sortOrder: Number(row.sort_order),
+    seo: normalizeServiceSeo(jsonParse((row as any).seo_json, {})),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -399,6 +482,7 @@ export interface ServiceInput {
   acceptingRequests?: boolean;
   needsReview?: boolean;
   sortOrder?: number;
+  seo?: unknown;
 }
 
 /**
@@ -549,8 +633,9 @@ export async function createService(input: ServiceInput, actor: { id: string; na
     if (!cat) throw badRequest('دسته‌بندی انتخابی وجود ندارد.');
   }
 
+  const seo = normalizeServiceSeo(input.seo);
   const tags = Array.isArray(input.tags) ? input.tags.map(String).filter(Boolean) : [];
-  const searchText = normalizePersian([title, input.summary ?? '', input.description ?? '', ...tags].join(' '));
+  const searchText = normalizePersian([title, input.summary ?? '', input.description ?? '', ...tags, seo.metaTitle, seo.focusKeyword, ...seo.keywords, seo.aiSummary].filter(Boolean).join(' '));
   const estimatedMinutes = durationMinutes(input.estimatedMinutes, input.estimatedDays, 3 * 1440);
   const ts = nowIso();
   const serviceId = id('svc');
@@ -559,8 +644,8 @@ export async function createService(input: ServiceInput, actor: { id: string; na
     `INSERT INTO services (id, category_id, slug, title, summary, description, image, icon, form_schema, documents,
       workflow_steps, base_fee, discount_percent, estimated_days, estimated_minutes, payment_methods, tags, search_text, contact_notice,
       is_published, accepting_requests, is_custom, owner_customer_id, created_by, sort_order, needs_review, created_at, updated_at,
-      has_external_costs, external_costs_note, external_cost_items, requires_manager_approval)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      has_external_costs, external_costs_note, external_cost_items, requires_manager_approval, seo_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       serviceId, input.categoryId ?? null, slug, title, input.summary ?? null, input.description ?? null,
       input.image ?? null, input.icon ?? null, jsonStringify(validateFormSchema(input.form)),
@@ -574,6 +659,7 @@ export async function createService(input: ServiceInput, actor: { id: string; na
       input.hasExternalCosts ? 1 : 0, input.externalCostsNote?.trim() || null,
       jsonStringify(validateExternalCostItems(input.externalCostItems)),
       input.requiresManagerApproval ? 1 : 0,
+      jsonStringify(seo),
     ],
   );
 
@@ -606,7 +692,8 @@ export async function updateService(serviceId: string, input: ServiceInput, acto
   const summary = input.summary !== undefined ? String(input.summary) : existing.summary;
   const description = input.description !== undefined ? String(input.description) : existing.description;
   const tags = input.tags !== undefined ? input.tags.map(String).filter(Boolean) : existing.tags;
-  const searchText = normalizePersian([title, summary, description, ...tags].join(' '));
+  const seo = input.seo !== undefined ? normalizeServiceSeo(input.seo) : (existing.seo ?? DEFAULT_SERVICE_SEO);
+  const searchText = normalizePersian([title, summary, description, ...tags, seo.metaTitle, seo.focusKeyword, ...seo.keywords, seo.aiSummary].filter(Boolean).join(' '));
   const estimatedMinutes = durationMinutes(input.estimatedMinutes, input.estimatedDays, existing.estimatedMinutes);
 
   await run(
@@ -615,7 +702,8 @@ export async function updateService(serviceId: string, input: ServiceInput, acto
       form_schema = ?, documents = ?, workflow_steps = ?, base_fee = ?, discount_percent = ?,
       estimated_days = ?, estimated_minutes = ?, payment_methods = ?, tags = ?, search_text = ?, contact_notice = ?,
       is_published = ?, accepting_requests = ?, sort_order = ?, needs_review = ?, updated_at = ?,
-      has_external_costs = ?, external_costs_note = ?, external_cost_items = ?, requires_manager_approval = ?
+      has_external_costs = ?, external_costs_note = ?, external_cost_items = ?, requires_manager_approval = ?,
+      seo_json = ?
      WHERE id = ?`,
     [
       input.categoryId !== undefined ? input.categoryId : existing.categoryId,
@@ -640,6 +728,7 @@ export async function updateService(serviceId: string, input: ServiceInput, acto
       input.externalCostsNote !== undefined ? (input.externalCostsNote?.trim() || null) : existing.externalCostsNote,
       jsonStringify(input.externalCostItems !== undefined ? validateExternalCostItems(input.externalCostItems) : existing.externalCostItems),
       input.requiresManagerApproval !== undefined ? (input.requiresManagerApproval ? 1 : 0) : (existing.requiresManagerApproval ? 1 : 0),
+      jsonStringify(seo),
       serviceId,
     ],
   );

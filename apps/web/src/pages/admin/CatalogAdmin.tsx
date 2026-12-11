@@ -371,12 +371,30 @@ const FIELD_TYPES = [
   { value: 'file', label: 'فایل' },
 ];
 
+const emptySeo = {
+  metaTitle: '',
+  metaDescription: '',
+  keywords: [] as string[],
+  focusKeyword: '',
+  h1Title: '',
+  canonicalUrl: '',
+  robotsIndex: true,
+  robotsFollow: true,
+  ogTitle: '',
+  ogDescription: '',
+  ogImage: '',
+  twitterCard: 'summary_large_image' as 'summary' | 'summary_large_image',
+  aiSummary: '',
+  faq: [] as { question: string; answer: string }[],
+};
+
 const emptyService = {
   title: '', slug: '', categoryId: '', summary: '', description: '', icon: '', image: null as string | null,
   coverage:'nationwide',cityIds:[] as string[],urgentEnabled:false,urgentPercent:25,urgentMinutes:1440,urgentUnit:'day',urgentDays:1,urgentCapacity:2,
   baseFee: 0, discountPercent: 0, estimatedMinutes: 4320, estimatedUnit:'day', estimatedDays: 3, paymentMethods: ['online', 'wallet'] as string[],
   tags: [] as string[], contactNotice: '', isPublished: true, acceptingRequests: true, needsReview: true, sortOrder: 100,
   form: [] as FormField[], documents: [] as DocItem[], workflow: [] as WorkflowStep[],
+  seo: { ...emptySeo },
 };
 
 export function AdminServiceEditor() {
@@ -391,7 +409,7 @@ export function AdminServiceEditor() {
   const [saving, setSaving] = useState(false);
   const [uploadingArtwork, setUploadingArtwork] = useState(false);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'general' | 'form' | 'documents' | 'workflow' | 'pricing'>('general');
+  const [tab, setTab] = useState<'general' | 'form' | 'documents' | 'workflow' | 'pricing' | 'seo'>('general');
 
   useEffect(() => {
     api.list<any>('/api/catalog/admin/categories').then((res) => setCategories(res.data)).catch(() => undefined);
@@ -400,6 +418,7 @@ export function AdminServiceEditor() {
     api.get<{ data: any }>(`/api/catalog/admin/services/${id}`)
       .then((res) => setService({
         ...emptyService, ...res.data,
+        seo: { ...emptySeo, ...(res.data?.seo ?? {}) },
         estimatedMinutes: Number(res.data.estimatedMinutes ?? Number(res.data.estimatedDays ?? 3) * 1440),
         estimatedUnit: durationUnitFor(Number(res.data.estimatedMinutes ?? Number(res.data.estimatedDays ?? 3) * 1440)),
         urgentMinutes: Number(res.data.urgentMinutes ?? Number(res.data.urgentDays ?? 1) * 1440),
@@ -504,6 +523,22 @@ export function AdminServiceEditor() {
     set({ paymentMethods: has ? service.paymentMethods.filter((m: string) => m !== method) : [...service.paymentMethods, method] });
   };
 
+  const seo = { ...emptySeo, ...(service.seo ?? {}) };
+  const setSeo = (patch: Record<string, any>) => setService((prev: any) => ({ ...prev, seo: { ...emptySeo, ...(prev.seo ?? {}), ...patch } }));
+  const seoKeywordsText = Array.isArray(seo.keywords) ? seo.keywords.join('، ') : String(seo.keywords ?? '');
+  const setSeoKeywords = (value: string) => setSeo({ keywords: value });
+  const addFaq = () => setSeo({ faq: [...(seo.faq ?? []), { question: '', answer: '' }] });
+  const updateFaq = (index: number, patch: { question?: string; answer?: string }) =>
+    setSeo({ faq: (seo.faq ?? []).map((f: any, i: number) => (i === index ? { ...f, ...patch } : f)) });
+  const removeFaq = (index: number) => setSeo({ faq: (seo.faq ?? []).filter((_: any, i: number) => i !== index) });
+  const moveFaq = (index: number, dir: -1 | 1) => {
+    const next = [...(seo.faq ?? [])];
+    const target = index + dir;
+    if (target < 0 || target >= next.length) return;
+    [next[index], next[target]] = [next[target], next[index]];
+    setSeo({ faq: next });
+  };
+
   if (loading) return <AppShell variant="admin"><Loading /></AppShell>;
 
   const tabs = [
@@ -512,6 +547,7 @@ export function AdminServiceEditor() {
     { key: 'documents', label: `مدارک (${faNum(service.documents.length)})`, icon: <FileText className="size-4" /> },
     { key: 'workflow', label: `گردش کار (${faNum(service.workflow.length)})`, icon: <ListOrdered className="size-4" /> },
     { key: 'pricing', label: 'هزینه و پرداخت', icon: <CircleDollarSign className="size-4" /> },
+    { key: 'seo', label: 'سئو (SEO)', icon: <Search className="size-4" /> },
   ] as const;
 
   return (
@@ -831,6 +867,152 @@ export function AdminServiceEditor() {
               </div>
             </Card>
           )}
+
+          {tab === 'seo' && (
+            <div className="space-y-4">
+              <Card>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-bold text-navy-900">سئو و نمایش در موتورهای جستجو</h2>
+                    <p className="mt-1 text-[11px] leading-6 text-navy-500">
+                      این اطلاعات برای گوگل، پیش‌نمایش لینک، و موتورهای پاسخ‌گویی/هوش مصنوعی استفاده می‌شود. اگر فیلدی خالی بماند، از اطلاعات اصلی خدمت استفاده خواهد شد.
+                    </p>
+                  </div>
+                  <span className={clsx('badge', seo.robotsIndex ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800')}>
+                    {seo.robotsIndex ? 'قابل ایندکس' : 'noindex'}
+                  </span>
+                </div>
+
+                <div className="mt-5 space-y-4">
+                  <Field label={`عنوان سئو / Meta Title (${faNum((seo.metaTitle || service.title || '').length)} نویسه)`} hint="خالی = عنوان خدمت. پیشنهاد: ۵۰ تا ۶۰ نویسه، شامل کلیدواژه اصلی.">
+                    <Input value={seo.metaTitle} onChange={(e) => setSeo({ metaTitle: e.target.value })} maxLength={120} placeholder={service.title || 'عنوان خدمت'} />
+                  </Field>
+                  <Field label={`توضیح متا / Meta Description (${faNum((seo.metaDescription || service.summary || service.description || '').length)} نویسه)`} hint="خالی = خلاصه/توضیح خدمت. پیشنهاد: ۱۲۰ تا ۱۶۰ نویسه، واضح و متقاعدکننده.">
+                    <Textarea rows={3} value={seo.metaDescription} onChange={(e) => setSeo({ metaDescription: e.target.value })} maxLength={320} placeholder={service.summary || 'توضیح کوتاه خدمت برای نمایش در گوگل...'} />
+                  </Field>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="عنوان H1 (اختیاری)" hint="اگر خالی باشد همان عنوان خدمت به‌عنوان H1 نمایش داده می‌شود.">
+                      <Input value={seo.h1Title} onChange={(e) => setSeo({ h1Title: e.target.value })} maxLength={140} placeholder={service.title || 'عنوان H1'} />
+                    </Field>
+                    <Field label="Canonical URL (اختیاری)" hint="فقط وقتی نسخه اصلی این صفحه آدرس دیگری دارد.">
+                      <Input value={seo.canonicalUrl} onChange={(e) => setSeo({ canonicalUrl: e.target.value })} dir="ltr" className="text-left" placeholder={`https://example.com/services/${service.slug || '...'}`} />
+                    </Field>
+                  </div>
+
+                  <div className="rounded-2xl bg-surface-3 p-4 ring-1 ring-line">
+                    <p className="mb-1 text-[10px] font-bold text-navy-400">پیش‌نمایش تقریبی در نتایج گوگل</p>
+                    <p className="truncate text-[13px] font-bold text-[#1a0dab]">{seo.metaTitle || service.title || 'عنوان خدمت'}</p>
+                    <p className="truncate text-[11px] text-emerald-700" dir="ltr">/services/{service.slug || 'service-slug'}</p>
+                    <p className="mt-0.5 line-clamp-2 text-xs leading-6 text-navy-500">{seo.metaDescription || service.summary || service.description || 'توضیح متا اینجا نمایش داده می‌شود.'}</p>
+                  </div>
+                </div>
+              </Card>
+
+              <Card>
+                <h2 className="text-sm font-bold text-navy-900">کلمات کلیدی و محتوای AI</h2>
+                <p className="mt-1 text-[11px] leading-6 text-navy-500">این بخش هم برای مدیریت سئو و هم برای فهم بهتر محتوا توسط موتورهای جستجو و مدل‌های هوش مصنوعی مفید است.</p>
+                <div className="mt-4 space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="کلیدواژه اصلی (Focus Keyword)" hint="مهم‌ترین عبارت هدف این صفحه.">
+                      <Input value={seo.focusKeyword} onChange={(e) => setSeo({ focusKeyword: e.target.value })} maxLength={80} placeholder="مثلاً استعلام سابقه بیمه تامین اجتماعی" />
+                    </Field>
+                    <Field label="کلمات کلیدی (با کاما جدا کنید)" hint="تا ۳۰ کلیدواژه/عبارت مرتبط.">
+                      <Input value={seoKeywordsText} onChange={(e) => setSeoKeywords(e.target.value)} placeholder="بیمه تامین اجتماعی، سابقه بیمه، ..." />
+                    </Field>
+                  </div>
+                  <Field label="خلاصهٔ دقیق برای AI / Answer Engines" hint="۲ تا ۵ جملهٔ factual و روشن: این خدمت چیست، برای چه کسانی است، خروجی/مدارک/زمان اصلی چیست. این متن در JSON-LD (abstract) و سیگنال‌های معنایی استفاده می‌شود.">
+                    <Textarea rows={4} value={seo.aiSummary} onChange={(e) => setSeo({ aiSummary: e.target.value })} maxLength={1200} placeholder="مثلاً: این خدمت برای دریافت/استعلام ... است. متقاضی مدارک ... را ارائه می‌دهد و نتیجه معمولاً ظرف ... آماده می‌شود." />
+                  </Field>
+                </div>
+              </Card>
+
+              <Card>
+                <h2 className="text-sm font-bold text-navy-900">شبکه‌های اجتماعی (Open Graph / Twitter)</h2>
+                <p className="mt-1 text-[11px] leading-6 text-navy-500">پیش‌نمایش لینک هنگام اشتراک‌گذاری در تلگرام/واتساپ/شبکه‌های اجتماعی.</p>
+                <div className="mt-4 space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="عنوان OG (اختیاری)">
+                      <Input value={seo.ogTitle} onChange={(e) => setSeo({ ogTitle: e.target.value })} maxLength={120} placeholder={seo.metaTitle || service.title || 'عنوان اشتراک‌گذاری'} />
+                    </Field>
+                    <Field label="نوع کارت Twitter">
+                      <Select value={seo.twitterCard} onChange={(e) => setSeo({ twitterCard: e.target.value })} options={[{ value: 'summary_large_image', label: 'تصویر بزرگ (پیشنهادی)' }, { value: 'summary', label: 'خلاصه' }]} />
+                    </Field>
+                  </div>
+                  <Field label="توضیح OG (اختیاری)">
+                    <Textarea rows={2} value={seo.ogDescription} onChange={(e) => setSeo({ ogDescription: e.target.value })} maxLength={320} placeholder={seo.metaDescription || service.summary || 'توضیح اشتراک‌گذاری...'} />
+                  </Field>
+                  <Field label="تصویر OG (اختیاری)" hint="خالی = تصویر اصلی خدمت. می‌توانید URL تصویر یا مسیر آپلود را وارد کنید.">
+                    <Input value={seo.ogImage} onChange={(e) => setSeo({ ogImage: e.target.value })} dir="ltr" className="text-left" placeholder={service.image || 'https://...'} />
+                  </Field>
+                </div>
+              </Card>
+
+              <Card>
+                <h2 className="text-sm font-bold text-navy-900">ایندکس و تنظیمات فنی</h2>
+                <div className="mt-4 space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line p-4">
+                      <div>
+                        <p className="text-sm font-bold text-navy-900">ایندکس توسط گوگل (index)</p>
+                        <p className="mt-1 text-[11px] leading-6 text-navy-500">اگر خاموش باشد، صفحه noindex می‌شود و در sitemap عمومی هم نباید انتظار ایندکس داشته باشد.</p>
+                      </div>
+                      <Switch checked={seo.robotsIndex !== false} onChange={(checked) => setSeo({ robotsIndex: checked })} label={seo.robotsIndex !== false ? 'index' : 'noindex'} />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line p-4">
+                      <div>
+                        <p className="text-sm font-bold text-navy-900">دنبال‌کردن لینک‌ها (follow)</p>
+                        <p className="mt-1 text-[11px] leading-6 text-navy-500">در حالت عادی فعال بماند مگر دلیل خاصی برای nofollow داشته باشید.</p>
+                      </div>
+                      <Switch checked={seo.robotsFollow !== false} onChange={(checked) => setSeo({ robotsFollow: checked })} label={seo.robotsFollow !== false ? 'follow' : 'nofollow'} />
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-amber-50 p-3 text-[11px] leading-6 text-amber-900 ring-1 ring-amber-200">
+                    نکته: URL عمومی این خدمت بر اساس slug ساخته می‌شود: <b dir="ltr">/services/{service.slug || '...'}</b>. برای تغییر URL، slug را از تب «اطلاعات کلی» ویرایش کنید (با احتیاط، چون لینک قبلی تغییر می‌کند).
+                  </div>
+                </div>
+              </Card>
+
+              <Card>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-bold text-navy-900">سوالات متداول (FAQ Schema)</h2>
+                    <p className="mt-1 text-[11px] leading-6 text-navy-500">
+                      سوال/پاسخ‌های واقعی این خدمت را اضافه کنید. این‌ها هم در صفحه نمایش داده می‌شوند و هم به‌صورت JSON-LD (FAQPage) برای گوگل و مدل‌های هوش مصنوعی قابل فهم‌تر می‌شوند.
+                    </p>
+                  </div>
+                  <Button size="sm" variant="ghost" onClick={addFaq}><Plus className="size-4" /> افزودن سؤال</Button>
+                </div>
+
+                <div className="mt-4 space-y-3">
+                  {(seo.faq ?? []).map((item: any, index: number) => (
+                    <div key={index} className="rounded-2xl border border-line p-4">
+                      <div className="mb-3 flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-navy-700">سؤال {faNum(index + 1)}</span>
+                        <div className="flex items-center gap-1">
+                          <button type="button" className="rounded-lg p-1.5 text-navy-500 hover:bg-surface-3" onClick={() => moveFaq(index, -1)} aria-label="بالا"><ArrowUp className="size-4" /></button>
+                          <button type="button" className="rounded-lg p-1.5 text-navy-500 hover:bg-surface-3" onClick={() => moveFaq(index, 1)} aria-label="پایین"><ArrowDown className="size-4" /></button>
+                          <button type="button" className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50" onClick={() => removeFaq(index)} aria-label="حذف"><Trash2 className="size-4" /></button>
+                        </div>
+                      </div>
+                      <div className="space-y-3">
+                        <Field label="سؤال">
+                          <Input value={item.question ?? ''} onChange={(e) => updateFaq(index, { question: e.target.value })} maxLength={300} placeholder="مثلاً مدارک لازم برای این خدمت چیست؟" />
+                        </Field>
+                        <Field label="پاسخ">
+                          <Textarea rows={3} value={item.answer ?? ''} onChange={(e) => updateFaq(index, { answer: e.target.value })} maxLength={2000} placeholder="پاسخ واضح و factual..." />
+                        </Field>
+                      </div>
+                    </div>
+                  ))}
+                  {(seo.faq ?? []).length === 0 && (
+                    <p className="rounded-xl bg-surface-3 px-4 py-6 text-center text-xs text-navy-500">
+                      هنوز سؤالی اضافه نشده. سؤال‌های پرتکرار واقعی را اضافه کنید (نه محتوای مصنوعی).
+                    </p>
+                  )}
+                </div>
+              </Card>
+            </div>
+          )}
         </div>
 
         <div className="space-y-4">
@@ -849,6 +1031,8 @@ export function AdminServiceEditor() {
               <p>• کاتالوگ: {service.isPublished ? 'نمایش داده می‌شود' : 'پنهان است'}</p>
               <p>• پذیرش: {service.acceptingRequests ? 'فعال' : 'متوقف'}</p>
               <p>• مدارک الزامی: {faNum(service.documents.filter((d: DocItem) => d.required).length)}</p>
+              <p>• سئو: {seo.metaTitle || seo.metaDescription ? 'عنوان/توضیح اختصاصی' : 'پیش‌فرض'}</p>
+              <p>• FAQ سئو: {faNum((seo.faq ?? []).filter((f: any) => f?.question && f?.answer).length)} سؤال</p>
             </div>
           </Card>
 
