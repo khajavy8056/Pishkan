@@ -36,15 +36,76 @@ export function ServicesPage() {
   const sort = params.get('sort') ?? 'order';
   const categoryTitle = site?.categories.find((c) => c.slug === category)?.title;
 
+  const baseOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const listCanonical = query ? '/services' : (category ? `/services?category=${encodeURIComponent(category)}` : '/services');
+  const listCanonicalAbs = baseOrigin ? new URL(listCanonical, baseOrigin).toString() : listCanonical;
+  const ogImageSetting = String(setting('seo.og_image_url') || '').trim();
+  const logoSetting = String(setting('site.logo_url') || '').trim();
+  const resolvePublicUrl = (value?: string) => {
+    const v = String(value || '').trim();
+    if (!v) return undefined;
+    if (/^https?:\/\//i.test(v)) return v;
+    if (!baseOrigin) return undefined;
+    try { return new URL(v.startsWith('/') ? v : `/${v}`, baseOrigin).toString(); } catch { return undefined; }
+  };
+  const listImage = resolvePublicUrl(ogImageSetting) || resolvePublicUrl(logoSetting);
+  const listTitle = categoryTitle
+    ? `خدمات ${categoryTitle} | ${brand.name}`
+    : `خدمات ${brand.name} | فهرست خدمات و ثبت درخواست آنلاین`;
+  const listDescription = categoryTitle
+    ? `مشاهده و ثبت آنلاین خدمات ${categoryTitle} در ${brand.name}؛ بررسی مدارک، زمان انجام و هزینه تقریبی هر خدمت.`
+    : ((site?.settings['services.catalog_notice'] as string | undefined) || `فهرست خدمات ${brand.name} را ببینید، شرایط و مدارک هر خدمت را بررسی کنید و درخواست خود را آنلاین ثبت کنید.`);
+  const listKeywords = [
+    'خدمات آنلاین',
+    brand.name,
+    categoryTitle || '',
+    ...services.slice(0, 8).map((s) => s.title).filter(Boolean),
+  ].filter(Boolean).join(', ');
+
   useSeo({
-    title: categoryTitle
-      ? `${categoryTitle} | خدمات ${brand.name}`
-      : `خدمات ${brand.name} | فهرست خدمات و ثبت درخواست آنلاین`,
-    description: categoryTitle
-      ? `مشاهده و ثبت آنلاین خدمات ${categoryTitle} در ${brand.name}؛ بررسی مدارک، زمان انجام و هزینه تقریبی هر خدمت.`
-      : ((site?.settings['services.catalog_notice'] as string | undefined) || `فهرست خدمات ${brand.name} را ببینید، شرایط و مدارک هر خدمت را بررسی کنید و درخواست خود را آنلاین ثبت کنید.`),
-    canonical: query ? '/services' : (category ? `/services?category=${encodeURIComponent(category)}` : '/services'),
+    title: listTitle,
+    description: listDescription,
+    keywords: listKeywords || undefined,
+    canonical: listCanonical,
+    image: listImage,
+    type: 'website',
     noindex: Boolean(query),
+    ogTitle: listTitle,
+    ogDescription: listDescription,
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'CollectionPage',
+          '@id': `${listCanonicalAbs}#webpage`,
+          url: listCanonicalAbs,
+          name: listTitle,
+          description: listDescription,
+          inLanguage: 'fa-IR',
+          isPartOf: baseOrigin ? { '@id': `${baseOrigin}/#website` } : undefined,
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'خانه', item: baseOrigin ? `${baseOrigin}/` : '/' },
+            { '@type': 'ListItem', position: 2, name: 'خدمات', item: baseOrigin ? `${baseOrigin}/services` : '/services' },
+            ...(categoryTitle ? [{ '@type': 'ListItem', position: 3, name: categoryTitle, item: listCanonicalAbs }] : []),
+          ],
+        },
+        ...(services.length > 0
+          ? [{
+              '@type': 'ItemList',
+              name: categoryTitle ? `خدمات ${categoryTitle}` : 'فهرست خدمات',
+              itemListElement: services.slice(0, 50).map((s, i) => ({
+                '@type': 'ListItem',
+                position: i + 1,
+                url: baseOrigin ? `${baseOrigin}/services/${encodeURIComponent(s.slug)}` : `/services/${encodeURIComponent(s.slug)}`,
+                name: s.title,
+              })),
+            }]
+          : []),
+      ],
+    },
   });
 
   useEffect(() => {

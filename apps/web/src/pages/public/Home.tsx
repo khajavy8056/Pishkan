@@ -3,6 +3,9 @@ import { NavLink } from 'react-router-dom';
 import { House, LayoutGrid, Newspaper, Sparkles, UserRound } from 'lucide-react';
 import clsx from 'clsx';
 import { homeFor, useAuth } from '../../lib/auth';
+import { useBrand } from '../../lib/brand';
+import { useSeo } from '../../lib/seo';
+import { parseListSetting, useSite } from '../../lib/site';
 import { ChatWidget } from '../../components/ChatWidget';
 import { LandingTopNav } from '../../components/landing/LandingTopNav';
 import { LandingAuthModal } from '../../components/landing/LandingAuthModal';
@@ -28,6 +31,94 @@ export function HomePage() {
   const panelLink = homeFor(user);
   const [authOpen, setAuthOpen] = useState(false);
   const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
+  const { setting } = useSite();
+  const brand = useBrand();
+
+  const faqItems = parseListSetting<{ q: string; a: string }>(setting('landing.faq'), []);
+  const siteName = brand.name || String(setting('site.name') || '').trim() || 'تک پیشخوان';
+  const tagline = String(setting('site.tagline') || '').trim();
+  const seoTitle = String(setting('seo.meta_title') || '').trim() || (tagline ? `${siteName} | ${tagline}` : siteName);
+  const seoDescription = String(setting('seo.meta_description') || '').trim()
+    || String(setting('site.hero_subtitle') || setting('site.description') || '').trim()
+    || `خدمات آنلاین ${siteName}؛ ثبت درخواست، پیگیری پرونده و دریافت خدمات اداری به‌صورت شفاف و سریع.`;
+  const seoKeywords = String(setting('seo.meta_keywords') || '').trim() || undefined;
+  const canonicalBase = String(setting('seo.canonical_base') || '').trim().replace(/\/+$/, '');
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const siteUrl = canonicalBase || origin;
+  const canonical = canonicalBase ? `${canonicalBase}/` : (origin ? `${origin}/` : '/');
+  const toAbs = (value: unknown) => {
+    const v = String(value ?? '').trim();
+    if (!v) return undefined;
+    try { return new URL(v, siteUrl || window.location.origin).toString(); } catch { return undefined; }
+  };
+  const ogImage = toAbs(setting('seo.og_image_url')) || toAbs(setting('site.logo_url')) || undefined;
+  const sameAs = parseListSetting<{ title?: string; url?: string }>(setting('footer.socials'), [])
+    .map((s) => String(s?.url || '').trim())
+    .filter((u) => /^https?:\/\//i.test(u));
+  const phone = String(setting('site.phone') || '').trim();
+  const email = String(setting('site.email') || '').trim();
+  const address = String(setting('site.address') || '').trim();
+  const logo = toAbs(setting('site.logo_url'));
+
+  useSeo({
+    title: seoTitle,
+    description: seoDescription.slice(0, 320),
+    keywords: seoKeywords,
+    canonical,
+    image: ogImage,
+    type: 'website',
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'Organization',
+          '@id': siteUrl ? `${siteUrl}/#organization` : undefined,
+          name: siteName,
+          url: siteUrl || undefined,
+          logo: logo ? { '@type': 'ImageObject', url: logo } : undefined,
+          image: ogImage,
+          email: email || undefined,
+          telephone: phone || undefined,
+          address: address ? { '@type': 'PostalAddress', streetAddress: address, addressCountry: 'IR' } : undefined,
+          ...(sameAs.length ? { sameAs } : {}),
+        },
+        {
+          '@type': 'WebSite',
+          '@id': siteUrl ? `${siteUrl}/#website` : undefined,
+          name: siteName,
+          url: siteUrl || undefined,
+          inLanguage: 'fa-IR',
+          publisher: siteUrl ? { '@id': `${siteUrl}/#organization` } : undefined,
+          potentialAction: {
+            '@type': 'SearchAction',
+            target: `${siteUrl || ''}/services?q={search_term_string}`,
+            'query-input': 'required name=search_term_string',
+          },
+        },
+        {
+          '@type': 'WebPage',
+          '@id': canonical ? `${canonical}#webpage` : undefined,
+          url: canonical,
+          name: seoTitle,
+          description: seoDescription.slice(0, 320),
+          inLanguage: 'fa-IR',
+          isPartOf: siteUrl ? { '@id': `${siteUrl}/#website` } : undefined,
+          about: siteUrl ? { '@id': `${siteUrl}/#organization` } : undefined,
+        },
+        ...(faqItems.filter((f) => f?.q && f?.a).length
+          ? [{
+              '@type': 'FAQPage',
+              '@id': canonical ? `${canonical}#faq` : undefined,
+              mainEntity: faqItems.filter((f) => f?.q && f?.a).slice(0, 30).map((f) => ({
+                '@type': 'Question',
+                name: String(f.q).trim(),
+                acceptedAnswer: { '@type': 'Answer', text: String(f.a).trim() },
+              })),
+            }]
+          : []),
+      ].filter(Boolean),
+    },
+  });
 
   const openAuth = (tab: 'login' | 'register' = 'login') => {
     setAuthTab(tab);

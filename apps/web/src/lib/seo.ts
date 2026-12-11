@@ -10,6 +10,7 @@ import { useEffect } from 'react';
 export interface SeoInput {
   title: string;
   description?: string;
+  keywords?: string;
   canonical?: string;
   image?: string;
   type?: 'website' | 'article';
@@ -71,6 +72,7 @@ export function useSeo(input: SeoInput | null) {
     const ogDescription = seo.ogDescription || seo.description;
     const robots = seo.robots || (seo.noindex ? 'noindex, nofollow' : 'index, follow');
     managedMeta('meta[name="description"]', { name: 'description' }, seo.description);
+    managedMeta('meta[name="keywords"]', { name: 'keywords' }, seo.keywords);
     managedMeta('meta[name="robots"]', { name: 'robots' }, robots);
     managedMeta('meta[property="og:title"]', { property: 'og:title' }, ogTitle);
     managedMeta('meta[property="og:description"]', { property: 'og:description' }, ogDescription);

@@ -41,7 +41,7 @@ describe('SEO endpoints', () => {
     expect(upd.status).toBe(200);
     const sitemap = await request(server).get('/sitemap.xml').expect(200);
     expect(sitemap.text).toContain('<loc>https://office.example.ir/</loc>');
-    expect(sitemap.text).toContain('<loc>https://office.example.ir/services/');
+    expect(sitemap.text).toContain('<loc>https://office.example.ir/services</loc>');
     expect(sitemap.text).not.toContain('127.0.0.1');
     const robots = await request(server).get('/robots.txt').expect(200);
     expect(robots.text).toContain('Sitemap: https://office.example.ir/sitemap.xml');

@@ -407,13 +407,14 @@ export async function createApp(): Promise<Express> {
     const spaTemplate = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
 
     const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    const injectMeta = (html: string, meta: { title?: string; description?: string; canonical?: string; image?: string; noindex?: boolean; robots?: string; ogTitle?: string; ogDescription?: string; jsonLd?: unknown }) => {
+    const injectMeta = (html: string, meta: { title?: string; description?: string; keywords?: string; canonical?: string; image?: string; noindex?: boolean; robots?: string; ogTitle?: string; ogDescription?: string; ogType?: 'website' | 'article'; jsonLd?: unknown }) => {
       let out = html;
       if (meta.title) out = out.replace(/<title>[^<]*<\/title>/, `<title>${escHtml(meta.title)}</title>`);
       if (meta.description) out = out.replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${escHtml(meta.description)}" />`);
       const extra: string[] = [];
       const robots = meta.robots || (meta.noindex ? 'noindex, nofollow' : '');
       if (robots) extra.push(`<meta name="robots" content="${escHtml(robots)}" />`);
+      if (meta.keywords) extra.push(`<meta name="keywords" content="${escHtml(meta.keywords)}" />`);
       if (meta.canonical) {
         const safe = escHtml(meta.canonical);
         extra.push(`<link rel="canonical" href="${safe}" />`);
@@ -429,7 +430,7 @@ export async function createApp(): Promise<Express> {
         extra.push(`<meta property="og:description" content="${escHtml(ogDescription)}" />`);
         extra.push(`<meta name="twitter:description" content="${escHtml(ogDescription)}" />`);
       }
-      extra.push('<meta property="og:type" content="website" />');
+      extra.push(`<meta property="og:type" content="${escHtml(meta.ogType || 'website')}" />`);
       if (meta.image) {
         const safe = escHtml(meta.image);
         extra.push(`<meta property="og:image" content="${safe}" />`);
@@ -544,9 +545,14 @@ export async function createApp(): Promise<Express> {
             }
             const jsonLd = { '@context': 'https://schema.org', '@graph': graph };
             const robots = `${noindex ? 'noindex' : 'index'}, ${nofollow ? 'nofollow' : 'follow'}`;
+            const keywords = [
+              ...((Array.isArray(seo.keywords) ? seo.keywords : []).map((k: any) => String(k || '').trim()).filter(Boolean)),
+              ...(String(seo.focusKeyword || '').trim() ? [String(seo.focusKeyword).trim()] : []),
+            ].filter((v, i, a) => a.indexOf(v) === i).join(', ');
             return res.type('html').send(injectMeta(spaTemplate, {
               title,
               description: desc || `جزئیات خدمت ${service.title}، مدارک لازم، زمان انجام و ثبت درخواست آنلاین در ${siteName}.`,
+              keywords: keywords || undefined,
               canonical,
               image,
               jsonLd,
@@ -559,20 +565,278 @@ export async function createApp(): Promise<Express> {
           return res.type('html').send(injectMeta(spaTemplate, { noindex: true, title: 'خدمت یافت نشد | پیشخوان' }));
         }
 
-        if (urlPath === '/services') {
+        if (urlPath === '/blog') {
           const { getString } = await import('../modules/settings/service.js');
           const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
           const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
           const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
           const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+          const tag = typeof req.query.tag === 'string' ? req.query.tag.trim() : '';
+          const hasFilter = Boolean(q || tag);
+          const canonical = hasFilter
+            ? `${base}/blog`
+            : (category ? `${base}/blog?category=${encodeURIComponent(category)}` : `${base}/blog`);
+          let categoryTitle = category;
+          if (category) {
+            try {
+              const { listCategories } = await import('../modules/blog/service.js');
+              const cats = await listCategories({ publicOnly: true });
+              const match = (cats as any[]).find((c: any) => String(c.slug || '') === category);
+              if (match?.title) categoryTitle = String(match.title);
+            } catch { /* ignore */ }
+          }
+          const title = categoryTitle
+            ? `${categoryTitle} | بلاگ ${siteName}`
+            : (tag ? `مطالب با برچسب ${tag} | بلاگ ${siteName}` : `بلاگ ${siteName} | آموزش، راهنما و اخبار خدمات`);
+          const description = categoryTitle
+            ? `مطالب و آموزش‌های دسته ${categoryTitle} در بلاگ ${siteName}.`
+            : (tag
+              ? `مطالب مرتبط با ${tag} در بلاگ ${siteName}.`
+              : `تازه‌ترین آموزش‌ها، راهنمای خدمات و اخبار ${siteName} را در بلاگ بخوانید.`);
+          const ogImageSetting = (await getString('seo.og_image_url').catch(() => '')).trim();
+          const logo = (await getString('site.logo_url').catch(() => '')).trim();
+          const resolve = (v: string) => {
+            const s = String(v || '').trim();
+            if (!s) return undefined;
+            if (/^https?:\/\//i.test(s)) return s;
+            return `${base}${s.startsWith('/') ? '' : '/'}${s}`;
+          };
+          const image = resolve(ogImageSetting) || resolve(logo);
+          const breadcrumb = {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'خانه', item: `${base}/` },
+              { '@type': 'ListItem', position: 2, name: 'بلاگ', item: `${base}/blog` },
+              ...(category ? [{ '@type': 'ListItem', position: 3, name: categoryTitle, item: canonical }] : []),
+            ],
+          };
+          const graph: Record<string, unknown>[] = [
+            { '@type': 'CollectionPage', '@id': `${canonical}#webpage`, url: canonical, name: title, description, inLanguage: 'fa-IR', isPartOf: { '@id': `${base}/#website` } },
+            breadcrumb,
+          ];
+          return res.type('html').send(injectMeta(spaTemplate, {
+            title,
+            description,
+            canonical,
+            image,
+            noindex: hasFilter,
+            jsonLd: { '@context': 'https://schema.org', '@graph': graph },
+          }));
+        }
+
+        const blogPostMatch = urlPath.match(/^\/blog\/([^/]+)\/?$/);
+        if (blogPostMatch) {
+          const { getString } = await import('../modules/settings/service.js');
+          const { getPublishedPostMeta } = await import('../modules/blog/service.js');
+          const slug = decodeURIComponent(blogPostMatch[1]);
+          const post = await getPublishedPostMeta(slug).catch(() => null);
+          if (post) {
+            const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
+            const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
+            const resolve = (v: string | null | undefined) => {
+              const s = String(v || '').trim();
+              if (!s) return undefined;
+              if (/^https?:\/\//i.test(s)) return s;
+              return `${base}${s.startsWith('/') ? '' : '/'}${s}`;
+            };
+            const canonical = post.canonicalUrl && /^https?:\/\//i.test(post.canonicalUrl) ? post.canonicalUrl : `${base}/blog/${encodeURIComponent(post.slug)}`;
+            const title = post.seoTitle || `${post.title} | بلاگ ${siteName}`;
+            const description = (post.seoDescription || post.subtitle || post.excerpt || '').trim().slice(0, 320);
+            const image = resolve(post.coverUrl);
+            const jsonLd = {
+              '@context': 'https://schema.org',
+              '@graph': [
+                {
+                  '@type': 'Article',
+                  headline: post.title,
+                  description: description || undefined,
+                  image: image ? [image] : undefined,
+                  datePublished: post.publishedAt || post.createdAt,
+                  dateModified: post.updatedAt,
+                  author: { '@type': 'Person', name: post.authorName || siteName },
+                  publisher: { '@type': 'Organization', name: siteName, url: base || undefined },
+                  mainEntityOfPage: canonical,
+                  inLanguage: 'fa-IR',
+                },
+                {
+                  '@type': 'BreadcrumbList',
+                  itemListElement: [
+                    { '@type': 'ListItem', position: 1, name: 'خانه', item: `${base}/` },
+                    { '@type': 'ListItem', position: 2, name: 'بلاگ', item: `${base}/blog` },
+                    { '@type': 'ListItem', position: 3, name: post.title, item: canonical },
+                  ],
+                },
+              ],
+            };
+            return res.type('html').send(injectMeta(spaTemplate, {
+              title,
+              description,
+              canonical,
+              image,
+              noindex: Boolean(post.noindex),
+              ogType: 'article',
+              jsonLd,
+            }));
+          }
+          // unknown/unpublished post: fall through to SPA (client renders not-found)
+        }
+
+        if (urlPath === '/services') {
+          const { getString } = await import('../modules/settings/service.js');
+          const { listServices, listCategories } = await import('../modules/catalog/service.js');
+          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
+          const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
+          const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+          const categorySlug = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+          let categoryTitle = categorySlug;
+          if (categorySlug) {
+            try {
+              const cats = await listCategories();
+              const match = (cats as any[]).find((c: any) => String(c.slug || '') === categorySlug);
+              if (match?.title) categoryTitle = String(match.title);
+            } catch { /* ignore */ }
+          }
           const canonical = q
             ? `${base}/services`
-            : (category ? `${base}/services?category=${encodeURIComponent(category)}` : `${base}/services`);
+            : (categorySlug ? `${base}/services?category=${encodeURIComponent(categorySlug)}` : `${base}/services`);
+          const title = categorySlug
+            ? `خدمات ${categoryTitle} | ${siteName}`
+            : `خدمات ${siteName} | فهرست خدمات و ثبت درخواست آنلاین`;
+          const description = categorySlug
+            ? `فهرست خدمات دسته ${categoryTitle} در ${siteName}. شرایط، مدارک و مسیر ثبت هر خدمت را ببینید و درخواست خود را آنلاین ثبت کنید.`
+            : `فهرست خدمات ${siteName} را ببینید، شرایط و مدارک هر خدمت را بررسی کنید و درخواست خود را آنلاین ثبت کنید.`;
+          const ogImageSetting = (await getString('seo.og_image_url').catch(() => '')).trim();
+          const logo = (await getString('site.logo_url').catch(() => '')).trim();
+          const resolve = (v: string) => {
+            const s = String(v || '').trim();
+            if (!s) return undefined;
+            if (/^https?:\/\//i.test(s)) return s;
+            return `${base}${s.startsWith('/') ? '' : '/'}${s}`;
+          };
+          const image = resolve(ogImageSetting) || resolve(logo);
+          let itemList: any[] | undefined;
+          if (!q) {
+            try {
+              const listed = await listServices({ page: 1, pageSize: 200 });
+              const services = (listed.items || []).filter((s: any) => s && s.isPublished && !s.isCustom && s.status !== 'draft' && !s.seo?.noindex);
+              const filtered = categorySlug
+                ? services.filter((s: any) => String(s.categorySlug || s.category || '').trim() === categorySlug)
+                : services;
+              itemList = filtered.slice(0, 50).map((s: any, i: number) => ({
+                '@type': 'ListItem',
+                position: i + 1,
+                url: `${base}/services/${encodeURIComponent(String(s.slug || ''))}`,
+                name: String(s.seo?.h1Title || s.title || s.slug || '').trim(),
+              }));
+            } catch { /* ignore */ }
+          }
+          const breadcrumb = {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'خانه', item: `${base}/` },
+              { '@type': 'ListItem', position: 2, name: 'خدمات', item: `${base}/services` },
+              ...(categorySlug ? [{ '@type': 'ListItem', position: 3, name: categoryTitle, item: canonical }] : []),
+            ],
+          };
+          const graph: Record<string, unknown>[] = [
+            { '@type': 'CollectionPage', '@id': `${canonical}#webpage`, url: canonical, name: title, description, inLanguage: 'fa-IR', isPartOf: { '@id': `${base}/#website` } },
+            breadcrumb,
+          ];
+          if (itemList && itemList.length) graph.push({ '@type': 'ItemList', name: categorySlug ? `خدمات ${categoryTitle}` : 'خدمات', itemListElement: itemList });
           return res.type('html').send(injectMeta(spaTemplate, {
-            title: `خدمات ${siteName} | فهرست خدمات و ثبت درخواست آنلاین`,
-            description: `فهرست خدمات ${siteName} را ببینید، شرایط و مدارک هر خدمت را بررسی کنید و درخواست خود را آنلاین ثبت کنید.`,
+            title,
+            description,
             canonical,
+            image,
             noindex: Boolean(q),
+            jsonLd: { '@context': 'https://schema.org', '@graph': graph },
+          }));
+        }
+
+        if (urlPath === '/') {
+          const { getString, getJson } = await import('../modules/settings/service.js');
+          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
+          const tagline = (await getString('site.tagline').catch(() => '')).trim();
+          const seoTitle = (await getString('seo.meta_title').catch(() => '')).trim() || (tagline ? `${siteName} | ${tagline}` : siteName);
+          const seoDescription = (await getString('seo.meta_description').catch(() => '')).trim()
+            || (await getString('site.hero_subtitle').catch(() => '')).trim()
+            || (await getString('site.description').catch(() => '')).trim()
+            || `خدمات آنلاین ${siteName}؛ ثبت درخواست، پیگیری پرونده و دریافت خدمات اداری.`;
+          const seoKeywords = (await getString('seo.meta_keywords').catch(() => '')).trim();
+          const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
+          const logo = (await getString('site.logo_url').catch(() => '')).trim();
+          const ogImageSetting = (await getString('seo.og_image_url').catch(() => '')).trim();
+          const resolve = (v: string) => {
+            const s = String(v || '').trim();
+            if (!s) return undefined;
+            if (/^https?:\/\//i.test(s)) return s;
+            return `${base}${s.startsWith('/') ? '' : '/'}${s}`;
+          };
+          const image = resolve(ogImageSetting) || resolve(logo);
+          const phone = (await getString('site.phone').catch(() => '')).trim();
+          const email = (await getString('site.email').catch(() => '')).trim();
+          const address = (await getString('site.address').catch(() => '')).trim();
+          const faq = await getJson<any[]>('landing.faq', []).catch(() => [] as any[]);
+          const faqItems = Array.isArray(faq) ? faq.filter((f: any) => f && String(f.q || '').trim() && String(f.a || '').trim()).slice(0, 30) : [];
+          const graph: Record<string, unknown>[] = [
+            { '@type': 'Organization', '@id': `${base}/#organization`, name: siteName, url: base || undefined, logo: image ? { '@type': 'ImageObject', url: image } : undefined, image, email: email || undefined, telephone: phone || undefined, address: address ? { '@type': 'PostalAddress', streetAddress: address, addressCountry: 'IR' } : undefined },
+            { '@type': 'WebSite', '@id': `${base}/#website`, name: siteName, url: base || undefined, inLanguage: 'fa-IR', publisher: { '@id': `${base}/#organization` }, potentialAction: { '@type': 'SearchAction', target: `${base}/services?q={search_term_string}`, 'query-input': 'required name=search_term_string' } },
+            { '@type': 'WebPage', '@id': `${base}/#webpage`, url: `${base}/`, name: seoTitle, description: seoDescription, inLanguage: 'fa-IR', isPartOf: { '@id': `${base}/#website` }, about: { '@id': `${base}/#organization` } },
+          ];
+          if (faqItems.length) {
+            graph.push({
+              '@type': 'FAQPage',
+              '@id': `${base}/#faq`,
+              mainEntity: faqItems.map((f: any) => ({ '@type': 'Question', name: String(f.q).trim(), acceptedAnswer: { '@type': 'Answer', text: String(f.a).trim() } })),
+            });
+          }
+          return res.type('html').send(injectMeta(spaTemplate, {
+            title: seoTitle,
+            description: seoDescription,
+            keywords: seoKeywords || undefined,
+            canonical: `${base}/`,
+            image,
+            jsonLd: { '@context': 'https://schema.org', '@graph': graph },
+          }));
+        }
+
+        if (urlPath === '/assistant') {
+          const { getString } = await import('../modules/settings/service.js');
+          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
+          const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
+          const logo = (await getString('site.logo_url').catch(() => '')).trim();
+          const ogImageSetting = (await getString('seo.og_image_url').catch(() => '')).trim();
+          const resolve = (v: string) => { const s = String(v || '').trim(); if (!s) return undefined; if (/^https?:\/\//i.test(s)) return s; return `${base}${s.startsWith('/') ? '' : '/'}${s}`; };
+          const image = resolve(ogImageSetting) || resolve(logo);
+          const title = `دستیار هوشمند | ${siteName}`;
+          const description = `از دستیار هوشمند ${siteName} برای پیدا کردن خدمت مناسب، پاسخ به پرسش‌ها و پیگیری امور بپرسید.`;
+          return res.type('html').send(injectMeta(spaTemplate, {
+            title, description, canonical: `${base}/assistant`, image,
+            jsonLd: { '@context': 'https://schema.org', '@graph': [
+              { '@type': 'WebPage', '@id': `${base}/assistant#webpage`, url: `${base}/assistant`, name: title, description, inLanguage: 'fa-IR', isPartOf: { '@id': `${base}/#website` } },
+              { '@type': 'BreadcrumbList', itemListElement: [
+                { '@type': 'ListItem', position: 1, name: 'خانه', item: `${base}/` },
+                { '@type': 'ListItem', position: 2, name: 'دستیار هوشمند', item: `${base}/assistant` },
+              ] },
+            ] },
+          }));
+        }
+
+        if (urlPath === '/legal') {
+          const { getString } = await import('../modules/settings/service.js');
+          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
+          const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
+          const title = `قوانین و حریم خصوصی | ${siteName}`;
+          const description = `شرایط استفاده و سیاست حریم خصوصی ${siteName}.`;
+          return res.type('html').send(injectMeta(spaTemplate, {
+            title, description, canonical: `${base}/legal`,
+            jsonLd: { '@context': 'https://schema.org', '@graph': [
+              { '@type': 'WebPage', '@id': `${base}/legal#webpage`, url: `${base}/legal`, name: title, description, inLanguage: 'fa-IR', isPartOf: { '@id': `${base}/#website` } },
+              { '@type': 'BreadcrumbList', itemListElement: [
+                { '@type': 'ListItem', position: 1, name: 'خانه', item: `${base}/` },
+                { '@type': 'ListItem', position: 2, name: 'قوانین و حریم خصوصی', item: `${base}/legal` },
+              ] },
+            ] },
           }));
         }
       } catch {
