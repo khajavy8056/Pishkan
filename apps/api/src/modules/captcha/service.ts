@@ -118,8 +118,8 @@ export async function assessCaptchaPolicy(input: {
   const identifier = normalizeCaptchaContext(input.identifier ?? '');
   const failures = await recentFailureCount(identifier, input.ip);
   const velocity = await recentIpVelocity(input.ip);
-  const failThreshold = Math.max(2, Math.min(20, await getNumber('captcha.risk_fail_threshold') || 5));
-  const velocityThreshold = Math.max(10, Math.min(300, await getNumber('captcha.risk_velocity_threshold') || 60));
+  const failThreshold = Math.max(2, Math.min(20, await getNumber('captcha.risk_fail_threshold') || 3));
+  const velocityThreshold = Math.max(10, Math.min(300, await getNumber('captcha.risk_velocity_threshold') || 40));
   if (failures >= failThreshold || velocity >= velocityThreshold) {
     return { required: true, reason: 'customer_risk' };
   }

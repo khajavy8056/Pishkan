@@ -203,8 +203,8 @@ export const SETTINGS: SettingDef[] = [
     { value: 'risk', label: 'فقط هنگام رفتار مشکوک (پیشنهادی)' },
     { value: 'always', label: 'همیشه برای ورود مشتری' },
   ], default: 'risk' },
-  { key: 'captcha.risk_fail_threshold', group: 'captcha', type: 'number', label: 'آستانه تلاش ناموفق برای فعال‌شدن کپچای مشتری', hint: 'تعداد تلاش ناموفق اخیر (شناسه/IP) که پس از آن کپچا برای ورود مشتری فعال می‌شود.', default: 5, min: 2, max: 20 },
-  { key: 'captcha.risk_velocity_threshold', group: 'captcha', type: 'number', label: 'آستانه نرخ تلاش برای فعال‌شدن کپچای مشتری', hint: 'تعداد تلاش ورود اخیر از یک IP در ۱۰ دقیقه که نشانه رفتار غیرعادی محسوب می‌شود.', default: 60, min: 10, max: 300 },
+  { key: 'captcha.risk_fail_threshold', group: 'captcha', type: 'number', label: 'آستانه تلاش ناموفق برای فعال‌شدن کپچای مشتری', hint: 'تعداد تلاش ناموفق اخیر (شناسه/IP) در ۳۰ دقیقه که پس از آن کپچا برای ورود مشتری فعال می‌شود. مقدار کمتر حساس‌تر است.', default: 3, min: 2, max: 20 },
+  { key: 'captcha.risk_velocity_threshold', group: 'captcha', type: 'number', label: 'آستانه نرخ تلاش برای فعال‌شدن کپچای مشتری', hint: 'تعداد تلاش ناموفق ورود از یک IP در ۱۰ دقیقه که نشانه رفتار غیرعادی محسوب می‌شود. مقدار کمتر حساس‌تر است.', default: 40, min: 10, max: 300 },
   { key: 'captcha.arcaptcha_site_key', group: 'captcha', type: 'text', label: 'Arcaptcha Site Key', hint: 'کلید سایت از داشبورد Arcaptcha. این مقدار عمومی است اما فقط در تنظیمات مدیریت نگهداری می‌شود.', default: '' },
   { key: 'captcha.arcaptcha_secret_key', group: 'captcha', type: 'password', secret: true, label: 'Arcaptcha Secret Key', hint: 'کلید محرمانه Arcaptcha. فقط در سرور ذخیره می‌شود و هرگز به مرورگر/لاگ ارسال نمی‌شود.', default: '' },
 
