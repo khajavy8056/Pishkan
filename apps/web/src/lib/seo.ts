@@ -70,13 +70,14 @@ export function useSeo(input: SeoInput | null) {
 
     const ogTitle = seo.ogTitle || seo.title;
     const ogDescription = seo.ogDescription || seo.description;
-    const robots = seo.robots || (seo.noindex ? 'noindex, nofollow' : 'index, follow');
+    const robots = seo.robots || (seo.noindex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1');
     managedMeta('meta[name="description"]', { name: 'description' }, seo.description);
     managedMeta('meta[name="keywords"]', { name: 'keywords' }, seo.keywords);
     managedMeta('meta[name="robots"]', { name: 'robots' }, robots);
     managedMeta('meta[property="og:title"]', { property: 'og:title' }, ogTitle);
     managedMeta('meta[property="og:description"]', { property: 'og:description' }, ogDescription);
     managedMeta('meta[property="og:type"]', { property: 'og:type' }, seo.type ?? 'website');
+    managedMeta('meta[property="og:locale"]', { property: 'og:locale' }, 'fa_IR');
     managedMeta('meta[property="og:url"]', { property: 'og:url' }, canonical);
     managedMeta('meta[property="og:image"]', { property: 'og:image' }, image);
     managedMeta('meta[name="twitter:card"]', { name: 'twitter:card' }, image ? 'summary_large_image' : 'summary');

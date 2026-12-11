@@ -365,6 +365,7 @@ export function BlogPostPage() {
   useSeo(post ? {
     title: postTitle,
     description: postDesc,
+    keywords: (post.tags || []).filter(Boolean).join(', ') || undefined,
     canonical: postCanonical,
     image: postImageAbs,
     type: 'article',
@@ -385,6 +386,8 @@ export function BlogPostPage() {
           publisher: { '@type': 'Organization', name: brand.name, url: blogBase || undefined },
           mainEntityOfPage: postCanonicalAbs || (typeof window !== 'undefined' ? window.location.href.split('#')[0] : undefined),
           inLanguage: 'fa-IR',
+          keywords: (post.tags || []).filter(Boolean).length ? (post.tags || []).filter(Boolean).join(', ') : undefined,
+          articleSection: post.categoryTitle || undefined,
         },
         {
           '@type': 'BreadcrumbList',
