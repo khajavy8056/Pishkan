@@ -127,9 +127,49 @@ export function BlogHome() {
   const [popular, setPopular] = useState<BlogPost[]>([]);
   const [error, setError] = useState('');
 
+  const activeCategory = categories.find((c) => c.slug === category);
+  const baseOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const hasFilter = Boolean(query || tag);
+  const listCanonical = hasFilter ? '/blog' : (category ? `/blog?category=${encodeURIComponent(category)}` : '/blog');
+  const listCanonicalAbs = baseOrigin ? new URL(listCanonical, baseOrigin).toString() : listCanonical;
+  const blogTitle = activeCategory
+    ? `${activeCategory.title} | بلاگ ${brand.name}`
+    : (tag ? `مطالب با برچسب ${tag} | بلاگ ${brand.name}` : `بلاگ ${brand.name} | آموزش، راهنما و اخبار خدمات`);
+  const blogDescription = activeCategory
+    ? `مطالب و آموزش‌های دسته ${activeCategory.title} در بلاگ ${brand.name}.`
+    : (tag
+      ? `مطالب مرتبط با ${tag} در بلاگ ${brand.name}.`
+      : `تازه‌ترین آموزش‌ها، راهنمای خدمات و اخبار ${brand.name} را در بلاگ بخوانید.`);
   useSeo({
-    title: `بلاگ ${brand.name} | آموزش، راهنما و اخبار خدمات`,
-    description: `تازه‌ترین آموزش‌ها، راهنمای خدمات و اخبار ${brand.name} را در بلاگ ما بخوانید.`,
+    title: blogTitle,
+    description: blogDescription,
+    canonical: listCanonical,
+    type: 'website',
+    noindex: hasFilter,
+    ogTitle: blogTitle,
+    ogDescription: blogDescription,
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'CollectionPage',
+          '@id': `${listCanonicalAbs}#webpage`,
+          url: listCanonicalAbs,
+          name: blogTitle,
+          description: blogDescription,
+          inLanguage: 'fa-IR',
+          isPartOf: baseOrigin ? { '@type': 'WebSite', name: brand.name, url: baseOrigin } : undefined,
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'خانه', item: baseOrigin ? `${baseOrigin}/` : '/' },
+            { '@type': 'ListItem', position: 2, name: 'بلاگ', item: baseOrigin ? `${baseOrigin}/blog` : '/blog' },
+            ...(activeCategory ? [{ '@type': 'ListItem', position: 3, name: activeCategory.title, item: listCanonicalAbs }] : []),
+          ],
+        },
+      ],
+    },
   });
 
   useEffect(() => {
@@ -153,8 +193,6 @@ export function BlogHome() {
     if (key !== 'page') next.delete('page');
     setParams(next, { replace: true });
   };
-
-  const activeCategory = categories.find((c) => c.slug === category);
 
   return (
     <PublicLayout>
@@ -318,24 +356,45 @@ export function BlogPostPage() {
 
   const post = data?.post;
   const safeContent = useMemo(() => sanitizeHtml(post?.content ?? ''), [post?.content]);
+  const blogBase = typeof window !== 'undefined' ? window.location.origin : '';
+  const postCanonical = post?.canonicalUrl || (post ? `/blog/${encodeURIComponent(post.slug)}` : undefined);
+  const postCanonicalAbs = postCanonical && blogBase ? ( /^https?:\/\//i.test(postCanonical) ? postCanonical : new URL(postCanonical, blogBase).toString() ) : postCanonical;
+  const postImageAbs = post?.coverUrl ? (/^https?:\/\//i.test(post.coverUrl) ? post.coverUrl : (blogBase ? new URL(post.coverUrl, blogBase).toString() : post.coverUrl)) : undefined;
+  const postTitle = post ? (post.seoTitle || `${post.title} | بلاگ ${brand.name}`) : '';
+  const postDesc = post ? (post.seoDescription || post.subtitle || post.excerpt || '') : '';
   useSeo(post ? {
-    title: post.seoTitle || `${post.title} | بلاگ ${brand.name}`,
-    description: post.seoDescription || post.subtitle || post.excerpt,
-    canonical: post.canonicalUrl || `/blog/${encodeURIComponent(post.slug)}`,
-    image: post.coverUrl || undefined,
+    title: postTitle,
+    description: postDesc,
+    canonical: postCanonical,
+    image: postImageAbs,
     type: 'article',
     noindex: post.noindex,
+    ogTitle: postTitle,
+    ogDescription: postDesc,
     jsonLd: {
       '@context': 'https://schema.org',
-      '@type': 'Article',
-      headline: post.title,
-      description: post.seoDescription || post.excerpt,
-      image: post.coverUrl ? [new URL(post.coverUrl, window.location.origin).toString()] : undefined,
-      datePublished: post.publishedAt ?? post.createdAt,
-      dateModified: post.updatedAt,
-      author: { '@type': 'Person', name: post.authorName ?? brand.name },
-      publisher: { '@type': 'Organization', name: brand.name },
-      mainEntityOfPage: window.location.href.split('#')[0],
+      '@graph': [
+        {
+          '@type': 'Article',
+          headline: post.title,
+          description: postDesc || undefined,
+          image: postImageAbs ? [postImageAbs] : undefined,
+          datePublished: post.publishedAt ?? post.createdAt,
+          dateModified: post.updatedAt,
+          author: { '@type': 'Person', name: post.authorName ?? brand.name },
+          publisher: { '@type': 'Organization', name: brand.name, url: blogBase || undefined },
+          mainEntityOfPage: postCanonicalAbs || (typeof window !== 'undefined' ? window.location.href.split('#')[0] : undefined),
+          inLanguage: 'fa-IR',
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'خانه', item: blogBase ? `${blogBase}/` : '/' },
+            { '@type': 'ListItem', position: 2, name: 'بلاگ', item: blogBase ? `${blogBase}/blog` : '/blog' },
+            { '@type': 'ListItem', position: 3, name: post.title, item: postCanonicalAbs || `/blog/${encodeURIComponent(post.slug)}` },
+          ],
+        },
+      ],
     },
   } : null);
 

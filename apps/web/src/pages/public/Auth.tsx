@@ -9,6 +9,7 @@ import { PublicLayout } from '../../components/public-layout';
 import { useSite } from '../../lib/site';
 import { useAuth, homeFor, safeNextPath, type CurrentUser } from '../../lib/auth';
 import { useBrand, BrandLockup, BrandMark } from '../../lib/brand';
+import { useSeo } from '../../lib/seo';
 import { api, ApiFailure } from '../../lib/api';
 import { clearReferral, getReferral, saveReferral } from '../../lib/referral';
 import { Button, Field, Input, useToast } from '../../components/ui';
@@ -362,6 +363,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
 export function LoginPage() {
   const { site, setting } = useSite();
   const brand = useBrand();
+  useSeo({ title: `ورود مشتریان | ${brand.name}`, description: `ورود به حساب مشتری ${brand.name}.`, canonical: '/login', noindex: true });
 
   return (
     <PublicLayout>
@@ -412,12 +414,7 @@ export function LoginPage() {
  */
 export function StaffLoginPage() {
   const brand = useBrand();
-
-  useEffect(() => {
-    const previous = document.title;
-    document.title = `ورود کارکنان | ${brand.name}`;
-    return () => { document.title = previous; };
-  }, [brand.name]);
+  useSeo({ title: `ورود کارکنان | ${brand.name}`, description: `ورود کارکنان ${brand.name}.`, canonical: '/login-admin', noindex: true });
 
   return (
     <div className="relative grid min-h-dvh place-items-center overflow-hidden bg-shell px-4 py-10 text-shell-fg">
@@ -452,11 +449,13 @@ export function StaffLoginPage() {
 
 export function RegisterPage() {
   const { site } = useSite();
+  const brand = useBrand();
   const { refresh } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const next = safeNextPath(params.get('next'), 'customer');
   const { notify } = useToast();
+  useSeo({ title: `ثبت‌نام | ${brand.name}`, description: `ایجاد حساب کاربری در ${brand.name}.`, canonical: '/register', noindex: true });
   const [referralCode, setReferralCode] = useState(() => params.get('ref') || getReferral());
   const [form, setForm] = useState({ fullName: '', username: '', mobile: '', password: '', email: '', nationalId: '' });
   const [loading, setLoading] = useState(false);
@@ -577,7 +576,26 @@ export { AssistantPage } from './Assistant';
 /* --------------------------------- legal ---------------------------------- */
 
 export function LegalPage() {
+  const brand = useBrand();
   const [data, setData] = useState<{ terms: string; privacy: string; officeName: string } | null>(null);
+  useSeo({
+    title: `قوانین و حریم خصوصی | ${brand.name}`,
+    description: `شرایط استفاده و سیاست حریم خصوصی ${brand.name} را بخوانید.`,
+    canonical: '/legal',
+    type: 'website',
+    ogTitle: `قوانین و حریم خصوصی | ${brand.name}`,
+    ogDescription: `شرایط استفاده و سیاست حریم خصوصی ${brand.name}.`,
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        { '@type': 'WebPage', name: `قوانین و حریم خصوصی | ${brand.name}`, url: typeof window !== 'undefined' ? `${window.location.origin}/legal` : '/legal', inLanguage: 'fa-IR' },
+        { '@type': 'BreadcrumbList', itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'خانه', item: typeof window !== 'undefined' ? `${window.location.origin}/` : '/' },
+          { '@type': 'ListItem', position: 2, name: 'قوانین و حریم خصوصی', item: typeof window !== 'undefined' ? `${window.location.origin}/legal` : '/legal' },
+        ] },
+      ],
+    },
+  });
   useEffect(() => {
     api.get<{ data: any }>('/api/settings/legal').then((res) => setData(res.data)).catch(() => setData({ terms: '', privacy: '', officeName: '' }));
   }, []);
@@ -605,6 +623,8 @@ export function LegalPage() {
 }
 
 export function NotFoundPage() {
+  const brand = useBrand();
+  useSeo({ title: `صفحه یافت نشد | ${brand.name}`, description: 'صفحه مورد نظر یافت نشد.', noindex: true });
   return (
     <PublicLayout>
       <div className="mx-auto max-w-lg px-4 py-20 text-center">
@@ -623,6 +643,8 @@ export function NotFoundPage() {
 /* ------------------------------ password reset ---------------------------- */
 
 export function ResetPasswordPage() {
+  const brand = useBrand();
+  useSeo({ title: `بازیابی رمز عبور | ${brand.name}`, description: 'بازیابی رمز عبور حساب کاربری.', canonical: '/reset-password', noindex: true });
   const navigate = useNavigate();
   const { notify } = useToast();
   const [searchParams] = useSearchParams();
@@ -763,6 +785,8 @@ export function ResetPasswordPage() {
  * account-scoped, so the person must be logged in; the page says so plainly
  * instead of failing silently. */
 export function VerifyEmailPage() {
+  const brand = useBrand();
+  useSeo({ title: `تأیید ایمیل | ${brand.name}`, description: 'تأیید نشانی ایمیل حساب کاربری.', canonical: '/verify-email', noindex: true });
   const { notify } = useToast();
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token') ?? '';

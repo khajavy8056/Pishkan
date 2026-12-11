@@ -403,6 +403,15 @@ function commentTree(rows: any[]) {
   return roots;
 }
 
+/** Read-only post lookup for SSR/meta injection. Does NOT increment views. */
+export async function getPublishedPostMeta(slug: string) {
+  const row = await one<any>(`${POST_SELECT} WHERE p.slug = ? AND ${PUBLIC_WHERE}`, [slug, nowIso()]);
+  if (!row) return null;
+  const post = postDto(row);
+  (post as any).content = row.content ?? '';
+  return post as typeof post & { content: string };
+}
+
 export async function getPublicPost(slug: string) {
   const row = await one<any>(`${POST_SELECT} WHERE p.slug = ? AND ${PUBLIC_WHERE}`, [slug, nowIso()]);
   if (!row) throw notFound('این مطلب یافت نشد یا هنوز منتشر نشده است.');

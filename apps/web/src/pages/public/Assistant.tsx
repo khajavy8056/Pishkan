@@ -11,6 +11,8 @@ import { api, ApiFailure } from '../../lib/api';
 import { faDateTime, faNum, rial } from '../../lib/format';
 import { formatDuration, useSite } from '../../lib/site';
 import { useAuth } from '../../lib/auth';
+import { useSeo } from '../../lib/seo';
+import { useBrand } from '../../lib/brand';
 import {
   draftStageLabel, draftStageTone, paymentMethodLabel,
   type AssistantAction, type AssistantCard, type AssistantCaseCard, type AssistantDraft,
@@ -554,10 +556,19 @@ const QUICK_ACTIONS = [
 
 export function AssistantPage() {
   const { site, setting } = useSite();
+  const brand = useBrand();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { notify } = useToast();
+  useSeo({
+    title: `دستیار هوشمند | ${brand.name}`,
+    description: `از دستیار هوشمند ${brand.name} برای پیدا کردن خدمت مناسب، پاسخ به پرسش‌ها و پیگیری امور بپرسید.`,
+    canonical: '/assistant',
+    type: 'website',
+    ogTitle: `دستیار هوشمند | ${brand.name}`,
+    ogDescription: `از دستیار هوشمند ${brand.name} برای پیدا کردن خدمت مناسب و پیگیری امور بپرسید.`,
+  });
 
   const [info, setInfo] = useState<AssistantInfo | null>(null);
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
