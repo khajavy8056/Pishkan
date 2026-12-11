@@ -25,6 +25,25 @@ export interface Category {
   serviceCount: number;
 }
 
+export interface ServiceFaqItem { question: string; answer: string; }
+
+export interface ServiceSeo {
+  metaTitle: string;
+  metaDescription: string;
+  keywords: string[];
+  focusKeyword: string;
+  h1Title: string;
+  canonicalUrl: string;
+  robotsIndex: boolean;
+  robotsFollow: boolean;
+  ogTitle: string;
+  ogDescription: string;
+  ogImage: string;
+  twitterCard: 'summary' | 'summary_large_image';
+  aiSummary: string;
+  faq: ServiceFaqItem[];
+}
+
 export interface Service {
   id: string;
   slug: string;
@@ -57,6 +76,7 @@ export interface Service {
   isCustom: boolean;
   ownerCustomerId: string | null;
   needsReview: boolean;
+  seo?: ServiceSeo;
   createdAt: string;
   updatedAt: string;
 }

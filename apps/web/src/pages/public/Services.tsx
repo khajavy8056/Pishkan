@@ -537,21 +537,43 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
     }
   };
 
-  const seoDescription = service
+  const seo = service?.seo;
+  const fallbackDesc = service
     ? (service.summary || service.description || '').replace(/\s+/g, ' ').trim().slice(0, 160)
     : '';
+  const seoDescription = (seo?.metaDescription || '').trim() || fallbackDesc;
   const serviceUrl = service ? `/services/${encodeURIComponent(service.slug)}` : (slug ? `/services/${encodeURIComponent(slug)}` : '/services');
-  const serviceImage = service?.image ? (typeof window !== 'undefined' ? new URL(service.image, window.location.origin).toString() : service.image) : undefined;
+  const canonicalUrl = !inApp && seo?.canonicalUrl && /^https?:\/\/[^\s]+$/i.test(seo.canonicalUrl.trim())
+    ? seo.canonicalUrl.trim()
+    : serviceUrl;
+  const toAbsolute = (value?: string | null) => {
+    const v = String(value || '').trim();
+    if (!v) return undefined;
+    try { return new URL(v, window.location.origin).toString(); } catch { return undefined; }
+  };
+  const serviceImage = toAbsolute(seo?.ogImage) || toAbsolute(service?.image);
+  const seoTitle = service
+    ? ((seo?.metaTitle || '').trim() || `${service.title} | خدمات ${brand.name}`)
+    : (error ? `خدمت یافت نشد | ${brand.name}` : `خدمات ${brand.name}`);
+  const ogTitle = (seo?.ogTitle || '').trim() || seoTitle;
+  const ogDescription = (seo?.ogDescription || '').trim() || seoDescription;
+  const faqItems = (seo?.faq ?? []).filter((f) => f && f.question?.trim() && f.answer?.trim()).slice(0, 20);
+  const robotsNoindex = inApp || (!loading && !service) || seo?.robotsIndex === false;
+  const robotsNofollow = !inApp && seo?.robotsFollow === false;
+  const robots = robotsNoindex
+    ? `noindex, ${robotsNofollow ? 'nofollow' : 'follow'}`
+    : (robotsNofollow ? 'index, nofollow' : 'index, follow');
 
   useSeo({
-    title: service
-      ? `${service.title} | خدمات ${brand.name}`
-      : (error ? `خدمت یافت نشد | ${brand.name}` : `خدمات ${brand.name}`),
+    title: seoTitle,
     description: seoDescription || `مشاهده جزئیات خدمت، مدارک لازم، زمان انجام و ثبت درخواست آنلاین در ${brand.name}.`,
-    canonical: serviceUrl,
+    canonical: canonicalUrl,
     image: serviceImage,
     type: 'website',
-    noindex: inApp || (!loading && !service),
+    noindex: robotsNoindex,
+    robots,
+    ogTitle,
+    ogDescription,
     jsonLd: !inApp && service
       ? {
           '@context': 'https://schema.org',
@@ -559,10 +581,12 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
             {
               '@type': 'Service',
               name: service.title,
+              alternateName: (seo?.h1Title || '').trim() || undefined,
               description: seoDescription || undefined,
-              url: typeof window !== 'undefined' ? new URL(serviceUrl, window.location.origin).toString() : serviceUrl,
+              url: typeof window !== 'undefined' ? new URL(canonicalUrl, window.location.origin).toString() : canonicalUrl,
               image: serviceImage,
               serviceType: service.categoryTitle || undefined,
+              keywords: Array.isArray(seo?.keywords) && seo!.keywords.length ? seo!.keywords.join(', ') : undefined,
               provider: {
                 '@type': 'Organization',
                 name: brand.name,
@@ -575,11 +599,21 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
                       '@type': 'Offer',
                       priceCurrency: 'IRR',
                       price: String(Math.round(Number(service.finalFee))),
-                      url: typeof window !== 'undefined' ? new URL(serviceUrl, window.location.origin).toString() : serviceUrl,
+                      url: typeof window !== 'undefined' ? new URL(canonicalUrl, window.location.origin).toString() : canonicalUrl,
                       availability: service.acceptingRequests ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
                     },
                   }
                 : {}),
+            },
+            {
+              '@type': 'WebPage',
+              name: ogTitle,
+              description: ogDescription || seoDescription || undefined,
+              url: typeof window !== 'undefined' ? new URL(canonicalUrl, window.location.origin).toString() : canonicalUrl,
+              inLanguage: 'fa-IR',
+              ...(String(seo?.aiSummary || '').trim() ? { abstract: String(seo?.aiSummary).trim() } : {}),
+              isPartOf: { '@type': 'WebSite', name: brand.name, url: typeof window !== 'undefined' ? window.location.origin : undefined },
+              about: { '@type': 'Thing', name: service.title },
             },
             {
               '@type': 'BreadcrumbList',
@@ -600,10 +634,20 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
                   '@type': 'ListItem',
                   position: 3,
                   name: service.title,
-                  item: typeof window !== 'undefined' ? new URL(serviceUrl, window.location.origin).toString() : serviceUrl,
+                  item: typeof window !== 'undefined' ? new URL(canonicalUrl, window.location.origin).toString() : canonicalUrl,
                 },
               ],
             },
+            ...(faqItems.length
+              ? [{
+                  '@type': 'FAQPage',
+                  mainEntity: faqItems.map((f) => ({
+                    '@type': 'Question',
+                    name: f.question.trim(),
+                    acceptedAnswer: { '@type': 'Answer', text: f.answer.trim() },
+                  })),
+                }]
+              : []),
           ],
         }
       : null,
@@ -744,6 +788,25 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
                 <ShieldCheck className="size-3.5 text-emerald-700" /> مدارک فقط برای کارشناس پرونده شما قابل مشاهده است.
               </p>
             </div>
+
+            {faqItems.length > 0 && (
+              <div className="card card-pad mt-6">
+                <h2 className="flex items-center gap-2 font-bold text-navy-900"><Info className="size-5 text-accent" /> سوالات متداول این خدمت</h2>
+                <div className="mt-4 space-y-3">
+                  {faqItems.map((item, index) => (
+                    <details key={`${index}-${item.question.slice(0, 24)}`} className="group rounded-xl bg-surface-3 px-4 py-3 ring-1 ring-line/60">
+                      <summary className="cursor-pointer list-none text-sm font-medium text-navy-900">
+                        <span className="flex items-start justify-between gap-3">
+                          <span className="leading-7">{item.question}</span>
+                          <span aria-hidden="true" className="mt-1 shrink-0 text-navy-400 transition-transform group-open:rotate-180">▾</span>
+                        </span>
+                      </summary>
+                      <p className="mt-2 whitespace-pre-line text-xs leading-7 text-navy-600">{item.answer}</p>
+                    </details>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Booking: the live request form exists only inside the customer

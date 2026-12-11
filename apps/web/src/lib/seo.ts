@@ -14,6 +14,9 @@ export interface SeoInput {
   image?: string;
   type?: 'website' | 'article';
   noindex?: boolean;
+  robots?: string;
+  ogTitle?: string;
+  ogDescription?: string;
   jsonLd?: Record<string, unknown> | null;
 }
 
@@ -64,16 +67,19 @@ export function useSeo(input: SeoInput | null) {
     const canonical = absolute(seo.canonical) ?? window.location.href.split('#')[0];
     const image = absolute(seo.image);
 
+    const ogTitle = seo.ogTitle || seo.title;
+    const ogDescription = seo.ogDescription || seo.description;
+    const robots = seo.robots || (seo.noindex ? 'noindex, nofollow' : 'index, follow');
     managedMeta('meta[name="description"]', { name: 'description' }, seo.description);
-    managedMeta('meta[name="robots"]', { name: 'robots' }, seo.noindex ? 'noindex, nofollow' : 'index, follow');
-    managedMeta('meta[property="og:title"]', { property: 'og:title' }, seo.title);
-    managedMeta('meta[property="og:description"]', { property: 'og:description' }, seo.description);
+    managedMeta('meta[name="robots"]', { name: 'robots' }, robots);
+    managedMeta('meta[property="og:title"]', { property: 'og:title' }, ogTitle);
+    managedMeta('meta[property="og:description"]', { property: 'og:description' }, ogDescription);
     managedMeta('meta[property="og:type"]', { property: 'og:type' }, seo.type ?? 'website');
     managedMeta('meta[property="og:url"]', { property: 'og:url' }, canonical);
     managedMeta('meta[property="og:image"]', { property: 'og:image' }, image);
     managedMeta('meta[name="twitter:card"]', { name: 'twitter:card' }, image ? 'summary_large_image' : 'summary');
-    managedMeta('meta[name="twitter:title"]', { name: 'twitter:title' }, seo.title);
-    managedMeta('meta[name="twitter:description"]', { name: 'twitter:description' }, seo.description);
+    managedMeta('meta[name="twitter:title"]', { name: 'twitter:title' }, ogTitle);
+    managedMeta('meta[name="twitter:description"]', { name: 'twitter:description' }, ogDescription);
     managedMeta('meta[name="twitter:image"]', { name: 'twitter:image' }, image);
 
     let canonicalEl = document.head.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;

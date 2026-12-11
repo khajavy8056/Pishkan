@@ -266,12 +266,23 @@ blogSeoRouter.get('/sitemap.xml', asyncRoute(async (req, res) => {
   // Published, non-custom services are public catalogue pages and belong in
   // the sitemap; private customer/staff/admin areas never do.
   const { q } = await import('../db/index.js');
-  const services = await q<{ slug: string; updated_at: string }>(
-    "SELECT slug, updated_at FROM services WHERE is_published = 1 AND is_custom = 0 ORDER BY updated_at DESC LIMIT 1000",
-  ).catch(() => [] as { slug: string; updated_at: string }[]);
+  const services = await q<{ slug: string; updated_at: string; seo_json?: string | null }>(
+    "SELECT slug, updated_at, seo_json FROM services WHERE is_published = 1 AND is_custom = 0 ORDER BY updated_at DESC LIMIT 1000",
+  ).catch(async () =>
+    q<{ slug: string; updated_at: string; seo_json?: string | null }>(
+      "SELECT slug, updated_at FROM services WHERE is_published = 1 AND is_custom = 0 ORDER BY updated_at DESC LIMIT 1000",
+    ).catch(() => [] as { slug: string; updated_at: string; seo_json?: string | null }[]),
+  );
+  const indexableServices = services.filter((s) => {
+    try {
+      const seo = s.seo_json ? JSON.parse(String(s.seo_json)) : {};
+      if (seo?.robotsIndex === false || seo?.noindex === true) return false;
+    } catch { /* ignore malformed seo_json */ }
+    return true;
+  });
   const urls = [
     ...staticPaths.map((p) => `  <url><loc>${xmlEscape(`${base}${p}`)}</loc></url>`),
-    ...services.map((s) => `  <url><loc>${xmlEscape(`${base}/services/${encodeURIComponent(s.slug)}`)}</loc><lastmod>${xmlEscape(String(s.updated_at).slice(0, 10))}</lastmod></url>`),
+    ...indexableServices.map((s) => `  <url><loc>${xmlEscape(`${base}/services/${encodeURIComponent(s.slug)}`)}</loc><lastmod>${xmlEscape(String(s.updated_at).slice(0, 10))}</lastmod></url>`),
     ...posts.map((p) => `  <url><loc>${xmlEscape(`${base}/blog/${encodeURIComponent(p.slug)}`)}</loc><lastmod>${xmlEscape(String(p.updated_at).slice(0, 10))}</lastmod></url>`),
   ];
   res.setHeader('content-type', 'application/xml; charset=utf-8');
