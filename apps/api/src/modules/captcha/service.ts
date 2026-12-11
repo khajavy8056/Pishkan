@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { one, q, run, nowIso } from '../../db/index.js';
 import { badRequest, forbidden, tooMany, HttpError } from '../../http/errors.js';
-import { getBool, getNumber, getSecret, getString } from '../settings/service.js';
+import { getNumber, getSecret, getString } from '../settings/service.js';
 import { id } from '../../lib/crypto.js';
 import { logEvent } from '../logging/service.js';
 import type { CaptchaAudience, CaptchaChallengeRecord, CaptchaProvider, CaptchaPurpose, CaptchaRender, CaptchaVerifyInput } from './types.js';
@@ -185,13 +185,7 @@ export async function getCaptchaChallengePublic(idValue: string) {
   return c;
 }
 
-export async function verifyAndConsumeCaptcha(input: CaptchaVerifyInput): Promise<{ ok: true } | { ok: false; message: string; code: string }> {
-  const challengeId = String(input.challengeId ?? '').trim();
-  if (!challengeId) return { ok: false, code: 'missing', message: 'اعتبارسنجی امنیتی انجام نشده است.' };
-  const row = await one<any>('SELECT * FROM captcha_challenges WHERE id=?', [challengeId]);
-  if (!row) return { ok: false, code: 'not_found', message: 'اعتبارسنجی امنیتی منقضی شده است. دوباره تلاش کنید.' };
-  const challenge = mapRow(row);
-
+function validateChallengeContext(challenge: CaptchaChallengeRecord, input: CaptchaVerifyInput): { ok: true } | { ok: false; message: string; code: string } {
   if (challenge.purpose !== input.purpose || challenge.audience !== input.audience) {
     return { ok: false, code: 'context_mismatch', message: 'اعتبارسنجی امنیتی معتبر نیست. دوباره تلاش کنید.' };
   }
@@ -202,11 +196,86 @@ export async function verifyAndConsumeCaptcha(input: CaptchaVerifyInput): Promis
       return { ok: false, code: 'context_mismatch', message: 'اعتبارسنجی امنیتی برای این درخواست معتبر نیست. دوباره تلاش کنید.' };
     }
   }
+  return { ok: true };
+}
+
+/**
+ * Verify a challenge answer for UI feedback. On success marks the challenge as
+ * solved (not consumed) so the login endpoint can consume it atomically.
+ * This keeps single-use semantics while allowing the user to see green/red feedback.
+ */
+export async function checkCaptchaAnswer(input: CaptchaVerifyInput): Promise<{ ok: true } | { ok: false; message: string; code: string }> {
+  const challengeId = String(input.challengeId ?? '').trim();
+  if (!challengeId) return { ok: false, code: 'missing', message: 'اعتبارسنجی امنیتی انجام نشده است.' };
+  const row = await one<any>('SELECT * FROM captcha_challenges WHERE id=?', [challengeId]);
+  if (!row) return { ok: false, code: 'not_found', message: 'اعتبارسنجی امنیتی منقضی شده است. دوباره تلاش کنید.' };
+  const challenge = mapRow(row);
+
+  const ctx = validateChallengeContext(challenge, input);
+  if (!ctx.ok) return ctx;
   if (challenge.consumedAt) return { ok: false, code: 'consumed', message: 'این اعتبارسنجی قبلاً استفاده شده است. دوباره تلاش کنید.' };
-  if (challenge.solvedAt) return { ok: false, code: 'consumed', message: 'این اعتبارسنجی قبلاً استفاده شده است. دوباره تلاش کنید.' };
+  if (challenge.solvedAt) return { ok: true }; // already solved, awaiting login consume
   if (new Date(challenge.expiresAt).getTime() <= Date.now()) {
     return { ok: false, code: 'expired', message: 'زمان اعتبارسنجی امنیتی تمام شده است. دوباره تلاش کنید.' };
   }
+  if (challenge.failedAttempts >= challenge.maxAttempts) {
+    return { ok: false, code: 'too_many_attempts', message: 'تعداد تلاش‌های اعتبارسنجی امنیتی بیش از حد مجاز است. دوباره تلاش کنید.' };
+  }
+
+  const attempt = await run(
+    'UPDATE captcha_challenges SET failed_attempts = failed_attempts + 1 WHERE id=? AND consumed_at IS NULL AND solved_at IS NULL AND failed_attempts < max_attempts',
+    [challenge.id],
+  );
+  if (!attempt.changes) return { ok: false, code: 'consumed', message: 'این اعتبارسنجی قبلاً استفاده شده است. دوباره تلاش کنید.' };
+
+  const provider = getCaptchaProvider(challenge.provider);
+  const result = await provider.verifyChallenge(challenge, input);
+  if (!result.ok) {
+    await logEvent({
+      level: 'WARNING', category: 'auth', action: 'captcha.verify.failed', result: 'failure',
+      ip: input.ip ?? null, message: 'Captcha verification failed.',
+      details: { provider: challenge.provider, purpose: challenge.purpose, audience: challenge.audience, code: result.code },
+    }).catch(() => undefined);
+    return { ok: false, code: result.code, message: result.reason ?? 'اعتبارسنجی امنیتی ناموفق بود. دوباره تلاش کنید.' };
+  }
+
+  const solved = await run(
+    'UPDATE captcha_challenges SET solved_at=? WHERE id=? AND consumed_at IS NULL AND solved_at IS NULL',
+    [nowIso(), challenge.id],
+  );
+  if (!solved.changes) {
+    // If it was solved concurrently, treat as ok.
+    const fresh = await one<any>('SELECT solved_at, consumed_at FROM captcha_challenges WHERE id=?', [challenge.id]);
+    if (fresh?.solved_at && !fresh?.consumed_at) return { ok: true };
+    return { ok: false, code: 'consumed', message: 'این اعتبارسنجی قبلاً استفاده شده است. دوباره تلاش کنید.' };
+  }
+  return { ok: true };
+}
+
+export async function verifyAndConsumeCaptcha(input: CaptchaVerifyInput): Promise<{ ok: true } | { ok: false; message: string; code: string }> {
+  const challengeId = String(input.challengeId ?? '').trim();
+  if (!challengeId) return { ok: false, code: 'missing', message: 'اعتبارسنجی امنیتی انجام نشده است.' };
+  const row = await one<any>('SELECT * FROM captcha_challenges WHERE id=?', [challengeId]);
+  if (!row) return { ok: false, code: 'not_found', message: 'اعتبارسنجی امنیتی منقضی شده است. دوباره تلاش کنید.' };
+  const challenge = mapRow(row);
+
+  const ctx = validateChallengeContext(challenge, input);
+  if (!ctx.ok) return ctx;
+  if (challenge.consumedAt) return { ok: false, code: 'consumed', message: 'این اعتبارسنجی قبلاً استفاده شده است. دوباره تلاش کنید.' };
+  if (new Date(challenge.expiresAt).getTime() <= Date.now()) {
+    return { ok: false, code: 'expired', message: 'زمان اعتبارسنجی امنیتی تمام شده است. دوباره تلاش کنید.' };
+  }
+
+  // If UI already pre-verified it (solved but not consumed), consume atomically.
+  if (challenge.solvedAt) {
+    const consumed = await run(
+      'UPDATE captcha_challenges SET consumed_at=? WHERE id=? AND solved_at IS NOT NULL AND consumed_at IS NULL',
+      [nowIso(), challenge.id],
+    );
+    if (!consumed.changes) return { ok: false, code: 'consumed', message: 'این اعتبارسنجی قبلاً استفاده شده است. دوباره تلاش کنید.' };
+    return { ok: true };
+  }
+
   if (challenge.failedAttempts >= challenge.maxAttempts) {
     return { ok: false, code: 'too_many_attempts', message: 'تعداد تلاش‌های اعتبارسنجی امنیتی بیش از حد مجاز است. دوباره تلاش کنید.' };
   }

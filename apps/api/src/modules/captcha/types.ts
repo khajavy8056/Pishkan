@@ -27,7 +27,11 @@ export interface CaptchaRender {
     width: number;
     height: number;
     pieceSize: number;
+    /** Visual padding around the piece (tab radius) so the piece tabs are not clipped. */
+    pad?: number;
     y: number;
+    /** Initial horizontal position of the piece (randomized per challenge). */
+    startX?: number;
     backgroundSvg: string;
     pieceSvg: string;
   };
