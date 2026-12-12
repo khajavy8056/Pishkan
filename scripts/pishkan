@@ -2994,6 +2994,24 @@ EOH
     return 1
   fi
 
+  # If detection picked up the new domain (e.g. partial previous run), recover old domain from state file.
+  if [ -n "$old_domain" ] && [ "$old_domain" = "$new_domain" ] && [ -f "$state_file" ]; then
+    local state_old_domain=""
+    state_old_domain="$(python3 -c 'import json,sys
+try:
+ d=json.load(open(sys.argv[1])); print((d.get("oldDomain") or "").strip())
+except Exception:
+ print("")' "$state_file" 2>/dev/null || true)"
+    if [ -n "$state_old_domain" ] && [ "$state_old_domain" != "$new_domain" ]; then
+      old_domain="$state_old_domain"
+    fi
+  fi
+  if [ -n "$old_domain" ] && [ "$old_domain" = "$new_domain" ]; then
+    printf 'Old domain could not be auto-detected (same as new domain).\n'
+    read -r -p "Old domain (example: old.example.ir, leave blank if none): " old_domain
+    old_domain="$(printf '%s' "$old_domain" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]' | sed -E 's#^https?://##; s#/.*$##; s#\\.$##')"
+  fi
+
   if [ -z "$server_ip" ]; then
     local ip_prompt="${detected_ip:-}"
     if [ -n "$ip_prompt" ]; then
