@@ -173,7 +173,7 @@ customersRouter.get('/me/overview', asyncRoute(async (req, res) => {
 
 customersRouter.get('/', requirePermission('customers.view'), asyncRoute(async (req, res) => {
   const { page, pageSize } = pagination(req, { pageSize: 25 });
-  const where: string[] = [`u.kind = 'customer'`];
+  const where: string[] = [`u.kind = 'customer'`, `(u.is_anonymous IS NULL OR u.is_anonymous = 0)`];
   const args: any[] = [];
   if(!officeScope(req.auth!)){where.push('EXISTS(SELECT 1 FROM requests r WHERE r.customer_id=u.id AND r.assigned_to=?)');args.push(req.auth!.user.id)}
   if (typeof req.query.search === 'string' && req.query.search.trim()) {
@@ -240,7 +240,7 @@ customersRouter.post('/', requirePermission('customers.create'), asyncRoute(asyn
 }));
 
 customersRouter.get('/:id', requirePermission('customers.view'), asyncRoute(async (req, res) => {
-  const user = await one<any>(`SELECT * FROM users WHERE id = ? AND kind = 'customer'`, [param(req, 'id')]);
+  const user = await one<any>(`SELECT * FROM users WHERE id = ? AND kind = 'customer' AND (is_anonymous IS NULL OR is_anonymous = 0)`, [param(req, 'id')]);
   if (!user) throw notFound('مشتری یافت نشد.');
   const office=officeScope(req.auth!);
   if(!office&&!await one('SELECT id FROM requests WHERE customer_id=? AND assigned_to=?',[user.id,req.auth!.user.id]))throw forbidden();

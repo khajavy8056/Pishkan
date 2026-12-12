@@ -38,6 +38,8 @@ import { discountsRouter } from '../routes/discounts.js';
 import { referralsRouter } from '../routes/referrals.js';
 import { supportRouter } from '../routes/support.js';
 import { maintenanceChatRouter } from '../routes/maintenance-chat.js';
+import { publicChatRouter } from '../routes/public-chat.js';
+import { messengerWebhookRouter } from '../routes/messenger-webhooks.js';
 import { pushRouter } from '../routes/push.js';
 import { notificationsRouter } from '../routes/notifications.js';
 import { mailboxesRouter } from '../routes/mailboxes.js';
@@ -346,6 +348,8 @@ export async function createApp(): Promise<Express> {
   app.use(['/api/referrals','/api/v1/referrals'], captureRouteMount(['/api/referrals','/api/v1/referrals']), referralsRouter);
   app.use(['/api/support','/api/v1/support'], captureRouteMount(['/api/support','/api/v1/support']), supportRouter);
   app.use(['/api/maintenance-chat','/api/v1/maintenance-chat'], captureRouteMount(['/api/maintenance-chat','/api/v1/maintenance-chat']), maintenanceChatRouter);
+  app.use(['/api/public/chat','/api/v1/public/chat'], captureRouteMount(['/api/public/chat','/api/v1/public/chat']), publicChatRouter);
+  app.use(['/api/webhooks/messenger','/api/v1/webhooks/messenger'], captureRouteMount(['/api/webhooks/messenger','/api/v1/webhooks/messenger']), messengerWebhookRouter);
   app.use(['/api/push','/api/v1/push'], captureRouteMount(['/api/push','/api/v1/push']), pushRouter);
   app.use(['/api/notifications','/api/v1/notifications'], captureRouteMount(['/api/notifications','/api/v1/notifications']), notificationsRouter);
   app.use(['/api/mailboxes','/api/v1/mailboxes'], captureRouteMount(['/api/mailboxes','/api/v1/mailboxes']), mailboxesRouter);

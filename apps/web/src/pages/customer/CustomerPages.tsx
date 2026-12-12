@@ -1400,17 +1400,32 @@ export function CustomerMessages() {
                   )}
                 </div>
                 <div className="flex-1 space-y-3 overflow-y-auto p-4 scrollbar-thin">
-                  {messages.map((message) => (
-                    <div key={message.id} className={clsx('flex', message.senderRole === 'customer' ? 'justify-start' : 'justify-end')}>
-                      <div className={clsx('max-w-[80%] rounded-2xl px-3.5 py-2.5 text-sm leading-6',
-                        message.senderRole === 'customer' ? 'bg-brand-700 text-white' : 'bg-surface-3 text-navy-800')}>
-                        <p className="whitespace-pre-wrap">{message.body}</p>
-                        <p className={clsx('mt-1 text-[10px]', message.senderRole === 'customer' ? 'text-white/80' : 'text-navy-400')}>
-                          {message.senderName ?? 'دفتر'} • {faDateTime(message.createdAt)}
-                        </p>
+                  {messages.map((message) => {
+                    const isMine = message.senderRole === 'customer';
+                    const avatar = message.senderAvatarFileId ? `/api/files/${message.senderAvatarFileId}` : null;
+                    return (
+                      <div key={message.id} className={clsx('flex gap-2', isMine ? 'justify-start' : 'justify-end')}>
+                        {!isMine && (
+                          <div className="mt-1 flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-100 text-[11px] font-bold text-brand-700">
+                            {avatar ? <img src={avatar} alt="" className="size-full object-cover" /> : (message.senderName || 'د').slice(0, 1)}
+                          </div>
+                        )}
+                        <div className={clsx('max-w-[80%] rounded-2xl px-3.5 py-2.5 text-sm leading-6',
+                          isMine ? 'bg-brand-700 text-white' : 'bg-surface-3 text-navy-800')}>
+                          {!isMine && (
+                            <p className="mb-1 text-[11px] font-bold text-navy-900">
+                              {message.senderName ?? 'دفتر'}
+                              {message.senderJobTitle ? <span className="mr-1 font-normal text-navy-500">({message.senderJobTitle})</span> : null}
+                            </p>
+                          )}
+                          <p className="whitespace-pre-wrap">{message.body}</p>
+                          <p className={clsx('mt-1 text-[10px]', isMine ? 'text-white/80' : 'text-navy-400')}>
+                            {isMine ? (message.senderName ?? 'شما') : (message.senderName ?? 'دفتر')} • {faDateTime(message.createdAt)}
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
                 <div className="flex gap-2 border-t border-line p-3">
                   <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()}
