@@ -8,6 +8,7 @@ import { one } from '../db/index.js';
 import { param } from '../http/params.js';
 import { hasPermission } from '../lib/permissions.js';
 import { officeScope } from '../lib/scope.js';
+import { readDomainMigrationState, isMigrationActive, probeDomain, writeDomainMigrationState } from '../modules/domain/migration-state.js';
 
 export const publicRouter = Router();
 
@@ -45,6 +46,64 @@ publicRouter.get('/analytics.js', asyncRoute(async (_req, res) => {
 
 publicRouter.get('/cities', asyncRoute(async (_req, res) => {
   res.json({ ok: true, data: await (await import('../db/index.js')).q('SELECT id, name, province FROM cities WHERE is_active=1 ORDER BY province,name') });
+}));
+
+/** Public migration status for the old-domain holding page / progress UI. */
+publicRouter.get('/domain-migration/status', asyncRoute(async (req, res) => {
+  const state = readDomainMigrationState();
+  let next = state;
+
+  // While waiting for DNS/SSL, probe the new domain and update status.
+  if (state.status === 'waiting_dns' && state.newDomain) {
+    const probe = await probeDomain(state.newDomain);
+    const checks = { dnsOk: probe.dnsOk, httpsOk: probe.httpsOk, checkedAt: new Date().toISOString(), message: probe.message };
+    if (probe.httpsOk) {
+      next = {
+        ...state,
+        status: 'completed',
+        completedAt: state.completedAt || new Date().toISOString(),
+        currentStep: 'completed',
+        progressPercent: 100,
+        checks,
+        steps: (state.steps || []).map((s) => s.key === 'wait_dns' ? { ...s, status: 'done', message: probe.message, at: new Date().toISOString() } : (s.status === 'pending' || s.status === 'running' ? { ...s, status: 'done' } : s)),
+      };
+      try { writeDomainMigrationState(next); } catch { /* ignore */ }
+    } else {
+      next = { ...state, checks };
+      try { writeDomainMigrationState(next); } catch { /* ignore */ }
+    }
+  }
+
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase().split(',')[0].trim().split(':')[0];
+  const active = isMigrationActive(next) || next.status === 'completed';
+  const isOldHost = !!next.oldDomain && host === next.oldDomain.toLowerCase();
+  const isNewHost = !!next.newDomain && host === next.newDomain.toLowerCase();
+
+  res.setHeader('cache-control', 'no-store');
+  res.json({
+    ok: true,
+    data: {
+      active: isMigrationActive(next),
+      status: next.status,
+      oldDomain: next.oldDomain || '',
+      newDomain: next.newDomain || '',
+      startedAt: next.startedAt || null,
+      updatedAt: next.updatedAt || null,
+      completedAt: next.completedAt || null,
+      error: next.error || null,
+      currentStep: next.currentStep || null,
+      progressPercent: typeof next.progressPercent === 'number' ? next.progressPercent : 0,
+      steps: (next.steps || []).map((s) => ({ key: s.key, label: s.label, status: s.status, message: s.message || '', at: s.at || null })),
+      checks: next.checks || null,
+      zoneFilePath: next.zoneFilePath || null,
+      host,
+      isOldHost,
+      isNewHost,
+      // for UI decision
+      showMigrationPage: isMigrationActive(next) && (isOldHost || (!isNewHost && !!next.oldDomain)),
+      showMovedPage: next.status === 'completed' && (isOldHost || (!isNewHost && !!next.oldDomain)),
+    },
+  });
 }));
 
 /** Everything the web app needs before the user logs in. */

@@ -17,6 +17,7 @@ import { listSmsTemplates, saveSmsTemplate } from '../modules/sms/templates.js';
 import { campaignDetails, campaignIssues, createCampaign, listCampaigns, previewCampaign, setCampaignState } from '../modules/sms/campaigns.js';
 import { findUserById } from '../modules/auth/service.js';
 import { verifyPassword } from '../lib/crypto.js';
+import { applyDomainMigration, buildDomainMigrationPreview, normalizeDomain } from '../modules/domain/migration.js';
 
 export const settingsRouter = Router();
 settingsRouter.use(requireAuth);
@@ -347,6 +348,61 @@ settingsRouter.get('/email/logs', requirePermission('settings.view'), asyncRoute
  * it validates configuration consistency and reachability and returns precise
  * manual steps when something is missing.
  */
+
+/* ----------------------------- domain migration --------------------------- */
+
+const domainMigrationSchema = z.object({
+  newDomain: z.string().min(3).max(253),
+  serverIp: z.string().max(64).optional().default(''),
+  mailHost: z.string().max(63).optional().default('mail'),
+  includeWww: z.boolean().optional().default(true),
+  includeApiSubdomain: z.boolean().optional().default(false),
+  apiSubdomain: z.string().max(253).optional().default('api'),
+  dkimTxt: z.string().max(4000).optional().default(''),
+  dmarcRua: z.string().max(200).optional().default(''),
+  ttl: z.number().int().min(60).max(86400).optional().default(3600),
+});
+
+settingsRouter.post('/domain-migration/preview', requirePermission('settings.view'), asyncRoute(async (req, res) => {
+  const body = domainMigrationSchema.parse(req.body ?? {});
+  const preview = await buildDomainMigrationPreview(body);
+  // zone file can be large-ish but is text; return metadata + zoneFile.
+  ok(res, preview);
+}));
+
+settingsRouter.post('/domain-migration/zone', requirePermission('settings.view'), asyncRoute(async (req, res) => {
+  const body = domainMigrationSchema.parse(req.body ?? {});
+  const preview = await buildDomainMigrationPreview(body);
+  const filename = `${preview.newDomain}.zone.txt`;
+  res.setHeader('content-type', 'text/plain; charset=utf-8');
+  res.setHeader('content-disposition', `attachment; filename="${filename}"`);
+  res.send(preview.zoneFile);
+}));
+
+settingsRouter.post('/domain-migration/apply', requirePermission('settings.edit'), rateLimit({ windowMs: 60_000, max: 5, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
+  const body = domainMigrationSchema.extend({
+    confirm: z.string().max(80),
+    rewriteUserEmails: z.boolean().optional().default(true),
+    rewriteMailboxRecords: z.boolean().optional().default(true),
+  }).parse(req.body ?? {});
+  const result = await applyDomainMigration({
+    ...body,
+    confirm: body.confirm,
+    rewriteUserEmails: body.rewriteUserEmails,
+    rewriteMailboxRecords: body.rewriteMailboxRecords,
+  });
+  await writeAudit({
+    actorId: req.auth!.user.id,
+    actorName: req.auth!.user.fullName,
+    action: 'settings.domain_migration_apply',
+    entityType: 'setting',
+    entityId: 'domain',
+    after: { newDomain: result.newDomain, appliedSettingKeys: result.appliedSettingKeys, rewrittenUsers: result.rewrittenUsers, rewrittenMailboxes: result.rewrittenMailboxes },
+    ip: req.ip,
+  });
+  ok(res, result);
+}));
+
 settingsRouter.get('/domain-check', requirePermission('settings.view'), asyncRoute(async (req, res) => {
   const primary = (await getString('domain.primary')).replace(/^https?:\/\//, '').replace(/\/$/, '');
   const api = (await getString('domain.api')).replace(/^https?:\/\//, '').replace(/\/$/, '');
