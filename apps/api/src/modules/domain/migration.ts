@@ -1,5 +1,6 @@
 import { nowIso, one, q, run } from '../../db/index.js';
 import { getString } from '../settings/service.js';
+import { SETTINGS } from '../settings/definitions.js';
 import { badRequest } from '../../http/errors.js';
 
 export interface DomainMigrationInput {
@@ -293,10 +294,18 @@ export async function applyDomainMigration(input: DomainMigrationInput & { confi
 
   const now = nowIso();
   const appliedSettingKeys: string[] = [];
+  const defByKey = new Map(SETTINGS.map((d) => [d.key, d]));
 
   for (const change of preview.settingChanges) {
-    await run(`INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?)
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, [change.key, change.to, now]);
+    const def = defByKey.get(change.key);
+    const groupName = def?.group ?? 'general';
+    const isSecret = def?.secret ? 1 : 0;
+    await run(
+      `INSERT INTO settings (key, value, group_name, is_secret, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, group_name = excluded.group_name, is_secret = excluded.is_secret`,
+      [change.key, change.to, groupName, isSecret, now],
+    );
     appliedSettingKeys.push(change.key);
   }
 
