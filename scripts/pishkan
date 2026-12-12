@@ -2987,10 +2987,11 @@ EOH
   if [ -z "$server_ip" ]; then
     local ip_prompt="${detected_ip:-}"
     if [ -n "$ip_prompt" ]; then
-      read -r -p "Server public IP for DNS records [${ip_prompt}]: " server_ip
+      printf 'Detected server public IP: %s\n' "$ip_prompt"
+      read -r -p "Press Enter to confirm, or type a different IP: " server_ip
       server_ip="${server_ip:-$ip_prompt}"
     else
-      read -r -p "Server public IP for DNS records: " server_ip
+      read -r -p "Server public IP (auto-detect failed, enter manually): " server_ip
     fi
   fi
   server_ip="$(printf '%s' "$server_ip" | tr -d '[:space:]')"
@@ -3160,9 +3161,18 @@ for a in sorted(addrs):
     dkim_txt="$(pishkan-mail dkim 2>/dev/null | tr -d '\r\n' | grep -Eo 'v=DKIM1[^"]*' | head -1 || true)"
   fi
 
+  local zone_token
+  zone_token="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))' 2>/dev/null || date +%s%N)"
+  local public_base_url=""
+  if [ -n "$old_domain" ]; then
+    public_base_url="https://${old_domain}"
+  else
+    public_base_url="$(read_env_value APP_URL 2>/dev/null || true)"
+  fi
+
   local dkim_args=()
   [ -n "$dkim_txt" ] && dkim_args=(--dkim-txt "$dkim_txt")
-  if ! _dm_run_cli generate-zone --state-file "$state_file" --new-domain "$new_domain" --server-ip "$server_ip" --mail-host "$mail_host" --output "$zone_out" --copy-to "$zone_copy" "${dkim_args[@]}" >/tmp/pishkan-domain-migrate-zone.json 2>/tmp/pishkan-domain-migrate-zone.err; then
+  if ! _dm_run_cli generate-zone --state-file "$state_file" --new-domain "$new_domain" --server-ip "$server_ip" --mail-host "$mail_host" --output "$zone_out" --copy-to "$zone_copy" --download-token "$zone_token" --public-base-url "$public_base_url" "${dkim_args[@]}" >/tmp/pishkan-domain-migrate-zone.json 2>/tmp/pishkan-domain-migrate-zone.err; then
     _dm_run_cli set-step --state-file "$state_file" --key generate_zone --status failed --message "Zone generation failed" >/dev/null || true
     err "Zone file generation failed."
     return 1
@@ -3192,9 +3202,17 @@ for a in sorted(addrs):
   _dm_run_cli set-step --state-file "$state_file" --key wait_dns --status running --message "Waiting for DNS/HTTPS on new domain" >/dev/null || true
   _dm_run_cli set-state --state-file "$state_file" --status waiting_dns --progress 88 --current-step wait_dns >/dev/null || true
 
-  printf '\n\nZone file ready:\n  %s\n' "$zone_out"
-  printf 'Copy for transfer (Termux/mobile):\n  %s\n\n' "$zone_copy"
-  printf 'Import this file in Cloudflare DNS (Import and Export).\n'
+  local zone_download_url=""
+  zone_download_url="$(python3 -c 'import json; d=json.load(open("/tmp/pishkan-domain-migrate-zone.json")); print(d.get("downloadUrl") or "")' 2>/dev/null || true)"
+
+  printf '\n\nZone file ready.\n'
+  printf 'Local file : %s\n' "$zone_out"
+  printf 'Termux copy: %s\n' "$zone_copy"
+  if [ -n "$zone_download_url" ]; then
+    printf 'Browser download link (old domain):\n  %s\n' "$zone_download_url"
+  fi
+  printf '\nImport this file in Cloudflare DNS (Import and Export).\n'
+  printf 'After download and after new domain is confirmed, this temporary download link/file will be removed automatically.\n'
   printf 'Waiting for new domain to become reachable over HTTPS...\n'
   printf 'Press Ctrl+C to stop waiting (migration state remains saved; checks continue from web status page).\n\n'
 

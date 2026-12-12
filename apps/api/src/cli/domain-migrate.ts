@@ -202,10 +202,14 @@ async function main() {
         fs.writeFileSync(copyTo, preview.zoneFile, 'utf8');
       } catch { /* ignore */ }
     }
+    const downloadToken = arg('download-token') || state.zoneDownloadToken || '';
+    const publicBaseUrl = arg('public-base-url') || '';
     state.zoneFilePath = out;
+    if (downloadToken) state.zoneDownloadToken = downloadToken;
+    if (publicBaseUrl && downloadToken) state.zoneDownloadUrl = `${publicBaseUrl.replace(/\/+$/, '')}/api/public/domain-migration/zone/${downloadToken}`;
     setStep(state, 'generate_zone', 'done', `Zone file: ${out}`);
     writeDomainMigrationState(state);
-    console.log(JSON.stringify({ ok: true, output: out, copyTo: copyTo || null }));
+    console.log(JSON.stringify({ ok: true, output: out, copyTo: copyTo || null, downloadUrl: state.zoneDownloadUrl || null, downloadToken: downloadToken || null }));
     return;
   }
 

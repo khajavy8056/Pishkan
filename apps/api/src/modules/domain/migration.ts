@@ -214,6 +214,7 @@ function buildZoneFile(opts: {
 }): string {
   const { domain, serverIp, mailHost, ttl, aTtl, includeWww, includeApi, apiSubdomain, dkimTxt, dmarcRua } = opts;
   const serial = `${new Date().toISOString().slice(0, 10).replace(/-/g, '')}01`;
+  const exportedAt = new Date().toISOString().replace('T', ' ').replace(/\.\d+Z$/, '');
   const dkimValue = dkimTxt && dkimTxt.trim()
     ? formatTxt(dkimTxt.trim())
     : '"v=DKIM1; h=sha256; k=rsa; p=REPLACE_WITH_DKIM_PUBLIC_KEY_FROM_pishkan-mail_dkim_command"';
@@ -222,20 +223,18 @@ function buildZoneFile(opts: {
   const lines: string[] = [];
   lines.push(`;;`);
   lines.push(`;; Domain:     ${domain}.`);
-  lines.push(`;; Exported:   ${new Date().toISOString()}`);
-  lines.push(`;; Purpose:    Pishkan domain migration DNS zone (BIND/Cloudflare-importable)`);
+  lines.push(`;; Exported:   ${exportedAt}`);
   lines.push(`;;`);
-  lines.push(`;; This file contains DNS records for ${domain}.`);
-  lines.push(`;; Import it in your DNS panel (e.g. Cloudflare: DNS -> Records -> Import and Export -> Import).`);
-  lines.push(`;; Review/replace placeholders (SERVER_IP, DKIM public key) before import if needed.`);
+  lines.push(`;; This file is intended for importing into your DNS zone.`);
+  lines.push(`;; For more information, see https://kb.isc.org/docs/aa-01494`);
   lines.push(`;;`);
   lines.push(`;; SOA Record`);
-  lines.push(`${domain}.\t${aTtl}\tIN\tSOA\t${mailHost}.${domain}. hostmaster.${domain}. ${serial} 10800 3600 604800 3600`);
+  lines.push(`${domain}.\t${aTtl}\tIN\tSOA\t${mailHost}.${domain}. hostmaster.${domain}. ${serial} 10000 2400 604800 3600`);
   lines.push(``);
   lines.push(`;; A Records`);
+  lines.push(`${mailHost}.${domain}.\t${aTtl}\tIN\tA\t${serverIp}`);
   lines.push(`${domain}.\t${aTtl}\tIN\tA\t${serverIp}`);
   if (includeWww) lines.push(`www.${domain}.\t${aTtl}\tIN\tA\t${serverIp}`);
-  lines.push(`${mailHost}.${domain}.\t${aTtl}\tIN\tA\t${serverIp}`);
   if (includeApi && apiSubdomain) {
     const apiFqdn = apiSubdomain.includes('.') ? normalizeDomain(apiSubdomain) : `${normalizeDomain(apiSubdomain)}.${domain}`;
     if (apiFqdn && apiFqdn !== domain && apiFqdn !== `www.${domain}` && apiFqdn !== `${mailHost}.${domain}`) {
@@ -246,17 +245,11 @@ function buildZoneFile(opts: {
   lines.push(`;; MX Records`);
   lines.push(`${domain}.\t${ttl}\tIN\tMX\t10 ${mailHost}.${domain}.`);
   lines.push(``);
-  lines.push(`;; TXT Records (SPF / DKIM / DMARC)`);
-  lines.push(`${domain}.\t${ttl}\tIN\tTXT\t${spf}`);
-  lines.push(`${mailHost}._domainkey.${domain}.\t${ttl}\tIN\tTXT\t${dkimValue}`);
+  lines.push(`;; TXT Records`);
   lines.push(`_dmarc.${domain}.\t${ttl}\tIN\tTXT\t${dmarc}`);
+  lines.push(`${mailHost}._domainkey.${domain}.\t${ttl}\tIN\tTXT\t${dkimValue}`);
+  lines.push(`${domain}.\t${ttl}\tIN\tTXT\t${spf}`);
   lines.push(``);
-  lines.push(`;; Optional (uncomment / adjust if used)`);
-  lines.push(`;; ${domain}.\t${ttl}\tIN\tCAA\t0 issue "letsencrypt.org"`);
-  lines.push(`;; autodiscover.${domain}.\t${ttl}\tIN\tCNAME\t${mailHost}.${domain}.`);
-  lines.push(`;; autoconfig.${domain}.\t${ttl}\tIN\tCNAME\t${mailHost}.${domain}.`);
-  lines.push(`;; If using Cloudflare proxy for web, keep A records for ${domain}/www proxied and ${mailHost} DNS-only.`);
-  lines.push('');
   return lines.join('\n');
 }
 

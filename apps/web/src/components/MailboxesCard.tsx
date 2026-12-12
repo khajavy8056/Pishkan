@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Inbox, KeyRound, Mail, Plus, Power, Smartphone, Trash2 } from 'lucide-react';
+import { Copy, Inbox, KeyRound, Mail, Plus, Power, RefreshCw, Smartphone, Trash2 } from 'lucide-react';
 import { api, ApiFailure } from '../lib/api';
 import { Badge, Button, Card, EmptyState, Field, Input, Loading, Modal, useToast } from './ui';
 import { faDateTime } from '../lib/format';
+
+function generateMailboxPassword(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+  const bytes = new Uint32Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (n) => chars[n % chars.length]).join('');
+}
 
 interface Mailbox {
   id: string; address: string; local_part: string; domain: string;
@@ -29,9 +36,11 @@ export function MailboxesCard() {
   const [localPart, setLocalPart] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [lastCreated, setLastCreated] = useState<{ address: string; password: string } | null>(null);
 
   const [pwBox, setPwBox] = useState<Mailbox | null>(null);
   const [newPw, setNewPw] = useState('');
+  const [lastReset, setLastReset] = useState<{ address: string; password: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -57,8 +66,10 @@ export function MailboxesCard() {
     }
     setBusy(true);
     try {
-      await api.post('/api/mailboxes', { localPart: localPart.trim(), password, displayName: displayName.trim() || undefined });
-      notify('صندوق ساخته شد.');
+      const res = await api.post<{ data?: Mailbox }>('/api/mailboxes', { localPart: localPart.trim(), password, displayName: displayName.trim() || undefined });
+      const createdAddress = res?.data?.address || `${localPart.trim()}@${status?.domain || ''}`;
+      setLastCreated({ address: createdAddress, password });
+      notify('صندوق ساخته شد. رمز را الان کپی کنید.');
       setLocalPart(''); setPassword(''); setDisplayName('');
       await load();
     } catch (err) {
@@ -94,12 +105,22 @@ export function MailboxesCard() {
     setBusy(true);
     try {
       await api.put(`/api/mailboxes/${encodeURIComponent(pwBox.address)}/password`, { password: newPw });
-      notify('رمز صندوق تغییر کرد.');
+      setLastReset({ address: pwBox.address, password: newPw });
+      notify('رمز صندوق تغییر کرد. رمز جدید را الان کپی کنید.');
       setPwBox(null); setNewPw('');
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'تغییر رمز ناموفق بود.', 'error');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const copyText = async (value: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      notify(`${label} کپی شد.`);
+    } catch {
+      notify('کپی نشد؛ مقدار را دستی کپی کنید.', 'error');
     }
   };
 
@@ -133,12 +154,37 @@ export function MailboxesCard() {
       {ready && (
         <div className="mb-4 grid gap-2 rounded-xl bg-surface-3 p-3 sm:grid-cols-3">
           <Input value={localPart} onChange={(e) => setLocalPart(e.target.value)} placeholder="نام صندوق (مثلاً admin)" dir="ltr" className="text-left" />
-          <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="رمز (حداقل ۸ نویسه)" dir="ltr" className="text-left" />
+          <div className="flex gap-2">
+            <Input type="text" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="رمز (حداقل ۸ نویسه)" dir="ltr" className="text-left" />
+            <Button size="sm" variant="ghost" type="button" onClick={() => setPassword(generateMailboxPassword())} title="ساخت رمز تصادفی"><RefreshCw className="size-4" /></Button>
+          </div>
           <div className="flex gap-2">
             <Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="نام نمایشی (اختیاری)" />
             <Button size="sm" loading={busy} onClick={create}><Plus className="size-4" /> ساخت</Button>
           </div>
           {status?.domain && <p className="text-[11px] text-navy-500 sm:col-span-3">نشانی کامل: <span dir="ltr">{localPart || '…'}@{status.domain}</span></p>}
+        </div>
+      )}
+
+      {lastCreated && (
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-[11px] leading-5 text-emerald-900">
+          <p className="font-semibold">صندوق ساخته شد — این رمز را الان کپی کنید (بعداً قابل مشاهده نیست):</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span dir="ltr" className="rounded-lg bg-white px-2 py-1 font-mono text-[12px]">{lastCreated.address}</span>
+            <span dir="ltr" className="rounded-lg bg-white px-2 py-1 font-mono text-[12px]">{lastCreated.password}</span>
+            <Button size="sm" variant="ghost" type="button" onClick={() => copyText(lastCreated.password, 'رمز')}><Copy className="size-4" /> کپی رمز</Button>
+          </div>
+        </div>
+      )}
+
+      {lastReset && (
+        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-[11px] leading-5 text-amber-900">
+          <p className="font-semibold">رمز جدید تنظیم شد — این رمز را الان کپی کنید:</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span dir="ltr" className="rounded-lg bg-white px-2 py-1 font-mono text-[12px]">{lastReset.address}</span>
+            <span dir="ltr" className="rounded-lg bg-white px-2 py-1 font-mono text-[12px]">{lastReset.password}</span>
+            <Button size="sm" variant="ghost" type="button" onClick={() => copyText(lastReset.password, 'رمز')}><Copy className="size-4" /> کپی رمز</Button>
+          </div>
         </div>
       )}
 
@@ -196,10 +242,15 @@ export function MailboxesCard() {
         </div>
       )}
 
-      <Modal open={!!pwBox} onClose={() => setPwBox(null)} title={`تغییر رمز ${pwBox?.address ?? ''}`}>
+      <Modal open={!!pwBox} onClose={() => setPwBox(null)} title={`تغییر / ریست رمز ${pwBox?.address ?? ''}`}>
         <Field label="رمز تازه">
-          <Input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} dir="ltr" className="text-left" placeholder="حداقل ۸ نویسه" />
+          <div className="flex gap-2">
+            <Input type="text" value={newPw} onChange={(e) => setNewPw(e.target.value)} dir="ltr" className="text-left" placeholder="حداقل ۸ نویسه" />
+            <Button size="sm" variant="ghost" type="button" onClick={() => setNewPw(generateMailboxPassword())} title="ساخت رمز تصادفی"><RefreshCw className="size-4" /></Button>
+            <Button size="sm" variant="ghost" type="button" onClick={() => newPw && copyText(newPw, 'رمز')} title="کپی رمز"><Copy className="size-4" /></Button>
+          </div>
         </Field>
+        <p className="mt-2 text-[11px] leading-5 text-navy-500">برای ریست رمز، روی ساخت رمز تصادفی بزنید، سپس «ذخیره رمز» را بزنید و رمز را به کاربر بدهید.</p>
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setPwBox(null)}>انصراف</Button>
           <Button loading={busy} onClick={changePassword}>ذخیره رمز</Button>

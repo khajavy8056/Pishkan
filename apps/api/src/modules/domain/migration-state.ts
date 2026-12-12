@@ -20,6 +20,9 @@ export interface DomainMigrationState {
   serverIp: string;
   mailHost: string;
   zoneFilePath?: string;
+  zoneDownloadToken?: string;
+  zoneDownloadedAt?: string;
+  zoneDownloadUrl?: string;
   startedAt?: string;
   updatedAt?: string;
   completedAt?: string;
