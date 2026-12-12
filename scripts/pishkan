@@ -3086,11 +3086,11 @@ except Exception:
 
   # Update pishkan env
   if [ -f "$env_file" ]; then
-    set_env_value "$env_file" APP_URL "https://${new_domain}"
+    _dm_set_kv_file "$env_file" APP_URL "https://${new_domain}"
     local cors="https://${new_domain},https://www.${new_domain}"
     [ -n "$old_domain" ] && cors="${cors},https://${old_domain},https://www.${old_domain}"
-    set_env_value "$env_file" CORS_ORIGIN "$cors"
-    set_env_value "$env_file" PUBLIC_BASE_URL "https://${new_domain}"
+    _dm_set_kv_file "$env_file" CORS_ORIGIN "$cors"
+    _dm_set_kv_file "$env_file" PUBLIC_BASE_URL "https://${new_domain}"
   fi
 
   # Update deploy.conf
