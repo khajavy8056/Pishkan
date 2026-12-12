@@ -26,6 +26,7 @@ export interface DomainMigrationState {
   startedAt?: string;
   updatedAt?: string;
   completedAt?: string;
+  terminalAckAt?: string;
   error?: string;
   currentStep?: string;
   progressPercent?: number;
@@ -36,6 +37,7 @@ export interface DomainMigrationState {
     checkedAt?: string;
     message?: string;
   };
+  [key: string]: unknown;
 }
 
 const DEFAULT_STATE: DomainMigrationState = {

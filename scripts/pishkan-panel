@@ -23,6 +23,170 @@ pause() {
   read -r -p "Press Enter to return to menu…" _
 }
 
+_dm_state_file_panel() {
+  local data_dir
+  data_dir="$(grep -E '^DATA_DIR=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"' || true)"
+  [ -n "$data_dir" ] || data_dir="/var/lib/pishkan"
+  printf '%s/domain-migration-state.json' "$data_dir"
+}
+
+_dm_panel_read() {
+  local state_file
+  state_file="$(_dm_state_file_panel)"
+  [ -f "$state_file" ] || return 1
+  python3 - "$state_file" <<'PYDM'
+import json, sys
+p=sys.argv[1]
+try:
+    d=json.load(open(p))
+except Exception:
+    raise SystemExit(1)
+# print key=value lines
+def g(k, default=''):
+    v=d.get(k, default)
+    if v is None: v=default
+    return str(v)
+print('STATUS=' + g('status','idle'))
+print('OLD_DOMAIN=' + g('oldDomain',''))
+print('NEW_DOMAIN=' + g('newDomain',''))
+print('PROGRESS=' + str(int(float(d.get('progressPercent') or 0))))
+print('CURRENT=' + g('currentStep',''))
+print('ERROR=' + g('error',''))
+print('TERMINAL_ACK=' + g('terminalAckAt',''))
+# steps as tab-separated
+for s in (d.get('steps') or []):
+    key=s.get('key',''); label=s.get('label',''); st=s.get('status',''); msg=s.get('message','')
+    print('STEP=' + key + '\t' + label + '\t' + st + '\t' + str(msg).replace('\n',' '))
+PYDM
+}
+
+_dm_panel_ack() {
+  local state_file
+  state_file="$(_dm_state_file_panel)"
+  [ -f "$state_file" ] || return 0
+  python3 - "$state_file" <<'PYDM'
+import json, sys, datetime, os
+p=sys.argv[1]
+try:
+    d=json.load(open(p))
+except Exception:
+    raise SystemExit(0)
+d['terminalAckAt']=datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace('+00:00','Z')
+tmp=p+'.tmp'
+open(tmp,'w').write(json.dumps(d, ensure_ascii=False, indent=2))
+os.replace(tmp,p)
+try: os.chmod(p,0o664)
+except Exception: pass
+PYDM
+}
+
+_dm_panel_render() {
+  local status="$1" old_domain="$2" new_domain="$3" progress="$4" current="$5" error="$6"
+  shift 6
+  local width=40 filled empty bar
+  [ "$progress" -lt 0 ] && progress=0
+  [ "$progress" -gt 100 ] && progress=100
+  filled=$(( progress * width / 100 ))
+  empty=$(( width - filled ))
+  bar="$(printf '%*s' "$filled" '' | tr ' ' '#')$(printf '%*s' "$empty" '' | tr ' ' '-')"
+
+  clear
+  printf '%s=========================================%s\n' "$B" "$R"
+  printf '%s  Domain Migration Status%s\n' "$B" "$R"
+  printf '%s=========================================%s\n\n' "$B" "$R"
+  printf '  Old domain : %s\n' "${old_domain:--}"
+  printf '  New domain : %s\n' "${new_domain:--}"
+  printf '  Status     : %s\n' "${status:--}"
+  printf '  Current    : %s\n\n' "${current:--}"
+  printf '  [%s] %3d%%\n\n' "$bar" "$progress"
+
+  if [ -n "$error" ]; then
+    printf '  %sError: %s%s\n\n' "$RED" "$error" "$R"
+  fi
+
+  printf '  Steps:\n'
+  local line key label st msg mark
+  for line in "$@"; do
+    key="$(printf '%s' "$line" | awk -F'\t' '{print $1}')"
+    label="$(printf '%s' "$line" | awk -F'\t' '{print $2}')"
+    st="$(printf '%s' "$line" | awk -F'\t' '{print $3}')"
+    msg="$(printf '%s' "$line" | awk -F'\t' '{print $4}')"
+    mark='[ ]'
+    case "$st" in
+      done) mark='[x]' ;;
+      running) mark='[~]' ;;
+      failed) mark='[!]' ;;
+      skipped) mark='[-]' ;;
+    esac
+    printf '   %s %-28s %s' "$mark" "$label" "$st"
+    if [ -n "$msg" ]; then printf ' - %s' "$msg"; fi
+    printf '\n'
+  done
+  printf '\n'
+}
+
+domain_migration_screen() {
+  while true; do
+    local raw
+    raw="$(_dm_panel_read 2>/dev/null || true)"
+    if [ -z "$raw" ]; then
+      return 0
+    fi
+    local status old_domain new_domain progress current error terminal_ack
+    status="$(printf '%s\n' "$raw" | sed -n 's/^STATUS=//p' | head -1)"
+    old_domain="$(printf '%s\n' "$raw" | sed -n 's/^OLD_DOMAIN=//p' | head -1)"
+    new_domain="$(printf '%s\n' "$raw" | sed -n 's/^NEW_DOMAIN=//p' | head -1)"
+    progress="$(printf '%s\n' "$raw" | sed -n 's/^PROGRESS=//p' | head -1)"
+    current="$(printf '%s\n' "$raw" | sed -n 's/^CURRENT=//p' | head -1)"
+    error="$(printf '%s\n' "$raw" | sed -n 's/^ERROR=//p' | head -1)"
+    terminal_ack="$(printf '%s\n' "$raw" | sed -n 's/^TERMINAL_ACK=//p' | head -1)"
+
+    # No active/completed-pending-ack migration -> normal menu
+    if [ "$status" != "running" ] && [ "$status" != "waiting_dns" ] && [ "$status" != "ready" ] && [ "$status" != "failed" ]; then
+      if [ "$status" = "completed" ] && [ -n "$terminal_ack" ]; then
+        return 0
+      fi
+      if [ "$status" != "completed" ]; then
+        return 0
+      fi
+    fi
+
+    local -a steps
+    steps=()
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      case "$line" in
+        STEP=*) steps+=("${line#STEP=}") ;;
+      esac
+    done <<< "$raw"
+
+    _dm_panel_render "$status" "$old_domain" "$new_domain" "${progress:-0}" "$current" "$error" "${steps[@]}"
+
+    if [ "$status" = "completed" ]; then
+      printf '  %sMigration completed successfully.%s\n' "$G" "$R"
+      printf '  New domain: https://%s\n\n' "$new_domain"
+      read -r -p "Press Enter to continue to dashboard..." _
+      _dm_panel_ack
+      return 0
+    fi
+
+    if [ "$status" = "failed" ]; then
+      printf '  %sMigration failed.%s\n' "$RED" "$R"
+      printf '  Press Enter to open dashboard, or wait 10s to refresh.\n'
+      if read -r -t 10 -p "> " _; then
+        return 0
+      fi
+      continue
+    fi
+
+    printf '  Migration is in progress. Refreshing in 5 seconds...\n'
+    printf '  Press Enter to open dashboard now, or wait for refresh.\n'
+    if read -r -t 5 -p "> " _resp; then
+      return 0
+    fi
+  done
+}
+
 run_cmd() {
   printf '\n%s▶ %s%s\n\n' "$C" "$*" "$R"
   $SUDO "$@"
@@ -392,4 +556,5 @@ menu() {
   done
 }
 
+domain_migration_screen
 menu
