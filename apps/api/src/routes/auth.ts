@@ -385,26 +385,26 @@ authRouter.put('/sms-marketing-preference', requireAuth, asyncRoute(async (req, 
 
 authRouter.patch('/profile', requireAuth, rateLimit({ windowMs: 300_000, max: 30, key: (req) => req.auth!.user.id }), asyncRoute(async (req, res) => {
   const body = z.object({
-    firstName: z.string().min(1).max(60).optional(),
-    lastName: z.string().min(1).max(60).optional(),
-    cityId: z.string().max(80).optional(),
-    fullName: z.string().min(2).max(120).optional(),
+    firstName: z.string().max(60).optional().or(z.literal('')),
+    lastName: z.string().max(60).optional().or(z.literal('')),
+    cityId: z.string().max(80).optional().or(z.literal('')),
+    fullName: z.string().max(120).optional().or(z.literal('')),
     email: z.string().email().optional().or(z.literal('')),
     currentPassword: z.string().max(200).optional(),
     nationalId: z.string().length(10).optional().or(z.literal('')),
-    address: z.string().max(500).optional(),
-    postalCode: z.string().max(10).optional(),
-    birthDate: z.string().max(20).optional(),
-    jobTitle: z.string().max(120).optional(),
-    province: z.string().max(60).optional(),
-    city: z.string().max(60).optional(),
-    fatherName: z.string().max(80).optional(),
-    birthCertificateNo: z.string().max(20).optional(),
-    birthPlace: z.string().max(60).optional(),
-    landline: z.string().max(20).optional(),
-    iban: z.string().max(34).optional(),
-    bankName: z.string().max(80).optional(),
-    cardNumber: z.string().max(24).optional(),
+    address: z.string().max(500).optional().or(z.literal('')),
+    postalCode: z.string().max(10).optional().or(z.literal('')),
+    birthDate: z.string().max(20).optional().or(z.literal('')),
+    jobTitle: z.string().max(120).optional().or(z.literal('')),
+    province: z.string().max(60).optional().or(z.literal('')),
+    city: z.string().max(60).optional().or(z.literal('')),
+    fatherName: z.string().max(80).optional().or(z.literal('')),
+    birthCertificateNo: z.string().max(20).optional().or(z.literal('')),
+    birthPlace: z.string().max(60).optional().or(z.literal('')),
+    landline: z.string().max(20).optional().or(z.literal('')),
+    iban: z.string().max(34).optional().or(z.literal('')),
+    bankName: z.string().max(80).optional().or(z.literal('')),
+    cardNumber: z.string().max(24).optional().or(z.literal('')),
   }).parse(req.body);
 
   const user = await findUserById(req.auth!.user.id);
@@ -413,7 +413,12 @@ authRouter.patch('/profile', requireAuth, rateLimit({ windowMs: 300_000, max: 30
   if (body.iban && !validIban(body.iban)) throw badRequest('شماره شبا معتبر نیست.');
   const city = body.cityId ? await one<any>('SELECT * FROM cities WHERE id=? AND is_active=1', [body.cityId]) : null;
   if (body.cityId && !city) throw badRequest('شهر را از فهرست انتخاب کنید.');
-  if (body.firstName && body.lastName) body.fullName = `${body.firstName} ${body.lastName}`;
+  const firstName = String(body.firstName ?? '').trim();
+  const lastName = String(body.lastName ?? '').trim();
+  if ((firstName && !lastName) || (!firstName && lastName)) throw badRequest('نام و نام خانوادگی را هر دو وارد کنید.');
+  const composedFullName = (firstName && lastName)
+    ? `${firstName} ${lastName}`
+    : (String(body.fullName ?? '').trim() || undefined);
 
   const nextEmail = body.email !== undefined ? (body.email || null) : user.email;
   const emailChanged = String(nextEmail ?? '').toLowerCase() !== String(user.email ?? '').toLowerCase();
@@ -430,7 +435,7 @@ authRouter.patch('/profile', requireAuth, rateLimit({ windowMs: 300_000, max: 30
   const updatedProfile = await run(
     `UPDATE users SET full_name = ?, email = ?, national_id = ?, email_verified = ?, updated_at = ? WHERE id = ? AND COALESCE(password_hash, '') = ? AND COALESCE(email, '') = ? AND COALESCE(email_verified, 0) = ?`,
     [
-      body.fullName ?? user.full_name,
+      composedFullName ?? user.full_name,
       nextEmail,
       body.nationalId !== undefined ? (body.nationalId || null) : user.national_id,
       emailChanged ? 0 : Number((user as any).email_verified ?? 0),
@@ -473,7 +478,7 @@ authRouter.patch('/profile', requireAuth, rateLimit({ windowMs: 300_000, max: 30
   }
 
   if (user.kind === 'customer') {
-    await run('UPDATE customer_profiles SET first_name=COALESCE(?,first_name), last_name=COALESCE(?,last_name), city_id=COALESCE(?,city_id), city=COALESCE(?,city), province=COALESCE(?,province) WHERE user_id=?', [body.firstName ?? null, body.lastName ?? null, body.cityId ?? null, city?.name ?? null, city?.province ?? null, user.id]);
+    await run('UPDATE customer_profiles SET first_name=COALESCE(?,first_name), last_name=COALESCE(?,last_name), city_id=COALESCE(?,city_id), city=COALESCE(?,city), province=COALESCE(?,province) WHERE user_id=?', [firstName || null, lastName || null, body.cityId || null, city?.name ?? null, city?.province ?? null, user.id]);
   }
   await writeAudit({ actorId: user.id, actorName: user.full_name, action: 'profile.update', entityType: 'user', entityId: user.id, ip: req.ip });
   const fresh = await findUserById(user.id);
