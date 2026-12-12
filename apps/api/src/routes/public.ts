@@ -144,7 +144,8 @@ publicRouter.get('/domain-migration/status', asyncRoute(async (req, res) => {
   const scheduleStartMs = Date.parse('2026-12-09T20:30:00Z'); // 2026-12-10 00:00:00 +03:30
   const scheduleEndMs = Date.parse('2026-12-10T15:25:00Z');   // 2026-12-10 18:55:00 +03:30
   const nowMs = Date.now();
-  const inScheduledWindow = nowMs < scheduleEndMs;
+  const isTakpishkhanMigration = newDomainNorm === 'takpishkhan.com' || newDomainNorm === 'www.takpishkhan.com';
+  const inScheduledWindow = isTakpishkhanMigration && nowMs < scheduleEndMs;
   const scheduledPercent = Math.max(0, Math.min(100, Math.round(((Math.min(nowMs, scheduleEndMs) - scheduleStartMs) / (scheduleEndMs - scheduleStartMs)) * 100)));
 
   let showMigrationPage = isMigrationActive(next) && isOldHost;
