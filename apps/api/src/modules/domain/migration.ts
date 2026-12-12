@@ -1,4 +1,4 @@
-import { nowIso, one, q, run } from '../../db/index.js';
+import { nowIso, one, q, run, tx } from '../../db/index.js';
 import { getString } from '../settings/service.js';
 import { SETTINGS } from '../settings/definitions.js';
 import { badRequest } from '../../http/errors.js';
@@ -295,56 +295,63 @@ export async function applyDomainMigration(input: DomainMigrationInput & { confi
   const now = nowIso();
   const appliedSettingKeys: string[] = [];
   const defByKey = new Map(SETTINGS.map((d) => [d.key, d]));
-
-  for (const change of preview.settingChanges) {
-    const def = defByKey.get(change.key);
-    const groupName = def?.group ?? 'general';
-    const isSecret = def?.secret ? 1 : 0;
-    await run(
-      `INSERT INTO settings (key, value, group_name, is_secret, updated_at)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, group_name = excluded.group_name, is_secret = excluded.is_secret`,
-      [change.key, change.to, groupName, isSecret, now],
-    );
-    appliedSettingKeys.push(change.key);
-  }
-
   let rewrittenUsers = 0;
-  if (input.rewriteUserEmails !== false && preview.userEmailMigrations.length > 0) {
-    for (const m of preview.userEmailMigrations) {
-      const res = await run('UPDATE users SET email = ?, updated_at = ? WHERE id = ? AND LOWER(email)=LOWER(?)', [m.to, now, m.id, m.from]);
-      // @ts-ignore - run return shape varies
-      const changes = Number((res as any)?.changes ?? 0);
-      if (changes > 0) rewrittenUsers += 1;
-    }
-  }
-
   let rewrittenMailboxes = 0;
   let deletedMailboxRecords = 0;
-  if (input.rewriteMailboxRecords !== false && preview.oldMailDomain) {
-    for (const m of preview.mailboxes) {
-      if (!(m as any).willDelete) continue;
-      // Delete old-domain mailbox DB records. Real server mailboxes are removed by
-      // the server-side migration command; users will recreate mailboxes manually on the new domain.
-      const res = await run('DELETE FROM mailboxes WHERE id = ?', [m.id]);
-      // @ts-ignore
-      const changes = Number((res as any)?.changes ?? 0);
-      if (changes > 0) deletedMailboxRecords += 1;
-    }
-  }
 
-  await run(
-    'INSERT INTO audit_logs(id, actor_id, action, entity_type, entity_id, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [
-      `aud_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-      null,
-      'settings.domain_migration_applied',
-      'setting',
-      'domain',
-      JSON.stringify({ oldDomain: preview.oldDomain, newDomain: preview.newDomain, rewrittenUsers, rewrittenMailboxes, appliedSettingKeys }),
-      now,
-    ],
-  ).catch(() => null);
+  await tx(async () => {
+    for (const change of preview.settingChanges) {
+      const def = defByKey.get(change.key);
+      const groupName = def?.group ?? 'general';
+      const isSecret = def?.secret ? 1 : 0;
+      await run(
+        `INSERT INTO settings (key, value, group_name, is_secret, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, group_name = excluded.group_name, is_secret = excluded.is_secret`,
+        [change.key, change.to, groupName, isSecret, now],
+      );
+      appliedSettingKeys.push(change.key);
+    }
+
+    if (input.rewriteUserEmails !== false && preview.userEmailMigrations.length > 0) {
+      for (const m of preview.userEmailMigrations) {
+        const res = await run('UPDATE users SET email = ?, updated_at = ? WHERE id = ? AND LOWER(email)=LOWER(?)', [m.to, now, m.id, m.from]);
+        // @ts-ignore - run return shape varies
+        const changes = Number((res as any)?.changes ?? 0);
+        if (changes > 0) rewrittenUsers += 1;
+      }
+    }
+
+    if (input.rewriteMailboxRecords !== false && preview.oldMailDomain) {
+      for (const m of preview.mailboxes) {
+        if (!(m as any).willDelete) continue;
+        // Delete old-domain mailbox DB records. Real server mailboxes are removed by
+        // the server-side migration command; users will recreate mailboxes manually on the new domain.
+        const res = await run('DELETE FROM mailboxes WHERE id = ?', [m.id]);
+        // @ts-ignore
+        const changes = Number((res as any)?.changes ?? 0);
+        if (changes > 0) deletedMailboxRecords += 1;
+      }
+    }
+
+  });
+
+  try {
+    await run(
+      'INSERT INTO audit_logs(id, actor_id, action, entity_type, entity_id, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [
+        `aud_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        null,
+        'settings.domain_migration_applied',
+        'setting',
+        'domain',
+        JSON.stringify({ oldDomain: preview.oldDomain, newDomain: preview.newDomain, rewrittenUsers, rewrittenMailboxes, deletedMailboxRecords, appliedSettingKeys }),
+        now,
+      ],
+    );
+  } catch {
+    // Audit failure must not roll back the migration.
+  }
 
   // invalidate settings cache
   try {
