@@ -41,7 +41,8 @@ export function ChatWidget({ placement = 'shell' }: { placement?: 'shell' | 'pag
   const brand = useBrand();
   const guest = !user;
   const isCustomer = user?.kind === 'customer';
-  const canSupport = isCustomer || can('support.view');
+  const canSupport = isCustomer || can('support.view') || guest; // guest can use public chat
+
 
   const [open, setOpen] = useState(false);
   // Tell the global scroll-to-top button to step aside while the chat panel is
@@ -62,6 +63,76 @@ export function ChatWidget({ placement = 'shell' }: { placement?: 'shell' | 'pag
   const [busy, setBusy] = useState(false);
   const [composeSubject, setComposeSubject] = useState('');
   const [composeBody, setComposeBody] = useState('');
+
+  // --- guest chat (public, no login) ---
+  const GUEST_TOKEN_KEY = 'pishkan_guest_chat_token';
+  const [guestToken, setGuestToken] = useState<string | null>(() => { try { return localStorage.getItem(GUEST_TOKEN_KEY); } catch { return null; } });
+  const [guestMessages, setGuestMessages] = useState<any[]>([]);
+  const [guestThread, setGuestThread] = useState<any>(null);
+  const [guestName, setGuestName] = useState('');
+  const [guestPhone, setGuestPhone] = useState('');
+  const [guestDraft, setGuestDraft] = useState('');
+  const [guestBusy, setGuestBusy] = useState(false);
+  const [guestStarted, setGuestStarted] = useState(false);
+
+  const loadGuestConversation = useCallback(async (token: string) => {
+    try {
+      const res = await api.get<{ data: any }>(`/api/public/chat/${encodeURIComponent(token)}`);
+      setGuestThread(res.data.thread);
+      setGuestMessages(res.data.messages || []);
+      setGuestStarted(true);
+    } catch {
+      try { localStorage.removeItem(GUEST_TOKEN_KEY); } catch {}
+      setGuestToken(null);
+      setGuestStarted(false);
+      setGuestMessages([]);
+      setGuestThread(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!guest || !open) return;
+    if (guestToken) void loadGuestConversation(guestToken);
+  }, [guest, open, guestToken, loadGuestConversation]);
+
+  useEffect(() => {
+    if (!guest || !open || !guestToken) return;
+    const timer = setInterval(() => { void loadGuestConversation(guestToken); }, 8000);
+    return () => clearInterval(timer);
+  }, [guest, open, guestToken, loadGuestConversation]);
+
+  const guestChatEnabled = setting('support.guest_chat_enabled') !== 'false';
+  const startGuestChat = async () => {
+    if (!guestChatEnabled) { notify('چت آنلاین در حال حاضر غیرفعال است.', 'error'); return; }
+    if (guestDraft.trim().length < 2) { notify('لطفاً پیام خود را بنویسید.', 'error'); return; }
+    setGuestBusy(true);
+    try {
+      const res = await api.post<{ data: any }>('/api/public/chat/start', { name: guestName.trim() || undefined, phone: guestPhone.trim() || undefined, message: guestDraft.trim() });
+      const token = res.data.token;
+      try { localStorage.setItem(GUEST_TOKEN_KEY, token); } catch {}
+      setGuestToken(token);
+      setGuestDraft('');
+      setGuestStarted(true);
+      await loadGuestConversation(token);
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'شروع گفتگو ناموفق بود.', 'error');
+    } finally { setGuestBusy(false); }
+  };
+
+  const sendGuestMessage = async () => {
+    if (!guestToken || guestDraft.trim().length < 2) return;
+    setGuestBusy(true);
+    try {
+      const res = await api.post<{ data: any }>(`/api/public/chat/${encodeURIComponent(guestToken)}/messages`, { body: guestDraft.trim() });
+      setGuestDraft('');
+      setGuestThread(res.data.thread);
+      setGuestMessages(res.data.messages || []);
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'ارسال پیام ناموفق بود.', 'error');
+    } finally { setGuestBusy(false); }
+  };
+
+
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const activeIdRef = useRef<string | null>(null);
@@ -147,7 +218,7 @@ export function ChatWidget({ placement = 'shell' }: { placement?: 'shell' | 'pag
   useEffect(() => {
     const node = scrollRef.current;
     if (node) node.scrollTop = node.scrollHeight;
-  }, [active?.messages?.length, view]);
+  }, [active?.messages?.length, view, guestMessages.length, guestStarted]);
 
   if (user && !canSupport) return null;
 
@@ -291,26 +362,57 @@ export function ChatWidget({ placement = 'shell' }: { placement?: 'shell' | 'pag
           </header>
 
           {guest ? (
-            <div className="flex flex-1 flex-col items-center overflow-y-auto px-6 py-8 text-center">
-              <img src={brand.mascot} alt="ربات پشتیبانی" className="w-20 rounded-[1.6rem] shadow-xl ring-1 ring-line" />
-              <p className="mt-4 text-base font-black text-navy-900">سلام! پشتیبانی {brand.shortName} در کنار شماست</p>
-              <p className="mt-2 text-xs leading-6 text-navy-500">
-                برای گفت‌وگوی زنده با کارشناسان دفتر وارد حساب کاربری شوید؛ پس از ورود به همین صفحه برمی‌گردید
-                و گفت‌وگو را همین‌جا ادامه می‌دهید. حساب ندارید؟ ثبت‌نام کمتر از یک دقیقه طول می‌کشد.
-              </p>
-              <Link to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} className="btn-primary mt-5 w-full" onClick={() => setOpen(false)}>
-                ورود و شروع گفت‌وگو
-              </Link>
-              <Link to={`/register?next=${encodeURIComponent(location.pathname + location.search)}`} className="btn-ghost mt-2 w-full" onClick={() => setOpen(false)}>
-                ثبت‌نام سریع
-              </Link>
-              {setting('office.phone') && (
-                <a href={`tel:${setting('office.phone')}`} className="mt-5 flex items-center gap-2 text-sm font-bold text-accent">
-                  <Phone className="size-4" /> تماس با دفتر: <span dir="ltr">{setting('office.phone')}</span>
-                </a>
-              )}
-              {setting('office.working_hours') && (
-                <p className="mt-2 flex items-center gap-1.5 text-[11px] text-navy-400"><Headset className="size-3.5" /> {setting('office.working_hours')}</p>
+            <div className="flex flex-1 flex-col overflow-hidden">
+              {!guestStarted ? (
+                <div className="flex-1 overflow-y-auto px-5 py-5">
+                  <div className="text-center">
+                    <img src={brand.mascot} alt="پشتیبانی" className="mx-auto w-16 rounded-[1.4rem] shadow-lg ring-1 ring-line" />
+                    <p className="mt-3 text-base font-black text-navy-900">گفت‌وگوی آنلاین با پشتیبانی</p>
+                    <p className="mt-1 text-xs leading-6 text-navy-500">بدون ثبت‌نام پیام خود را بفرستید. کارشناسان ما همین‌جا پاسخ می‌دهند.</p>
+                  </div>
+                  <div className="mt-4 space-y-2">
+                    <input value={guestName} onChange={(e) => setGuestName(e.target.value)} className="input" placeholder="نام شما (اختیاری)" />
+                    <input value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} className="input" placeholder="شماره تماس (اختیاری)" dir="ltr" />
+                    <textarea value={guestDraft} onChange={(e) => setGuestDraft(e.target.value)} className="input min-h-[96px] resize-none" placeholder="پیام خود را بنویسید…" />
+                    <button type="button" disabled={guestBusy} onClick={() => void startGuestChat()} className="btn-primary w-full disabled:opacity-50">
+                      {guestBusy ? 'در حال ارسال…' : 'شروع گفتگو'}
+                    </button>
+                    <p className="text-[10px] leading-5 text-navy-400">اگر قبلاً وارد شده‌اید، می‌توانید از <Link to="/login" className="font-bold text-accent underline">ورود</Link> استفاده کنید تا گفت‌وگو در حساب شما ذخیره شود.</p>
+                  </div>
+                  {setting('office.phone') && (
+                    <a href={`tel:${setting('office.phone')}`} className="mt-4 flex items-center justify-center gap-2 text-sm font-bold text-accent">
+                      <Phone className="size-4" /> تماس: <span dir="ltr">{setting('office.phone')}</span>
+                    </a>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div ref={scrollRef} className="scrollbar-thin flex-1 space-y-3 overflow-y-auto bg-surface-2/50 p-3">
+                    {guestMessages.length === 0 && <p className="py-8 text-center text-xs text-navy-400">پیام شما ثبت شد. منتظر پاسخ کارشناس باشید.</p>}
+                    {guestMessages.map((m: any) => {
+                      const mine = m.senderRole === 'customer';
+                      return (
+                        <div key={m.id} className={clsx('flex', mine ? 'justify-start' : 'justify-end')}>
+                          <div className={clsx('max-w-[85%] rounded-2xl px-3 py-2 text-sm leading-6', mine ? 'bg-brand-700 text-white' : 'bg-surface text-navy-800 ring-1 ring-line')}>
+                            {!mine && <p className="mb-1 text-[10px] font-bold text-navy-600">{m.senderName || 'پشتیبانی'}{m.senderJobTitle ? ` (${m.senderJobTitle})` : ''}</p>}
+                            <p className="whitespace-pre-wrap">{m.body}</p>
+                            <p className={clsx('mt-1 text-[9px]', mine ? 'text-white/70' : 'text-navy-400')}>{relative(m.createdAt)}</p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="border-t border-line p-3">
+                    <div className="flex items-end gap-2">
+                      <textarea value={guestDraft} onChange={(e) => setGuestDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendGuestMessage(); } }}
+                        rows={2} className="input min-h-[44px] flex-1 resize-none" placeholder="پیام خود را بنویسید…" />
+                      <button type="button" disabled={guestBusy || guestDraft.trim().length < 2} onClick={() => void sendGuestMessage()} className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-700 text-white transition hover:bg-brand-800 disabled:opacity-50" aria-label="ارسال">
+                        <Send className="size-4" />
+                      </button>
+                    </div>
+                    <p className="mt-2 text-[10px] text-navy-400">گفت‌وگو در این مرورگر ذخیره می‌شود.</p>
+                  </div>
+                </>
               )}
             </div>
           ) : view === 'list' && (

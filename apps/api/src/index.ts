@@ -158,6 +158,17 @@ async function bootstrap() {
   startGuardScheduler();
   startCampaignWorker();
   await startBroadcastQueueWorker();
+  // Messenger outbox drain (best-effort retry for failed bot notifications).
+  try {
+    const { drainMessengerOutbox } = await import('./modules/messages/messengers/service.js');
+    const messengerOutboxTimer = setInterval(() => {
+      void drainMessengerOutbox().catch(() => undefined);
+    }, 60_000);
+    messengerOutboxTimer.unref?.();
+    setTimeout(() => { void drainMessengerOutbox().catch(() => undefined); }, 30_000).unref?.();
+  } catch {
+    console.warn('[boot] messenger outbox worker not started');
+  }
   await evaluateAlerts({ notify: true }).catch((error) => {
     console.error(`[boot] alert evaluation failed: ${safeErrorText(error)}`);
   });

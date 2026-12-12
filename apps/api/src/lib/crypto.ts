@@ -52,6 +52,15 @@ export function sha256(value: string): string {
   return crypto.createHash('sha256').update(value).digest('hex');
 }
 
+export function hashToken(value: string): string {
+  return sha256(value);
+}
+
+export function verifyToken(value: string, hash: string | null | undefined): boolean {
+  if (!hash) return false;
+  return safeEqual(hashToken(value), hash);
+}
+
 export function hmac(value: string, secret: string): string {
   return crypto.createHmac('sha256', secret).update(value).digest('hex');
 }

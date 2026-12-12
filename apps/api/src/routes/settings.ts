@@ -421,7 +421,7 @@ settingsRouter.get('/system-health', requirePermission('system.view'), asyncRout
   );
   const counts = await q<{ name: string; c: number }>(`SELECT 'services' AS name, COUNT(*) AS c FROM services
     UNION ALL SELECT 'requests', COUNT(*) FROM requests
-    UNION ALL SELECT 'customers', COUNT(*) FROM users WHERE kind = 'customer'
+    UNION ALL SELECT 'customers', COUNT(*) FROM users WHERE kind = 'customer' AND (is_anonymous IS NULL OR is_anonymous = 0)
     UNION ALL SELECT 'staff', COUNT(*) FROM users WHERE kind <> 'customer'
     UNION ALL SELECT 'invoices', COUNT(*) FROM invoices
     UNION ALL SELECT 'payments', COUNT(*) FROM payments`).catch(() => [] as any);

@@ -32,7 +32,7 @@ export interface SettingDef {
 export type SettingGroupCode =
   | 'general' | 'landing' | 'domain' | 'auth' | 'captcha' | 'sms' | 'notifications' | 'email' | 'security' | 'services'
   | 'accounting' | 'wallet' | 'workforce' | 'payroll' | 'assistant' | 'files' | 'backup'
-  | 'maintenance' | 'monitoring' | 'multibranch' | 'support' | 'android_app' | 'tours'
+  | 'maintenance' | 'monitoring' | 'multibranch' | 'support' | 'messaging' | 'android_app' | 'tours'
   | 'guard' | 'seo' | 'broadcasts';
 
 export const SETTING_GROUPS: {
@@ -63,6 +63,7 @@ export const SETTING_GROUPS: {
   { code: 'monitoring', title: 'مانیتورینگ و لاگ', description: 'نمونه‌برداری شاخص‌ها، آستانه هشدارها و نگهداری لاگ فنی', icon: 'activity', order: 18 },
   { code: 'multibranch', title: 'چنددفتره', description: 'آماده‌سازی برای مدیریت چند دفتر مستقل (آزمایشی)', icon: 'building', order: 19 },
   { code: 'support', title: 'پشتیبانی و تیکت‌ها', description: 'فعال‌سازی میز پشتیبانی مشتریان و متن راهنمای آن', icon: 'life-buoy', order: 20 },
+  { code: 'messaging', title: 'اتصال پیام‌رسان‌ها', description: 'اتصال ربات تلگرام، بله و روبیکا برای پاسخ‌گویی کارکنان از پیام‌رسان', icon: 'message', order: 20.5 },
   { code: 'android_app', title: 'اپ اندروید مشتریان', description: 'نسخه‌بندی و سیاست به‌روزرسانی اپ و روشن/خاموش بودن بنرها — مدیریت کامل بنرها در بخش «اپ اندروید» پنل مدیر کل است', icon: 'smartphone', order: 21 },
   { code: 'tours', title: 'راهنمای تصویری سامانه', description: 'گام‌به‌گام آموزش پنل مشتری و کارکنان، و راهنمای‌های کوتاهِ موقعیتی که پس از تکرار یک اشتباه نشان داده می‌شوند', icon: 'compass', order: 22 },
   { code: 'guard', title: 'گارد تک پیشخوان', description: 'تشخیص حمله، مسدودسازی موقت IP، اسکن یکپارچگی فایل‌ها و آپلودها، بررسی آسیب‌پذیری وابستگی‌ها و پیامک هشدار امنیتی', icon: 'shield', order: 23 },
@@ -446,6 +447,26 @@ export const SETTINGS: SettingDef[] = [
   { key: 'backup.verify_after_backup', group: 'backup', type: 'boolean', label: 'تنظیم قدیمی بررسی پشتیبان', hint: 'بررسی ساختار و بازخوانی همواره الزامی است و مقدار این تنظیم قدیمی نادیده گرفته می‌شود؛ این بررسی جایگزین بازیابی آزمایشی نیست.', default: bool(true) },
   { key: 'backup.require_restore_confirmation', group: 'backup', type: 'boolean', label: 'الزام تأیید متنی برای بازیابی', default: bool(true) },
   { key: 'support.enabled', group: 'support', type: 'boolean', label: 'میز پشتیبانی (تیکت) فعال', hint: 'با خاموش‌کردن، مشتری نمی‌تواند تیکت جدید باز کند؛ تیکت‌های قبلی همچنان دیده می‌شوند.', default: bool(true) },
+
+  { key: 'support.guest_chat_enabled', group: 'support', type: 'boolean', label: 'فعال بودن چت آنلاین مهمان (بدون ورود)', hint: 'مشتری از صفحه عمومی سایت بدون ثبت‌نام می‌تواند گفتگو را شروع کند.', default: bool(true), public: true },
+  { key: 'support.guest_chat_title', group: 'support', type: 'text', label: 'عنوان ویجت چت سایت', default: 'پشتیبانی آنلاین تک پیشخوان', public: true },
+  { key: 'support.guest_chat_welcome', group: 'support', type: 'textarea', label: 'پیام خوشامد ویجت چت', default: 'سلام! سوال یا درخواست خود را بنویسید؛ همکاران ما پاسخ می‌دهند.', public: true },
+
+  /* ----------------------------- messaging bots ---------------------------- */
+  { key: 'messaging.telegram_enabled', group: 'messaging', type: 'boolean', label: 'فعال بودن ربات تلگرام', default: bool(false) },
+  { key: 'messaging.telegram_bot_token', group: 'messaging', type: 'password', secret: true, label: 'توکن ربات تلگرام', hint: 'از BotFather دریافت می‌شود. به صورت رمزنگاری‌شده ذخیره می‌شود.', default: '' },
+  { key: 'messaging.telegram_bot_username', group: 'messaging', type: 'text', label: 'نام کاربری ربات تلگرام (بدون @)', default: '' },
+  { key: 'messaging.telegram_webhook_secret', group: 'messaging', type: 'password', secret: true, label: 'رمز وب‌هوک تلگرام', hint: 'برای اعتبارسنجی درخواست‌های وب‌هوک. یک مقدار تصادفی طولانی قرار دهید.', default: '' },
+
+  { key: 'messaging.bale_enabled', group: 'messaging', type: 'boolean', label: 'فعال بودن ربات بله', default: bool(false) },
+  { key: 'messaging.bale_bot_token', group: 'messaging', type: 'password', secret: true, label: 'توکن ربات بله', hint: 'از BotFather بله دریافت می‌شود. رمزنگاری‌شده ذخیره می‌شود.', default: '' },
+  { key: 'messaging.bale_bot_username', group: 'messaging', type: 'text', label: 'نام کاربری ربات بله (بدون @)', default: '' },
+  { key: 'messaging.bale_webhook_secret', group: 'messaging', type: 'password', secret: true, label: 'رمز وب‌هوک بله', hint: 'در صورت تنظیم، برای اعتبارسنجی درخواست وب‌هوک استفاده می‌شود.', default: '' },
+
+  { key: 'messaging.rubika_enabled', group: 'messaging', type: 'boolean', label: 'فعال بودن ربات روبیکا', default: bool(false) },
+  { key: 'messaging.rubika_bot_token', group: 'messaging', type: 'password', secret: true, label: 'توکن ربات روبیکا', hint: 'از BotFather روبیکا دریافت می‌شود. رمزنگاری‌شده ذخیره می‌شود.', default: '' },
+  { key: 'messaging.rubika_bot_username', group: 'messaging', type: 'text', label: 'نام کاربری ربات روبیکا', default: '' },
+  { key: 'messaging.rubika_webhook_secret', group: 'messaging', type: 'password', secret: true, label: 'رمز وب‌هوک روبیکا', hint: 'در صورت تنظیم، مقدار هدر X-Webhook-Secret بررسی می‌شود.', default: '' },
   { key: 'support.intro', group: 'support', type: 'textarea', label: 'متن راهنمای بالای صفحهٔ پشتیبانی مشتری', hint: 'مثلاً ساعات پاسخ‌گویی و زمان تقریبی پاسخ.', default: 'معمولاً در ساعات کاری حداکثر تا چند ساعت پاسخ می‌دهیم. برای پیگیری یک پروندهٔ مشخص، شماره پیگیری آن را در متن پیام بنویسید یا از فهرست انتخاب کنید.', public: true },
 
   /* ------------------------------ maintenance ------------------------------ */

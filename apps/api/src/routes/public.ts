@@ -62,7 +62,7 @@ publicRouter.get('/bootstrap', asyncRoute(async (req, res) => {
 
   const [serviceCount, customerCount, completedCount] = await Promise.all([
     one<{ c: number }>('SELECT COUNT(*) AS c FROM services WHERE is_published = 1'),
-    one<{ c: number }>("SELECT COUNT(*) AS c FROM users WHERE kind = 'customer'"),
+    one<{ c: number }>("SELECT COUNT(*) AS c FROM users WHERE kind = 'customer' AND (is_anonymous IS NULL OR is_anonymous = 0)"),
     one<{ c: number }>("SELECT COUNT(*) AS c FROM requests WHERE status = 'completed'"),
   ]);
 
