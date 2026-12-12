@@ -470,47 +470,100 @@ export function LandingAuthModal({
                 )}
               </div>
             ) : (
-              <form onSubmit={submitRegister} className="space-y-3">
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-text">نام و نام خانوادگی</label>
-                  <input
-                    value={regForm.fullName}
-                    onChange={(e) => setRegForm((p) => ({ ...p, fullName: e.target.value }))}
-                    required
-                    className="w-full rounded-xl border border-line-strong bg-surface-2 px-3.5 py-2.5 text-sm text-text focus:border-cyan-400 focus:outline-none"
-                  />
+              passwordEnabled ? (
+                <form onSubmit={submitRegister} className="space-y-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-text">نام و نام خانوادگی</label>
+                    <input
+                      value={regForm.fullName}
+                      onChange={(e) => setRegForm((p) => ({ ...p, fullName: e.target.value }))}
+                      required
+                      className="w-full rounded-xl border border-line-strong bg-surface-2 px-3.5 py-2.5 text-sm text-text focus:border-cyan-400 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-text">شماره موبایل</label>
+                    <input
+                      value={regForm.mobile}
+                      onChange={(e) => setRegForm((p) => ({ ...p, mobile: e.target.value }))}
+                      placeholder="09123456789"
+                      inputMode="tel"
+                      dir="ltr"
+                      required
+                      className="w-full rounded-xl border border-line-strong bg-surface-2 px-3.5 py-2.5 text-left text-sm text-text focus:border-cyan-400 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-text">رمز عبور</label>
+                    <input
+                      type="password"
+                      value={regForm.password}
+                      onChange={(e) => setRegForm((p) => ({ ...p, password: e.target.value }))}
+                      dir="ltr"
+                      required
+                      minLength={6}
+                      className="w-full rounded-xl border border-line-strong bg-surface-2 px-3.5 py-2.5 text-left text-sm text-text focus:border-cyan-400 focus:outline-none"
+                    />
+                  </div>
+                  {error ? <p className="text-xs font-bold text-rose-700">{error}</p> : null}
+                  {registered && <p className="text-xs text-muted">حساب ساخته شد؛ ثبت‌نام را دوباره ارسال نکنید.</p>}
+                  {sessionCheck}
+                  <button type="submit" disabled={loading || registered} className="lp-btn lp-btn-gold w-full py-3 text-sm">
+                    {loading ? 'در حال ساخت حساب…' : 'ایجاد حساب و ادامه'}
+                  </button>
+                </form>
+              ) : otpEnabled ? (
+                <div className="space-y-3">
+                  <p className="text-xs leading-6 text-muted">ثبت‌نام و ورود با شماره موبایل انجام می‌شود. کد تأیید برای شما پیامک می‌شود.</p>
+                  {otpStep === 'request' ? (
+                    <>
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold text-text">شماره موبایل</label>
+                        <input
+                          value={mobile}
+                          onChange={(e) => setMobile(e.target.value)}
+                          placeholder="09123456789"
+                          inputMode="tel"
+                          dir="ltr"
+                          className="w-full rounded-xl border border-line-strong bg-surface-2 px-3.5 py-2.5 text-left text-sm text-text placeholder:text-faint focus:border-cyan-400 focus:outline-none"
+                        />
+                      </div>
+                      {error ? <p className="text-xs font-bold text-rose-700">{error}</p> : null}
+                      {sessionCheck}
+                      <button type="button" onClick={requestOtp} disabled={loading || mobile.replace(/\D/g, '').length < 10} className="lp-btn lp-btn-gold w-full py-3 text-sm disabled:opacity-50">
+                        {loading ? 'در حال ارسال…' : 'دریافت کد تأیید'}
+                      </button>
+                    </>
+                  ) : (
+                    <form onSubmit={verifyOtp} className="space-y-3">
+                      <p className="text-xs text-muted">کد ارسال‌شده به <span dir="ltr" className="font-bold text-text">{mobile}</span> را وارد کنید.</p>
+                      <OtpInput value={otpCode} onChange={setOtpCode} length={codeLength} />
+                      {debugCode ? (
+                        <div className="flex items-start gap-2 rounded-xl border border-amber-400/35 bg-amber-400/10 p-2.5 text-[11px] text-[#92400e] dark:text-[#fde68a]">
+                          <Info className="mt-0.5 size-3.5 shrink-0" />
+                          <span>کد آزمایشی: <b dir="ltr">{debugCode}</b></span>
+                        </div>
+                      ) : null}
+                      {error ? <p className="text-xs font-bold text-rose-700">{error}</p> : null}
+                      {sessionCheck}
+                      <button type="submit" disabled={loading || otpCode.length < 4} className="lp-btn lp-btn-gold w-full py-3 text-sm disabled:opacity-50">
+                        {loading ? 'در حال بررسی…' : 'تأیید و ادامه'}
+                      </button>
+                      <div className="flex items-center justify-between text-[11px] text-muted">
+                        <button type="button" onClick={() => { setOtpStep('request'); setOtpCode(''); setError(''); }} className="hover:text-text">تغییر شماره</button>
+                        <button type="button" disabled={countdown > 0 || loading} onClick={requestOtp} className="inline-flex items-center gap-1 text-brand-text disabled:opacity-50">
+                          <RefreshCw className="size-3" />
+                          {countdown > 0 ? `ارسال مجدد (${countdown})` : 'ارسال مجدد'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-text">شماره موبایل</label>
-                  <input
-                    value={regForm.mobile}
-                    onChange={(e) => setRegForm((p) => ({ ...p, mobile: e.target.value }))}
-                    placeholder="09123456789"
-                    inputMode="tel"
-                    dir="ltr"
-                    required
-                    className="w-full rounded-xl border border-line-strong bg-surface-2 px-3.5 py-2.5 text-left text-sm text-text focus:border-cyan-400 focus:outline-none"
-                  />
+              ) : (
+                <div className="space-y-3">
+                  <p className="rounded-xl bg-amber-50 p-3 text-sm leading-7 text-amber-900">ثبت‌نام آنلاین در حال حاضر فعال نیست. لطفاً با دفتر تماس بگیرید.</p>
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-text">رمز عبور</label>
-                  <input
-                    type="password"
-                    value={regForm.password}
-                    onChange={(e) => setRegForm((p) => ({ ...p, password: e.target.value }))}
-                    dir="ltr"
-                    required
-                    minLength={6}
-                    className="w-full rounded-xl border border-line-strong bg-surface-2 px-3.5 py-2.5 text-left text-sm text-text focus:border-cyan-400 focus:outline-none"
-                  />
-                </div>
-                {error ? <p className="text-xs font-bold text-rose-700">{error}</p> : null}
-                {registered && <p className="text-xs text-muted">حساب ساخته شد؛ ثبت‌نام را دوباره ارسال نکنید.</p>}
-                {sessionCheck}
-                <button type="submit" disabled={loading || registered} className="lp-btn lp-btn-gold w-full py-3 text-sm">
-                  {loading ? 'در حال ساخت حساب…' : 'ایجاد حساب و ادامه'}
-                </button>
-              </form>
+              )
             )}
 
             <div className="mt-5 flex items-center justify-between border-t border-line pt-3.5 text-[11px] text-muted">

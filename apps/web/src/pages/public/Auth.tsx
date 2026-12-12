@@ -470,6 +470,13 @@ export function RegisterPage() {
     ogTitle: `ثبت‌نام مشتری | ${brand.name}`,
     ogDescription: `ایجاد حساب کاربری در ${brand.name} برای ثبت و پیگیری درخواست‌ها.`,
   });
+
+  const passwordEnabled = site?.authMethods?.password ?? false;
+  const otpEnabled = site?.authMethods?.otp ?? false;
+  const registrationOpen = site?.authMethods?.registrationOpen ?? false;
+  // when password registration is disabled, fall back to OTP (mobile-only) flow
+  const useOtpFlow = !passwordEnabled && otpEnabled;
+
   const [referralCode, setReferralCode] = useState(() => params.get('ref') || getReferral());
   const [form, setForm] = useState({ fullName: '', username: '', mobile: '', password: '', email: '', nationalId: '' });
   const [loading, setLoading] = useState(false);
@@ -477,21 +484,34 @@ export function RegisterPage() {
   const [needsVerification, setNeedsVerification] = useState(false);
   const [registered, setRegistered] = useState(false);
 
+  // OTP flow state
+  const [otpStep, setOtpStep] = useState<'request' | 'verify'>('request');
+  const [otpCode, setOtpCode] = useState('');
+  const [codeLength, setCodeLength] = useState(5);
+  const [countdown, setCountdown] = useState(0);
+  const [debugCode, setDebugCode] = useState('');
+
+  useEffect(() => {
+    if (countdown <= 0) return;
+    const timer = setTimeout(() => setCountdown((c) => c - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [countdown]);
+
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((prev) => ({ ...prev, [key]: e.target.value }));
 
   const finishRegistration = async () => {
     const me = await refresh();
     if (!me) { setError('حساب ساخته شد، اما نشست تأیید نشد. از صفحه ورود وارد شوید یا دوباره بررسی کنید.'); return; }
-    notify('ثبت‌نام با موفقیت انجام شد', 'success');
+    notify('خوش آمدید', 'success');
     navigate(me.profileState?.complete === false ? homeFor(me) : (next ?? homeFor(me)), { replace: true });
   };
 
-  const submit = async (event: React.FormEvent) => {
+  const submitPasswordRegister = async (event: React.FormEvent) => {
     event.preventDefault();
     setLoading(true);
     setError('');
     try {
-      const res = await api.post<any>('/api/auth/register', {...form,username:form.username || undefined, ...(referralCode.trim() ? { referralCode: referralCode.trim() } : {})});
+      const res = await api.post<any>('/api/auth/register', { ...form, username: form.username || undefined, ...(referralCode.trim() ? { referralCode: referralCode.trim() } : {}) });
       clearReferral();
       if (res.data?.requiresVerification) {
         setNeedsVerification(true);
@@ -507,7 +527,50 @@ export function RegisterPage() {
     }
   };
 
-  if (!site?.authMethods.registrationOpen) {
+  const requestOtp = async () => {
+    setError('');
+    if (!form.mobile.trim()) { setError('شماره موبایل را وارد کنید.'); return; }
+    setLoading(true);
+    try {
+      const res = await api.post<{ data: { sent: boolean; debugCode?: string; resendIn: number; codeLength?: number; channel?: 'sms' | 'voice'; error?: string } }>(
+        '/api/auth/otp/request',
+        { mobile: form.mobile, kind: 'customer' },
+      );
+      if (!res.data.sent && !res.data.debugCode) { setError(res.data.error ?? 'ارسال کد انجام نشد.'); return; }
+      setCodeLength(res.data.codeLength ?? 5);
+      setOtpStep('verify');
+      setCountdown(res.data.resendIn ?? 60);
+      setDebugCode(res.data.debugCode ?? '');
+      if (res.data.sent) notify(res.data.channel === 'voice' ? 'تماس صوتی کد تأیید درخواست شد.' : 'کد تأیید ارسال شد.', 'success');
+      else notify(res.data.error ?? 'ارسال پیامک انجام نشد.', 'error');
+    } catch (err) {
+      setError(err instanceof ApiFailure ? err.message : 'خطا در ارسال کد');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const verifyOtp = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      await api.post<any>('/api/auth/otp/verify', {
+        mobile: form.mobile,
+        code: otpCode,
+        kind: 'customer',
+        ...(referralCode.trim() ? { referralCode: referralCode.trim() } : {}),
+      });
+      clearReferral();
+      await finishRegistration();
+    } catch (err) {
+      setError(err instanceof ApiFailure ? err.message : 'کد وارد شده معتبر نیست');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (!registrationOpen) {
     return (
       <PublicLayout>
         <div className="mx-auto max-w-md px-4 py-16 text-center">
@@ -526,7 +589,11 @@ export function RegisterPage() {
       <div className="mx-auto max-w-md px-4 py-12">
         <div className="card card-pad">
           <h1 className="text-lg font-bold text-navy-900">ایجاد حساب مشتری</h1>
-          <p className="mt-1 text-sm text-navy-500">پس از ثبت‌نام می‌توانید درخواست ثبت کنید و وضعیت پرونده را دنبال کنید.</p>
+          <p className="mt-1 text-sm text-navy-500">
+            {useOtpFlow
+              ? 'با شماره موبایل خود حساب بسازید یا وارد شوید. کد تأیید برای شما ارسال می‌شود.'
+              : 'پس از ثبت‌نام می‌توانید درخواست ثبت کنید و وضعیت پرونده را دنبال کنید.'}
+          </p>
 
           {needsVerification ? (
             <div className="mt-5 space-y-4">
@@ -545,8 +612,55 @@ export function RegisterPage() {
               }}>بررسی دوباره نشست</Button>
               <Link to="/login" className="btn-ghost w-full">رفتن به صفحه ورود</Link>
             </div>
+          ) : useOtpFlow ? (
+            <div className="mt-5 space-y-4">
+              {otpStep === 'request' ? (
+                <>
+                  <Field label="کد دعوت (اختیاری)" hint="از لینک دعوت دریافت می‌شود یا می‌توانید آن را دستی وارد کنید.">
+                    <Input value={referralCode} onChange={e => { setReferralCode(e.target.value); if (e.target.value) saveReferral(e.target.value); else clearReferral(); }} dir="ltr" />
+                  </Field>
+                  <Field label="شماره موبایل" required>
+                    <Input value={form.mobile} onChange={set('mobile')} inputMode="tel" dir="ltr" className="text-left" placeholder="09123456789" />
+                  </Field>
+                  {error && <p className="text-xs text-rose-700">{error}</p>}
+                  <Button type="button" className="w-full" loading={loading} onClick={requestOtp}>دریافت کد تأیید</Button>
+                  <p className="text-center text-xs text-navy-500">
+                    قبلاً ثبت‌نام کرده‌اید؟ <Link to="/login" className="text-accent hover:underline">ورود</Link>
+                  </p>
+                </>
+              ) : (
+                <form onSubmit={verifyOtp} className="space-y-4">
+                  <p className="text-sm text-navy-600">
+                    کد ارسال‌شده به <span dir="ltr" className="font-bold text-navy-900">{form.mobile}</span> را وارد کنید.
+                  </p>
+                  <OtpInput value={otpCode} onChange={setOtpCode} length={codeLength} />
+                  {debugCode ? (
+                    <div className="flex items-start gap-2 rounded-xl border border-amber-300/60 bg-amber-50 p-3 text-[11px] text-amber-800">
+                      <Info className="mt-0.5 size-3.5 shrink-0" />
+                      <span>کد آزمایشی (محیط توسعه): <b dir="ltr">{debugCode}</b></span>
+                    </div>
+                  ) : null}
+                  {error && <p className="text-xs text-rose-700">{error}</p>}
+                  <Button type="submit" className="w-full" loading={loading} disabled={otpCode.length < 4}>تأیید و ادامه</Button>
+                  <div className="flex items-center justify-between text-xs text-navy-500">
+                    <button type="button" onClick={() => { setOtpStep('request'); setOtpCode(''); setError(''); }} className="hover:text-navy-800">تغییر شماره</button>
+                    <button type="button" disabled={countdown > 0 || loading} onClick={requestOtp} className="inline-flex items-center gap-1 text-accent disabled:opacity-50">
+                      <RefreshCw className="size-3" />
+                      {countdown > 0 ? `ارسال مجدد (${countdown})` : 'ارسال مجدد'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          ) : !passwordEnabled && !otpEnabled ? (
+            <div className="mt-5 space-y-4">
+              <p className="rounded-xl bg-amber-50 p-4 text-sm leading-7 text-amber-900">
+                ثبت‌نام آنلاین در حال حاضر فعال نیست. لطفاً با دفتر تماس بگیرید یا بعداً دوباره تلاش کنید.
+              </p>
+              <Link to="/login" className="btn-primary w-full">بازگشت به ورود</Link>
+            </div>
           ) : (
-            <form onSubmit={submit} className="mt-5 space-y-4">
+            <form onSubmit={submitPasswordRegister} className="mt-5 space-y-4">
               <Field label="کد دعوت (اختیاری)" hint="از لینک دعوت دریافت می‌شود یا می‌توانید آن را دستی وارد کنید."><Input value={referralCode} onChange={e => { setReferralCode(e.target.value); if (e.target.value) saveReferral(e.target.value); else clearReferral(); }} dir="ltr" /></Field>
               <Field label="نام و نام خانوادگی" required>
                 <Input value={form.fullName} onChange={set('fullName')} autoComplete="name" />
