@@ -138,12 +138,43 @@ publicRouter.get('/domain-migration/status', asyncRoute(async (req, res) => {
   const isOldHost = !!oldDomainNorm && (host === oldDomainNorm || host === `www.${oldDomainNorm}`);
   const isNewHost = !!newDomainNorm && (host === newDomainNorm || host === `www.${newDomainNorm}`);
 
+  // Scheduled display window for old-domain migration page (Tehran time).
+  // Show migration progress on old domain until 2026-12-10 18:55:00+03:30,
+  // with progress based on 00:00:00+03:30 -> 18:55:00+03:30 the same day.
+  const scheduleStartMs = Date.parse('2026-12-09T20:30:00Z'); // 2026-12-10 00:00:00 +03:30
+  const scheduleEndMs = Date.parse('2026-12-10T15:25:00Z');   // 2026-12-10 18:55:00 +03:30
+  const nowMs = Date.now();
+  const inScheduledWindow = nowMs < scheduleEndMs;
+  const scheduledPercent = Math.max(0, Math.min(100, Math.round(((Math.min(nowMs, scheduleEndMs) - scheduleStartMs) / (scheduleEndMs - scheduleStartMs)) * 100)));
+
+  let showMigrationPage = isMigrationActive(next) && isOldHost;
+  let showMovedPage = next.status === 'completed' && isOldHost;
+  let progressPercent = typeof next.progressPercent === 'number' ? next.progressPercent : 0;
+  let displayStatus = next.status;
+
+  // If migration is completed but we are still before the scheduled reveal time,
+  // keep showing migration page on old domain with time-based progress.
+  if (isOldHost && (next.status === 'completed' || isMigrationActive(next)) && inScheduledWindow) {
+    showMigrationPage = true;
+    showMovedPage = false;
+    progressPercent = scheduledPercent;
+    displayStatus = 'running';
+  }
+
+  // After scheduled window, if migration completed, show moved page.
+  if (isOldHost && next.status === 'completed' && !inScheduledWindow) {
+    showMigrationPage = false;
+    showMovedPage = true;
+    progressPercent = 100;
+    displayStatus = 'completed';
+  }
+
   res.setHeader('cache-control', 'no-store');
   res.json({
     ok: true,
     data: {
       active: isMigrationActive(next),
-      status: next.status,
+      status: displayStatus,
       oldDomain: next.oldDomain || '',
       newDomain: next.newDomain || '',
       startedAt: next.startedAt || null,
@@ -151,7 +182,7 @@ publicRouter.get('/domain-migration/status', asyncRoute(async (req, res) => {
       completedAt: next.completedAt || null,
       error: next.error || null,
       currentStep: next.currentStep || null,
-      progressPercent: typeof next.progressPercent === 'number' ? next.progressPercent : 0,
+      progressPercent,
       steps: (next.steps || []).map((s) => ({ key: s.key, label: s.label, status: s.status, message: s.message || '', at: s.at || null })),
       checks: next.checks || null,
       zoneFilePath: next.zoneFilePath || null,
@@ -159,9 +190,14 @@ publicRouter.get('/domain-migration/status', asyncRoute(async (req, res) => {
       host,
       isOldHost,
       isNewHost,
-      // Show migration page only on the old domain (not on IP / not on new domain).
-      showMigrationPage: isMigrationActive(next) && isOldHost,
-      showMovedPage: next.status === 'completed' && isOldHost,
+      showMigrationPage,
+      showMovedPage,
+      schedule: {
+        startAt: new Date(scheduleStartMs).toISOString(),
+        endAt: new Date(scheduleEndMs).toISOString(),
+        now: new Date(nowMs).toISOString(),
+        timeBasedProgress: inScheduledWindow,
+      },
     },
   });
 }));
