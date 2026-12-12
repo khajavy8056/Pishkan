@@ -2914,6 +2914,16 @@ _dm_detect_public_ip() {
   printf '%s' "$ip"
 }
 
+_dm_set_kv_file() {
+  local file="$1" key="$2" value="$3"
+  [ -f "$file" ] || return 0
+  if grep -qE "^${key}=" "$file"; then
+    sed -i "s|^${key}=.*|${key}=${value}|" "$file"
+  else
+    printf '%s=%s\n' "$key" "$value" >>"$file"
+  fi
+}
+
 cmd_domain_migrate() {
   require_root
   local new_domain="" server_ip="" mail_host="mail" old_domain="" yes="no" skip_ssl="no" no_mail_reset="no" zone_out=""
@@ -3069,17 +3079,17 @@ EOH
   local deploy_conf
   deploy_conf="$(config_resolve_file 2>/dev/null || true)"
   if [ -n "$deploy_conf" ] && [ -f "$deploy_conf" ]; then
-    config_write_kv "$deploy_conf" DOMAIN "$new_domain"
+    _dm_set_kv_file "$deploy_conf" DOMAIN "$new_domain"
     if [ -n "$old_domain" ] && [ "$old_domain" != "$new_domain" ]; then
       # keep old domain as alias temporarily so cert/nginx can still answer during transition
       local existing_aliases
       existing_aliases="$(grep -E '^DOMAIN_ALIASES=' "$deploy_conf" 2>/dev/null | tail -1 | cut -d= -f2- || true)"
       case " ${existing_aliases} " in
         *" ${old_domain} "*) ;;
-        *) config_write_kv "$deploy_conf" DOMAIN_ALIASES "$(printf '%s %s www.%s' "${existing_aliases}" "${old_domain}" "www.${old_domain}" | xargs)";;
+        *) _dm_set_kv_file "$deploy_conf" DOMAIN_ALIASES "$(printf '%s %s www.%s' "${existing_aliases}" "${old_domain}" "www.${old_domain}" | xargs)";;
       esac
     fi
-    config_write_kv "$deploy_conf" APP_URL "https://${new_domain}"
+    _dm_set_kv_file "$deploy_conf" APP_URL "https://${new_domain}"
   fi
 
   _dm_run_cli set-step --state-file "$state_file" --key update_env --status done --message "Env and deploy config updated" >/dev/null || true
