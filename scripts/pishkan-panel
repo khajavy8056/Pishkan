@@ -351,10 +351,10 @@ menu() {
     printf '  %s12)%s Watch Live Deploy Session (tmux)\n' "$B" "$R"
     printf '  %s13)%s Agent Access Requests (approve / revoke)\n' "$B" "$R"
     printf '  %s14)%s Organizational Mail (mailboxes / DNS / Gmail)\n' "$B" "$R"
-    printf '  %s15)%s Change / Manage Domain (+ alias domain)\n' "$B" "$R"
+    printf '  %s15)%s Domain Migration (full transfer to new domain)\n' "$B" "$R"
     printf '  %s16)%s Site Maintenance Mode (holding page on/off + owner bypass)\n' "$B" "$R"
     printf '  %s17)%s Super-admin settings (password / MFA)\n' "$B" "$R"
-    printf '  %s18)%s Domain Migration (full transfer to new domain)\n' "$B" "$R"
+    printf '  %s18)%s Change / Manage Domain (legacy/manual)\n' "$B" "$R"
     printf '  %s0)%s  Exit to shell\n\n' "$B" "$R"
     local choice
     read -r -p "Select [0-18]: " choice
@@ -382,10 +382,10 @@ menu() {
       12) watch_deploy_session ;;
       13) agent_requests_menu ;;
       14) mail_menu ;;
-      15) domain_menu ;;
+      15) run_cmd "$PISHKAN_BIN" domain-migrate ;;
       16) maintenance_menu ;;
       17) admin_settings_menu ;;
-      18) run_cmd "$PISHKAN_BIN" domain-migrate ;;
+      18) domain_menu ;;
       0) printf '%sExited to shell. Run "pishkan-panel" to reopen.%s\n' "$G" "$R"; return 0 ;;
       *) printf '%sInvalid choice.%s\n' "$Y" "$R"; sleep 1 ;;
     esac
