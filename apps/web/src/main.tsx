@@ -10,6 +10,7 @@ import { AuthCheckError } from './components/AuthCheckError';
 import { NotificationGate } from './components/NotificationGate';
 import { ScrollTopButton } from './components/ScrollTopButton';
 import { MaintenanceWatchdog } from './components/MaintenanceWatchdog';
+import { DomainMigrationGate } from './components/DomainMigrationGate';
 import type { ReactNode } from 'react';
 
 import { HomePage } from './pages/public/Home';
@@ -153,6 +154,7 @@ function App() {
             <ScrollTopButton />
             <PanelNotificationGate />
             <Suspense fallback={<RouteFallback />}>
+            <DomainMigrationGate>
             <Routes>
               {/* public */}
               <Route path="/" element={<HomePage />} />
@@ -254,6 +256,7 @@ function App() {
               <Route path="/dashboard" element={<Navigate to="/app" replace />} />
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
+            </DomainMigrationGate>
             </Suspense>
           </BrowserRouter>
         </ToastProvider>

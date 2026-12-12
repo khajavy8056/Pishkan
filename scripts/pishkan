@@ -66,6 +66,7 @@ Pishkan — install lifecycle management
   pishkan restart                restart the API service
   pishkan update [--ref SHA]     update from a pinned full commit; rolls back on failure
   pishkan provision [--tls]      re-apply deploy.conf to nginx, TLS and settings
+  pishkan domain-migrate         migrate system to a new primary domain (interactive)
   pishkan rollback [--to ID]     roll back to the previous version
   pishkan check-update [--json]  check the repository for a newer version (no changes, no root)
   pishkan system-upgrade         interactively review and upgrade safe-looking apt packages
@@ -2826,6 +2827,456 @@ cmd_provision() {
 
 # ---------------------------------------------------------------------------
 
+_dm_progress() {
+  local percent="$1" label="$2"
+  local width=36 filled empty bar
+  [ "$percent" -lt 0 ] && percent=0
+  [ "$percent" -gt 100 ] && percent=100
+  filled=$(( percent * width / 100 ))
+  empty=$(( width - filled ))
+  bar="$(printf '%*s' "$filled" '' | tr ' ' '#')$(printf '%*s' "$empty" '' | tr ' ' '-')"
+  printf "\r[%s] %3d%% %s" "$bar" "$percent" "$label"
+  if [ "$percent" -ge 100 ]; then printf "\n"; fi
+}
+
+_dm_state_file() {
+  local data_dir
+  data_dir="$(read_env_value DATA_DIR 2>/dev/null || true)"
+  [ -n "$data_dir" ] || data_dir="/var/lib/pishkan"
+  printf '%s/domain-migration-state.json' "$data_dir"
+}
+
+_dm_db_path() {
+  local data_dir db
+  data_dir="$(read_env_value DATA_DIR 2>/dev/null || true)"
+  [ -n "$data_dir" ] || data_dir="/var/lib/pishkan"
+  db="$(read_env_value DB_PATH 2>/dev/null || true)"
+  [ -n "$db" ] || db="${data_dir}/app.sqlite"
+  printf '%s' "$db"
+}
+
+_dm_node_cli() {
+  local release="${CURRENT_LINK:-/opt/pishkan/current}"
+  if [ -f "$release/apps/api/dist/cli/domain-migrate.js" ]; then
+    printf '%s/apps/api/dist/cli/domain-migrate.js' "$release"
+    return 0
+  fi
+  if [ -f "$release/apps/api/src/cli/domain-migrate.ts" ]; then
+    printf '%s/apps/api/src/cli/domain-migrate.ts' "$release"
+    return 0
+  fi
+  return 1
+}
+
+_dm_run_cli() {
+  # Runs domain-migrate CLI with server env loaded.
+  local release="${CURRENT_LINK:-/opt/pishkan/current}"
+  local env_file="${ENV_FILE:-/etc/pishkan/pishkan.env}"
+  [ -f "$env_file" ] || env_file="/etc/pishkan/api.env"
+  local cli
+  cli="$(_dm_node_cli)" || { err "domain-migrate CLI not found in release."; return 1; }
+  local rc=0
+  (
+    set -a
+    [ -f "$env_file" ] && . "$env_file"
+    set +a
+    cd "$release/apps/api" 2>/dev/null || cd "$release"
+    case "$cli" in
+      *.ts)
+        if command -v npx >/dev/null 2>&1; then
+          npx --prefix "$release/apps/api" tsx --experimental-sqlite "$cli" "$@"
+        else
+          node --experimental-sqlite --import tsx "$cli" "$@"
+        fi
+        ;;
+      *)
+        node --experimental-sqlite "$cli" "$@"
+        ;;
+    esac
+  ) || rc=$?
+  # Keep state file readable/writable by API service user.
+  local state_file="${PISHKAN_DOMAIN_MIGRATION_STATE_FILE:-$(_dm_state_file 2>/dev/null || true)}"
+  if [ -n "$state_file" ] && [ -f "$state_file" ]; then
+    chmod 664 "$state_file" 2>/dev/null || true
+    if id pishkan >/dev/null 2>&1; then chown pishkan:pishkan "$state_file" 2>/dev/null || true; fi
+  fi
+  return $rc
+}
+
+_dm_detect_public_ip() {
+  local ip=""
+  if command -v curl >/dev/null 2>&1; then
+    ip="$(curl -fsS --max-time 4 https://api.ipify.org 2>/dev/null || true)"
+  fi
+  if [ -z "$ip" ] && command -v hostname >/dev/null 2>&1; then
+    ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+  fi
+  printf '%s' "$ip"
+}
+
+cmd_domain_migrate() {
+  require_root
+  local new_domain="" server_ip="" mail_host="mail" old_domain="" yes="no" skip_ssl="no" no_mail_reset="no" zone_out=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --new-domain) new_domain="${2:-}"; shift 2 ;;
+      --server-ip) server_ip="${2:-}"; shift 2 ;;
+      --mail-host) mail_host="${2:-mail}"; shift 2 ;;
+      --old-domain) old_domain="${2:-}"; shift 2 ;;
+      --zone-out) zone_out="${2:-}"; shift 2 ;;
+      --yes) yes="yes"; shift ;;
+      --skip-ssl) skip_ssl="yes"; shift ;;
+      --no-mail-reset) no_mail_reset="yes"; shift ;;
+      -h|--help)
+        cat <<'EOH'
+Usage: pishkan domain-migrate [options]
+
+Options:
+  --new-domain <domain>   New primary domain (example.ir)
+  --server-ip <ip>        Server public IP for DNS A records
+  --mail-host <host>      Mail host label (default: mail)
+  --old-domain <domain>   Old domain override (auto-detected)
+  --zone-out <path>       Zone file output path
+  --skip-ssl              Skip certbot/nginx SSL step
+  --no-mail-reset         Do not reset/reconfigure mail server
+  --yes                   Skip confirmation prompt
+EOH
+        return 0
+        ;;
+      *) err "Unknown option: $1"; return 1 ;;
+    esac
+  done
+
+  local env_file="${ENV_FILE:-/etc/pishkan/pishkan.env}"
+  [ -f "$env_file" ] || env_file="/etc/pishkan/api.env"
+  local data_dir
+  data_dir="$(read_env_value DATA_DIR 2>/dev/null || true)"
+  [ -n "$data_dir" ] || data_dir="/var/lib/pishkan"
+  local state_file
+  state_file="$(_dm_state_file)"
+  local db_path
+  db_path="$(_dm_db_path)"
+  local detected_ip
+  detected_ip="$(_dm_detect_public_ip)"
+
+  if [ -z "$old_domain" ]; then
+    old_domain="$(read_env_value APP_URL 2>/dev/null | sed -E 's#^https?://##; s#/.*$##')"
+  fi
+  if [ -z "$old_domain" ] && config_resolve_file >/dev/null 2>&1; then
+    if config_load "$(config_resolve_file)" >/dev/null 2>&1; then
+      old_domain="$(config_get DOMAIN)"
+    fi
+  fi
+
+  printf '\nPishkan Domain Migration\n'
+  printf '========================\n'
+  printf 'Current domain : %s\n' "${old_domain:-(not set)}"
+  printf 'Data dir       : %s\n' "$data_dir"
+  printf 'DB path        : %s\n' "$db_path"
+  printf 'State file     : %s\n\n' "$state_file"
+
+  if [ -z "$new_domain" ]; then
+    read -r -p "New domain (example.ir): " new_domain
+  fi
+  new_domain="$(printf '%s' "$new_domain" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]' | sed -E 's#^https?://##; s#/.*$##; s#\\.$##')"
+  if [ -z "$new_domain" ]; then
+    err "New domain is required."
+    return 1
+  fi
+
+  if [ -z "$server_ip" ]; then
+    local ip_prompt="${detected_ip:-}"
+    if [ -n "$ip_prompt" ]; then
+      printf 'Detected server public IP: %s\n' "$ip_prompt"
+      read -r -p "Press Enter to confirm, or type a different IP: " server_ip
+      server_ip="${server_ip:-$ip_prompt}"
+    else
+      read -r -p "Server public IP (auto-detect failed, enter manually): " server_ip
+    fi
+  fi
+  server_ip="$(printf '%s' "$server_ip" | tr -d '[:space:]')"
+
+  if [ -z "$zone_out" ]; then
+    zone_out="${data_dir}/domain-migration/${new_domain}.zone.txt"
+  fi
+  local zone_copy="/root/${new_domain}.zone.txt"
+
+  printf '\nMigration plan:\n'
+  printf '  - Update app settings/domain values in DB\n'
+  printf '  - Rewrite user emails from old domain to new domain\n'
+  printf '  - Update mailbox DB records for new domain\n'
+  printf '  - Update server env/deploy config\n'
+  printf '  - Reset mail server config for new domain (old mailboxes removed)\n'
+  printf '  - Generate DNS zone file for Cloudflare import\n'
+  printf '  - Wait for new domain DNS/HTTPS confirmation, then finalize\n'
+  printf '\n  Old domain : %s\n' "${old_domain:-(none)}"
+  printf '  New domain : %s\n' "$new_domain"
+  printf '  Server IP  : %s\n' "${server_ip:-(missing - zone will use placeholder)}"
+  printf '  Zone file  : %s\n' "$zone_out"
+  printf '  Zone copy  : %s\n\n' "$zone_copy"
+
+  if [ "$yes" != "yes" ]; then
+    local confirm
+    read -r -p "Type MIGRATE to continue: " confirm
+    if [ "$confirm" != "MIGRATE" ]; then
+      warn "Cancelled."
+      return 1
+    fi
+  fi
+
+  mkdir -p "${data_dir}/domain-migration"
+  mkdir -p "$(dirname "$state_file")"
+
+  _dm_progress 2 "Initializing migration"
+  _dm_run_cli init --state-file "$state_file" --old-domain "$old_domain" --new-domain "$new_domain" --server-ip "$server_ip" --mail-host "$mail_host" --zone-file "$zone_out" >/dev/null
+  chmod 664 "$state_file" 2>/dev/null || true
+  if id pishkan >/dev/null 2>&1; then chown pishkan:pishkan "$state_file" 2>/dev/null || true; fi
+
+  # Step 1: backup
+  _dm_progress 8 "Backing up settings"
+  local backup_file="${data_dir}/domain-migration/settings-backup-${new_domain}-$(date +%Y%m%d%H%M%S).json"
+  if ! _dm_run_cli backup --state-file "$state_file" --output "$backup_file" >/dev/null; then
+    _dm_run_cli set-step --state-file "$state_file" --key backup_settings --status failed --message "Backup failed" >/dev/null || true
+    err "Backup failed."
+    return 1
+  fi
+  _dm_progress 18 "Settings backup done"
+
+  # Step 2: DB settings + user emails + mailbox DB records
+  _dm_progress 24 "Updating app settings and user emails"
+  if ! _dm_run_cli apply-db --state-file "$state_file" --new-domain "$new_domain" --old-domain "$old_domain" --server-ip "$server_ip" --mail-host "$mail_host" >/tmp/pishkan-domain-migrate-db.json 2>/tmp/pishkan-domain-migrate-db.err; then
+    err "Database migration step failed."
+    sed -n '1,12p' /tmp/pishkan-domain-migrate-db.err 2>/dev/null || true
+    sed -n '1,12p' /tmp/pishkan-domain-migrate-db.json 2>/dev/null || true
+    return 1
+  fi
+  _dm_progress 40 "App database updated"
+
+  # Step 3: env/deploy config
+  _dm_run_cli set-step --state-file "$state_file" --key update_env --status running --message "Updating env and deploy config" >/dev/null || true
+  _dm_progress 46 "Updating server config"
+
+  # Update pishkan env
+  if [ -f "$env_file" ]; then
+    set_env_value "$env_file" APP_URL "https://${new_domain}"
+    local cors="https://${new_domain},https://www.${new_domain}"
+    [ -n "$old_domain" ] && cors="${cors},https://${old_domain},https://www.${old_domain}"
+    set_env_value "$env_file" CORS_ORIGIN "$cors"
+    set_env_value "$env_file" PUBLIC_BASE_URL "https://${new_domain}"
+  fi
+
+  # Update deploy.conf
+  local deploy_conf
+  deploy_conf="$(config_resolve_file 2>/dev/null || true)"
+  if [ -n "$deploy_conf" ] && [ -f "$deploy_conf" ]; then
+    config_write_kv "$deploy_conf" DOMAIN "$new_domain"
+    if [ -n "$old_domain" ] && [ "$old_domain" != "$new_domain" ]; then
+      # keep old domain as alias temporarily so cert/nginx can still answer during transition
+      local existing_aliases
+      existing_aliases="$(grep -E '^DOMAIN_ALIASES=' "$deploy_conf" 2>/dev/null | tail -1 | cut -d= -f2- || true)"
+      case " ${existing_aliases} " in
+        *" ${old_domain} "*) ;;
+        *) config_write_kv "$deploy_conf" DOMAIN_ALIASES "$(printf '%s %s www.%s' "${existing_aliases}" "${old_domain}" "www.${old_domain}" | xargs)";;
+      esac
+    fi
+    config_write_kv "$deploy_conf" APP_URL "https://${new_domain}"
+  fi
+
+  _dm_run_cli set-step --state-file "$state_file" --key update_env --status done --message "Env and deploy config updated" >/dev/null || true
+  _dm_progress 55 "Server config updated"
+
+  # Step 4: mail reset
+  if [ "$no_mail_reset" = "yes" ]; then
+    _dm_run_cli set-step --state-file "$state_file" --key mail_reset --status skipped --message "Skipped by --no-mail-reset" >/dev/null || true
+    _dm_progress 62 "Mail reset skipped"
+  else
+    _dm_run_cli set-step --state-file "$state_file" --key mail_reset --status running --message "Resetting mail server" >/dev/null || true
+    _dm_progress 58 "Resetting mail server"
+    if command -v pishkan-mail >/dev/null 2>&1; then
+      # Remove old mailboxes from real mail server (full cleanup as requested).
+      local mail_list_json=""
+      mail_list_json="$(pishkan-mail list --json 2>/dev/null || true)"
+      if [ -z "$mail_list_json" ]; then
+        mail_list_json="$(pishkan-mail list 2>/dev/null || true)"
+      fi
+      printf '%s\n' "$mail_list_json" | OLD_MAIL_DOMAIN="$old_domain" NEW_MAIL_DOMAIN="$new_domain" python3 -c '
+import sys, json, re, os
+raw=sys.stdin.read()
+old_domain=(os.environ.get("OLD_MAIL_DOMAIN") or "").strip().lower()
+new_domain=(os.environ.get("NEW_MAIL_DOMAIN") or "").strip().lower()
+addrs=set()
+try:
+    data=json.loads(raw)
+    if isinstance(data, list):
+        for item in data:
+            if isinstance(item, dict) and item.get("address"):
+                addrs.add(str(item["address"]).strip())
+            elif isinstance(item, str):
+                addrs.add(item.strip())
+except Exception:
+    pass
+for m in re.findall(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", raw):
+    addrs.add(m)
+for a in sorted(addrs):
+    if not a:
+        continue
+    la=a.lower()
+    # Delete old-domain mailboxes; also delete any mailbox not on the new domain during full migration.
+    if new_domain and la.endswith("@" + new_domain):
+        continue
+    if old_domain and la.endswith("@" + old_domain):
+        print(a)
+        continue
+    # If old domain unknown, delete anything not matching new domain.
+    if not old_domain:
+        print(a)
+' 2>/dev/null | while read -r mbox; do
+        [ -n "$mbox" ] || continue
+        pishkan-mail del "$mbox" >/dev/null 2>&1 || true
+      done
+
+      # Reinstall/configure mail server for the new domain.
+      # Mailboxes are NOT recreated automatically (user will create manually).
+      pishkan-mail install --domain "$new_domain" >/tmp/pishkan-domain-migrate-mail.log 2>&1 || true
+      _dm_run_cli set-step --state-file "$state_file" --key mail_reset --status done --message "Mail server configured for new domain; old mailboxes removed; create new mailboxes manually" >/dev/null || true
+    else
+      _dm_run_cli set-step --state-file "$state_file" --key mail_reset --status skipped --message "pishkan-mail command not found" >/dev/null || true
+    fi
+    _dm_progress 62 "Mail server step done"
+  fi
+
+  # Step 5: zone file
+  _dm_progress 68 "Generating DNS zone file"
+  local dkim_file="/etc/pishkan/mail/config/dkim-dns.txt"
+  local dkim_txt=""
+  # Try to read DKIM from new-domain config if present
+  if [ -f "/var/lib/pishkan/mail/config/rspamd/dkim/${new_domain}-mail.public.dns.txt" ]; then
+    dkim_txt="$(tr -d '\r\n' < "/var/lib/pishkan/mail/config/rspamd/dkim/${new_domain}-mail.public.dns.txt" 2>/dev/null || true)"
+  elif [ -f "$dkim_file" ]; then
+    # old one - do not reuse for new domain, but keep as fallback info
+    dkim_txt=""
+  fi
+  # Also try pishkan-mail dkim output
+  if [ -z "$dkim_txt" ] && command -v pishkan-mail >/dev/null 2>&1; then
+    dkim_txt="$(pishkan-mail dkim 2>/dev/null | tr -d '\r\n' | grep -Eo 'v=DKIM1[^"]*' | head -1 || true)"
+  fi
+
+  local zone_token
+  zone_token="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))' 2>/dev/null || date +%s%N)"
+  local public_base_url=""
+  if [ -n "$old_domain" ]; then
+    public_base_url="https://${old_domain}"
+  else
+    public_base_url="$(read_env_value APP_URL 2>/dev/null || true)"
+  fi
+
+  local dkim_args=()
+  [ -n "$dkim_txt" ] && dkim_args=(--dkim-txt "$dkim_txt")
+  if ! _dm_run_cli generate-zone --state-file "$state_file" --new-domain "$new_domain" --server-ip "$server_ip" --mail-host "$mail_host" --output "$zone_out" --copy-to "$zone_copy" --download-token "$zone_token" --public-base-url "$public_base_url" "${dkim_args[@]}" >/tmp/pishkan-domain-migrate-zone.json 2>/tmp/pishkan-domain-migrate-zone.err; then
+    _dm_run_cli set-step --state-file "$state_file" --key generate_zone --status failed --message "Zone generation failed" >/dev/null || true
+    err "Zone file generation failed."
+    return 1
+  fi
+  chmod 644 "$zone_out" 2>/dev/null || true
+  chmod 644 "$zone_copy" 2>/dev/null || true
+  chmod 664 "$state_file" 2>/dev/null || true
+  if id pishkan >/dev/null 2>&1; then chown pishkan:pishkan "$state_file" "$zone_out" 2>/dev/null || true; fi
+  _dm_progress 76 "DNS zone file generated"
+
+  # Step 6: nginx/provision (best effort; SSL may fail until DNS points)
+  _dm_run_cli set-step --state-file "$state_file" --key update_nginx --status running --message "Applying web server config" >/dev/null || true
+  _dm_progress 80 "Applying web server config"
+  if command -v pishkan >/dev/null 2>&1; then
+    pishkan provision >/tmp/pishkan-domain-migrate-provision.log 2>&1 || true
+  fi
+  # Try to obtain cert if DNS already points (best effort)
+  if [ "$skip_ssl" != "yes" ] && command -v certbot >/dev/null 2>&1; then
+    certbot --nginx -d "$new_domain" -d "www.${new_domain}" --non-interactive --agree-tos -m "admin@${new_domain}" --redirect >/tmp/pishkan-domain-migrate-certbot.log 2>&1 || true
+  fi
+  systemctl restart pishkan-api >/dev/null 2>&1 || true
+  systemctl reload nginx >/dev/null 2>&1 || true
+  _dm_run_cli set-step --state-file "$state_file" --key update_nginx --status done --message "Web server config applied (SSL may finalize after DNS)" >/dev/null || true
+  _dm_progress 86 "Web server config applied"
+
+  # Step 7: wait for DNS/HTTPS
+  _dm_run_cli set-step --state-file "$state_file" --key wait_dns --status running --message "Waiting for DNS/HTTPS on new domain" >/dev/null || true
+  _dm_run_cli set-state --state-file "$state_file" --status waiting_dns --progress 88 --current-step wait_dns >/dev/null || true
+
+  local zone_download_url=""
+  zone_download_url="$(python3 -c 'import json; d=json.load(open("/tmp/pishkan-domain-migrate-zone.json")); print(d.get("downloadUrl") or "")' 2>/dev/null || true)"
+
+  printf '\n\nZone file ready.\n'
+  printf 'Local file : %s\n' "$zone_out"
+  printf 'Termux copy: %s\n' "$zone_copy"
+  if [ -n "$zone_download_url" ]; then
+    printf 'Browser download link (old domain):\n  %s\n' "$zone_download_url"
+  fi
+  printf '\nImport this file in Cloudflare DNS (Import and Export).\n'
+  printf 'After download and after new domain is confirmed, this temporary download link/file will be removed automatically.\n'
+  printf 'Waiting for new domain to become reachable over HTTPS...\n'
+  printf 'Press Ctrl+C to stop waiting (migration state remains saved; checks continue from web status page).\n\n'
+
+  local tries=0 max_tries=360 sleep_sec=10
+  while [ "$tries" -lt "$max_tries" ]; do
+    tries=$((tries + 1))
+    local pct=$((88 + (tries * 10 / max_tries) ))
+    [ "$pct" -gt 98 ] && pct=98
+    _dm_progress "$pct" "Waiting for DNS/HTTPS (${tries}/${max_tries})"
+    _dm_run_cli check-dns --new-domain "$new_domain" >/tmp/pishkan-domain-migrate-dns.json 2>/dev/null || true
+    local dns_ok https_ok resolved_ip
+    dns_ok="$(python3 -c 'import json; d=json.load(open("/tmp/pishkan-domain-migrate-dns.json")); print("yes" if d.get("dnsOk") else "no")' 2>/dev/null || echo no)"
+    https_ok="$(python3 -c 'import json; d=json.load(open("/tmp/pishkan-domain-migrate-dns.json")); print("yes" if d.get("httpsOk") else "no")' 2>/dev/null || echo no)"
+    resolved_ip="$(python3 -c 'import json; d=json.load(open("/tmp/pishkan-domain-migrate-dns.json")); print(d.get("resolvedIp",""))' 2>/dev/null || echo "")"
+
+    if [ "$dns_ok" = "yes" ] && [ "$https_ok" != "yes" ] && [ "$skip_ssl" != "yes" ]; then
+      # DNS is resolving; try to issue/refresh cert and apply config.
+      if command -v certbot >/dev/null 2>&1; then
+        certbot --nginx -d "$new_domain" -d "www.${new_domain}" --non-interactive --agree-tos -m "admin@${new_domain}" --redirect >/tmp/pishkan-domain-migrate-certbot.log 2>&1 || true
+      fi
+      if command -v pishkan >/dev/null 2>&1; then
+        pishkan provision >/tmp/pishkan-domain-migrate-provision-final.log 2>&1 || true
+      fi
+      systemctl reload nginx >/dev/null 2>&1 || true
+    fi
+
+    if [ "$https_ok" = "yes" ]; then
+      # DNS/HTTPS confirmed - finalize provisioning
+      _dm_progress 99 "Domain reachable, finalizing"
+      if [ "$skip_ssl" != "yes" ] && command -v certbot >/dev/null 2>&1; then
+        certbot --nginx -d "$new_domain" -d "www.${new_domain}" --non-interactive --agree-tos -m "admin@${new_domain}" --redirect >/tmp/pishkan-domain-migrate-certbot.log 2>&1 || true
+      fi
+      if command -v pishkan >/dev/null 2>&1; then
+        pishkan provision >/tmp/pishkan-domain-migrate-provision-final.log 2>&1 || true
+      fi
+      systemctl reload nginx >/dev/null 2>&1 || true
+      systemctl restart pishkan-api >/dev/null 2>&1 || true
+      _dm_run_cli set-step --state-file "$state_file" --key wait_dns --status done --message "New domain reachable over HTTPS" >/dev/null || true
+      _dm_run_cli set-step --state-file "$state_file" --key finalize --status done --message "Migration completed" >/dev/null || true
+      _dm_run_cli set-state --state-file "$state_file" --status completed --progress 100 --current-step finalize >/dev/null || true
+      _dm_progress 100 "Migration completed"
+      printf '\nMigration completed successfully.\n'
+      printf 'New domain: https://%s\n' "$new_domain"
+      printf 'Zone file : %s\n' "$zone_out"
+      printf 'Copy file : %s\n' "$zone_copy"
+      printf '\nManual checks:\n'
+      printf '  - Confirm Cloudflare records imported correctly\n'
+      printf '  - Confirm mail DNS (MX/SPF/DKIM/DMARC) is active\n'
+      printf '  - Create new mailboxes manually for the new domain\n'
+      printf '  - Test login, email delivery, and public site on new domain\n'
+      return 0
+    fi
+    sleep "$sleep_sec"
+  done
+
+  _dm_run_cli set-step --state-file "$state_file" --key wait_dns --status running --message "Still waiting for DNS/HTTPS (timeout reached in terminal); web status page continues checking" >/dev/null || true
+  warn "Timed out waiting for DNS/HTTPS in terminal. The web status page will keep checking."
+  printf 'Zone file: %s\n' "$zone_out"
+  printf 'Copy file: %s\n' "$zone_copy"
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+
 CMD="${1:-help}"
 shift || true
 
@@ -2850,6 +3301,7 @@ case "$CMD" in
   reset-admin) cmd_reset_admin "$@" ;;
   reset-admin-mfa) cmd_reset_admin_mfa "$@" ;;
   provision) require_root; cmd_provision "$@" ;;
+  domain-migrate) require_root; cmd_domain_migrate "$@" ;;
   maintenance) cmd_maintenance "$@" ;;
   diagnose-site) require_root; cmd_diagnose_site "$@" ;;
   doctor)   require_root; cmd_doctor ;;

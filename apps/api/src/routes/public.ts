@@ -8,6 +8,7 @@ import { one } from '../db/index.js';
 import { param } from '../http/params.js';
 import { hasPermission } from '../lib/permissions.js';
 import { officeScope } from '../lib/scope.js';
+import { readDomainMigrationState, isMigrationActive, probeDomain, writeDomainMigrationState } from '../modules/domain/migration-state.js';
 
 export const publicRouter = Router();
 
@@ -45,6 +46,124 @@ publicRouter.get('/analytics.js', asyncRoute(async (_req, res) => {
 
 publicRouter.get('/cities', asyncRoute(async (_req, res) => {
   res.json({ ok: true, data: await (await import('../db/index.js')).q('SELECT id, name, province FROM cities WHERE is_active=1 ORDER BY province,name') });
+}));
+
+/** One-time/public download link for the generated DNS zone file (used during migration). */
+publicRouter.get('/domain-migration/zone/:token', asyncRoute(async (req, res) => {
+  const token = String(req.params.token || '').trim();
+  const state = readDomainMigrationState();
+  const expected = String(state.zoneDownloadToken || '').trim();
+  if (!token || !expected || token !== expected) {
+    res.status(404).type('text/plain; charset=utf-8').send('Not found');
+    return;
+  }
+
+  const filePath = String(state.zoneFilePath || '').trim();
+  const isCompleted = state.status === 'completed';
+
+  // After migration is completed and file was already downloaded, remove/disable.
+  if (isCompleted && state.zoneDownloadedAt) {
+    try { if (filePath && fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch { /* ignore */ }
+    res.status(404).type('text/plain; charset=utf-8').send('Not found');
+    return;
+  }
+
+  if (!filePath || !fs.existsSync(filePath)) {
+    res.status(404).type('text/plain; charset=utf-8').send('Not found');
+    return;
+  }
+
+  const name = `${state.newDomain || 'domain'}.zone.txt`;
+  const content = fs.readFileSync(filePath, 'utf8');
+
+  // Mark as downloaded.
+  try {
+    writeDomainMigrationState({ ...state, zoneDownloadedAt: state.zoneDownloadedAt || new Date().toISOString() });
+  } catch { /* ignore */ }
+
+  // If migration is already completed, clean up file after serving.
+  if (isCompleted) {
+    try { fs.unlinkSync(filePath); } catch { /* ignore */ }
+  }
+
+  res.setHeader('content-type', 'text/plain; charset=utf-8');
+  res.setHeader('content-disposition', `attachment; filename="${name.replace(/[^a-zA-Z0-9._-]/g, '_')}"`);
+  res.setHeader('cache-control', 'no-store');
+  res.send(content);
+}));
+
+/** Public migration status for the old-domain holding page / progress UI. */
+publicRouter.get('/domain-migration/status', asyncRoute(async (req, res) => {
+  const state = readDomainMigrationState();
+  let next = state;
+
+  // While waiting for DNS/SSL, probe the new domain and update status.
+  if (state.status === 'waiting_dns' && state.newDomain) {
+    const probe = await probeDomain(state.newDomain);
+    const checks = { dnsOk: probe.dnsOk, httpsOk: probe.httpsOk, checkedAt: new Date().toISOString(), message: probe.message };
+    if (probe.httpsOk) {
+      next = {
+        ...state,
+        status: 'completed',
+        completedAt: state.completedAt || new Date().toISOString(),
+        currentStep: 'completed',
+        progressPercent: 100,
+        checks,
+        steps: (state.steps || []).map((s) => {
+          if (s.key === 'wait_dns') return { ...s, status: 'done', message: probe.message, at: new Date().toISOString() };
+          if (s.key === 'finalize') return { ...s, status: 'done', message: 'Completed', at: new Date().toISOString() };
+          if (s.status === 'pending' || s.status === 'running') return { ...s, status: 'done', at: s.at || new Date().toISOString() };
+          return s;
+        }),
+      };
+      try { writeDomainMigrationState(next); } catch { /* ignore */ }
+    } else {
+      next = { ...state, checks };
+      try { writeDomainMigrationState(next); } catch { /* ignore */ }
+    }
+  }
+
+  // Cleanup zone file once migration is completed and the file was downloaded.
+  if (next.status === 'completed' && next.zoneDownloadedAt && next.zoneFilePath) {
+    try {
+      if (fs.existsSync(next.zoneFilePath)) {
+        fs.unlinkSync(next.zoneFilePath);
+      }
+    } catch { /* ignore */ }
+  }
+
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase().split(',')[0].trim().split(':')[0];
+  const oldDomainNorm = String(next.oldDomain || '').toLowerCase().trim();
+  const newDomainNorm = String(next.newDomain || '').toLowerCase().trim();
+  const isOldHost = !!oldDomainNorm && (host === oldDomainNorm || host === `www.${oldDomainNorm}`);
+  const isNewHost = !!newDomainNorm && (host === newDomainNorm || host === `www.${newDomainNorm}`);
+
+  res.setHeader('cache-control', 'no-store');
+  res.json({
+    ok: true,
+    data: {
+      active: isMigrationActive(next),
+      status: next.status,
+      oldDomain: next.oldDomain || '',
+      newDomain: next.newDomain || '',
+      startedAt: next.startedAt || null,
+      updatedAt: next.updatedAt || null,
+      completedAt: next.completedAt || null,
+      error: next.error || null,
+      currentStep: next.currentStep || null,
+      progressPercent: typeof next.progressPercent === 'number' ? next.progressPercent : 0,
+      steps: (next.steps || []).map((s) => ({ key: s.key, label: s.label, status: s.status, message: s.message || '', at: s.at || null })),
+      checks: next.checks || null,
+      zoneFilePath: next.zoneFilePath || null,
+      zoneDownloadUrl: next.zoneDownloadUrl || null,
+      host,
+      isOldHost,
+      isNewHost,
+      // Show migration page only on the old domain (not on IP / not on new domain).
+      showMigrationPage: isMigrationActive(next) && isOldHost,
+      showMovedPage: next.status === 'completed' && isOldHost,
+    },
+  });
 }));
 
 /** Everything the web app needs before the user logs in. */

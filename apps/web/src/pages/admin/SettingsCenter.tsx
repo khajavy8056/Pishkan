@@ -58,6 +58,17 @@ export function SettingsCenter() {
   const [emailTesting, setEmailTesting] = useState<'connection' | 'send' | null>(null);
   const [testing, setTesting] = useState<'connection' | 'send' | 'voice' | null>(null);
   const [domainCheck, setDomainCheck] = useState<any>(null);
+  const [domainMigration, setDomainMigration] = useState<any>(null);
+  const [domainMigrationBusy, setDomainMigrationBusy] = useState<'preview' | 'apply' | 'download' | null>(null);
+  const [domainMigrationForm, setDomainMigrationForm] = useState({
+    newDomain: '',
+    serverIp: '',
+    mailHost: 'mail',
+    includeWww: true,
+    includeApiSubdomain: false,
+    apiSubdomain: 'api',
+    dkimTxt: '',
+  });
   const [captchaDiag, setCaptchaDiag] = useState<any>(null);
   const [captchaGuide, setCaptchaGuide] = useState<any>(null);
   const [captchaBusy, setCaptchaBusy] = useState(false);
@@ -239,6 +250,54 @@ export function SettingsCenter() {
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'خطا در بررسی دامنه', 'error');
     }
+  };
+
+  const previewDomainMigration = async () => {
+    if (!domainMigrationForm.newDomain.trim()) { notify('دامنه جدید را وارد کنید.', 'error'); return; }
+    setDomainMigrationBusy('preview');
+    try {
+      const res = await api.post<{ data: any }>('/api/settings/domain-migration/preview', domainMigrationForm);
+      setDomainMigration(res.data);
+      notify('پیش‌نمایش مهاجرت آماده شد.', 'success');
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'خطا در ساخت پیش‌نمایش مهاجرت', 'error');
+    } finally { setDomainMigrationBusy(null); }
+  };
+
+  const downloadDomainZone = async () => {
+    if (!domainMigration?.zoneFile || !domainMigration?.newDomain) { notify('ابتدا پیش‌نمایش را بسازید.', 'error'); return; }
+    const blob = new Blob([domainMigration.zoneFile], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${domainMigration.newDomain}.zone.txt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const applyDomainMigrationAction = async () => {
+    if (!domainMigration) { notify('ابتدا پیش‌نمایش را بسازید.', 'error'); return; }
+    if (domainMigration.userEmailConflicts?.length) { notify('ابتدا تعارض ایمیل کاربران را حل کنید.', 'error'); return; }
+    const msg = `مهاجرت دامنه از «${domainMigration.oldDomain || '—'}» به «${domainMigration.newDomain}» اعمال شود؟\n\nاین کار تنظیمات دامنه/ایمیل و ایمیل کاربران را در دیتابیس سامانه بازنویسی می‌کند. DNS/SSL/Nginx/سرور ایمیل واقعی را خودکار تغییر نمی‌دهد.`;
+    if (!window.confirm(msg)) return;
+    const typed = window.prompt('برای تایید، عبارت APPLY_DOMAIN_MIGRATION را وارد کنید:');
+    if (typed !== 'APPLY_DOMAIN_MIGRATION') { notify('اجرای مهاجرت تایید نشد.', 'error'); return; }
+    setDomainMigrationBusy('apply');
+    try {
+      const res = await api.post<{ data: any }>('/api/settings/domain-migration/apply', {
+        ...domainMigrationForm,
+        confirm: 'APPLY_DOMAIN_MIGRATION',
+        rewriteUserEmails: true,
+        rewriteMailboxRecords: true,
+      });
+      notify(`مهاجرت دامنه اعمال شد. تنظیمات: ${res.data.appliedSettingKeys?.length ?? 0}، کاربران: ${res.data.rewrittenUsers ?? 0}`, 'success');
+      await load();
+      await previewDomainMigration();
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'خطا در اعمال مهاجرت دامنه', 'error');
+    } finally { setDomainMigrationBusy(null); }
   };
 
   const loadCaptcha = async () => {
@@ -555,6 +614,7 @@ export function SettingsCenter() {
           {activeGroup === 'email' && <MailboxesCard />}
 
           {activeGroup === 'domain' && (
+            <>
             <Card>
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="flex items-center gap-2 font-bold text-navy-900"><Globe className="size-4 text-accent" /> بررسی اتصال دامنه</h2>
@@ -580,6 +640,160 @@ export function SettingsCenter() {
                 </div>
               )}
             </Card>
+
+            <Card>
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="flex items-center gap-2 font-bold text-navy-900"><Globe className="size-4 text-accent" /> مهاجرت دامنه (آماده‌سازی انتقال)</h2>
+                  <p className="mt-1 text-[11px] leading-5 text-navy-500">
+                    این ابزار برای انتقال تمیز از دامنه موقت به دامنه اصلی است: پیش‌نمایش تغییرات، ساخت فایل DNS (BIND/Cloudflare import)، و اعمال بازنویسی تنظیمات/ایمیل کاربران داخل سامانه.
+                    DNS، SSL، Nginx و صندوق‌های واقعی سرور ایمیل را خودکار تغییر نمی‌دهد.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-navy-700">دامنه جدید</span>
+                  <Input dir="ltr" className="text-left" placeholder="example.ir" value={domainMigrationForm.newDomain} onChange={(e) => setDomainMigrationForm((p) => ({ ...p, newDomain: e.target.value }))} />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-navy-700">IP سرور (برای رکوردهای A)</span>
+                  <Input dir="ltr" className="text-left" placeholder="203.0.113.10" value={domainMigrationForm.serverIp} onChange={(e) => setDomainMigrationForm((p) => ({ ...p, serverIp: e.target.value }))} />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-navy-700">هاست ایمیل (پیش‌فرض mail)</span>
+                  <Input dir="ltr" className="text-left" placeholder="mail" value={domainMigrationForm.mailHost} onChange={(e) => setDomainMigrationForm((p) => ({ ...p, mailHost: e.target.value }))} />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-navy-700">زیردامنه API (اختیاری)</span>
+                  <Input dir="ltr" className="text-left" placeholder="api" value={domainMigrationForm.apiSubdomain} onChange={(e) => setDomainMigrationForm((p) => ({ ...p, apiSubdomain: e.target.value }))} />
+                </label>
+              </div>
+
+              <div className="mt-3 flex flex-wrap gap-4 text-xs text-navy-700">
+                <label className="flex items-center gap-2"><input type="checkbox" checked={domainMigrationForm.includeWww} onChange={(e) => setDomainMigrationForm((p) => ({ ...p, includeWww: e.target.checked }))} />رکورد www</label>
+                <label className="flex items-center gap-2"><input type="checkbox" checked={domainMigrationForm.includeApiSubdomain} onChange={(e) => setDomainMigrationForm((p) => ({ ...p, includeApiSubdomain: e.target.checked }))} />رکورد API</label>
+              </div>
+
+              <label className="mt-3 block">
+                <span className="mb-1 block text-xs font-medium text-navy-700">DKIM TXT (اختیاری؛ اگر خالی باشد placeholder گذاشته می‌شود)</span>
+                <textarea className="min-h-[88px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-xs text-navy-800" dir="ltr" placeholder={'v=DKIM1; h=sha256; k=rsa; p=...'} value={domainMigrationForm.dkimTxt} onChange={(e) => setDomainMigrationForm((p) => ({ ...p, dkimTxt: e.target.value }))} />
+              </label>
+
+              <div className="mt-4 flex flex-wrap gap-2">
+                <Button size="sm" variant="soft" loading={domainMigrationBusy === 'preview'} onClick={previewDomainMigration}>پیش‌نمایش مهاجرت + ساخت فایل DNS</Button>
+                <Button size="sm" variant="ghost" disabled={!domainMigration?.zoneFile} onClick={downloadDomainZone}>دانلود فایل Zone</Button>
+                <Button size="sm" variant="danger" loading={domainMigrationBusy === 'apply'} disabled={!domainMigration || (domainMigration.userEmailConflicts?.length ?? 0) > 0} onClick={applyDomainMigrationAction}>اعمال مهاجرت در سامانه</Button>
+              </div>
+
+              {domainMigration && (
+                <div className="mt-4 space-y-4">
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="rounded-xl bg-surface-3 px-3 py-2 text-xs"><p className="text-navy-500">دامنه فعلی</p><p className="mt-1 font-semibold text-navy-900" dir="ltr">{domainMigration.oldDomain || '—'}</p></div>
+                    <div className="rounded-xl bg-surface-3 px-3 py-2 text-xs"><p className="text-navy-500">دامنه جدید</p><p className="mt-1 font-semibold text-navy-900" dir="ltr">{domainMigration.newDomain || '—'}</p></div>
+                    <div className="rounded-xl bg-surface-3 px-3 py-2 text-xs"><p className="text-navy-500">تغییر تنظیمات</p><p className="mt-1 font-semibold text-navy-900">{faNum(domainMigration.settingChanges?.length ?? 0)}</p></div>
+                    <div className="rounded-xl bg-surface-3 px-3 py-2 text-xs"><p className="text-navy-500">ایمیل کاربران قابل بازنویسی</p><p className="mt-1 font-semibold text-navy-900">{faNum(domainMigration.userEmailMigrations?.length ?? 0)}</p></div>
+                  </div>
+
+                  {Array.isArray(domainMigration.warnings) && domainMigration.warnings.length > 0 && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-3">
+                      <p className="text-xs font-semibold text-amber-900">هشدارهای مهم</p>
+                      <ul className="mt-2 list-disc space-y-1 pr-5 text-[11px] leading-5 text-amber-900">
+                        {domainMigration.warnings.map((w: string, i: number) => <li key={i}>{w}</li>)}
+                      </ul>
+                    </div>
+                  )}
+
+                  {Array.isArray(domainMigration.userEmailConflicts) && domainMigration.userEmailConflicts.length > 0 && (
+                    <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-3">
+                      <p className="text-xs font-semibold text-rose-900">تعارض ایمیل کاربران (باید قبل از اعمال حل شود)</p>
+                      <div className="mt-2 space-y-1 text-[11px] text-rose-900">
+                        {domainMigration.userEmailConflicts.slice(0, 20).map((c: any) => (
+                          <div key={c.id} dir="ltr" className="text-left">{c.from} {'->'} {c.to} — {c.conflict}</div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <p className="mb-1 text-xs font-semibold text-navy-800">تنظیماتی که تغییر می‌کنند</p>
+                    <div className="max-h-56 overflow-auto rounded-xl border border-slate-200">
+                      <table className="table">
+                        <thead><tr><th>کلید</th><th>از</th><th>به</th><th>دلیل</th></tr></thead>
+                        <tbody>
+                          {(domainMigration.settingChanges || []).map((c: any) => (
+                            <tr key={c.key}>
+                              <td className="text-[11px]" dir="ltr">{c.key}</td>
+                              <td className="text-[11px]" dir="ltr">{c.from || '—'}</td>
+                              <td className="text-[11px]" dir="ltr">{c.to || '—'}</td>
+                              <td className="text-[11px]">{c.reason}</td>
+                            </tr>
+                          ))}
+                          {(!domainMigration.settingChanges || domainMigration.settingChanges.length === 0) && (
+                            <tr><td colSpan={4} className="text-[11px] text-navy-500">تغییر تنظیماتی شناسایی نشد.</td></tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="mb-1 text-xs font-semibold text-navy-800">بازنویسی ایمیل کاربران (دامنه قدیم → جدید)</p>
+                    <div className="max-h-48 overflow-auto rounded-xl border border-slate-200">
+                      <table className="table">
+                        <thead><tr><th>کاربر</th><th>ایمیل فعلی</th><th>ایمیل جدید</th></tr></thead>
+                        <tbody>
+                          {(domainMigration.userEmailMigrations || []).slice(0, 100).map((u: any) => (
+                            <tr key={u.id}>
+                              <td className="text-[11px]">{u.fullName || u.id}</td>
+                              <td className="text-[11px]" dir="ltr">{u.from}</td>
+                              <td className="text-[11px]" dir="ltr">{u.to}</td>
+                            </tr>
+                          ))}
+                          {(!domainMigration.userEmailMigrations || domainMigration.userEmailMigrations.length === 0) && (
+                            <tr><td colSpan={3} className="text-[11px] text-navy-500">کاربری با ایمیل دامنه قدیم پیدا نشد.</td></tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="mb-1 text-xs font-semibold text-navy-800">رکوردهای صندوق ایمیل در DB سامانه</p>
+                    <div className="max-h-40 overflow-auto rounded-xl border border-slate-200">
+                      <table className="table">
+                        <thead><tr><th>آدرس فعلی</th><th>عملیات</th></tr></thead>
+                        <tbody>
+                          {(domainMigration.mailboxes || []).slice(0, 100).map((m: any) => (
+                            <tr key={m.id || m.address}>
+                              <td className="text-[11px]" dir="ltr">{m.address}</td>
+                              <td className="text-[11px]">{m.willDelete ? 'حذف رکورد قدیمی (نام کاربری جدید دستی ساخته می‌شود)' : 'بدون تغییر'}</td>
+                            </tr>
+                          ))}
+                          {(!domainMigration.mailboxes || domainMigration.mailboxes.length === 0) && (
+                            <tr><td colSpan={2} className="text-[11px] text-navy-500">رکورد صندوقی در DB سامانه نیست.</td></tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="mb-1 text-xs font-semibold text-navy-800">فایل DNS Zone (قابل دانلود / Import)</p>
+                    <textarea readOnly className="min-h-[220px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left font-mono text-[11px] text-navy-800" dir="ltr" value={domainMigration.zoneFile || ''} />
+                  </div>
+
+                  <div>
+                    <p className="mb-1 text-xs font-semibold text-navy-800">چک‌لیست اجرای تمیز</p>
+                    <ul className="list-disc space-y-1 pr-5 text-[11px] leading-5 text-navy-600">
+                      {(domainMigration.checklist || []).map((item: string, i: number) => <li key={i}>{item}</li>)}
+                    </ul>
+                  </div>
+                </div>
+              )}
+            </Card>
+            </>
           )}
 
           {activeGroup === 'captcha' && (
