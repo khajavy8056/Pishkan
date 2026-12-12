@@ -415,10 +415,10 @@ authRouter.patch('/profile', requireAuth, rateLimit({ windowMs: 300_000, max: 30
   if (body.cityId && !city) throw badRequest('شهر را از فهرست انتخاب کنید.');
   const firstName = String(body.firstName ?? '').trim();
   const lastName = String(body.lastName ?? '').trim();
-  if ((firstName && !lastName) || (!firstName && lastName)) throw badRequest('نام و نام خانوادگی را هر دو وارد کنید.');
-  const composedFullName = (firstName && lastName)
-    ? `${firstName} ${lastName}`
-    : (String(body.fullName ?? '').trim() || undefined);
+  const rawFullName = String(body.fullName ?? '').trim();
+  // Single-field name is the primary UX. Legacy split fields are accepted for compatibility.
+  const composedFullName = rawFullName
+    || ((firstName && lastName) ? `${firstName} ${lastName}` : (firstName || lastName || undefined));
 
   const nextEmail = body.email !== undefined ? (body.email || null) : user.email;
   const emailChanged = String(nextEmail ?? '').toLowerCase() !== String(user.email ?? '').toLowerCase();

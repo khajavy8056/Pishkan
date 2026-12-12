@@ -1519,7 +1519,7 @@ export function CustomerProfile() {
           <MobileVerification />
           <EmailVerification />
           <div className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2"><Field label="نام" required><Input value={form.firstName} onChange={e=>setForm({...form,firstName:e.target.value})} autoComplete="given-name" /></Field><Field label="نام خانوادگی" required><Input value={form.lastName} onChange={e=>setForm({...form,lastName:e.target.value})} autoComplete="family-name" /></Field></div>
+            <Field label="نام و نام خانوادگی" required><Input value={form.fullName} onChange={e=>setForm({...form,fullName:e.target.value})} autoComplete="name" /></Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="موبایل" hint="شماره موبایل از طرف پشتیبانی قابل تغییر است.">
                 <Input value={user?.mobile ?? ''} disabled dir="ltr" className="text-left" />

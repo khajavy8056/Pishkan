@@ -6,7 +6,6 @@ import {
 } from '../../lib/crypto.js';
 import { DEFAULT_ROLES, expandPermissions, hasPermission } from '../../lib/permissions.js';
 import { getBool, getNumber, getString, getJson } from '../settings/service.js';
-import { splitFullName } from '../profiles/service.js';
 import { sendOtpSms, isValidMobile, maskMobile, normalizeMobile } from '../sms/provider.js';
 import { badRequest, conflict, forbidden, tooMany, unauthorized } from '../../http/errors.js';
 import { writeAudit } from '../audit/service.js';
@@ -720,14 +719,11 @@ export async function registerCustomer(input: RegisterInput, client: ClientInfo)
        VALUES (?, 'customer', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [userId, mobile, 0, input.email ?? null, passwordHash, fullName, input.nationalId ?? null, requireApproval ? 'pending' : 'active', ts, ts, username],
     );
-    // The single «نام و نام خانوادگی» field of the sign-up form already IS the
-    // profile's two name columns. Storing both halves here is what keeps the app
-    // and the web panel from asking for the family name again on the customer's
-    // very first visit to their profile.
-    const names = splitFullName(fullName);
+    // Store full_name only (single field). Do not auto-split into first/last
+    // because multi-word names are ambiguous and splitting causes wrong results.
     await run(
-      'INSERT INTO customer_profiles (user_id, first_name, last_name, extra, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-      [userId, names.firstName || null, names.lastName || null, '{}', ts, ts],
+      'INSERT INTO customer_profiles (user_id, extra, created_at, updated_at) VALUES (?, ?, ?, ?)',
+      [userId, '{}', ts, ts],
     );
     await recordAttribution(input.referralCode, userId, mobile);
   });
