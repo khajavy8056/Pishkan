@@ -7,7 +7,6 @@ import '../core/api.dart';
 import '../core/biometric.dart';
 import '../core/format.dart';
 import '../core/motion.dart';
-import '../core/referral.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../services/notifier.dart' show AppPrefs;
@@ -17,12 +16,10 @@ import '../services/services.dart';
 import '../widgets/widgets.dart';
 import 'home_shell.dart';
 
-enum _Mode { password, otp, register, reset }
+enum _Step { phone, code, approval }
 
-/// Customer door only — exactly like the public web login (approved design):
-/// pill ورود/ثبت‌نام switch, password, SMS code, or fingerprint when this
-/// device already holds a session. Staff/admins are rejected with a clear
-/// message and keep using the staff web panel.
+/// A single phone-first customer entrance. The API determines whether a number
+/// belongs to an existing customer or needs registration; both paths use OTP.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, this.lockMessage = ''});
 
@@ -35,38 +32,41 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   AppConfig? _config;
-  _Mode _mode = _Mode.password;
+  bool _configLoading = true;
+  String _configError = '';
   bool _busy = false;
-  bool _otpSent = false;
-  int _codeLength = 5;
-  bool _obscure = true;
+  bool _verified = false;
   bool _canBiometric = false;
+  int _codeLength = 6;
+  int _resendIn = 0;
+  int _expiresIn = 0;
+  String _flow = 'login';
+  String _deliveredChannel = 'sms';
+  String _debugCode = '';
+  _Step _step = _Step.phone;
+  Timer? _resendTimer;
+  Timer? _expiryTimer;
 
-  final _identifier = TextEditingController();
-  final _password = TextEditingController();
   final _mobile = TextEditingController();
   final _code = TextEditingController();
-  final _fullName = TextEditingController();
-  final _nationalId = TextEditingController();
-  final _newPassword = TextEditingController();
-  final _referral = TextEditingController();
-  /// Voluntary, but it decides which default avatar set the account gets.
-  String _gender = '';
-
-  void _receiveReferral() { if (mounted) setState(() => _referral.text = ReferralStore.code.value); }
 
   @override
   void initState() {
     super.initState();
-    ReferralStore.code.addListener(_receiveReferral);
-    _receiveReferral();
-    fetchAppConfig().then((config) {
-      if (mounted) setState(() => _config = config);
-    });
-    // Storage can finish after the first screen on slow devices. Listen for
-    // that completion so a valid saved session still offers biometric unlock.
+    unawaited(_loadConfig());
     session.addListener(_refreshBiometric);
     _refreshBiometric();
+  }
+
+  Future<void> _loadConfig() async {
+    if (mounted) setState(() { _configLoading = true; _configError = ''; });
+    final config = await fetchAppConfig();
+    if (!mounted) return;
+    setState(() {
+      _config = config;
+      _configLoading = false;
+      _configError = config == null ? 'تنظیمات ورود از سرور دریافت نشد.' : '';
+    });
   }
 
   Future<void> _refreshBiometric() async {
@@ -77,33 +77,23 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void dispose() {
     session.removeListener(_refreshBiometric);
-    ReferralStore.code.removeListener(_receiveReferral);
-    for (final c in [_identifier, _password, _mobile, _code, _fullName, _nationalId, _newPassword, _referral]) {
-      c.dispose();
-    }
+    _resendTimer?.cancel();
+    _expiryTimer?.cancel();
+    _mobile.dispose();
+    _code.dispose();
     super.dispose();
   }
 
-  void _goHome() {
-    // Bind this phone to the new account before leaving the login screen.
-    // Waiting for the shell's first frame would leave a few seconds in which a
-    // case update has nowhere to go; more importantly, on a phone that held a
-    // previous account the token is reassigned here, which is what stops the
-    // old owner's notifications.
+  void _goHome({bool openProfile = false}) {
     unawaited(PushService.refreshToken());
-    // The native socket gets the new session right away — a service that
-    // stopped itself on sign-out starts again here.
     unawaited(ExpertsOnlineService.syncSession());
-    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const HomeShell()));
+    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => HomeShell(openProfileOnStart: openProfile)));
   }
 
   Future<void> _run(Future<void> Function() action) async {
     setState(() => _busy = true);
     try {
       await action();
-      // Every path through here ends in either a screen change or a snackbar,
-      // and both are easy to miss if the eye is on the keyboard. The haptic is
-      // the confirmation that arrives first.
       Haptics.settle();
     } on ApiException catch (error) {
       Haptics.settle();
@@ -116,18 +106,6 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _submitPassword() async {
-    final id = enDigits(_identifier.text).trim();
-    if (id.isEmpty || _password.text.isEmpty) {
-      showSnack(context, 'شماره موبایل و رمز عبور را وارد کنید.', error: true);
-      return;
-    }
-    await _run(() async {
-      await loginWithPassword(id, _password.text);
-      if (mounted) _goHome();
-    });
-  }
-
   Future<void> _biometricUnlock() async {
     final ok = await BiometricAuth.authenticate();
     if (!ok || !mounted) return;
@@ -135,144 +113,103 @@ class _LoginScreenState extends State<LoginScreen> {
       try {
         await fetchMe().timeout(const Duration(seconds: 6));
       } on ApiException catch (error) {
-        // A revoked/expired session must never be unlocked locally.
-        if (error.statusCode == 401) rethrow;
-        if (error.statusCode != null) rethrow;
-      } on TimeoutException catch (_) {
-        // Open cached sections after a successful biometric check; actions
-        // still require confirmation from the server.
+        if (error.statusCode == 401 || error.statusCode != null) rethrow;
+      } on TimeoutException {
+        // A successful local biometric unlock can open cached sections; actions
+        // continue to require server confirmation.
       }
       unawaited(registerDevice());
       if (mounted && session.isSignedIn) _goHome();
     });
   }
 
-  Future<void> _sendOtp(String purpose) async {
+  void _startResendCountdown(int seconds) {
+    _resendTimer?.cancel();
+    setState(() => _resendIn = seconds);
+    if (seconds <= 0) return;
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) { timer.cancel(); return; }
+      setState(() {
+        _resendIn = (_resendIn - 1).clamp(0, 9999).toInt();
+        if (_resendIn == 0) timer.cancel();
+      });
+    });
+  }
+
+  void _startExpiryCountdown(int seconds) {
+    _expiryTimer?.cancel();
+    setState(() => _expiresIn = seconds);
+    if (seconds <= 0) return;
+    _expiryTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) { timer.cancel(); return; }
+      setState(() {
+        _expiresIn = (_expiresIn - 1).clamp(0, 9999).toInt();
+        if (_expiresIn == 0) timer.cancel();
+      });
+    });
+  }
+
+  Future<void> _sendOtp({String channel = 'sms'}) async {
     final mobile = enDigits(_mobile.text).trim();
     if (!validIranMobile(mobile)) {
       showSnack(context, 'شماره موبایل معتبر وارد کنید (مثل 09123456789).', error: true);
       return;
     }
     await _run(() async {
-      final codeLength = await requestOtp(mobile, purpose: purpose);
-      if (mounted) {
-        setState(() { _otpSent = true; _codeLength = codeLength; _code.clear(); });
-        showSnack(context, 'درخواست ارسال کد تأیید پذیرفته شد.');
-      }
+      final result = await requestOtp(mobile, purpose: 'customer', channel: channel);
+      if (!mounted) return;
+      setState(() {
+        _step = _Step.code;
+        _codeLength = result.codeLength;
+        _flow = result.flow;
+        _deliveredChannel = result.channel;
+        _code.clear();
+        _debugCode = result.debugCode;
+        _verified = false;
+      });
+      _startResendCountdown(result.resendIn);
+      _startExpiryCountdown(result.expiresIn);
+      showSnack(context, result.channel == 'voice' ? 'کد تأیید از طریق تماس صوتی اعلام شد.' : 'کد تأیید پیامکی ارسال شد.');
     });
-  }
-
-  Widget _otpField() {
-    return Directionality(
-      textDirection: TextDirection.ltr,
-      child: AnimatedBuilder(
-        animation: _code,
-        builder: (context, _) => Stack(alignment: Alignment.center, children: [
-          IgnorePointer(child: Row(children: List.generate(_codeLength, (index) => Expanded(
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              height: 54,
-              margin: const EdgeInsets.symmetric(horizontal: 3),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                color: index < _code.text.length ? Theme.of(context).colorScheme.primaryContainer : Theme.of(context).colorScheme.surface,
-                border: Border.all(color: index < _code.text.length ? Theme.of(context).colorScheme.primary : Theme.of(context).dividerColor),
-              ),
-              child: Text(index < _code.text.length ? _code.text[index] : '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20)),
-            ),
-          )))),
-          Opacity(opacity: 0.01, child: TextField(
-            controller: _code, keyboardType: TextInputType.number, autofillHints: const [AutofillHints.oneTimeCode],
-            enableInteractiveSelection: true,
-            inputFormatters: [TextInputFormatter.withFunction((oldValue, newValue) {
-              final digits = enDigits(newValue.text).replaceAll(RegExp(r'[^0-9]'), '');
-              final value = digits.length > _codeLength ? digits.substring(0, _codeLength) : digits;
-              return TextEditingValue(text: value, selection: TextSelection.collapsed(offset: value.length));
-            })],
-            decoration: const InputDecoration(labelText: 'کد تأیید'),
-          )),
-        ]),
-      ),
-    );
   }
 
   Future<void> _submitOtp() async {
     final mobile = enDigits(_mobile.text).trim();
-    final code = enDigits(_code.text).trim();
-    if (!validIranMobile(mobile) || code.isEmpty) {
-      showSnack(context, 'موبایل و کد پیامکی را کامل وارد کنید.', error: true);
+    final code = enDigits(_code.text).replaceAll(RegExp(r'\D'), '').trim();
+    if (!validIranMobile(mobile) || code.length != 6) {
+      showSnack(context, 'شماره موبایل و کد شش‌رقمی را کامل وارد کنید.', error: true);
       return;
     }
     await _run(() async {
-      final referral = _referral.text.trim();
-      if (!ReferralStore.matchesServer(referral)) throw ApiException('این دعوت متعلق به سرور دیگری است. آدرس دفتر را بررسی کنید.');
-      await verifyOtp(mobile, code, referralCode: referral);
-      if (mounted) _goHome();
-    });
-  }
-
-  Future<void> _submitReset() async {
-    final mobile = enDigits(_mobile.text).trim();
-    final code = enDigits(_code.text).trim();
-    if (!validIranMobile(mobile) || code.isEmpty || _newPassword.text.length < 8) {
-      showSnack(context, 'موبایل، کد پیامکی و رمز جدید (حداقل ۸ نویسه) لازم است.', error: true);
-      return;
-    }
-    await _run(() async {
-      await verifyOtp(mobile, code, purpose: 'reset', newPassword: _newPassword.text);
-      if (mounted) _goHome();
-    });
-  }
-
-  Future<void> _submitRegister() async {
-    final mobile = enDigits(_mobile.text).trim();
-    if (_fullName.text.trim().length < 3) {
-      showSnack(context, 'نام و نام خانوادگی را کامل وارد کنید.', error: true);
-      return;
-    }
-    if (!validIranMobile(mobile)) {
-      showSnack(context, 'شماره موبایل معتبر وارد کنید.', error: true);
-      return;
-    }
-    if (_password.text.length < 8) {
-      showSnack(context, 'رمز عبور باید حداقل ۸ نویسه باشد.', error: true);
-      return;
-    }
-    final nationalId = enDigits(_nationalId.text).trim();
-    if (nationalId.isNotEmpty && !validNationalId(nationalId)) {
-      showSnack(context, 'کد ملی واردشده معتبر نیست.', error: true);
-      return;
-    }
-    await _run(() async {
-      final referral = _referral.text.trim();
-      if (!ReferralStore.matchesServer(referral)) throw ApiException('این دعوت متعلق به سرور دیگری است. آدرس دفتر را بررسی کنید.');
-      try {
-        await registerCustomer({
-          'mobile': mobile,
-          'password': _password.text,
-          'fullName': _fullName.text.trim(),
-          if (nationalId.isNotEmpty) 'nationalId': nationalId,
-          if (referral.isNotEmpty) 'referralCode': referral,
-          if (_gender.isNotEmpty) 'gender': _gender,
-        });
-        if (mounted) _goHome();
-      } on PendingRegistration catch (pending) {
-        // The account exists but is not usable yet: this is success with a
-        // message, not an error. Return to the login form with the mobile
-        // filled in so the customer can sign in once the office approves.
-        if (!mounted) return;
-        showSnack(context, pending.message);
-        setState(() {
-          _mode = _Mode.password;
-          _identifier.text = mobile;
-          _password.clear();
-        });
+      final outcome = await verifyCustomerOtp(mobile, code);
+      if (!mounted) return;
+      if (outcome['requiresApproval'] == true) {
+        setState(() { _verified = true; _step = _Step.approval; });
+        showSnack(context, 'شماره تأیید شد؛ حساب برای بررسی به دفتر ارسال شد.');
+        return;
       }
+      final isNewCustomer = outcome['flow'] == 'register';
+      setState(() => _verified = true);
+      Haptics.settle();
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (mounted) _goHome(openProfile: isNewCustomer);
     });
   }
 
-  bool get _isLoginSide => _mode == _Mode.password || _mode == _Mode.otp;
+  void _changeNumber() {
+    setState(() {
+      _step = _Step.phone;
+      _verified = false;
+      _code.clear();
+      _debugCode = '';
+    });
+  }
+
+  String _time(int seconds) {
+    final minutes = (seconds ~/ 60).toString().padLeft(2, '0');
+    final remainder = (seconds % 60).toString().padLeft(2, '0');
+    return faDigits('$minutes:$remainder');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -280,232 +217,359 @@ class _LoginScreenState extends State<LoginScreen> {
     final brand = config?.brandName ?? 'تک پیشخوان';
     final tagline = (config?.tagline.isNotEmpty == true) ? config!.tagline : 'سامانهٔ جامع خدمات دولت';
     return Scaffold(
+      backgroundColor: context.isDark ? const Color(0xFF080E1D) : const Color(0xFFEEF3FF),
       body: SafeArea(
-        child: ListView(padding: const EdgeInsets.fromLTRB(24, 14, 24, 24), children: [
-          Center(
-            child: Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: context.surface, shape: BoxShape.circle, boxShadow: [BoxShadow(color: Color(0x1A1452D9), blurRadius: 20, offset: Offset(0, 8))]),
-              child: ClipOval(child: Image.asset('assets/icon.png', width: 62, height: 62)),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Center(child: Text(brand, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: context.ink))),
-          const SizedBox(height: 4),
-          Center(child: Text(tagline, style: TextStyle(color: context.inkMuted, fontSize: 12.5))),
-          if (widget.lockMessage.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(color: context.caution.withOpacity(context.isDark ? 0.14 : 0.10), borderRadius: BorderRadius.circular(12)),
-              child: Text(widget.lockMessage, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: context.caution)),
-            ),
-          ],
-          const SizedBox(height: 20),
-          if (_mode != _Mode.reset) _modeSwitcher(config),
-          const SizedBox(height: 18),
-          _form(config),
-        ]),
-      ),
-    );
-  }
-
-  Widget _modeSwitcher(AppConfig? config) {
-    final showRegister = config == null || config.registrationOpen;
-    if (!showRegister && _mode == _Mode.register) _mode = _Mode.password;
-    return Container(
-      padding: const EdgeInsets.all(5),
-      // The track, not a decoration: it sits behind both pills, so it has to be
-      // a step *away* from the surface in whichever direction the mode goes.
-      // It used to be a fixed pale blue — near-white — while the inactive pill's
-      // label is `context.ink`, which is near-white in dark mode. Light text on
-      // a light track is the unreadable pair in the screenshots.
-      decoration: BoxDecoration(color: context.surfaceSunken, borderRadius: BorderRadius.circular(999)),
-      child: Row(children: [
-        _switchPill('ورود', _isLoginSide, () => setState(() {
-              _mode = _Mode.password;
-              _otpSent = false;
-            })),
-        if (showRegister)
-          _switchPill('ثبت نام', _mode == _Mode.register, () => setState(() {
-                _mode = _Mode.register;
-                _otpSent = false;
-              })),
-      ]),
-    );
-  }
-
-  Widget _switchPill(String label, bool active, VoidCallback onTap) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          if (!active) Haptics.select();
-          onTap();
-        },
-        child: AnimatedContainer(
-          duration: PishkanMotion.scaled(context, PishkanMotion.standard),
-          padding: const EdgeInsets.symmetric(vertical: 11),
-          decoration: BoxDecoration(
-            gradient: active ? PishkanColors.brandGradient : null,
-            borderRadius: BorderRadius.circular(999),
-            boxShadow: active ? [BoxShadow(color: PishkanColors.primary.withOpacity(0.35), blurRadius: 10, offset: const Offset(0, 4))] : null,
-          ),
-          child: Text(label, textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: active ? Colors.white : context.ink)),
-        ),
-      ),
-    );
-  }
-
-  Widget _passwordField(TextEditingController controller, String hint) {
-    return TextField(
-      controller: controller,
-      obscureText: _obscure,
-      // The reveal toggle is the one control on this screen people press
-      // uncertainly, often twice, to check whether the dots actually hid
-      // something. So it ticks on the way in and the icon *rotates* into its
-      // new state — a straight swap of two near-identical eye glyphs gives no
-      // confirmation that anything happened.
-      decoration: InputDecoration(
-        hintText: hint,
-        prefixIcon: const Icon(Icons.lock_outline_rounded),
-        suffixIcon: IconButton(
-          onPressed: () {
-            Haptics.select();
-            setState(() => _obscure = !_obscure);
-          },
-          icon: AnimatedSwitcher(
-            duration: PishkanMotion.reduced(context) ? Duration.zero : PishkanMotion.quick,
-            transitionBuilder: (child, animation) => RotationTransition(
-              turns: Tween<double>(begin: 0.75, end: 1).animate(animation),
-              child: FadeTransition(opacity: animation, child: child),
-            ),
-            // The key is what makes AnimatedSwitcher swap rather than update
-            // the same icon in place.
-            child: Icon(
-              _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-              key: ValueKey(_obscure),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _orDivider() =>  Padding(
-        padding: EdgeInsets.symmetric(vertical: 14),
-        child: Row(children: [
-          Expanded(child: Divider()),
-          Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Text('یا', style: TextStyle(color: context.inkMuted, fontSize: 12))),
-          Expanded(child: Divider()),
-        ]),
-      );
-
-  Widget _form(AppConfig? config) {
-    switch (_mode) {
-      case _Mode.password:
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          TextField(
-            controller: _identifier,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(hintText: 'شماره موبایل', prefixIcon: Icon(Icons.smartphone_rounded)),
-          ),
-          const SizedBox(height: 12),
-          _passwordField(_password, 'رمز عبور'),
-          if (config?.passwordReset != false)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: () => setState(() {
-                  _mode = _Mode.reset;
-                  _otpSent = false;
-                }),
-                child: const Text('فراموشی رمز عبور؟'),
+        child: Stack(children: [
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
+                  colors: context.isDark
+                      ? const [Color(0xFF0D1731), Color(0xFF080E1D), Color(0xFF111331)]
+                      : const [Color(0xFFE8F1FF), Color(0xFFF8FAFF), Color(0xFFEFEAFF)],
+                ),
               ),
-            )
-          else
-            const SizedBox(height: 16),
-          PlushButton(label: 'ورود', arrow: true, loading: _busy, onPressed: _submitPassword),
-          _orDivider(),
-          if (config == null || config.otpLogin)
-            OutlinedButton.icon(
-              onPressed: _busy ? null : () => setState(() => _mode = _Mode.otp),
-              icon: Icon(Icons.sms_rounded),
-              label: const Text('ورود با کد پیامکی'),
             ),
-          if (_canBiometric) ...[
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: _busy ? null : _biometricUnlock,
-              icon: Icon(Icons.fingerprint_rounded, size: 26),
-              label: const Text('ورود با اثر انگشت'),
-            ),
-          ],
-          if (config == null || config.registrationOpen) ...[
-            const SizedBox(height: 16),
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Text('حساب کاربری ندارید؟', style: TextStyle(fontSize: 12.5, color: context.inkMuted)),
-              TextButton(onPressed: () => setState(() => _mode = _Mode.register), child: const Text('ثبت نام کنید')),
-            ]),
-          ],
-        ]);
-      case _Mode.otp:
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          TextField(controller: _referral, textDirection: TextDirection.ltr, decoration: const InputDecoration(hintText: 'کد دعوت (اختیاری)')),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _mobile,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(hintText: 'شماره موبایل', prefixIcon: Icon(Icons.smartphone_rounded)),
           ),
-          if (_otpSent) ...[
-            const SizedBox(height: 12),
-            _otpField(),
-          ],
-          const SizedBox(height: 18),
-          PlushButton(label: _otpSent ? 'تأیید و ورود' : 'ارسال کد پیامکی', arrow: true, loading: _busy, onPressed: _otpSent ? _submitOtp : () => _sendOtp('login')),
-          if (_otpSent) TextButton(onPressed: _busy ? null : () => _sendOtp('login'), child: const Text('ارسال دوبارهٔ کد')),
-          TextButton(onPressed: () => setState(() => _mode = _Mode.password), child: const Text('ورود با رمز عبور')),
-        ]);
-      case _Mode.register:
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          TextField(controller: _referral, textDirection: TextDirection.ltr, decoration: const InputDecoration(hintText: 'کد دعوت (اختیاری)')),
-          const SizedBox(height: 12),
-          TextField(controller: _fullName, decoration: const InputDecoration(hintText: 'نام و نام خانوادگی', prefixIcon: Icon(Icons.person_outline_rounded))),
-          const SizedBox(height: 12),
-          TextField(controller: _mobile, keyboardType: TextInputType.phone, decoration: const InputDecoration(hintText: 'شماره موبایل', prefixIcon: Icon(Icons.smartphone_rounded))),
-          const SizedBox(height: 12),
-          TextField(controller: _nationalId, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: 'کد ملی (اختیاری)', prefixIcon: Icon(Icons.badge_outlined))),
-          const SizedBox(height: 12),
-          _passwordField(_password, 'رمز عبور (حداقل ۸ نویسه)'),
-          const SizedBox(height: 14),
-          Text('جنسیت (برای انتخاب آواتار پیش‌فرض — اختیاری)', style: TextStyle(fontSize: 11.5, color: context.inkMuted)),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, children: [
-            for (final option in const [('female', 'زن'), ('male', 'مرد')])
-              ChoiceChip(
-                label: Text(option.$2),
-                selected: _gender == option.$1,
-                onSelected: (selected) => setState(() => _gender = selected ? option.$1 : ''),
-              ),
+          Positioned(top: -90, right: -45, child: _glow(220, context.brand.withOpacity(context.isDark ? .13 : .15))),
+          Positioned(bottom: 90, left: -60, child: _glow(230, const Color(0xFF8C68F5).withOpacity(context.isDark ? .11 : .14))),
+          ListView(padding: const EdgeInsets.fromLTRB(22, 14, 22, 28), children: [
+            if (_step == _Step.code)
+              _otpHeader(brand, tagline)
+            else
+              _brandHeader(brand, tagline),
+
+            if (widget.lockMessage.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _notice(widget.lockMessage, caution: true),
+            ],
+            const SizedBox(height: 18),
+            if (_configLoading)
+              _panel(child: const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())))
+            else if (config == null)
+              _panel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(_configError, textAlign: TextAlign.center, style: TextStyle(color: context.inkMuted, height: 1.7)),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(onPressed: _configLoading ? null : _loadConfig, icon: const Icon(Icons.refresh_rounded), label: const Text('تلاش دوباره')),
+              ]))
+            else if (!config.otpLogin)
+              _panel(child: _notice('ورود مشتریان فقط با شماره موبایل و کد یک‌بارمصرف انجام می‌شود. این روش در حال حاضر توسط دفتر فعال نشده است.', caution: true))
+            else if (_step == _Step.approval)
+              _approvalCard()
+            else if (_step == _Step.code)
+              _codeCard()
+            else
+              _phoneCard(),
+            if (_canBiometric && _step == _Step.phone && config?.otpLogin == true) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(onPressed: _busy ? null : _biometricUnlock, icon: const Icon(Icons.fingerprint_rounded, size: 25), label: const Text('باز کردن حساب با اثر انگشت')),
+            ],
+            if (_step != _Step.code) ...[
+              const SizedBox(height: 14),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(Icons.verified_user_outlined, size: 15, color: context.isDark ? const Color(0xFF91B8FF) : const Color(0xFF3567C8)),
+                const SizedBox(width: 6),
+                Text('ورود امن و ثبت‌نام فقط با شماره موبایل', style: TextStyle(fontSize: 10.5, color: context.inkMuted)),
+              ]),
+            ],
           ]),
-          const SizedBox(height: 18),
-          PlushButton(label: 'ثبت نام و ورود', arrow: true, loading: _busy, onPressed: _submitRegister),
-        ]);
-      case _Mode.reset:
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('بازیابی رمز عبور', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: context.ink)),
-          const SizedBox(height: 12),
-          TextField(controller: _mobile, keyboardType: TextInputType.phone, decoration: const InputDecoration(hintText: 'شماره موبایل', prefixIcon: Icon(Icons.smartphone_rounded))),
-          if (_otpSent) ...[
-            const SizedBox(height: 12),
-            _otpField(),
-            const SizedBox(height: 12),
-            _passwordField(_newPassword, 'رمز عبور جدید'),
-          ],
-          const SizedBox(height: 18),
-          PlushButton(label: _otpSent ? 'ثبت رمز جدید و ورود' : 'ارسال کد بازیابی', arrow: true, loading: _busy, onPressed: _otpSent ? _submitReset : () => _sendOtp('reset')),
-          TextButton(onPressed: () => setState(() => _mode = _Mode.password), child: const Text('بازگشت به ورود')),
-        ]);
-    }
+        ]),
+      ),
+    );
   }
+
+  Widget _brandHeader(String brand, String tagline) => Column(children: [
+    Center(
+      child: Container(
+        padding: const EdgeInsets.all(9),
+        decoration: BoxDecoration(color: context.surface, shape: BoxShape.circle, boxShadow: [BoxShadow(color: const Color(0xFF1452D9).withOpacity(.13), blurRadius: 22, offset: const Offset(0, 8))]),
+        child: ClipOval(child: Image.asset('assets/icon.png', width: 58, height: 58)),
+      ),
+    ),
+    const SizedBox(height: 10),
+    Center(child: Text(brand, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: context.ink))),
+    const SizedBox(height: 4),
+    Center(child: Text(tagline, style: TextStyle(color: context.inkMuted, fontSize: 12.5))),
+  ]);
+
+  Widget _otpHeader(String brand, String tagline) => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Row(
+      textDirection: TextDirection.ltr,
+      children: [
+        Directionality(
+          textDirection: TextDirection.rtl,
+          child: TextButton.icon(
+            onPressed: _busy ? null : _changeNumber,
+            icon: const Icon(Icons.arrow_back_rounded, size: 17),
+            label: const Text('بازگشت'),
+            style: TextButton.styleFrom(foregroundColor: context.inkMuted, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9)),
+          ),
+        ),
+        const Spacer(),
+        Directionality(
+          textDirection: TextDirection.rtl,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(color: context.surface, shape: BoxShape.circle, boxShadow: [BoxShadow(color: context.brand.withOpacity(.15), blurRadius: 14)]),
+              child: ClipOval(child: Image.asset('assets/icon.png', width: 38, height: 38)),
+            ),
+            const SizedBox(width: 8),
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(brand, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: context.ink)),
+              Text(tagline, style: TextStyle(fontSize: 9, color: context.inkMuted)),
+            ]),
+          ]),
+        ),
+      ],
+    ),
+  );
+
+  Widget _phoneCard() => _panel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    _cardIcon(Icons.smartphone_rounded),
+    const SizedBox(height: 14),
+    Text('ورود یا ثبت‌نام', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 19, color: context.ink)),
+    const SizedBox(height: 6),
+    Text('شماره موبایل را وارد کنید. سامانه تشخیص می‌دهد وارد حساب شوید یا ثبت‌نام را ادامه دهید.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, height: 1.8, color: context.inkMuted)),
+    const SizedBox(height: 18),
+    TextField(
+      controller: _mobile,
+      keyboardType: TextInputType.phone,
+      autofillHints: const [AutofillHints.telephoneNumber],
+      textInputAction: TextInputAction.done,
+      onSubmitted: (_) => _sendOtp(),
+      decoration: const InputDecoration(hintText: '09123456789', labelText: 'شماره موبایل', prefixIcon: Icon(Icons.phone_iphone_rounded)),
+    ),
+    const SizedBox(height: 16),
+    PlushButton(label: 'دریافت کد تأیید', arrow: true, loading: _busy, onPressed: () => _sendOtp()),
+  ]));
+
+  Widget _otpHero() => SizedBox(
+    height: 122,
+    child: Stack(alignment: Alignment.center, children: [
+      Transform.rotate(
+        angle: -.12,
+        child: Container(
+          width: 158,
+          height: 72,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(80),
+            border: Border.all(color: context.brand.withOpacity(context.isDark ? .32 : .22), width: 2),
+            boxShadow: [BoxShadow(color: context.brand.withOpacity(.08), blurRadius: 18)],
+          ),
+        ),
+      ),
+      Container(
+        width: 88,
+        height: 88,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: context.brand.withOpacity(context.isDark ? .13 : .09)),
+      ),
+      Transform.rotate(
+        angle: -.12,
+        child: Container(
+          width: 57,
+          height: 96,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: context.isDark ? const [Color(0xFF233C83), Color(0xFF111C3D)] : const [Color(0xFF528CF4), Color(0xFF243E9C)]),
+            border: Border.all(color: context.isDark ? const Color(0xFF8DB6FF) : Colors.white, width: 3),
+            boxShadow: [BoxShadow(color: context.brand.withOpacity(.25), blurRadius: 18, offset: const Offset(0, 9))],
+          ),
+          child: Stack(alignment: Alignment.center, children: [
+            Positioned(top: 6, child: Container(width: 13, height: 3, decoration: BoxDecoration(color: Colors.white.withOpacity(.55), borderRadius: BorderRadius.circular(4)))),
+            Icon(Icons.smartphone_rounded, size: 35, color: Colors.white.withOpacity(.3)),
+            Icon(Icons.verified_user_rounded, size: 30, color: Colors.white.withOpacity(.96)),
+          ]),
+        ),
+      ),
+      Positioned(
+        left: 26,
+        bottom: 9,
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(color: context.positive, borderRadius: BorderRadius.circular(12), border: Border.all(color: context.surface, width: 2), boxShadow: [BoxShadow(color: context.positive.withOpacity(.28), blurRadius: 12)]),
+          child: const Icon(Icons.check_rounded, color: Colors.white, size: 21),
+        ),
+      ),
+      Positioned(right: 30, top: 13, child: Icon(Icons.auto_awesome_rounded, size: 18, color: context.isDark ? const Color(0xFF9AAEFF) : const Color(0xFF6D6CF7))),
+    ]),
+  );
+
+  Widget _codeCard() => _panel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    _otpHero(),
+    const SizedBox(height: 4),
+    Text('تأیید شماره موبایل', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: context.ink)),
+    const SizedBox(height: 5),
+    Text('کد تأیید برای شماره ${faMobileSpaced(_mobile.text)} ارسال شد؛ لطفاً کد شش‌رقمی را وارد کنید.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, height: 1.7, color: context.inkMuted)),
+    const SizedBox(height: 4),
+    Text(
+      _deliveredChannel == 'voice' ? 'کد از طریق تماس صوتی اعلام شد.' : 'کد از طریق پیامک ارسال شد.',
+      textAlign: TextAlign.center,
+      style: TextStyle(fontSize: 11, color: context.inkMuted),
+    ),
+    const SizedBox(height: 2),
+    Text(
+      _flow == 'register' ? 'پس از تأیید، ساخت حساب جدید ادامه می‌یابد.' : 'پس از تأیید وارد حساب خود می‌شوید.',
+      textAlign: TextAlign.center,
+      style: TextStyle(fontSize: 10.5, color: context.inkMuted),
+    ),
+    const SizedBox(height: 18),
+    _otpField(),
+    const SizedBox(height: 9),
+    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+      Icon(Icons.schedule_rounded, size: 14, color: context.brand),
+      const SizedBox(width: 5),
+      Text('زمان باقی‌مانده: ${_time(_expiresIn)}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: context.brand)),
+    ]),
+    if (_debugCode.isNotEmpty) ...[const SizedBox(height: 12), _debugCodeNotice(_debugCode)],
+    if (_verified) ...[
+      const SizedBox(height: 12),
+      _notice('شماره موبایل با موفقیت تأیید شد.', success: true),
+    ],
+    const SizedBox(height: 16),
+    PlushButton(label: _verified ? 'شماره تأیید شد' : 'تأیید و ادامه', arrow: !_verified, loading: _busy, onPressed: _submitOtp),
+    const SizedBox(height: 10),
+    PlushButton(
+      label: _resendIn > 0 ? 'تماس صوتی پس از ${faDigits(_resendIn)} ثانیه' : 'دریافت کد از طریق تماس',
+      icon: Icons.call_rounded,
+      color: const Color(0xFF2584ED),
+      onPressed: _busy || _resendIn > 0 ? null : () => _sendOtp(channel: 'voice'),
+    ),
+    const SizedBox(height: 4),
+    Center(child: Text('یا', style: TextStyle(color: context.inkMuted, fontSize: 11))),
+    const SizedBox(height: 4),
+    PlushButton(
+      label: _resendIn > 0 ? 'ارسال مجدد کد · ${faDigits(_resendIn)} ثانیه' : (_deliveredChannel == 'voice' ? 'ارسال مجدد با پیامک' : 'ارسال مجدد کد'),
+      icon: Icons.send_rounded,
+      loading: _busy,
+      onPressed: _resendIn > 0 ? null : () => _sendOtp(channel: 'sms'),
+    ),
+    const SizedBox(height: 8),
+    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+      Icon(Icons.headset_mic_outlined, size: 14, color: context.inkMuted),
+      const SizedBox(width: 5),
+      Text('اگر کد را دریافت نکردید، با پشتیبانی تماس بگیرید.', style: TextStyle(fontSize: 10.5, color: context.inkMuted)),
+    ]),
+  ]));
+
+  Widget _approvalCard() => _panel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    _cardIcon(Icons.check_circle_rounded, success: true),
+    const SizedBox(height: 12),
+    Text('شماره تأیید شد', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: context.ink)),
+    const SizedBox(height: 8),
+    Text('حساب شما برای بررسی به دفتر ارسال شد. پس از فعال‌شدن حساب، با همین شماره موبایل وارد شوید.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, height: 1.9, color: context.inkMuted)),
+    const SizedBox(height: 14),
+    PlushButton(label: 'بازگشت', arrow: true, onPressed: _changeNumber),
+  ]));
+
+  Widget _otpField() {
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: AutofillGroup(
+        child: AnimatedBuilder(
+          animation: _code,
+          builder: (context, _) {
+            final value = enDigits(_code.text).replaceAll(RegExp(r'\D'), '');
+            final colors = Theme.of(context).colorScheme;
+            return Stack(alignment: Alignment.center, children: [
+              IgnorePointer(
+                child: Row(children: List.generate(_codeLength, (index) {
+                  final filled = index < value.length;
+                  final current = index == value.length && value.length < _codeLength;
+                  final verified = _verified;
+                  final borderColor = verified
+                      ? context.positive
+                      : (filled || current ? colors.primary : Theme.of(context).dividerColor);
+                  final fillColor = verified
+                      ? context.positive.withOpacity(context.isDark ? .18 : .10)
+                      : (filled ? colors.primaryContainer : context.surface);
+                  return Expanded(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      height: 56,
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        color: fillColor,
+                        border: Border.all(color: borderColor, width: current || verified ? 1.8 : 1),
+                        boxShadow: current ? [BoxShadow(color: colors.primary.withOpacity(.12), blurRadius: 12, offset: const Offset(0, 4))] : null,
+                      ),
+                      child: Text(filled ? value[index] : (current ? '|' : ''), style: TextStyle(fontWeight: FontWeight.w900, fontSize: 20, color: verified ? context.positive : context.ink)),
+                    ),
+                  );
+                })),
+              ),
+              Positioned.fill(
+                child: Opacity(
+                  opacity: 0.01,
+                  child: TextField(
+                    controller: _code,
+                    autofocus: true,
+                    keyboardType: TextInputType.number,
+                    textInputAction: TextInputAction.done,
+                    textAlign: TextAlign.center,
+                    autofillHints: const [AutofillHints.oneTimeCode],
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    enableInteractiveSelection: true,
+                    onSubmitted: (_) { if (_code.text.length == 6) _submitOtp(); },
+                    inputFormatters: [TextInputFormatter.withFunction((oldValue, newValue) {
+                      final digits = enDigits(newValue.text).replaceAll(RegExp(r'[^0-9]'), '');
+                      final next = digits.length > _codeLength ? digits.substring(0, _codeLength) : digits;
+                      return TextEditingValue(text: next, selection: TextSelection.collapsed(offset: next.length));
+                    })],
+                    decoration: const InputDecoration(labelText: 'کد تأیید', border: InputBorder.none, isCollapsed: true, contentPadding: EdgeInsets.zero),
+                  ),
+                ),
+              ),
+            ]);
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _panel({required Widget child}) => Container(
+    padding: const EdgeInsets.all(18),
+    decoration: BoxDecoration(
+      color: context.surface.withOpacity(context.isDark ? .92 : .91),
+      borderRadius: BorderRadius.circular(25),
+      border: Border.all(color: context.brand.withOpacity(context.isDark ? .22 : .13)),
+      boxShadow: [BoxShadow(color: context.shadow.withOpacity(context.isDark ? .45 : .75), blurRadius: 24, offset: const Offset(0, 10))],
+    ),
+    child: child,
+  );
+
+  Widget _cardIcon(IconData icon, {bool success = false}) => Center(
+    child: Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: success ? context.positive.withOpacity(context.isDark ? .18 : .12) : context.brand.withOpacity(context.isDark ? .18 : .10),
+        borderRadius: BorderRadius.circular(17),
+      ),
+      child: Icon(icon, color: success ? context.positive : context.brand, size: 26),
+    ),
+  );
+
+  Widget _notice(String text, {bool caution = false, bool success = false}) {
+    final color = success ? context.positive : caution ? context.caution : context.brand;
+    return Container(
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(color: color.withOpacity(context.isDark ? .16 : .10), borderRadius: BorderRadius.circular(15)),
+      child: Text(text, textAlign: TextAlign.center, style: TextStyle(color: color, height: 1.7, fontSize: 12, fontWeight: success ? FontWeight.w700 : FontWeight.normal)),
+    );
+  }
+
+  Widget _debugCodeNotice(String code) => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(color: context.caution.withOpacity(context.isDark ? .14 : .10), borderRadius: BorderRadius.circular(14)),
+    child: Text('کد آزمایشی محیط توسعه: ${faDigits(code)}', textDirection: TextDirection.rtl, textAlign: TextAlign.center, style: TextStyle(color: context.caution, fontSize: 11.5, fontWeight: FontWeight.w700)),
+  );
+
+  Widget _glow(double size, Color color) => Container(width: size, height: size, decoration: BoxDecoration(shape: BoxShape.circle, color: color));
 }

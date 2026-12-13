@@ -7,6 +7,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../core/api.dart';
 import '../core/cache.dart';
+import '../core/format.dart';
 import '../core/referral.dart';
 import '../core/session.dart';
 import '../models/models.dart';
@@ -92,7 +93,7 @@ Future<void> registerDevice() async {
   }
 }
 
-/// ---------- Auth (same users/passwords as the web panels) ----------
+/// ---------- Customer auth (phone number + six-digit OTP only) ----------
 
 Future<Map<String, dynamic>> _finishAuth(dynamic data) async {
   final map = asMap(data);
@@ -114,77 +115,89 @@ Future<Map<String, dynamic>> _finishAuth(dynamic data) async {
   return user;
 }
 
-Future<Map<String, dynamic>> loginWithPassword(String identifier, String password) async {
-  final data = await api.postData('/api/auth/customer/login', body: {'identifier': identifier, 'password': password});
-  return _finishAuth(data);
+class OtpRequestResult {
+  const OtpRequestResult({required this.codeLength, required this.resendIn, required this.sent, this.expiresIn = 120, this.debugCode = '', this.channel = 'sms', this.flow = 'login'});
+  final int codeLength;
+  final int resendIn;
+  final int expiresIn;
+  final bool sent;
+  final String debugCode;
+  final String channel;
+  final String flow;
 }
 
-Future<int> requestOtp(String mobile, {String purpose = 'login'}) async {
-  // `POST /otp/request` answers 200 with `sent:false` when the office's SMS
-  // transport is switched off or refused the message (quota, credentials,
-  // provider outage); `error` says which. Treating that as "code sent" would
-  // strand the customer on the code screen waiting for a text that is never
-  // coming — so surface the server's reason instead.
-  final data = await api.postData('/api/auth/otp/request', body: {'mobile': mobile, 'kind': 'customer', 'purpose': purpose});
-  if (data is Map && data['sent'] != true) {
-    final reason = data['error'];
-    throw ApiException(reason is String && reason.isNotEmpty ? reason : 'ارسال کد انجام نشد؛ دوباره تلاش کنید یا با دفتر تماس بگیرید.');
+Future<OtpRequestResult> requestOtp(String mobile, {String purpose = 'login', String channel = 'sms'}) async {
+  // A provider can answer sent:false while returning a development-only debug
+  // code. Keep that local flow usable, but never put a customer into a screen
+  // for which neither an SMS nor a debug code exists.
+  final data = asMap(await api.postData('/api/auth/otp/request', body: {'mobile': mobile, 'kind': 'customer', 'purpose': purpose, 'channel': channel}));
+  final sent = asBool(data['sent']);
+  final debugCode = asStr(data['debugCode']);
+  if (!sent && debugCode.isEmpty) {
+    final reason = asStr(data['error']);
+    throw ApiException(reason.isNotEmpty ? reason : 'ارسال کد انجام نشد؛ دوباره تلاش کنید یا با دفتر تماس بگیرید.');
   }
-  final length = data is Map ? int.tryParse('${data['codeLength']}') : null;
-  return (length != null && length >= 4 && length <= 8) ? length : 5;
+  return OtpRequestResult(
+    codeLength: 6,
+    resendIn: int.tryParse('${data['resendIn']}') ?? 60,
+    expiresIn: int.tryParse('${data['expiresIn']}') ?? 120,
+    sent: sent,
+    debugCode: debugCode,
+    channel: asStr(data['channel']).isEmpty ? channel : asStr(data['channel']),
+    flow: asStr(data['flow']).isEmpty ? 'login' : asStr(data['flow']),
+  );
 }
 
-Future<Map<String, dynamic>> verifyOtp(String mobile, String code, {String purpose = 'login', String newPassword = '', String referralCode = ''}) async {
-  // Password reset has its own endpoint on the server; the OTP verify
-  // endpoint only signs the customer in.
-  if (purpose == 'reset') {
-    final data = await api.postData('/api/auth/password/reset', body: {
-      'mobile': mobile,
-      'code': code,
-      'newPassword': newPassword,
-    });
-    return _finishAuth(data);
-  }
-  final data = await api.postData('/api/auth/otp/verify', body: {
-    'mobile': mobile,
-    'code': code,
-    'kind': 'customer',
-    'purpose': purpose,
-    if (referralCode.isNotEmpty) 'referralCode': referralCode,
+Future<String> verifyOtpRegistration(String mobile, String code) async {
+  final data = asMap(await api.postData('/api/auth/otp/registration/verify', body: {'mobile': mobile, 'code': code}));
+  final token = asStr(data['registrationToken']);
+  if (token.isEmpty) throw ApiException('تأیید شماره کامل نشد؛ دوباره کد ثبت‌نام درخواست کنید.');
+  return token;
+}
+
+/// Returns true when registration created an active account and signed the
+/// customer in. A false result is the explicit office-approval branch.
+Future<bool> completeOtpRegistration({
+  required String registrationToken,
+  String fullName = '',
+  String nationalId = '',
+  String email = '',
+  String referralCode = '',
+}) async {
+  final data = await api.postData('/api/auth/otp/registration/complete', body: {
+    'registrationToken': registrationToken,
+    if (fullName.trim().isNotEmpty) 'fullName': fullName.trim(),
+    if (nationalId.trim().isNotEmpty) 'nationalId': enDigits(nationalId.trim()),
+    if (email.trim().isNotEmpty) 'email': email.trim(),
+    if (referralCode.trim().isNotEmpty) 'referralCode': referralCode.trim(),
   });
-  await ReferralStore.clear();
-  return _finishAuth(data);
-}
-
-/// Result of a registration attempt that did **not** sign the user in yet.
-///
-/// The account exists, so this is not a failure: the caller must show the
-/// message and send the customer back to the login form — previously the two
-/// cases were raised as an `ApiException`, so the screen rendered them as a red
-/// error and never navigated, leaving the customer stuck on the form.
-class PendingRegistration implements Exception {
-  PendingRegistration(this.message, {required this.requiresApproval});
-  final String message;
-  final bool requiresApproval;
-  @override
-  String toString() => message;
-}
-
-Future<Map<String, dynamic>> registerCustomer(Map<String, dynamic> body) async {
-  final data = await api.postData('/api/auth/register', body: body);
-  await ReferralStore.clear();
   final map = asMap(data);
-  if (asStr(map['token']).isEmpty) {
-    // The account was created but needs verification/office approval first.
-    final requiresApproval = asBool(map['requiresApproval']);
-    throw PendingRegistration(
-      requiresApproval
-          ? 'حساب شما ساخته شد و در انتظار تأیید دفتر است؛ پس از تأیید با همین رمز وارد شوید.'
-          : 'حساب شما ساخته شد؛ برای فعال‌سازی، یک‌بار با کد پیامکی وارد شوید.',
-      requiresApproval: requiresApproval,
-    );
+  if (asBool(map['requiresApproval'])) return false;
+  await _finishAuth(data);
+  return true;
+}
+
+/// Verify the one customer OTP entrance; the server determines login vs signup.
+Future<Map<String, dynamic>> verifyCustomerOtp(String mobile, String code) async {
+  final result = asMap(await api.postData('/api/auth/otp/customer/verify', body: {'mobile': mobile, 'code': code}));
+  final flow = asStr(result['flow']);
+  if (flow == 'register') {
+    final token = asStr(result['registrationToken']);
+    if (token.isEmpty) throw ApiException('تأیید شماره کامل نشد؛ دوباره کد درخواست کنید.');
+    final signedIn = await completeOtpRegistration(registrationToken: token);
+    return {'flow': 'register', 'requiresApproval': !signedIn};
   }
-  return _finishAuth(data);
+  if (asBool(result['requiresApproval'])) return {'flow': 'login', 'requiresApproval': true};
+  await ReferralStore.clear();
+  await _finishAuth(result);
+  return {'flow': 'login', 'requiresApproval': false};
+}
+
+Future<void> applyReferralCode(String referralCode) async {
+  final code = referralCode.trim();
+  if (!ReferralStore.matchesServer(code)) throw ApiException('این دعوت متعلق به سرور دیگری است. آدرس دفتر را بررسی کنید.');
+  await api.postData('/api/referrals/apply', body: {'referralCode': code});
+  await ReferralStore.clear();
 }
 
 Future<Map<String, dynamic>> fetchMe() async {

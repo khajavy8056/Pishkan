@@ -10,6 +10,7 @@ let cache: Map<string, string> | null = null;
 
 function decode(def: SettingDef | undefined, raw: string | null | undefined): Value {
   if (!def) return raw ?? '';
+  if (def.immutable) return def.default;
   if (raw === null || raw === undefined) return def.default;
   switch (def.type) {
     case 'boolean':
@@ -218,6 +219,7 @@ export interface AdminSettingView {
   max?: number;
   placeholder?: string;
   critical?: boolean;
+  immutable?: boolean;
   defaultValue: Value;
 }
 
@@ -242,7 +244,7 @@ export async function adminSettingsView(): Promise<{
         key: def.key, group: def.group, type: def.type, label: def.label, hint: def.hint,
         value: '', hasValue: clear.length > 0, masked: maskSecret(clear), isSecret: true,
         options: def.options, min: def.min, max: def.max, placeholder: def.placeholder,
-        critical: def.critical, defaultValue: def.default,
+        critical: def.critical, immutable: def.immutable, defaultValue: def.default,
       });
       continue;
     }
@@ -261,6 +263,7 @@ export async function adminSettingsView(): Promise<{
       max: def.max,
       placeholder: def.placeholder,
       critical: def.critical,
+      immutable: def.immutable,
       defaultValue: def.default,
     });
   }
@@ -270,14 +273,11 @@ export async function adminSettingsView(): Promise<{
 
 /* --------------------------------- write API ------------------------------- */
 
-const protectedKeys = new Set(['auth.customer_otp_enabled', 'auth.customer_password_enabled']);
-
 /**
  * Apply a patch of settings.
  *
- * Guards against locking the super admin out: at least one customer login method
- * must remain enabled and the global request intake can only change if an
- * explicit confirmation flag is passed.
+ * Fixed product policies are rejected above; the remaining safety checks protect
+ * staff administrators from lockout and gate other critical settings.
  */
 export async function updateSettings(
   patch: Record<string, unknown>,
@@ -290,7 +290,22 @@ export async function updateSettings(
   const unknown = entries.filter(([k]) => !settingDef(k));
   if (unknown.length) throw badRequest(`تنظیم ناشناخته: ${unknown.map(([k]) => k).join(', ')}`);
 
-  const normalized: [SettingDef, string][] = entries.map(([key, value]) => {
+  // Fixed product policies remain visible in the catalogue for transparency,
+  // but no settings API (including import/reset) may switch customer auth back
+  // to passwords or disable OTP. Accept only an explicit restatement of the
+  // fixed value, which keeps old settings exports importable without allowing
+  // them to override policy.
+  for (const [key, value] of entries) {
+    const def = settingDef(key)!;
+    if (!def.immutable) continue;
+    if (validate(def, value as Value) !== validate(def, def.default as Value)) {
+      throw badRequest(`«${def.label}» یک سیاست ثابت سامانه است و قابل تغییر نیست.`);
+    }
+  }
+  const editableEntries = entries.filter(([key]) => !settingDef(key)!.immutable);
+  if (editableEntries.length === 0) return { updated: [] };
+
+  const normalized: [SettingDef, string][] = editableEntries.map(([key, value]) => {
     const def = settingDef(key)!;
     if (def.secret) {
       const raw = typeof value === 'string' ? value.trim() : '';
@@ -306,14 +321,7 @@ export async function updateSettings(
     throw badRequest('این تنظیم حساس است. برای اعمال، گزینه تأیید را فعال کنید.');
   }
 
-  // Safety: never allow every customer login method to be switched off.
   const booleanPatch = new Map(normalized.filter(([, v]) => v === 'true' || v === 'false').map(([d, v]) => [d.key, v === 'true']));
-  for (const key of protectedKeys) {
-    if (!booleanPatch.has(key)) booleanPatch.set(key, await getBool(key));
-  }
-  if (!booleanPatch.get('auth.customer_otp_enabled') && !booleanPatch.get('auth.customer_password_enabled')) {
-    throw badRequest('حداقل یکی از روش‌های ورود مشتریان (کد یک‌بارمصرف یا رمز عبور) باید فعال بماند.');
-  }
 
   /**
    * Lockout protection for administrators.
@@ -401,6 +409,7 @@ export async function updateSettings(
 export async function resetSetting(key: string, actor: { id: string; name: string }): Promise<void> {
   const def = settingDef(key);
   if (!def) throw new HttpError(404, 'تنظیم یافت نشد.');
+  if (def.immutable) throw badRequest(`«${def.label}» یک سیاست ثابت سامانه است و قابل تغییر نیست.`);
   if (['auth.staff_mfa_required', 'auth.staff_sms_mfa_enabled', 'security.require_mfa_finance'].includes(key) && await getBool(key) !== (def.default === true || def.default === 'true')) {
     const admin = await one<{ id: string }>("SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND u.kind='admin' AND u.status='active' AND r.code='super_admin' AND u.mfa_enabled=1", [actor.id]);
     if (!admin) throw badRequest('تغییر سیاست MFA فقط توسط مدیر کل با ورود دومرحله‌ای فعال مجاز است.');

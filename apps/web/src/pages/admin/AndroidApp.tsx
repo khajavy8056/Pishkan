@@ -156,7 +156,7 @@ export function AdminAndroidApp() {
       const keys = [
         'app.latest_version', 'app.min_version', 'app.update_url', 'app.force_update',
         'app.banners_enabled', 'app.welcome_title',
-        'auth.customer_password_enabled', 'auth.customer_otp_enabled', 'auth.customer_registration_open',
+        'auth.customer_registration_open',
       ];
       const picked: Record<string, any> = {};
       for (const key of keys) picked[key] = values[key];
@@ -468,11 +468,12 @@ export function AdminAndroidApp() {
                 <div className="space-y-3">
                   <Field label="عنوان خوشامد اپ" hint="خالی یعنی نام سامانه."><Input value={values['app.welcome_title'] ?? ''} onChange={(e) => setValues({ ...values, 'app.welcome_title': e.target.value })} /></Field>
                   <Switch checked={Boolean(values['app.banners_enabled'])} onChange={(v) => setValues({ ...values, 'app.banners_enabled': v })} label="نمایش ردیف بنرها در صفحه اصلی اپ" />
-                  <Switch checked={Boolean(values['auth.customer_password_enabled'])} onChange={(v) => setValues({ ...values, 'auth.customer_password_enabled': v })} label="ورود مشتری با موبایل و رمز عبور" />
-                  <Switch checked={Boolean(values['auth.customer_otp_enabled'])} onChange={(v) => setValues({ ...values, 'auth.customer_otp_enabled': v })} label="ورود مشتری با کد یکبارمصرف پیامکی (OTP)" />
+                  <div className="rounded-xl border border-brand-100 bg-brand-50 p-3 text-xs leading-6 text-brand-900">
+                    ورود و ثبت‌نام مشتریان فقط با شماره موبایل و کد پیامکی شش‌رقمی انجام می‌شود. این سیاست در سایت و اپ یکسان و غیرقابل‌تغییر است.
+                  </div>
                   <Switch checked={Boolean(values['auth.customer_registration_open'])} onChange={(v) => setValues({ ...values, 'auth.customer_registration_open': v })} label="ثبت‌نام مشتری جدید از داخل اپ" />
                   <p className="text-[11px] leading-6 text-navy-500">
-                    روش‌های ورود اپ و سایت یکی است و از همین کلیدها خوانده می‌شود؛ کاربر اپ اگر در سایت هم وارد شود، دقیقاً همان حساب، درخواست‌ها و کیف پول را می‌بیند.
+                    کاربر اپ اگر در سایت هم وارد شود، دقیقاً همان حساب، درخواست‌ها و کیف پول را می‌بیند.
                   </p>
                 </div>
               </Card>

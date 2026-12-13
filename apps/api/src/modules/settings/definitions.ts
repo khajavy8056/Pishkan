@@ -27,6 +27,8 @@ export interface SettingDef {
   placeholder?: string;
   /** marks settings whose change requires extra confirmation in the UI */
   critical?: boolean;
+  /** displayed for transparency but fixed by product policy, not admin-configurable */
+  immutable?: boolean;
 }
 
 export type SettingGroupCode =
@@ -171,11 +173,10 @@ export const SETTINGS: SettingDef[] = [
   { key: 'domain.dns_target_ip', group: 'domain', type: 'text', label: 'IP سرور برای رکورد DNS', default: '', public: true },
 
   /* --------------------------------- auth --------------------------------- */
-  { key: 'auth.customer_otp_enabled', group: 'auth', type: 'boolean', label: 'ورود مشتری با رمز یک‌بارمصرف', hint: 'خاموش‌کردن آن فقط وقتی مجاز است که ورود با رمز عبور مشتریان فعال باشد.', default: bool(false), public: true },
-  { key: 'auth.customer_password_enabled', group: 'auth', type: 'boolean', label: 'ورود مشتری با نام کاربری و رمز عبور', default: bool(true), public: true },
-  { key: 'auth.customer_combined_required', group: 'auth', type: 'boolean', label: 'روش ترکیبی: رمز عبور + تأیید پیامک', hint: 'اگر فعال باشد، رمز عبور معتبر بدون تأیید کد پیامک کافی نیست.', default: bool(false) },
+  { key: 'auth.customer_otp_enabled', group: 'auth', type: 'boolean', label: 'ورود مشتری با رمز یک‌بارمصرف', hint: 'ورود و ثبت‌نام مشتریان فقط با شماره موبایل و کد شش‌رقمی انجام می‌شود؛ این سیاست ثابت است.', default: bool(true), public: true, immutable: true },
+  { key: 'auth.customer_password_enabled', group: 'auth', type: 'boolean', label: 'ورود مشتری با رمز عبور', hint: 'برای مشتریان غیرفعال و غیرقابل فعال‌سازی است؛ فقط ورود کارکنان و مدیران از رمز استفاده می‌کند.', default: bool(false), public: true, immutable: true },
+  { key: 'auth.customer_combined_required', group: 'auth', type: 'boolean', label: 'ورود ترکیبی مشتری با رمز و پیامک (قدیمی)', hint: 'روش ورود ترکیبی برای مشتریان غیرفعال است؛ مشتریان فقط با کد شش‌رقمی موبایل وارد می‌شوند.', default: bool(false), immutable: true },
   { key: 'auth.customer_registration_open', group: 'auth', type: 'boolean', label: 'امکان ثبت‌نام عمومی مشتری', default: bool(true), public: true },
-  { key: 'auth.customer_auto_register_otp', group: 'auth', type: 'boolean', label: 'ایجاد خودکار حساب در اولین ورود با کد', hint: 'اگر غیرفعال باشد، شماره ناشناس اجازه ورود نمی‌یابد.', default: bool(true) },
   { key: 'auth.customer_require_approval', group: 'auth', type: 'boolean', label: 'نیاز به تأیید حساب توسط دفتر', default: bool(false) },
   { key: 'auth.customer_require_mobile_verification', group: 'auth', type: 'boolean', label: 'الزام تأیید شماره موبایل برای حساب‌های رمز عبوری', default: bool(false) },
   { key: 'auth.staff_mfa_required', group: 'auth', type: 'boolean', label: 'الزام ورود دومرحله‌ای برای کارکنان', hint: 'برای نقش‌های مالی و مدیریتی توصیه می‌شود.', default: bool(false) },
@@ -192,8 +193,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'auth.otp_max_attempts', group: 'auth', type: 'number', label: 'حداکثر تلاش برای هر کد', default: 5, min: 2, max: 10 },
   { key: 'auth.otp_resend_seconds', group: 'auth', type: 'number', label: 'زمان انتظار ارسال مجدد (ثانیه)', default: 60, min: 30, max: 600 },
   { key: 'auth.otp_daily_limit', group: 'auth', type: 'number', label: 'حداکثر ارسال کد در روز برای هر شماره', default: 10, min: 3, max: 50 },
-  { key: 'auth.allow_customer_password_reset', group: 'auth', type: 'boolean', label: 'امکان بازیابی رمز عبور با پیامک', default: bool(true) },
-  { key: 'auth.otp_code_length', group: 'auth', type: 'number', label: 'طول کد یک‌بارمصرف', default: 5, min: 4, max: 8 },
+  { key: 'auth.allow_customer_password_reset', group: 'auth', type: 'boolean', label: 'بازیابی رمز مشتری با پیامک', hint: 'رمز عبور برای مشتریان استفاده نمی‌شود؛ بازیابی رمز مشتری غیرفعال است.', default: bool(false), immutable: true },
 
   /* -------------------------------- captcha -------------------------------- */
   { key: 'captcha.provider', group: 'captcha', type: 'select', label: 'ارائه‌دهنده کپچا', hint: 'Basic: پازل کشیدنی داخلی (رایگان، بدون وابستگی خارجی). Premium: سرویس تجاری خارجی. کپچای کارکنان همیشه فعال است.', options: [
@@ -276,7 +276,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'email.password', group: 'email', type: 'password', secret: true, label: 'رمز عبور SMTP', hint: 'برای Gmail باید «App Password» باشد، نه رمز اصلی حساب.', default: '' },
   { key: 'email.from_name', group: 'email', type: 'text', label: 'نام فرستنده', default: 'دفتر پیشخوان' },
   { key: 'email.from_address', group: 'email', type: 'email', label: 'ایمیل فرستنده', hint: 'مثلاً no-reply@example.ir — باید اجازهٔ ارسال از آن را داشته باشید.', default: '' },
-  { key: 'email.password_reset_enabled', group: 'email', type: 'boolean', label: 'بازیابی رمز عبور با لینک ایمیل', hint: 'برای کارکنان و مشتریان؛ لینک یک‌بارمصرف ۳۰ دقیقه‌ای.', default: bool(true) },
+  { key: 'email.password_reset_enabled', group: 'email', type: 'boolean', label: 'بازیابی رمز کارکنان با لینک ایمیل', hint: 'برای کارکنان و مدیران؛ لینک یک‌بارمصرف ۳۰ دقیقه‌ای. مشتریان فقط با کد موبایل وارد می‌شوند.', default: bool(true) },
   { key: 'email.verification_enabled', group: 'email', type: 'boolean', label: 'تأیید ایمیل با کد/لینک', hint: 'کاربر از پروفایل خود درخواست تأیید می‌دهد.', default: bool(true) },
   { key: 'email.staff_welcome', group: 'email', type: 'boolean', label: 'ایمیل خوش‌آمد به کارمند تازه', hint: 'هنگام ساخت حساب کارمند دارای ایمیل، لینک تعیین رمز شخصی ارسال می‌شود.', default: bool(true) },
   { key: 'email.notify_new_request', group: 'notifications', type: 'boolean', label: 'ایمیل هنگام ثبت درخواست جدید', default: bool(true) },
@@ -483,7 +483,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'multibranch.allow_cross_branch_reports', group: 'multibranch', type: 'boolean', label: 'گزارش تلفیقی بین دفاتر', default: bool(false) },
 
   /* --------------------------- Android customer app --------------------------- */
-  { key: 'app.latest_version', group: 'android_app', type: 'text', label: 'آخرین نسخه منتشرشده اپ', hint: 'آخرین نسخه‌ای که منتشر کرده‌اید. اپ اگر قدیمی‌تر باشد پیام به‌روزرسانی نشان می‌دهد؛ پس این مقدار باید با نسخه‌ای که واقعاً منتشر شده برابر باشد، وگرنه همهٔ کاربران پیام «نسخهٔ تازه موجود است» می‌بینند. قاعدهٔ شماره‌گذاری سامانه ۱.۰.x است که x همان شمارهٔ ساخت است و با هر انتشار یکی اضافه می‌شود (docs/UPDATING-FOR-DEVELOPERS.md); ابزار tools/checks/version_consistency.py بررسی می‌کند این مقدار با نسخهٔ واقعی اپ یکی باشد.', default: '1.0.1236', public: true },
+  { key: 'app.latest_version', group: 'android_app', type: 'text', label: 'آخرین نسخه منتشرشده اپ', hint: 'آخرین نسخه‌ای که منتشر کرده‌اید. اپ اگر قدیمی‌تر باشد پیام به‌روزرسانی نشان می‌دهد؛ پس این مقدار باید با نسخه‌ای که واقعاً منتشر شده برابر باشد، وگرنه همهٔ کاربران پیام «نسخهٔ تازه موجود است» می‌بینند. قاعدهٔ شماره‌گذاری سامانه ۱.۰.x است که x همان شمارهٔ ساخت است و با هر انتشار یکی اضافه می‌شود (docs/UPDATING-FOR-DEVELOPERS.md); ابزار tools/checks/version_consistency.py بررسی می‌کند این مقدار با نسخهٔ واقعی اپ یکی باشد.', default: '1.0.1251', public: true },
   { key: 'app.min_version', group: 'android_app', type: 'text', label: 'حداقل نسخه مجاز', hint: 'نسخه‌های قدیمی‌تر از این نمی‌توانند ادامه دهند و باید به‌روزرسانی شوند. پایین نگه داشتنش یعنی هیچ کاربری به‌خاطر نسخه از اپ بیرون نمی‌ماند.', default: '1.0.0', public: true },
   { key: 'app.update_url', group: 'android_app', type: 'url', label: 'پیوند دریافت نسخه تازه', hint: 'لینک مستقیم APK یا صفحه فروشگاه؛ خالی یعنی از «پیوند دانلود اپلیکیشن اندروید» صفحه فرود استفاده شود.', default: '', public: true },
   { key: 'app.force_update', group: 'android_app', type: 'boolean', label: 'به‌روزرسانی اجباری', hint: 'وقتی روشن است، کاربر قدیمی بدون به‌روزرسانی نمی‌تواند وارد اپ شود.', default: bool(false), public: true },

@@ -233,22 +233,13 @@ export function LandingTopNav({
                     ورود به پنل من
                   </Link>
                 ) : (
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => { setOpen(false); onOpenAuth('login'); }}
-                      className="lp-btn lp-btn-soft lp-btn-sm"
-                    >
-                      ورود
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setOpen(false); onOpenAuth('register'); }}
-                      className="lp-btn lp-btn-primary lp-btn-sm"
-                    >
-                      ثبت‌نام
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { setOpen(false); onOpenAuth('login'); }}
+                    className="lp-btn lp-btn-primary lp-btn-sm mt-2 w-full justify-center"
+                  >
+                    ورود یا ثبت‌نام با شماره موبایل
+                  </button>
                 )}
               </nav>
             </div>

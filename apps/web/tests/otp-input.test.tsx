@@ -13,7 +13,9 @@ describe('OTP entry', () => {
     const { container } = render(<Harness />);
     const input = screen.getByLabelText('کد تأیید') as HTMLInputElement;
     expect(input.autocomplete).toBe('one-time-code');
-    expect(input.maxLength).toBe(6);
+    // Do not put a native maxLength on the single backing input: browser paste
+    // and SMS autofill must be allowed to deliver the whole code at once.
+    expect(input.maxLength).toBe(-1);
     fireEvent.change(input, { target: { value: '۱۲۳۴۵۶' } });
     expect(input.value).toBe('123456');
     expect(container.querySelectorAll('[aria-hidden="true"] span')).toHaveLength(6);

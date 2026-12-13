@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { ACCOUNTANT, adminSession, app, createStaff, login } from './helpers.js';
+import { ACCOUNTANT, adminSession, app, createStaff, registerCustomerViaOtp } from './helpers.js';
 
 describe('payroll role authorization', () => {
   it('allows the accountant role and super admin while keeping manager operations separate', async () => {
@@ -28,11 +28,7 @@ describe('payroll role authorization', () => {
 
   it('does not allow customers to access employee payroll', async () => {
     const server = await app();
-    const registered = await request(server).post('/api/auth/register').send({
-      mobile: '09128887766', password: 'Customer#98765', fullName: 'مشتری آزمون حقوق',
-    });
-    expect(registered.status).toBe(201);
-    const customer = await login('09128887766', 'Customer#98765', 'customer');
-    expect((await request(server).get('/api/payroll/staff').set('Cookie', customer.cookie)).status).toBe(403);
+    const registered = await registerCustomerViaOtp('09128887766', 'مشتری آزمون حقوق');
+    expect((await request(server).get('/api/payroll/staff').set('Cookie', registered.session.cookie)).status).toBe(403);
   });
 });

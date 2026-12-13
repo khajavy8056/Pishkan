@@ -79,7 +79,10 @@ export async function requestPasswordResetByEmail(identifierRaw: string, client:
   }
 
   const generic = { sent: true };
-  if (!user || !user.email || user.status === 'suspended') return generic;
+  // Customer authentication is phone-OTP-only; never issue a reset token that
+  // could create or rotate a customer password. Keep the generic response to
+  // avoid account enumeration.
+  if (!user || user.kind === 'customer' || !user.email || user.status === 'suspended') return generic;
 
   // Per-account throttle: at most 3 reset mails in 15 minutes.
   const since = new Date(Date.now() - 15 * 60_000).toISOString();
@@ -110,6 +113,7 @@ export async function confirmPasswordResetByEmail(token: string, newPassword: st
   const row = await consumeToken(token, 'reset_password');
   const user = await findUserById(row.user_id);
   if (!user) throw badRequest('حساب کاربری یافت نشد.');
+  if (user.kind === 'customer') throw badRequest('مشتریان رمز عبور ندارند؛ ورود با کد یک‌بارمصرف انجام می‌شود.');
   if (user.status === 'suspended') throw badRequest('حساب کاربری غیرفعال است؛ با مدیر سامانه تماس بگیرید.');
   await validatePasswordAgainstPolicy(newPassword);
   await run(

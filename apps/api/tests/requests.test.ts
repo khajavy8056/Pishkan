@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
 import sharp from 'sharp';
-import { app, createStaff, customerSession, adminSession, EXPERT } from './helpers.js';
+import { app, createStaff, customerSession, adminSession, EXPERT, newCustomer } from './helpers.js';
 import { updateSettings } from '../src/modules/settings/service.js';
 import { confirmPayment, createPayment } from '../src/modules/accounting/service.js';
 import { autoAssign, validateFormData } from '../src/modules/requests/service.js';
@@ -721,10 +721,8 @@ describe('request lifecycle', () => {
     const created = await request(server).get('/api/requests?pageSize=1').set('Cookie', first.cookie);
     expect(created.status).toBe(200);
 
-    // register a second customer with a different mobile
-    await request(server).post('/api/auth/register').send({ mobile: '09127778899', password: 'Other#12345', fullName: 'مشتری دوم' });
-    const second = await request(server).post('/api/auth/customer/login').send({ identifier: '09127778899', password: 'Other#12345' });
-    const cookie = second.headers['set-cookie'] as unknown as string[];
+    const second = await newCustomer('مشتری دوم');
+    const cookie = second.session.cookie;
 
     const target = created.body.data[0];
     if (target) {

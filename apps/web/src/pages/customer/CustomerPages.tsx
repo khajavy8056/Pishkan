@@ -21,6 +21,7 @@ import { useBrand } from '../../lib/brand';
 import { CategoryArt, CategoryIcon, PhoneMockup, ShieldArt, Tilt } from '../../components/visual';
 import { availableRequestDocumentRequirements, defaultRequestDocumentRequirementKey, requestDocumentRequirements } from '../../lib/request-documents';
 import { ThemeSegmented } from '../../lib/theme';
+import { clearReferral, getReferral, saveReferral } from '../../lib/referral';
 import { DynamicField } from '../public/Services';
 import { JalaliDateField } from '../../components/JalaliDateField';
 
@@ -1444,14 +1445,15 @@ export function CustomerMessages() {
 /* --------------------------------- profile -------------------------------- */
 
 export function CustomerProfile() {
-  const { user, refresh, logout } = useAuth();
+  const { user, refresh } = useAuth();
   const { notify } = useToast();
-  const navigate = useNavigate();
   const [cities, setCities] = useState<any[]>([]);
   const [form, setForm] = useState<any>({ firstName:'',lastName:'',cityId:'', fullName: '', email: '', nationalId: '', address: '', postalCode: '', city: '', province: '', jobTitle: '', birthDate: '', fatherName: '', birthCertificateNo: '', birthPlace: '', landline: '', iban: '', bankName: '', cardNumber: '' });
   const [records, setRecords] = useState<{ key: string; label: string; value: string }[]>([]);
-  const [passwords, setPasswords] = useState({ currentPassword: '', newPassword: '' });
   const [saving, setSaving] = useState(false);
+  const [referralCode, setReferralCode] = useState(() => getReferral());
+  const [referralSaving, setReferralSaving] = useState(false);
+  const [referralApplied, setReferralApplied] = useState(false);
   const [discounts, setDiscounts] = useState<any[] | null>(null);
   const [discountError, setDiscountError] = useState(false);
 
@@ -1488,21 +1490,26 @@ export function CustomerProfile() {
     }
   };
 
+  const applyReferral = async () => {
+    if (!referralCode.trim()) return;
+    setReferralSaving(true);
+    try {
+      await api.post('/api/referrals/apply', { referralCode: referralCode.trim() });
+      clearReferral();
+      setReferralCode('');
+      setReferralApplied(true);
+      notify('کد معرف با موفقیت ثبت شد.', 'success');
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'ثبت کد معرف انجام نشد.', 'error');
+    } finally {
+      setReferralSaving(false);
+    }
+  };
+
   const saveRecords = async () => {
     try {
       await api.put('/api/customers/me/records', { records });
       notify('اطلاعات پرتکرار ذخیره شد.', 'success');
-    } catch (err) {
-      notify(err instanceof ApiFailure ? err.message : 'خطا', 'error');
-    }
-  };
-
-  const changePassword = async () => {
-    try {
-      await api.post('/api/auth/password/change', passwords);
-      notify('رمز عبور تغییر کرد. دوباره وارد شوید.', 'success');
-      await logout();
-      navigate('/login');
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'خطا', 'error');
     }
@@ -1533,6 +1540,16 @@ export function CustomerProfile() {
               <Field label="شهر محل سکونت" required hint="ابتدا استان را انتخاب کنید؛ در صورت نبود شهر با دفتر تماس بگیرید."><Select value={form.cityId} onChange={e=>{const city=cities.find(c=>c.id===e.target.value);setForm({...form,cityId:e.target.value,city:city?.name ?? ''})}} options={[{value:'',label:form.province?'انتخاب شهر':'ابتدا استان را انتخاب کنید'},...cities.filter(c=>c.province===form.province).map(c=>({value:c.id,label:c.name}))]} disabled={!form.province} /></Field>
               <Field label="کد پستی"><Input value={form.postalCode} onChange={(e) => setForm({ ...form, postalCode: e.target.value })} dir="ltr" className="text-left" maxLength={10} /></Field>
             </div>
+            {user?.profileState?.complete === false && <div className="rounded-2xl border border-brand-200 bg-brand-50/60 p-4 dark:border-brand-500/20 dark:bg-brand-500/10">
+              <div className="mb-2 flex items-center justify-between gap-3"><b className="text-sm text-navy-900 dark:text-white">کد معرف (اختیاری)</b>{referralApplied && <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">ثبت شد</span>}</div>
+              {referralApplied ? <p className="text-xs text-emerald-700 dark:text-emerald-300">کد معرف برای این حساب ثبت شد.</p> : <>
+                <p className="mb-3 text-xs leading-6 text-navy-500 dark:text-slate-300">اگر کد دعوت دارید، آن را اینجا وارد کنید. ثبت کد معرف اختیاری است.</p>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Input value={referralCode} onChange={(event) => { setReferralCode(event.target.value); if (event.target.value) saveReferral(event.target.value); else clearReferral(); }} dir="ltr" className="text-left" placeholder="کد معرف" autoComplete="off" />
+                  <Button variant="ghost" loading={referralSaving} disabled={!referralCode.trim()} onClick={applyReferral}>ثبت کد معرف</Button>
+                </div>
+              </>}
+            </div>}
             <Button loading={saving} data-tour="profile-form" onClick={save}>ذخیره پروفایل</Button>
           </div>
         </Card>
@@ -1583,19 +1600,6 @@ export function CustomerProfile() {
             <h2 className="mb-1 font-bold text-navy-900">حالت نمایش</h2>
             <p className="mb-3 text-xs leading-6 text-navy-500">روشنایی رابط را انتخاب کنید؛ گزینهٔ «سیستم» با تنظیم دستگاه هماهنگ می‌شود و انتخاب شما در این مرورگر ذخیره می‌ماند.</p>
             <ThemeSegmented />
-          </Card>
-
-          <Card>
-            <h2 className="mb-3 flex items-center gap-2 font-bold text-navy-900"><ShieldCheck className="size-4 text-emerald-700" /> امنیت حساب</h2>
-            <div className="space-y-3">
-              <Field label="رمز عبور فعلی"><Input type="password" value={passwords.currentPassword} onChange={(e) => setPasswords({ ...passwords, currentPassword: e.target.value })} dir="ltr" className="text-left" /></Field>
-              <Field label="رمز عبور جدید" hint="حداقل ۸ کاراکتر شامل حرف و رقم."><Input type="password" value={passwords.newPassword} onChange={(e) => setPasswords({ ...passwords, newPassword: e.target.value })} dir="ltr" className="text-left" /></Field>
-              <Button variant="ghost" onClick={changePassword} disabled={passwords.newPassword.length < 8}>تغییر رمز عبور</Button>
-            </div>
-            <div className="mt-4 flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-[11px] leading-6 text-amber-900">
-              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-              اگر رمز عبور ندارید، ورود با کد پیامکی همیشه فعال است (در صورت فعال بودن توسط دفتر).
-            </div>
           </Card>
 
           <Card>

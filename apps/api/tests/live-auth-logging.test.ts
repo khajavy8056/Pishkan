@@ -52,7 +52,7 @@ describe('authentication and live log safety', () => {
   it('distinguishes an OTP request from a completed login', async () => {
     const range = { from: new Date(Date.now() - 86400000).toISOString(), to: new Date(Date.now() + 3600000).toISOString(), bucket: 'hour' };
     const before = await request(server).get('/api/monitoring/charts').query(range).set('Cookie', admin.cookie).expect(200);
-    const response = await request(server).post('/api/auth/otp/request').send({ mobile: '09125559876', kind: 'customer' }).expect(200);
+    const response = await request(server).post('/api/auth/otp/request').send({ mobile: '09125559876', kind: 'customer', purpose: 'register' }).expect(200);
     expect(response.body.data.sent).toBe(true);
     const after = await request(server).get('/api/monitoring/charts').query(range).set('Cookie', admin.cookie).expect(200);
     expect(after.body.data.security.loginsSuccess).toEqual(before.body.data.security.loginsSuccess);

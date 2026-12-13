@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { DatabaseSync } from 'node:sqlite';
-import { app, adminSession, customerSession, createStaff } from '../tests/helpers.js';
+import { app, adminSession, customerSession, createStaff, solveCaptcha, registerCustomerViaOtp } from '../tests/helpers.js';
 import { one, run, nowIso } from '../src/db/index.js';
 import { updateSettings } from '../src/modules/settings/service.js';
 import { defaultValues } from '../src/modules/settings/definitions.js';
@@ -44,28 +44,29 @@ beforeAll(async () => {
 });
 
 describe('Requirements acceptance audit (release blockers)', () => {
-  it('A01: fresh installation supports password signup without SMS', () => {
+  it('A01: fresh installation uses phone OTP and keeps customer passwords disabled', () => {
     const values = defaultValues();
-    expect.soft(values['auth.customer_password_enabled']).toBe(true);
-    expect.soft(values['auth.customer_otp_enabled']).toBe(false);
+    expect.soft(values['auth.customer_otp_enabled']).toBe(true);
+    expect.soft(values['auth.customer_password_enabled']).toBe(false);
   });
 
-  it('A02: customer signup persists the chosen username', async () => {
-    await updateSettings({ 'auth.customer_require_mobile_verification': false }, actor);
+  it('A02: the legacy password-registration route cannot create customer accounts', async () => {
+    const mobile = '09125557001';
     const res = await request(server).post('/api/auth/register').send({
-      mobile: '09125557001', fullName: 'Audit username', username: 'chosen_audit_user', password: 'Audit#Password123',
+      mobile, fullName: 'Audit username', username: 'chosen_audit_user', password: 'Audit#Password123',
     });
-    expect(res.status).toBe(201);
-    expect(res.body.data.user.username).toBe('chosen_audit_user');
+    expect(res.status).toBe(403);
+    expect(await one('SELECT id FROM users WHERE mobile=? AND kind=\'customer\'', [mobile])).toBeNull();
   });
 
-  it('A03: disabling mandatory SMS does not falsely mark mobile ownership verified', async () => {
-    await updateSettings({ 'auth.customer_require_mobile_verification': false }, actor);
-    const res = await request(server).post('/api/auth/register').send({
-      mobile: '09125557002', fullName: 'Audit unverified', password: 'Audit#Password123',
+  it('A03: settings cannot disable customer OTP or enable password authentication', async () => {
+    const res = await request(server).put('/api/settings/admin').set('Cookie', admin.cookie).send({
+      values: { 'auth.customer_password_enabled': true, 'auth.customer_otp_enabled': false },
     });
-    expect(res.status).toBe(201);
-    expect(res.body.data.user.mobileVerified).toBe(false);
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).toContain('سیاست ثابت');
+    const loginInfo = await request(server).get('/api/auth/login-info').expect(200);
+    expect(loginInfo.body.data).toMatchObject({ customerOtp: true, customerPassword: false, passwordReset: false });
   });
 
   it('A04: incomplete profile cannot submit a service request', async () => {
@@ -126,15 +127,13 @@ describe('Requirements acceptance audit (release blockers)', () => {
     expect(res.status).toBe(403);
   });
 
-  it('A10: successful password reset returns a usable new session', async () => {
+  it('A10: customer password-reset routes remain unavailable after OTP registration', async () => {
     const mobile = '09125557003';
-    await request(server).post('/api/auth/register').send({ mobile, fullName: 'Audit reset', password: 'Audit#Password123' }).expect(201);
-    const otp = await request(server).post('/api/auth/otp/request').send({ mobile, purpose: 'reset' });
-    expect(otp.status).toBe(200);
-    const reset = await request(server).post('/api/auth/password/reset').send({ mobile, code: otp.body.data.debugCode, newPassword: 'Audit#Changed123' });
-    expect(reset.status).toBe(200);
-    const me = await request(server).get('/api/auth/me').set('Cookie', reset.headers['set-cookie'] as unknown as string[]);
-    expect(me.status).toBe(200);
+    await registerCustomerViaOtp(mobile, 'Audit reset');
+    await request(server).post('/api/auth/otp/request').send({ mobile, kind: 'customer', purpose: 'reset' }).expect(403);
+    await request(server).post('/api/auth/password/reset').send({ mobile, code: '123456', newPassword: 'Audit#Changed123' }).expect(403);
+    const user = await one<{ password_hash: string | null }>("SELECT password_hash FROM users WHERE mobile=? AND kind='customer'", [mobile]);
+    expect(user?.password_hash).toBeNull();
   });
 
   it('A11: full refund returns net revenue to its pre-payment value', async () => {
@@ -166,9 +165,12 @@ describe('Requirements acceptance audit (release blockers)', () => {
     const staff = await createStaff('operator', { username: 'audit_otp_staff', password: 'Audit#Password123', fullName: 'Audit OTP staff' });
     const me = await request(server).get('/api/auth/me').set('Cookie', staff.cookie);
     const mobile = me.body.data.mobile;
-    const otp = await request(server).post('/api/auth/otp/request').send({ mobile });
+    const otp = await request(server).post('/api/auth/otp/request').send({ mobile, kind: 'staff' });
     expect(otp.status).toBe(200);
-    const res = await request(server).post('/api/auth/otp/verify').send({ mobile, code: otp.body.data.debugCode });
+    const captcha = await solveCaptcha(server, 'login_staff', 'staff', mobile);
+    const res = await request(server).post('/api/auth/otp/verify').send({
+      mobile, kind: 'staff', code: otp.body.data.debugCode, ...(captcha ? { captcha } : {}),
+    });
     expect(res.status).toBe(200);
     expect(res.body.data.user.kind).toBe('staff');
   });

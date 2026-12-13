@@ -6,7 +6,7 @@ import { created, ok, pagination } from '../http/respond.js';
 import { param } from '../http/params.js';
 import { officeScope } from '../lib/scope.js';
 import { writeAudit } from '../modules/audit/service.js';
-import { campaignProgress, createCampaign, issueLink, listCampaigns, myCampaigns, payReward, setCampaignActive } from '../modules/referrals/service.js';
+import { applyReferralCode, campaignProgress, createCampaign, issueLink, listCampaigns, myCampaigns, payReward, setCampaignActive } from '../modules/referrals/service.js';
 import { run, nowIso } from '../db/index.js';
 
 export const referralsRouter = Router();
@@ -14,6 +14,11 @@ referralsRouter.use(requireAuth);
 const customer = (req:any) => { if (req.auth.user.kind !== 'customer') throw forbidden('این بخش مخصوص مشتریان است.'); };
 const office = (req:any) => { if (!officeScope(req.auth)) throw forbidden('این عملیات نیازمند دسترسی دفتر است.'); };
 referralsRouter.get('/mine', asyncRoute(async(req,res) => { customer(req); ok(res,await myCampaigns(req.auth!.user.id)); }));
+referralsRouter.post('/apply', asyncRoute(async(req,res) => {
+  customer(req);
+  const body = z.object({ referralCode: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/) }).strict().parse(req.body);
+  ok(res, await applyReferralCode(req.auth!.user.id, body.referralCode));
+}));
 referralsRouter.post('/mine/:id/link', asyncRoute(async(req,res) => { customer(req); ok(res,await issueLink(param(req,'id'),req.auth!.user.id)); }));
 referralsRouter.get('/admin', requirePermission('discounts.view'), requirePermission('wallet.view'), asyncRoute(async(req,res) => { office(req); ok(res,await listCampaigns()); }));
 referralsRouter.post('/admin', requirePermission('discounts.create'), requirePermission('wallet.credit'), asyncRoute(async(req,res) => {

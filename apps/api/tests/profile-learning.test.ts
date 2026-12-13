@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { adminSession, app } from './helpers.js';
+import { adminSession, app, registerCustomerViaOtp } from './helpers.js';
 import { one, run } from '../src/db/index.js';
 import { learnFromSubmission } from '../src/modules/profiles/autofill.js';
 
@@ -61,10 +61,8 @@ async function setupCase(form: unknown[]) {
     })
     .expect(201);
   const mobile = `0936${Math.floor(1000000 + Math.random() * 8999999)}`;
-  const password = 'Customer#12345';
-  await request(server).post('/api/auth/register').send({ mobile, password, fullName: 'سارا آزمایشی' }).expect(201);
-  const login = await request(server).post('/api/auth/customer/login').send({ identifier: mobile, password }).expect(200);
-  const cookie = login.headers['set-cookie'] as unknown as string[];
+  const registration = await registerCustomerViaOtp(mobile, 'سارا آزمایشی');
+  const cookie = registration.session.cookie;
   // `requireCompleteProfile` is an unconditional gate on submission (name, mobile,
   // a valid national id, a city), so a real customer always arrives with those
   // four. That is also why this test — and `WRITEBACK` — is only about the cells

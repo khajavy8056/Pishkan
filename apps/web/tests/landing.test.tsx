@@ -9,12 +9,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from '../src/lib/auth';
 import { SiteContext, SiteProvider } from '../src/lib/site';
 import { ThemeProvider } from '../src/lib/theme';
 import { ToastProvider } from '../src/components/ui';
 import { HomePage } from '../src/pages/public/Home';
+import { LoginPage } from '../src/pages/public/Auth';
 import { AppStoreButtons } from '../src/components/app-store-buttons';
 
 function renderAt(routePath: string, element: React.ReactElement) {
@@ -395,18 +396,19 @@ describe('landing page', () => {
     expect(services).not.toContain('className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3"');
   });
 
-  it('opens the floating auth modal from the landing header and closes on Escape', async () => {
-    const { container } = renderAt('/', <HomePage />);
+  it('routes the landing login action straight to the phone form without an extra modal', async () => {
+    const { container } = render(
+      <ThemeProvider><AuthProvider><SiteProvider><ToastProvider><MemoryRouter initialEntries={['/']}><Routes>
+        <Route path="/" element={<HomePage />} /><Route path="/login" element={<LoginPage />} />
+      </Routes></MemoryRouter></ToastProvider></SiteProvider></AuthProvider></ThemeProvider>,
+    );
     await screen.findByRole('heading', { level: 1 });
     const loginTrigger = container.querySelector('header button[aria-label="ورود"]') as HTMLButtonElement;
     expect(loginTrigger).toBeTruthy();
 
     fireEvent.click(loginTrigger);
-    const dialog = await screen.findByRole('dialog', { name: 'ورود و ثبت‌نام' });
-    expect(dialog).toBeTruthy();
-
-    fireEvent.keyDown(window, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'ورود و ثبت‌نام' })).toBeNull());
+    await screen.findByLabelText(/شماره موبایل/);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('uses real server service and category images and never renders emoji icons', async () => {

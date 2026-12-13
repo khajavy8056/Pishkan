@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { adminSession, app, createStaff, login, staffCaptcha } from './helpers.js';
+import { adminSession, app, createStaff, login, staffCaptcha, registerCustomerViaOtp } from './helpers.js';
 import { one } from '../src/db/index.js';
 
 async function staffIdOf(username: string): Promise<string> {
@@ -148,8 +148,7 @@ describe('customer edit (admin) — same null round-trip', () => {
     // Register a customer with no email/nationalId, then edit the name the way
     // the dialog does: untouched fields arrive as null.
     const mobile = `0912${Math.floor(1000000 + Math.random() * 8999999)}`;
-    const reg = await request(server).post('/api/auth/register').send({ mobile, password: 'Customer#12345', fullName: 'مشتری ویرایشی' });
-    expect(reg.status).toBe(201);
+    await registerCustomerViaOtp(mobile, 'مشتری ویرایشی');
     const customerId = (await one<{ id: string }>('SELECT id FROM users WHERE mobile = ?', [mobile]))!.id;
     const res = await request(server).patch(`/api/customers/${customerId}`).set('Cookie', admin.cookie).send({
       fullName: 'مشتری ویرایش‌شده', email: null, nationalId: null, status: 'active', address: null, city: null,

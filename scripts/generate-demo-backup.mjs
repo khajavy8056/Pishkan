@@ -59,7 +59,6 @@ fs.mkdirSync(OUT_DIR, { recursive: true });
 
 const ADMIN = { username: 'admin', password: 'Admin@12345', fullName: 'مدیر کل دفتر' };
 const STAFF_PASSWORD = 'Demo@12345';
-const CUSTOMER_PASSWORD = 'Demo@12345';
 
 const DAY = 86_400_000;
 const NOW = new Date();
@@ -650,9 +649,9 @@ async function setupSettings(admin) {
       'office.email': 'info@example.ir',
       'office.address': 'خوزستان، اندیمشک، خیابان امام، پلاک ۱۲',
       'office.working_hours': 'شنبه تا چهارشنبه ۸:۰۰ تا ۱۶:۰۰، پنجشنبه ۸:۰۰ تا ۱۲:۰۰',
-      'auth.customer_password_enabled': true,
+      'auth.customer_password_enabled': false,
       'auth.customer_registration_open': true,
-      'auth.customer_otp_enabled': false,
+      'auth.customer_otp_enabled': true,
       'sms.enabled': true,
       'sms.provider': 'console',
       'sms.otp_template_id': '',
@@ -777,10 +776,15 @@ async function setupCustomers() {
   for (let i = 0; i < CUSTOMER_NAMES.length; i += 1) {
     const [first, last] = CUSTOMER_NAMES[i];
     const mobile = `09122${String(100000 + i * 137).slice(-6)}`;
-    const anonC = new Client(`reg-${i}`);
-    await anonC.post('/api/auth/register', { mobile, password: CUSTOMER_PASSWORD, fullName: `${first} ${last}` });
     const client = new Client(`customer-${i}`);
-    await client.post('/api/auth/customer/login', { identifier: mobile, password: CUSTOMER_PASSWORD });
+    const issued = await client.post('/api/auth/otp/request', { mobile, kind: 'customer', purpose: 'customer' });
+    if (!/^\d{6}$/.test(String(issued.debugCode ?? ''))) throw new Error(`Missing local OTP for demo customer ${mobile}`);
+    const verified = await client.post('/api/auth/otp/registration/verify', { mobile, code: issued.debugCode });
+    await client.post('/api/auth/otp/registration/complete', {
+      registrationToken: verified.registrationToken,
+      fullName: `${first} ${last}`,
+      cityId: 'tehran',
+    });
     await client.patch('/api/auth/profile', {
       firstName: first, lastName: last, nationalId: nationalId(i + 3), cityId: 'tehran',
     });
@@ -2233,9 +2237,9 @@ async function finalize() {
       admin: { username: ADMIN.username, password: ADMIN.password, login: '/login-admin' },
       staffPassword: STAFF_PASSWORD,
       staff: STAFF_DEFS.map((d) => ({ username: d.username, fullName: d.fullName, role: d.roleCode, contract: d.contract.kind })),
-      customerPassword: CUSTOMER_PASSWORD,
+      customerLogin: 'Phone number + six-digit OTP (local demo console provider)',
       customersSample: S.customers.slice(0, 5).map((c) => ({ mobile: c.mobile, fullName: `${c.first} ${c.last}` })),
-      note: 'Every demo staff account uses the staff password above; every demo customer logs in with their mobile + the customer password.',
+      note: 'Every demo staff account uses the staff password above; customers sign in only with a six-digit mobile OTP.',
     },
     checks: { integrity, foreignKeyViolations: fk.length, migrations },
     files: {

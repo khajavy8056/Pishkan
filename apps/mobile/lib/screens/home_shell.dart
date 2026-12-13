@@ -23,7 +23,9 @@ import 'services_catalog.dart';
 /// into floating in-app banners (the background twin raises tray
 /// notifications), and notification taps deep-link into the right place.
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key});
+  const HomeShell({super.key, this.openProfileOnStart = false});
+
+  final bool openProfileOnStart;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -77,6 +79,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // can point at anything on any screen, including this shell's own tabs.
     unawaited(TourController.instance.load());
     _refreshUnread();
+    if (widget.openProfileOnStart) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EditProfileScreen()));
+      });
+    }
     // First check shortly after entering, then every 30s while visible.
     Future<void>.delayed(const Duration(seconds: 4), _poll);
     _pollTimer = Timer.periodic(const Duration(seconds: 30), (_) => _poll());

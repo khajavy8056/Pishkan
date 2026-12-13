@@ -143,7 +143,7 @@ class _SplashScreenState extends State<SplashScreen> {
     // Optional fingerprint lock before showing any personal data.
     if (await AppPrefs.biometricEnabled()) {
       if (!await BiometricAuth.isAvailable()) {
-        if (mounted) _go(const LoginScreen(lockMessage: 'برای ادامه، با رمز عبور وارد شوید.'));
+        if (mounted) _go(const LoginScreen(lockMessage: 'برای ادامه، کد یک‌بارمصرف موبایل را وارد کنید.'));
         return;
       }
       final unlocked = await BiometricAuth.authenticate();

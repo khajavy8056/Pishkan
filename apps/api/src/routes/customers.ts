@@ -6,13 +6,12 @@ import { asyncRoute, requireAuth, requirePermission } from '../http/middleware.j
 import { badRequest, conflict, forbidden, notFound } from '../http/errors.js';
 import { created, ok, pagination } from '../http/respond.js';
 import { one, q, run, nowIso } from '../db/index.js';
-import { hashPassword, id } from '../lib/crypto.js';
+import { id } from '../lib/crypto.js';
 import { hasPermission } from '../lib/permissions.js';
 import { writeAudit } from '../modules/audit/service.js';
 import { listRequests, requestStats } from '../modules/requests/service.js';
 import { listInvoices } from '../modules/accounting/service.js';
 import { normalizeMobile } from '../modules/sms/provider.js';
-import { validatePasswordAgainstPolicy } from '../modules/auth/service.js';
 import { listNotifications, markRead } from '../modules/notifications/service.js';
 import { param } from '../http/params.js';
 import { listCustomerDocuments } from '../modules/documents/service.js';
@@ -210,20 +209,16 @@ customersRouter.post('/', requirePermission('customers.create'), asyncRoute(asyn
     address: z.string().max(500).optional(),
     city: z.string().max(60).optional(),
     province: z.string().max(60).optional(),
-    password: z.string().min(8).max(200).optional(),
-  }).parse(req.body);
+  }).strict().parse(req.body);
 
   const mobile = normalizeMobile(body.mobile);
   if (await one('SELECT id FROM users WHERE mobile = ?', [mobile])) throw conflict('کاربری با این شماره موبایل وجود دارد.');
-  if (body.password) await validatePasswordAgainstPolicy(body.password);
-
   const userId = id('usr');
   const ts = nowIso();
   await run(
     `INSERT INTO users (id, kind, mobile, mobile_verified, email, password_hash, full_name, national_id, status, created_at, updated_at)
-     VALUES (?, 'customer', ?, 1, ?, ?, ?, ?, 'active', ?, ?)`,
-    [userId, mobile, body.email || null, body.password ? await hashPassword(body.password) : null,
-      body.fullName, body.nationalId || null, ts, ts],
+     VALUES (?, 'customer', ?, 1, ?, NULL, ?, ?, 'active', ?, ?)`,
+    [userId, mobile, body.email || null, body.fullName, body.nationalId || null, ts, ts],
   );
   await run(
     `INSERT INTO customer_profiles (user_id, address, province, city, extra, created_at, updated_at)
@@ -338,16 +333,8 @@ customersRouter.patch('/:id', requirePermission('customers.edit'), asyncRoute(as
   ok(res, { message: 'اطلاعات مشتری ذخیره شد.' });
 }));
 
-customersRouter.post('/:id/reset-password', requirePermission('customers.edit'), asyncRoute(async (req, res) => {
-  if(!officeScope(req.auth!))throw forbidden();
-  const body = z.object({ password: z.string().min(8).max(200) }).parse(req.body);
-  await validatePasswordAgainstPolicy(body.password);
-  const user = await one<any>('SELECT id FROM users WHERE id = ? AND kind = ?', [param(req, 'id'), 'customer']);
-  if (!user) throw notFound('مشتری یافت نشد.');
-  await run('UPDATE users SET password_hash = ?, must_change_password = 1, failed_attempts = 0, locked_until = NULL, updated_at = ? WHERE id = ?', [await hashPassword(body.password), nowIso(), user.id]);
-  await run('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [nowIso(), user.id]);
-  await writeAudit({ actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'customer.reset_password', entityType: 'user', entityId: user.id, ip: req.ip });
-  ok(res, { message: 'رمز عبور بازنشانی شد و نشست‌های قبلی بسته شدند.' });
+customersRouter.post('/:id/reset-password', requirePermission('customers.edit'), asyncRoute(async () => {
+  throw forbidden('مشتریان رمز عبور ندارند؛ کد یک‌بارمصرف به شماره موبایل ارسال می‌شود.');
 }));
 
 customersRouter.delete('/:id', requirePermission('customers.delete'), asyncRoute(async (req, res) => {

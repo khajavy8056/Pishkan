@@ -124,12 +124,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
                   {link.label}
                 </NavLink>
               ))}
-              {!user && (
-                <div className="mt-2 flex gap-2">
-                  <Link to="/login" className="btn-primary flex-1 justify-center" onClick={() => setOpen(false)}>ورود</Link>
-                  <Link to="/register" className="btn-ghost flex-1 justify-center" onClick={() => setOpen(false)}>ثبت‌نام</Link>
-                </div>
-              )}
+              {!user && <Link to="/login" className="btn-primary mt-2 justify-center" onClick={() => setOpen(false)}>ورود یا ثبت‌نام با شماره موبایل</Link>}
             </div>
           </div>
         )}

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { app, adminSession, customerSession, login, ADMIN, CUSTOMER } from './helpers.js';
+import { app, adminSession, ADMIN, CUSTOMER, registerCustomerViaOtp } from './helpers.js';
 import { one, q } from '../src/db/index.js';
 import { updateSettings } from '../src/modules/settings/service.js';
 
@@ -55,37 +55,47 @@ describe('captcha and login protection', () => {
     expect(ok.headers['set-cookie']).toBeTruthy();
   });
 
-  it('does not require captcha for normal customer login', async () => {
-    const challenge = await getChallenge('login_customer', 'customer', CUSTOMER.mobile);
+  it('does not require captcha for a normal OTP customer login', async () => {
+    const mobile = '09120000001';
+    await registerCustomerViaOtp(mobile, 'مشتری کپچا');
+    const challenge = await getChallenge('login_customer', 'customer', mobile);
     expect(challenge.required).toBe(false);
 
-    // Customer login should work without captcha under normal risk.
-    const reg = await request(server).post('/api/auth/register').send({
-      mobile: '09120000001', password: 'Customer#12345', fullName: 'مشتری کپچا',
-    });
-    // may already exist from previous runs; ignore
-    const res = await request(server).post('/api/auth/customer/login').send({ identifier: '09120000001', password: 'Customer#12345' });
-    expect(res.status).toBe(200);
-    expect(res.body.ok).toBe(true);
+    const issued = await request(server).post('/api/auth/otp/request').send({ mobile, kind: 'customer', purpose: 'login' }).expect(200);
+    const verified = await request(server).post('/api/auth/otp/verify').send({
+      mobile, code: issued.body.data.debugCode, kind: 'customer', purpose: 'login',
+    }).expect(200);
+    expect(verified.body.ok).toBe(true);
+    expect(verified.body.data.user.kind).toBe('customer');
   });
 
-  it('requires captcha for customer login after repeated failures (server-side risk)', async () => {
+  it('requires captcha for customer OTP login after repeated wrong codes', async () => {
     const mobile = '09120000002';
-    await request(server).post('/api/auth/register').send({ mobile, password: 'Customer#12345', fullName: 'مشتری ریسک' });
+    await registerCustomerViaOtp(mobile, 'مشتری ریسک');
+    const issued = await request(server).post('/api/auth/otp/request').send({ mobile, kind: 'customer', purpose: 'login' }).expect(200);
+    const realCode = String(issued.body.data.debugCode);
+    const wrongCode = realCode === '000000' ? '000001' : '000000';
 
-    // Trigger failures
-    for (let i = 0; i < 3; i++) {
-      await request(server).post('/api/auth/customer/login').send({ identifier: mobile, password: 'Wrong#12345' });
+    for (let i = 0; i < 2; i += 1) {
+      const failed = await request(server).post('/api/auth/otp/verify').send({
+        mobile, code: wrongCode, kind: 'customer', purpose: 'login',
+      });
+      expect(failed.status).toBe(400);
+      expect(failed.body.error.code).not.toBe('captcha_required');
     }
 
-    const blocked = await request(server).post('/api/auth/customer/login').send({ identifier: mobile, password: 'Customer#12345' });
+    const blocked = await request(server).post('/api/auth/otp/verify').send({
+      mobile, code: realCode, kind: 'customer', purpose: 'login',
+    });
     expect(blocked.status).toBe(400);
     expect(blocked.body.error.code).toBe('captcha_required');
 
     const challenge = await getChallenge('login_customer', 'customer', mobile);
     expect(challenge.required).toBe(true);
     const captcha = await solveSlider(challenge.challengeId);
-    const ok = await request(server).post('/api/auth/customer/login').send({ identifier: mobile, password: 'Customer#12345', captcha });
+    const ok = await request(server).post('/api/auth/otp/verify').send({
+      mobile, code: realCode, kind: 'customer', purpose: 'login', captcha,
+    });
     expect(ok.status).toBe(200);
     expect(ok.body.ok).toBe(true);
   });

@@ -192,6 +192,17 @@ describe('Payam Resan v4', () => {
     expect(JSON.parse(String(init?.body))).toEqual({ apiKey: 'test-payam-key', destination: 9121234567, code: '12345' });
   });
 
+  it('sends an explicitly requested voice OTP directly without attempting SMS first', async () => {
+    await configure();
+    const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => response(receipt));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await sendOtpSms('09121234567', '12345', 'payam-direct-voice', { channel: 'voice' });
+    expect(result).toMatchObject({ ok: true, channel: 'voice' });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(String(fetchMock.mock.calls[0][0]).endsWith('/SendVoiceOtp')).toBe(true);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({ destination: 9121234567, code: '12345', repeat: false });
+  });
+
   it('falls back to voice only on a definitive API rejection', async () => {
     await configure();
     const fetchMock = vi.fn(async (url: string | URL | Request, _init?: RequestInit) => String(url).endsWith('/SendOtp')
