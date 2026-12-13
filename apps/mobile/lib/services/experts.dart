@@ -16,7 +16,7 @@ import '../core/session.dart';
 /// side to read (it never leaves the device except to the office's own
 /// server), is wiped on sign-out, and is never logged.
 class ExpertsOnlineService {
-  static const _channel = MethodChannel('ir.pishkan.app/experts');
+  static const _channel = MethodChannel('ir.takpishkhan.app/experts');
 
   /// The switch state as the customer sees it.
   static Future<ExpertsState> state() async {

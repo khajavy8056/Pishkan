@@ -1,4 +1,4 @@
-package ir.pishkan.app.push
+package ir.takpishkhan.app.push
 
 import android.content.Context
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -51,7 +51,7 @@ class PishkanPushService : FirebaseMessagingService() {
         HeadlessPush.ensureRunning(this)
         PushBridge.currentEngine()?.let { engine ->
             try {
-                io.flutter.plugin.common.MethodChannel(engine.dartExecutor.binaryMessenger, "ir.pishkan.app/push")
+                io.flutter.plugin.common.MethodChannel(engine.dartExecutor.binaryMessenger, "ir.takpishkhan.app/push")
                     .invokeMethod("synchronise", shown)
             } catch (_: Exception) {
                 // Best effort: the app reconciles the feed when it opens. The
@@ -90,7 +90,7 @@ class PishkanPushService : FirebaseMessagingService() {
         HeadlessPush.ensureRunning(this)
         PushBridge.currentEngine()?.let { engine ->
             try {
-                io.flutter.plugin.common.MethodChannel(engine.dartExecutor.binaryMessenger, "ir.pishkan.app/push")
+                io.flutter.plugin.common.MethodChannel(engine.dartExecutor.binaryMessenger, "ir.takpishkhan.app/push")
                     .invokeMethod("registerToken", token)
             } catch (_: Exception) {
                 // Stored in preferences; uploaded at next app start.

@@ -21,7 +21,7 @@ later without hunting for the file), and this check is what keeps the two in ste
 Rules
 -----
 * If `apps/mobile/android/app/google-services.json` exists it must parse, and
-  exactly one client entry must match `ir.pishkan.app`.
+  exactly one client entry must match `ir.takpishkhan.app`.
 * `firebase_project_id` = `project_info.project_id`
 * `firebase_sender_id` = `project_info.project_number`
 * `firebase_application_id` = that client's `client_info.mobilesdk_app_id`
@@ -38,7 +38,7 @@ import re
 import sys
 from pathlib import Path
 
-PACKAGE = "ir.pishkan.app"
+PACKAGE = "ir.takpishkhan.app"
 ROOT_DEFAULT = Path(__file__).resolve().parents[2]
 
 # Fields that only exist in a *service account* JSON, never in google-services.json.

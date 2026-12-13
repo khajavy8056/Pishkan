@@ -1178,9 +1178,13 @@ check "the Termux uploader selects, verifies the official signature/version and 
 
 android_release_workflow_contract() {
   local workflow="$REPO_ROOT/.github/workflows/android.yml"
+  local v1_signer="$REPO_ROOT/scripts/sign_android_apk_v1.sh"
   cmp -s "$workflow" "$REPO_ROOT/apps/mobile/ci/android.workflow.yml" \
     && grep -q '^      publish_server_apk:' "$workflow" \
     && grep -q 'type: boolean' "$workflow" \
+    && grep -q 'sign_android_apk_v1.sh' "$workflow" \
+    && grep -q -- '--v1-signing-enabled true' "$v1_signer" \
+    && grep -q -- '--v2-signing-enabled true' "$v1_signer" \
     && grep -q 'verify --verbose --print-certs' "$workflow" \
     && grep -q 'Verified using v1 scheme (JAR signing): true' "$workflow" \
     && grep -q 'v1SigningEnabled true' "$REPO_ROOT/apps/mobile/android/app/build.gradle" \

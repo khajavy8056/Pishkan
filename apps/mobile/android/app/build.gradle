@@ -37,7 +37,7 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
-    namespace = "ir.pishkan.app"
+    namespace = "ir.takpishkhan.app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -49,7 +49,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "ir.pishkan.app"
+        applicationId = "ir.takpishkhan.app"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         // Flutter's plugin sets the `applicationName` manifest placeholder to
@@ -58,7 +58,7 @@ android {
         // what makes PishkanApplication the process entry point — without this
         // line the class exists but is never instantiated, and push while the
         // app is closed stays broken while looking completely wired up.
-        manifestPlaceholders["applicationName"] = "ir.pishkan.app.PishkanApplication"
+        manifestPlaceholders["applicationName"] = "ir.takpishkhan.app.PishkanApplication"
         versionCode = flutterVersionCode.toInteger()
         versionName = flutterVersionName
         // Firebase identifiers can be supplied at build time instead of editing
@@ -147,10 +147,10 @@ gradle.afterProject { project ->
                 "initialised at process start). See app/build.gradle."
             )
         }
-        if (appName.toString() != "ir.pishkan.app.PishkanApplication") {
+        if (appName.toString() != "ir.takpishkhan.app.PishkanApplication") {
             throw new GradleException(
                 "applicationName placeholder is '${appName}', expected " +
-                "'ir.pishkan.app.PishkanApplication'. Push while the app is " +
+                "'ir.takpishkhan.app.PishkanApplication'. Push while the app is " +
                 "closed will not work. See app/build.gradle manifestPlaceholders."
             )
         }
