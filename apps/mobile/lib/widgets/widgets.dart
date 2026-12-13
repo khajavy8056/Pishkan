@@ -91,6 +91,7 @@ class PlushButton extends StatefulWidget {
     this.loading = false,
     this.color,
     this.expand = true,
+    this.compact = false,
   });
 
   final String label;
@@ -102,6 +103,7 @@ class PlushButton extends StatefulWidget {
   final bool loading;
   final Color? color;
   final bool expand;
+  final bool compact;
 
   @override
   State<PlushButton> createState() => _PlushButtonState();
@@ -118,10 +120,13 @@ class _PlushButtonState extends State<PlushButton> {
     final animate = !PishkanMotion.reduced(context);
     final sunk = _pressed && enabled && animate;
     final base = widget.color ?? context.brand;
+    final radius = widget.compact ? 14.0 : 18.0;
     final content = AnimatedContainer(
       duration: const Duration(milliseconds: 110),
       transform: Matrix4.translationValues(0, sunk ? 3 : 0, 0),
-      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15),
+      padding: widget.compact
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 9)
+          : const EdgeInsets.symmetric(horizontal: 22, vertical: 15),
       decoration: BoxDecoration(
         gradient: enabled
             ? LinearGradient(colors: [base, Color.lerp(base, PishkanColors.navy, 0.45)!], begin: Alignment.topCenter, end: Alignment.bottomCenter)
@@ -129,7 +134,7 @@ class _PlushButtonState extends State<PlushButton> {
             // still reads as pressable. These are the palette's own disabled
             // tones, which hold their contrast in both modes.
             : LinearGradient(colors: [context.disabled, context.disabled.withOpacity(0.82)]),
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(radius),
         boxShadow: [
           // Two shadows sell the depth: a tight contact shadow that the press
           // collapses, and a wide brand glow that stays. Removing both on
@@ -150,9 +155,9 @@ class _PlushButtonState extends State<PlushButton> {
           if (widget.loading)
             const SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
           else if (widget.icon != null)
-            Icon(widget.icon, color: Colors.white, size: 20),
-          if (widget.loading || widget.icon != null) const SizedBox(width: 9),
-          Flexible(child: Text(widget.label, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15))),
+            Icon(widget.icon, color: Colors.white, size: widget.compact ? 17 : 20),
+          if (widget.loading || widget.icon != null) SizedBox(width: widget.compact ? 6 : 9),
+          Flexible(child: Text(widget.label, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: widget.compact ? 12 : 15))),
           if (widget.arrow && !widget.loading) ...[
             const SizedBox(width: 10),
             Container(
@@ -187,7 +192,7 @@ class _PlushButtonState extends State<PlushButton> {
   Widget _withRipple(BuildContext context, {required bool enabled, required Widget child}) {
     if (!enabled) return child;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(widget.compact ? 14 : 18),
       child: Stack(
         children: [
           child,

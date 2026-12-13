@@ -454,12 +454,12 @@ export function AdminAndroidApp() {
                 <div className="space-y-3">
                   <Field label="آخرین نسخه منتشرشده"><Input dir="ltr" className="text-left" value={values['app.latest_version'] ?? ''} onChange={(e) => setValues({ ...values, 'app.latest_version': e.target.value })} placeholder="1.0.0" /></Field>
                   <Field label="حداقل نسخه مجاز"><Input dir="ltr" className="text-left" value={values['app.min_version'] ?? ''} onChange={(e) => setValues({ ...values, 'app.min_version': e.target.value })} placeholder="1.0.0" /></Field>
-                  <Field label="پیوند دریافت نسخه تازه" hint="خالی یعنی از پیوند دانلود اپ اندروید در تنظیمات صفحه فرود استفاده شود."><Input dir="ltr" className="text-left" value={values['app.update_url'] ?? ''} onChange={(e) => setValues({ ...values, 'app.update_url': e.target.value })} placeholder="https://…/pishkan.apk" /></Field>
+                  <Field label="پیوند دریافت نسخه تازه" hint="خالی یعنی از پیوند دانلود صفحهٔ فرود و در نبود آن از آخرین APK منتشرشده در GitHub Releases استفاده شود."><Input dir="ltr" className="text-left" value={values['app.update_url'] ?? ''} onChange={(e) => setValues({ ...values, 'app.update_url': e.target.value })} placeholder="https://…/pishkan.apk" /></Field>
                   <Switch checked={Boolean(values['app.force_update'])} onChange={(v) => setValues({ ...values, 'app.force_update': v })} label="به‌روزرسانی اجباری برای نسخه‌های قدیمی‌تر از حداقل" />
                   <p className="text-[11px] leading-6 text-navy-500">
-                    هر نسخه اپ با تگ <span dir="ltr">android-vX.Y.Z</span> روی گیت‌هاب به‌صورت خودکار ساخته و APK/AAB آن در
+                    هر نسخهٔ اپ با تگ <span dir="ltr">android-vX.Y.Z</span> روی گیت‌هاب ساخته و در
                     <a className="mx-1 text-accent hover:underline" href="https://github.com/khajavy8056/Pishkan/releases" target="_blank" rel="noreferrer">GitHub Releases</a>
-                    منتشر می‌شود. پس از هر انتشار، «آخرین نسخه» را همین‌جا به‌روز کنید.
+                    منتشر می‌شود. سرور پس از انتشار، نسخهٔ تازه را اعلام می‌کند و اگر پیوند اختصاصی ثبت نشده باشد، لینک مستقیم آخرین APK را می‌فرستد.
                   </p>
                 </div>
               </Card>

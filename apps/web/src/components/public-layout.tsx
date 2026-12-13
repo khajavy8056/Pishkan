@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { useCallback, useState, type ReactNode } from 'react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
   ArrowLeft, Camera, Clapperboard, Clock, Download, Globe, House, Info, LayoutGrid, Mail, MapPin,
   Menu, MessageCircle, Newspaper, Phone, Send, ShieldCheck, Sparkles, UserRound, X,
@@ -14,6 +14,7 @@ import { AppStoreButtons } from './app-store-buttons';
 import { ChatWidget } from './ChatWidget';
 import { ThemeToggle } from '../lib/theme';
 import { SiteAnnouncement } from './SiteAnnouncement';
+import { CustomerPhoneFirstFlow } from './auth/CustomerPhoneFirstFlow';
 
 const links = [
   { to: '/', label: 'خانه', end: true, icon: <House className="size-4" /> },
@@ -37,7 +38,12 @@ export function PublicLayout({ children }: { children: ReactNode }) {
   const { site, setting } = useSite();
   const { user } = useAuth();
   const brand = useBrand();
+  const location = useLocation();
   const [open, setOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const closeAuth = useCallback(() => setAuthOpen(false), []);
+  const openAuth = useCallback(() => { setOpen(false); setAuthOpen(true); }, []);
+  const isCustomerAuthRoute = location.pathname === '/login' || location.pathname === '/register';
 
   const socials = parseListSetting<SocialLink>(setting('site.social_links'), [])
     .filter((item) => item?.title && item?.url);
@@ -95,10 +101,14 @@ export function PublicLayout({ children }: { children: ReactNode }) {
             <Link to={panelLink} className="btn-primary btn-sm shrink-0">
               پنل من <ArrowLeft className="size-4" />
             </Link>
-          ) : (
+          ) : isCustomerAuthRoute ? (
             <Link to="/login" className="btn-primary btn-sm shrink-0">
               <UserRound className="size-4" /> <span className="sm:hidden">ورود</span><span className="hidden sm:inline">ورود / ثبت‌نام</span>
             </Link>
+          ) : (
+            <button type="button" onClick={openAuth} className="btn-primary btn-sm shrink-0" aria-label="ورود">
+              <UserRound className="size-4" /> <span className="sm:hidden">ورود</span><span className="hidden sm:inline">ورود / ثبت‌نام</span>
+            </button>
           )}
 
           <button className="icon-btn shrink-0 lg:hidden" onClick={() => setOpen((v) => !v)} aria-label="منو" aria-expanded={open}>
@@ -124,7 +134,9 @@ export function PublicLayout({ children }: { children: ReactNode }) {
                   {link.label}
                 </NavLink>
               ))}
-              {!user && <Link to="/login" className="btn-primary mt-2 justify-center" onClick={() => setOpen(false)}>ورود یا ثبت‌نام با شماره موبایل</Link>}
+              {!user && (isCustomerAuthRoute
+                ? <Link to="/login" className="btn-primary mt-2 justify-center" onClick={() => setOpen(false)}>ورود یا ثبت‌نام با شماره موبایل</Link>
+                : <button type="button" className="btn-primary mt-2 justify-center" onClick={openAuth}>ورود یا ثبت‌نام با شماره موبایل</button>)}
             </div>
           </div>
         )}
@@ -222,7 +234,18 @@ export function PublicLayout({ children }: { children: ReactNode }) {
       </footer>
 
       <nav aria-label="دسترسی سریع موبایل" className="mobile-dock fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-line px-2 pt-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
-        {dockItems.map((item) => (
+        {dockItems.map((item) => item.to === '/login' && !isCustomerAuthRoute ? (
+          <button
+            key={`${item.to}-${item.label}`}
+            type="button"
+            onClick={openAuth}
+            aria-label="ورود"
+            className="relative flex min-h-14 min-w-14 flex-col items-center justify-center gap-1 rounded-2xl px-2 py-1.5 text-[10px] text-navy-500 transition hover:text-navy-800"
+          >
+            {item.icon}
+            <span>{item.label}</span>
+          </button>
+        ) : (
           <NavLink
             key={`${item.to}-${item.label}`}
             to={item.to}
@@ -244,6 +267,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
       </nav>
 
       <ChatWidget placement="page" />
+      {authOpen && <CustomerPhoneFirstFlow presentation="modal" onClose={closeAuth} />}
     </div>
   );
 }

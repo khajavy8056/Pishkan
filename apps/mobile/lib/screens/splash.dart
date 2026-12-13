@@ -126,8 +126,8 @@ class _SplashScreenState extends State<SplashScreen> {
       _status('بررسی نسخهٔ نصب‌شده…');
       final current = await currentAppVersion();
       final outdated = compareAppVersions(current, cfg.minVersion) < 0;
-      final newerExists = cfg.latestVersion.isNotEmpty && compareAppVersions(current, cfg.latestVersion) < 0;
-      if (outdated || (newerExists && cfg.forceUpdate)) {
+      final newerExists = isAppUpdateAvailable(current, cfg.latestVersion);
+      if (outdated || newerExists) {
         final hardBlock = outdated && cfg.forceUpdate;
         await _showUpdateDialog(cfg.updateUrl, forced: hardBlock);
         if (hardBlock && mounted) return;

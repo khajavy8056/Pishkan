@@ -757,6 +757,10 @@ int compareAppVersions(String installed, String published) {
   return compareVersions(installed, published);
 }
 
+/// True when a newer APK is available, whether or not the office has made it mandatory.
+bool isAppUpdateAvailable(String installed, String latest) =>
+    latest.isNotEmpty && compareAppVersions(installed, latest) < 0;
+
 Future<String> currentAppVersion() async {
   try {
     final info = await PackageInfo.fromPlatform();

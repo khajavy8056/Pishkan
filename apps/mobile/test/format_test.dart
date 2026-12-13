@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pishkan_app/core/env.dart';
 import 'package:pishkan_app/core/format.dart';
-import 'package:pishkan_app/services/services.dart' show compareAppVersions, compareVersions;
+import 'package:pishkan_app/services/services.dart' show compareAppVersions, compareVersions, isAppUpdateAvailable;
 
 void main() {
   group('digits', () {
@@ -82,6 +82,13 @@ void main() {
       expect(compareAppVersions('1.21.7', '1.0.1217'), lessThan(0));
       // A min_version of 1.0.0 must never lock anybody out — build 0 is the floor.
       expect(compareAppVersions('1.0.1217', '1.0.0'), greaterThan(0));
+    });
+
+    test('newer Android releases are offered even when the update is optional', () {
+      expect(isAppUpdateAvailable('1.0.1251', '1.0.1252'), isTrue);
+      expect(isAppUpdateAvailable('1.0.1252', '1.0.1252'), isFalse);
+      expect(isAppUpdateAvailable('1.0.1253', '1.0.1252'), isFalse);
+      expect(isAppUpdateAvailable('1.0.1251', ''), isFalse);
     });
   });
 }

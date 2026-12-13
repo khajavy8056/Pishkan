@@ -153,6 +153,8 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
   const [accountOpen, setAccountOpen] = useState(false);
   const [notificationsFlip, setNotificationsFlip] = useState(false);
   const [accountFlip, setAccountFlip] = useState(false);
+  const [notificationsLeft, setNotificationsLeft] = useState<number | null>(null);
+  const [accountLeft, setAccountLeft] = useState<number | null>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
   const accountRef = useRef<HTMLDivElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -163,28 +165,46 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
   // shell's own navigation and lets auto-start decide before the first paint.
   useEffect(() => { void loadTours(); }, []);
   // Header popovers must never be clipped by, or painted under, page content.
-  // Decide flip (open upward) once per open based on the measured popover and
-  // the space left below the trigger; re-check on resize.
+  // Clamp the horizontal position to the viewport (the notification tray can
+  // be wider than its trigger), then flip vertically when there is more room
+  // above it. Recompute on resize and scroll so the anchor stays in frame.
   useLayoutEffect(() => {
-    const decide = (wrap: HTMLDivElement | null, setFlip: (value: boolean) => void) => {
+    const decide = (
+      wrap: HTMLDivElement | null,
+      setFlip: (value: boolean) => void,
+      setLeft: (value: number | null) => void,
+    ) => {
       if (!wrap) return;
       const popover = wrap.querySelector<HTMLElement>('[data-popover]');
       if (!popover) return;
       const trigger = wrap.getBoundingClientRect();
+      const margin = 12;
+      const availableWidth = Math.max(0, window.innerWidth - margin * 2);
+      const renderedWidth = popover.getBoundingClientRect().width || popover.offsetWidth || Math.min(320, availableWidth);
+      const width = Math.min(renderedWidth, availableWidth);
+      const maxLeft = Math.max(margin, window.innerWidth - width - margin);
+      const desiredLeft = trigger.left + (trigger.width - width) / 2;
+      const viewportLeft = Math.min(maxLeft, Math.max(margin, desiredLeft));
+      setLeft(Math.round(viewportLeft - trigger.left));
+
       const spaceBelow = window.innerHeight - trigger.bottom;
       const spaceAbove = trigger.top;
       const height = popover.offsetHeight || 320;
-      setFlip(spaceBelow < height + 12 && spaceAbove > spaceBelow);
+      setFlip(spaceBelow < height + margin && spaceAbove > spaceBelow);
     };
     const compute = () => {
-      if (notificationsOpen) decide(notificationsRef.current, setNotificationsFlip);
-      else setNotificationsFlip(false);
-      if (accountOpen) decide(accountRef.current, setAccountFlip);
-      else setAccountFlip(false);
+      if (notificationsOpen) decide(notificationsRef.current, setNotificationsFlip, setNotificationsLeft);
+      else { setNotificationsFlip(false); setNotificationsLeft(null); }
+      if (accountOpen) decide(accountRef.current, setAccountFlip, setAccountLeft);
+      else { setAccountFlip(false); setAccountLeft(null); }
     };
     compute();
     window.addEventListener('resize', compute);
-    return () => window.removeEventListener('resize', compute);
+    window.addEventListener('scroll', compute, true);
+    return () => {
+      window.removeEventListener('resize', compute);
+      window.removeEventListener('scroll', compute, true);
+    };
   }, [accountOpen, notificationsOpen]);
   // Close popovers on outside pointer-down, Escape and route changes — an
   // open dropdown must never linger over the «اطلاعات حساب» cards.
@@ -568,7 +588,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
               </button>
 
               {notificationsOpen && (
-                <div data-popover role="dialog" aria-label="اعلان‌ها" className={clsx('animate-pop absolute left-0 z-50 w-[min(21rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl', notificationsFlip ? 'bottom-full mb-2' : 'top-12')}>
+                <div data-popover role="dialog" aria-label="اعلان‌ها" style={{ left: notificationsLeft ?? 0 }} className={clsx('animate-pop absolute z-50 w-[min(21rem,calc(100vw-1.5rem))] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl', notificationsFlip ? 'bottom-full mb-2' : 'top-12')}>
                   <div className="flex items-center justify-between border-b border-line px-4 py-3">
                     <span className="text-sm font-semibold text-navy-900">اعلان‌ها</span>
                     {unread > 0 && <button className="text-xs font-medium text-accent hover:underline" onClick={markAllRead}>خواندن همه</button>}
@@ -611,7 +631,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
               </button>
 
               {accountOpen && (
-                <div data-popover role="dialog" aria-label="حساب کاربری" className={clsx('animate-pop absolute left-0 z-50 w-[min(16rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-line bg-surface p-2 shadow-2xl', accountFlip ? 'bottom-full mb-2' : 'top-14')}>
+                <div data-popover role="dialog" aria-label="حساب کاربری" style={{ left: accountLeft ?? 0 }} className={clsx('animate-pop absolute z-50 w-[min(16rem,calc(100vw-1.5rem))] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-line bg-surface p-2 shadow-2xl', accountFlip ? 'bottom-full mb-2' : 'top-14')}>
                   <div className="rounded-xl bg-surface-2 px-3 py-2">
                     <p className="truncate text-sm font-semibold text-navy-900">{user?.fullName}</p>
                     <p className="mt-0.5 truncate text-[11px] text-navy-500">{roleLabel}</p>
@@ -691,7 +711,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
         </nav>
 
         <footer className="border-t border-line px-6 pt-4 pb-24 text-center text-xs text-navy-400 xl:pb-4">
-          {brand.name}{variant !== 'customer' && <> — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1251'}</>}
+          {brand.name}{variant !== 'customer' && <> — نسخه {import.meta.env.VITE_APP_VERSION ?? '1.0.1252'}</>}
         </footer>
 
         <ChatWidget />

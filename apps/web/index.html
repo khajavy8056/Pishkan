@@ -24,11 +24,25 @@
       href="/images/hero-building-cutout.webp"
       fetchpriority="high"
     />
+    <!-- Keep the first paint branded and quiet before the app bundle boots; React takes over with LandingPreloader. -->
+    <link rel="stylesheet" href="/boot-splash.css" />
   </head>
   <body>
-    <div id="root"><div role="status" style="font-family: 'Vazirmatn Variable','Tahoma',system-ui,sans-serif; text-align: center; padding: 3rem 1rem; color: #30465e;">
-      در حال بارگذاری پیشخوان… اگر صفحه باز نشد، اتصال شبکه را بررسی و <a href="">دوباره تلاش کنید</a>.
-    </div></div>
+    <div id="root">
+      <div id="boot-splash" role="status" aria-live="polite" aria-label="در حال آماده‌سازی صفحه اصلی">
+        <div class="boot-splash__content">
+          <div class="boot-splash__mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+          </div>
+          <p class="boot-splash__brand">تک پیشخوان</p>
+          <p class="boot-splash__label">در حال آماده‌سازی صفحه…</p>
+          <div class="boot-splash__track" aria-hidden="true"><div class="boot-splash__bar"></div></div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

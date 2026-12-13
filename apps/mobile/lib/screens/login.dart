@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../core/api.dart';
 import '../core/biometric.dart';
@@ -13,6 +12,7 @@ import '../services/notifier.dart' show AppPrefs;
 import '../services/experts.dart';
 import '../services/push.dart';
 import '../services/services.dart';
+import '../widgets/otp_code_formatter.dart';
 import '../widgets/widgets.dart';
 import 'home_shell.dart';
 
@@ -36,6 +36,7 @@ class _LoginScreenState extends State<LoginScreen> {
   String _configError = '';
   bool _busy = false;
   bool _verified = false;
+  bool _verificationInFlight = false;
   bool _canBiometric = false;
   int _codeLength = 6;
   int _resendIn = 0;
@@ -54,6 +55,7 @@ class _LoginScreenState extends State<LoginScreen> {
   void initState() {
     super.initState();
     unawaited(_loadConfig());
+    _code.addListener(_onCodeChanged);
     session.addListener(_refreshBiometric);
     _refreshBiometric();
   }
@@ -77,6 +79,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void dispose() {
     session.removeListener(_refreshBiometric);
+    _code.removeListener(_onCodeChanged);
     _resendTimer?.cancel();
     _expiryTimer?.cancel();
     _mobile.dispose();
@@ -173,27 +176,42 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
+  void _onCodeChanged() {
+    if (!mounted || _step != _Step.code || _busy || _verificationInFlight || _expiresIn <= 0) return;
+    if (_codeLength == 6 && isCompleteOtpCode(_code.text, length: _codeLength)) unawaited(_submitOtp());
+  }
+
   Future<void> _submitOtp() async {
+    if (_busy || _verificationInFlight) return;
     final mobile = enDigits(_mobile.text).trim();
-    final code = enDigits(_code.text).replaceAll(RegExp(r'\D'), '').trim();
+    final code = normalizeOtpCode(_code.text).trim();
     if (!validIranMobile(mobile) || code.length != 6) {
       showSnack(context, 'شماره موبایل و کد شش‌رقمی را کامل وارد کنید.', error: true);
       return;
     }
-    await _run(() async {
-      final outcome = await verifyCustomerOtp(mobile, code);
-      if (!mounted) return;
-      if (outcome['requiresApproval'] == true) {
-        setState(() { _verified = true; _step = _Step.approval; });
-        showSnack(context, 'شماره تأیید شد؛ حساب برای بررسی به دفتر ارسال شد.');
-        return;
-      }
-      final isNewCustomer = outcome['flow'] == 'register';
-      setState(() => _verified = true);
-      Haptics.settle();
-      await Future<void>.delayed(const Duration(milliseconds: 350));
-      if (mounted) _goHome(openProfile: isNewCustomer);
-    });
+    if (_expiresIn <= 0) {
+      showSnack(context, 'مهلت کد پایان یافته است؛ کد تازه درخواست کنید.', error: true);
+      return;
+    }
+    _verificationInFlight = true;
+    try {
+      await _run(() async {
+        final outcome = await verifyCustomerOtp(mobile, code);
+        if (!mounted) return;
+        if (outcome['requiresApproval'] == true) {
+          setState(() { _verified = true; _step = _Step.approval; });
+          showSnack(context, 'شماره تأیید شد؛ حساب برای بررسی به دفتر ارسال شد.');
+          return;
+        }
+        final isNewCustomer = outcome['flow'] == 'register';
+        setState(() => _verified = true);
+        Haptics.settle();
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        if (mounted) _goHome(openProfile: isNewCustomer);
+      });
+    } finally {
+      _verificationInFlight = false;
+    }
   }
 
   void _changeNumber() {
@@ -308,21 +326,23 @@ class _LoginScreenState extends State<LoginScreen> {
             style: TextButton.styleFrom(foregroundColor: context.inkMuted, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9)),
           ),
         ),
-        const Spacer(),
-        Directionality(
-          textDirection: TextDirection.rtl,
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Container(
-              padding: const EdgeInsets.all(5),
-              decoration: BoxDecoration(color: context.surface, shape: BoxShape.circle, boxShadow: [BoxShadow(color: context.brand.withOpacity(.15), blurRadius: 14)]),
-              child: ClipOval(child: Image.asset('assets/icon.png', width: 38, height: 38)),
-            ),
-            const SizedBox(width: 8),
-            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(brand, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: context.ink)),
-              Text(tagline, style: TextStyle(fontSize: 9, color: context.inkMuted)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Row(children: [
+              Container(
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(color: context.surface, shape: BoxShape.circle, boxShadow: [BoxShadow(color: context.brand.withOpacity(.15), blurRadius: 14)]),
+                child: ClipOval(child: Image.asset('assets/icon.png', width: 38, height: 38)),
+              ),
+              const SizedBox(width: 8),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(brand, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: context.ink)),
+                Text(tagline, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 9, color: context.inkMuted)),
+              ])),
             ]),
-          ]),
+          ),
         ),
       ],
     ),
@@ -433,26 +453,30 @@ class _LoginScreenState extends State<LoginScreen> {
     const SizedBox(height: 16),
     PlushButton(label: _verified ? 'شماره تأیید شد' : 'تأیید و ادامه', arrow: !_verified, loading: _busy, onPressed: _submitOtp),
     const SizedBox(height: 10),
-    PlushButton(
-      label: _resendIn > 0 ? 'تماس صوتی پس از ${faDigits(_resendIn)} ثانیه' : 'دریافت کد از طریق تماس',
-      icon: Icons.call_rounded,
-      color: const Color(0xFF2584ED),
-      onPressed: _busy || _resendIn > 0 ? null : () => _sendOtp(channel: 'voice'),
-    ),
-    const SizedBox(height: 4),
-    Center(child: Text('یا', style: TextStyle(color: context.inkMuted, fontSize: 11))),
-    const SizedBox(height: 4),
-    PlushButton(
-      label: _resendIn > 0 ? 'ارسال مجدد کد · ${faDigits(_resendIn)} ثانیه' : (_deliveredChannel == 'voice' ? 'ارسال مجدد با پیامک' : 'ارسال مجدد کد'),
-      icon: Icons.send_rounded,
-      loading: _busy,
-      onPressed: _resendIn > 0 ? null : () => _sendOtp(channel: 'sms'),
-    ),
+    Row(children: [
+      Expanded(child: PlushButton(
+        compact: true,
+        label: _resendIn > 0 ? 'تماس · ${faDigits(_resendIn)}ث' : 'تماس صوتی',
+        icon: Icons.call_rounded,
+        color: const Color(0xFF2584ED),
+        onPressed: _busy || _resendIn > 0 ? null : () => _sendOtp(channel: 'voice'),
+      )),
+      const SizedBox(width: 8),
+      Expanded(child: PlushButton(
+        compact: true,
+        label: _resendIn > 0
+            ? 'پیامک · ${faDigits(_resendIn)}ث'
+            : (_deliveredChannel == 'voice' ? 'پیامک مجدد' : 'ارسال مجدد'),
+        icon: Icons.send_rounded,
+        loading: _busy,
+        onPressed: _resendIn > 0 ? null : () => _sendOtp(channel: 'sms'),
+      )),
+    ]),
     const SizedBox(height: 8),
     Row(mainAxisAlignment: MainAxisAlignment.center, children: [
       Icon(Icons.headset_mic_outlined, size: 14, color: context.inkMuted),
       const SizedBox(width: 5),
-      Text('اگر کد را دریافت نکردید، با پشتیبانی تماس بگیرید.', style: TextStyle(fontSize: 10.5, color: context.inkMuted)),
+      Expanded(child: Text('اگر کد را دریافت نکردید، با پشتیبانی تماس بگیرید.', textAlign: TextAlign.center, style: TextStyle(fontSize: 10.5, color: context.inkMuted))),
     ]),
   ]));
 
@@ -473,7 +497,7 @@ class _LoginScreenState extends State<LoginScreen> {
         child: AnimatedBuilder(
           animation: _code,
           builder: (context, _) {
-            final value = enDigits(_code.text).replaceAll(RegExp(r'\D'), '');
+            final value = normalizeOtpCode(_code.text);
             final colors = Theme.of(context).colorScheme;
             return Stack(alignment: Alignment.center, children: [
               IgnorePointer(
@@ -518,11 +542,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     enableSuggestions: false,
                     enableInteractiveSelection: true,
                     onSubmitted: (_) { if (_code.text.length == 6) _submitOtp(); },
-                    inputFormatters: [TextInputFormatter.withFunction((oldValue, newValue) {
-                      final digits = enDigits(newValue.text).replaceAll(RegExp(r'[^0-9]'), '');
-                      final next = digits.length > _codeLength ? digits.substring(0, _codeLength) : digits;
-                      return TextEditingValue(text: next, selection: TextSelection.collapsed(offset: next.length));
-                    })],
+                    inputFormatters: [OtpCodeTextInputFormatter(length: _codeLength)],
                     decoration: const InputDecoration(labelText: 'کد تأیید', border: InputBorder.none, isCollapsed: true, contentPadding: EdgeInsets.zero),
                   ),
                 ),

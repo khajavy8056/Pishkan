@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { listMigrations, validateMigrationHistory } from '../src/db/migrate.js';
 
 describe('migration registry', () => {
@@ -26,5 +27,25 @@ describe('migration registry', () => {
     expect(names.every((name) => /^\d{3}_[a-z0-9_]+\.sql$/.test(name))).toBe(true);
     expect(migrations.every((migration) => /^[a-f0-9]{64}$/.test(migration.checksum))).toBe(true);
     expect(names).toEqual([...names].sort());
+  });
+
+  it('advances only the previous shipped Android version and preserves an explicit office choice', () => {
+    const sql = fs.readFileSync(path.resolve(__dirname, '../migrations/071_android_release_1252.sql'), 'utf8');
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)');
+      const insert = db.prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)');
+      insert.run('app.latest_version', '1.0.1251', 'previous-default');
+      insert.run('app.update_url', 'https://office.example/app.apk', 'custom');
+      db.exec(sql);
+      expect(db.prepare('SELECT value FROM settings WHERE key = ?').get('app.latest_version')?.value).toBe('1.0.1252');
+      expect(db.prepare('SELECT value FROM settings WHERE key = ?').get('app.update_url')?.value).toBe('https://office.example/app.apk');
+
+      db.prepare('UPDATE settings SET value = ? WHERE key = ?').run('1.0.1250', 'app.latest_version');
+      db.exec(sql);
+      expect(db.prepare('SELECT value FROM settings WHERE key = ?').get('app.latest_version')?.value).toBe('1.0.1250');
+    } finally {
+      db.close();
+    }
   });
 });
