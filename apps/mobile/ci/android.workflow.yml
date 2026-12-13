@@ -134,6 +134,21 @@ jobs:
             --dart-define=APP_ENV="$APP_ENV" \
             --dart-define=API_BASE_URL="$API_BASE_URL"
 
+      - name: Ensure v1 JAR signature on release APKs
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [[ ! -s android/pishkan-release.p12 ]]; then
+            echo 'No official keystore on this test build; leaving APKs unchanged.'
+            exit 0
+          fi
+          for apk in build/app/outputs/flutter-apk/*-release.apk; do
+            [[ -s "$apk" ]] || continue
+            bash ../../scripts/sign_android_apk_v1.sh "$apk" android/pishkan-release.p12
+          done
+
       - name: Collect outputs
         run: |
           mkdir -p ../../dist-android
