@@ -200,7 +200,7 @@ jobs:
               'versionCode': int(code),
               'releaseTag': tag,
               'commit': commit,
-              'applicationId': 'ir.pishkan.app',
+              'applicationId': 'ir.takpishkhan.app',
               'apk': 'app-release.apk',
               'apkSha256': apk_sha,
               'signerCertificateSha256': signer,

@@ -1,4 +1,4 @@
-package ir.pishkan.app.push
+package ir.takpishkhan.app.push
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -11,8 +11,8 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import ir.pishkan.app.MainActivity
-import ir.pishkan.app.R
+import ir.takpishkhan.app.MainActivity
+import ir.takpishkhan.app.R
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -235,7 +235,7 @@ class ExpertsOnlineService : Service() {
     companion object {
         const val CHANNEL_ID = "pishkan_online_v1"
         const val NOTIFICATION_ID = 4711
-        const val ACTION_DISMISS = "ir.pishkan.app.ACTION_DISMISS_EXPERTS"
+        const val ACTION_DISMISS = "ir.takpishkhan.app.ACTION_DISMISS_EXPERTS"
 
         internal fun ensureChannel(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return

@@ -25,7 +25,7 @@ import '../services/services.dart';
 Future<void> playAppSound(String kind) async {
   try {
     if (!await AppPrefs.uiSoundsEnabled()) return;
-    await const MethodChannel('ir.pishkan.app/sounds').invokeMethod<void>('play', {'kind': kind});
+    await const MethodChannel('ir.takpishkhan.app/sounds').invokeMethod<void>('play', {'kind': kind});
   } catch (_) {
     // Feedback is optional; a missing channel must never surface to the user.
   }

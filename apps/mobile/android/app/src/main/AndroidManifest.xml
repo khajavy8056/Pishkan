@@ -107,7 +107,7 @@
             android:name=".push.ExpertsOnlineDismissReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="ir.pishkan.app.ACTION_DISMISS_EXPERTS" />
+                <action android:name="ir.takpishkhan.app.ACTION_DISMISS_EXPERTS" />
             </intent-filter>
         </receiver>
         <meta-data

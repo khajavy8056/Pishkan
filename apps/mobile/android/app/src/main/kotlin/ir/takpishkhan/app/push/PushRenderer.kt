@@ -1,4 +1,4 @@
-package ir.pishkan.app.push
+package ir.takpishkhan.app.push
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -12,7 +12,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import ir.pishkan.app.R
+import ir.takpishkhan.app.R
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
@@ -171,7 +171,7 @@ object PushRenderer {
             putExtra("pishkan.push.link", link)
             putExtra("pishkan.push.notificationId", notificationId)
             // A cold start must not reuse the previous intent's extras.
-            action = "ir.pishkan.app.PUSH_${System.currentTimeMillis()}"
+            action = "ir.takpishkhan.app.PUSH_${System.currentTimeMillis()}"
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or
             (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
@@ -281,7 +281,7 @@ object PushRenderer {
 object MainActivityClass {
     private var holder: Class<*>? = null
     fun set(clazz: Class<*>) { holder = clazz }
-    fun get(): Class<*> = holder ?: Class.forName("ir.pishkan.app.MainActivity")
+    fun get(): Class<*> = holder ?: Class.forName("ir.takpishkhan.app.MainActivity")
 }
 
 /**
@@ -309,7 +309,7 @@ object PushBridge {
 
     fun attach(engine: FlutterEngine, context: Context? = null) {
         this.engine = engine
-        channel = MethodChannel(engine.dartExecutor.binaryMessenger, "ir.pishkan.app/push").apply {
+        channel = MethodChannel(engine.dartExecutor.binaryMessenger, "ir.takpishkhan.app/push").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
                     // Sent only by the UI isolate, once its method handler is
@@ -366,7 +366,7 @@ object PushBridge {
     }
 
     /**
-     * Called once from [ir.pishkan.app.PishkanApplication] so that a tap which
+     * Called once from [ir.takpishkhan.app.PishkanApplication] so that a tap which
      * cold-started the app is never handed to an engine that will not survive.
      *
      * Nothing to do beyond clearing the stale engine references: the previous

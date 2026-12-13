@@ -32,7 +32,7 @@ def binary_android_manifest(version: str, version_code: int, *, split: str | Non
     strings = [
         "manifest", "package", "versionName", "versionCode",
         "http://schemas.android.com/apk/res/android",
-        "ir.pishkan.app", version,
+        "ir.takpishkhan.app", version,
     ]
     if split is not None:
         strings.extend(["split", split])
@@ -60,7 +60,7 @@ def binary_android_manifest(version: str, version_code: int, *, split: str | Non
 
     no_index = 0xFFFFFFFF
     attributes_list = [
-        attribute(no_index, "package", index["ir.pishkan.app"], 0x03, index["ir.pishkan.app"]),
+        attribute(no_index, "package", index["ir.takpishkhan.app"], 0x03, index["ir.takpishkhan.app"]),
         attribute(index["http://schemas.android.com/apk/res/android"], "versionName", index[version], 0x03, index[version]),
         attribute(index["http://schemas.android.com/apk/res/android"], "versionCode", no_index, 0x10, version_code),
     ]
@@ -157,7 +157,7 @@ class AndroidReleaseSyncTests(unittest.TestCase):
     def test_android_manifest_binary_parser_reads_package_and_versions(self) -> None:
         self.assertEqual(
             sync_android._parse_binary_android_manifest(binary_android_manifest("1.2.345", 12345)),
-            ("ir.pishkan.app", "1.2.345", 12345),
+            ("ir.takpishkhan.app", "1.2.345", 12345),
         )
 
     def test_split_manifest_is_rejected(self) -> None:
@@ -206,7 +206,7 @@ class AndroidReleaseSyncTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as state:
             self.assertEqual(
                 sync_android.verify_official_apk(apk, self.signer_pin, Path(state)),
-                ("ir.pishkan.app", "1.0.1234", 1234),
+                ("ir.takpishkhan.app", "1.0.1234", 1234),
             )
 
     def test_local_install_replaces_only_after_verification_and_only_when_newer(self) -> None:
@@ -244,7 +244,7 @@ class AndroidReleaseSyncTests(unittest.TestCase):
             "versionCode": 20,
             "releaseTag": "android-v1.0.20",
             "commit": "a" * 40,
-            "applicationId": "ir.pishkan.app",
+            "applicationId": "ir.takpishkhan.app",
             "apk": "app-release.apk",
             "apkSha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
             "signerCertificateSha256": self.signer_pin,

@@ -36,7 +36,7 @@ import 'services.dart';
 ///  3. Hand the tapped deep link to the navigation stack, including from a cold
 ///     start where the app was not running when the notification arrived.
 class PushService {
-  static const _channel = MethodChannel('ir.pishkan.app/push');
+  static const _channel = MethodChannel('ir.takpishkhan.app/push');
   static const _tokenPref = 'pishkan.push.token';
   static const _registeredFor = 'pishkan.push.registeredFor';
   static const _lastErrorPref = 'pishkan.push.lastError';

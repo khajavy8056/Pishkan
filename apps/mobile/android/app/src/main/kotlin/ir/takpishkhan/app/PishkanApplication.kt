@@ -1,9 +1,9 @@
-package ir.pishkan.app
+package ir.takpishkhan.app
 
 import android.app.Application
-import ir.pishkan.app.push.FirebaseBootstrap
-import ir.pishkan.app.push.PushBridge
-import ir.pishkan.app.push.PushRenderer
+import ir.takpishkhan.app.push.FirebaseBootstrap
+import ir.takpishkhan.app.push.PushBridge
+import ir.takpishkhan.app.push.PushRenderer
 
 /**
  * Initialises Firebase before anything else in the process runs.
@@ -12,7 +12,7 @@ import ir.pishkan.app.push.PushRenderer
  *
  * Push is supposed to work when the app is closed, and that is precisely the
  * case this class guards. When FCM has a message for a stopped app it starts
- * the process itself and instantiates [ir.pishkan.app.push.PishkanPushService].
+ * the process itself and instantiates [ir.takpishkhan.app.push.PishkanPushService].
  * Android constructs an *Application* first, always — and
  * `FirebaseMessagingService.onCreate()` calls `super.onCreate()`, which touches
  * `FirebaseApp.getInstance()`.

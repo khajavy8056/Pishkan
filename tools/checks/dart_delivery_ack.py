@@ -52,13 +52,13 @@ API = ROOT / 'apps' / 'api'
 
 NOTIFIER = MOBILE / 'lib' / 'services' / 'notifier.dart'
 PUSH_DART = MOBILE / 'lib' / 'services' / 'push.dart'
-PUSH_KT = MOBILE / 'android' / 'app' / 'src' / 'main' / 'kotlin' / 'ir' / 'pishkan' / 'app' / 'push' / 'PishkanPushService.kt'
-RENDER_KT = MOBILE / 'android' / 'app' / 'src' / 'main' / 'kotlin' / 'ir' / 'pishkan' / 'app' / 'push' / 'PushRenderer.kt'
+PUSH_KT = MOBILE / 'android' / 'app' / 'src' / 'main' / 'kotlin' / 'ir' / 'takpishkhan' / 'app' / 'push' / 'PishkanPushService.kt'
+RENDER_KT = MOBILE / 'android' / 'app' / 'src' / 'main' / 'kotlin' / 'ir' / 'takpishkhan' / 'app' / 'push' / 'PushRenderer.kt'
 ROUTES = API / 'src' / 'routes' / 'notifications.ts'
 DELIVERY = API / 'src' / 'modules' / 'notifications' / 'delivery.ts'
 MANIFEST = MOBILE / 'android' / 'app' / 'src' / 'main' / 'AndroidManifest.xml'
-MAIN_ACTIVITY = MOBILE / 'android' / 'app' / 'src' / 'main' / 'kotlin' / 'ir' / 'pishkan' / 'app' / 'MainActivity.kt'
-EXPERTS_KT = MOBILE / 'android' / 'app' / 'src' / 'main' / 'kotlin' / 'ir' / 'pishkan' / 'app' / 'push' / 'ExpertsOnlineService.kt'
+MAIN_ACTIVITY = MOBILE / 'android' / 'app' / 'src' / 'main' / 'kotlin' / 'ir' / 'takpishkhan' / 'app' / 'MainActivity.kt'
+EXPERTS_KT = MOBILE / 'android' / 'app' / 'src' / 'main' / 'kotlin' / 'ir' / 'takpishkhan' / 'app' / 'push' / 'ExpertsOnlineService.kt'
 EXPERTS_BRIDGE = MOBILE / 'lib' / 'services' / 'experts.dart'
 
 # (file, required substrings, what the customer loses if any is gone)
@@ -101,7 +101,7 @@ CHAIN: list[tuple[Path, tuple[str, ...], str]] = [
     ),
     (
         EXPERTS_BRIDGE,
-        ('ir.pishkan.app/experts', 'setSession', 'clearSession'),
+        ('ir.takpishkhan.app/experts', 'setSession', 'clearSession'),
         'the Dart side has no way to hand the session to the native socket, or to wipe it on sign-out — the notice then either never connects or keeps a dead session forever',
     ),
     (
@@ -136,7 +136,8 @@ MOBILE_TREE = MOBILE
 ABSENT_NEEDLES = (
     'KeepAliveService',
     'KeepAliveLink',
-    'ir.pishkan.app/keepalive',
+    'ir.pishkan.app/keepalive',  # legacy channel name stays banned after the package migration
+    'ir.takpishkhan.app/keepalive',
     'pishkan_keepalive_v1',
     'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
     'ic_dialog_info',

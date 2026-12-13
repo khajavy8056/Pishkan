@@ -1,4 +1,4 @@
-package ir.pishkan.app.push
+package ir.takpishkhan.app.push
 
 import android.content.Context
 import com.google.firebase.FirebaseApp

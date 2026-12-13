@@ -1,4 +1,4 @@
-package ir.pishkan.app
+package ir.takpishkhan.app
 
 import android.content.Intent
 import android.media.AudioAttributes
@@ -6,11 +6,11 @@ import android.media.SoundPool
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
-import ir.pishkan.app.push.ExpertsOnline
-import ir.pishkan.app.push.FirebaseBootstrap
-import ir.pishkan.app.push.MainActivityClass
-import ir.pishkan.app.push.PushBridge
-import ir.pishkan.app.push.PushRenderer
+import ir.takpishkhan.app.push.ExpertsOnline
+import ir.takpishkhan.app.push.FirebaseBootstrap
+import ir.takpishkhan.app.push.MainActivityClass
+import ir.takpishkhan.app.push.PushBridge
+import ir.takpishkhan.app.push.PushRenderer
 
 // FragmentActivity host so biometric prompts (local_auth) can attach.
 class MainActivity : FlutterFragmentActivity() {
@@ -60,7 +60,7 @@ class MainActivity : FlutterFragmentActivity() {
         // «کارشناسان آنلاین»: the one switch the customer sees for the
         // persistent notice — enable clears the swiped-away flag and starts
         // the service; disable stops it and remembers the choice forever.
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ir.pishkan.app/experts")
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ir.takpishkhan.app/experts")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "status" -> result.success(ExpertsOnline.status(this))
@@ -95,7 +95,7 @@ class MainActivity : FlutterFragmentActivity() {
             soundIds["tap"] = it.load(this, R.raw.ui_tap, 1)
             soundIds["notice"] = it.load(this, R.raw.notice_soft, 1)
         }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ir.pishkan.app/sounds")
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ir.takpishkhan.app/sounds")
             .setMethodCallHandler { call, result ->
                 if (call.method == "play") {
                     val kind = call.argument<String>("kind") ?: ""
