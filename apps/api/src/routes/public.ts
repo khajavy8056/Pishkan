@@ -139,13 +139,17 @@ publicRouter.get('/domain-migration/status', asyncRoute(async (req, res) => {
   const isNewHost = !!newDomainNorm && (host === newDomainNorm || host === `www.${newDomainNorm}`);
 
   // Scheduled display window for old-domain migration page (Tehran time).
-  // Show migration progress on old domain until 2026-12-10 18:55:00+03:30,
-  // with progress based on 00:00:00+03:30 -> 18:55:00+03:30 the same day.
-  const scheduleStartMs = Date.parse('2026-12-09T20:30:00Z'); // 2026-12-10 00:00:00 +03:30
-  const scheduleEndMs = Date.parse('2026-12-10T15:25:00Z');   // 2026-12-10 18:55:00 +03:30
+  // Default: 2026-12-10 00:00:00+03:30 -> 18:55:00+03:30. Can be overridden via
+  // migration state fields scheduleStartAt/scheduleEndAt (ISO strings).
+  const stateAny = next as any;
+  const scheduleStartMsRaw = Date.parse(String(stateAny.scheduleStartAt || '2026-12-09T20:30:00Z'));
+  const scheduleEndMsRaw = Date.parse(String(stateAny.scheduleEndAt || '2026-12-10T15:25:00Z'));
+  const scheduleStartMs = Number.isFinite(scheduleStartMsRaw) ? scheduleStartMsRaw : Date.parse('2026-12-09T20:30:00Z');
+  const scheduleEndMs = Number.isFinite(scheduleEndMsRaw) ? scheduleEndMsRaw : Date.parse('2026-12-10T15:25:00Z');
   const nowMs = Date.now();
+  const hasScheduleOverride = !!(stateAny.scheduleStartAt || stateAny.scheduleEndAt);
   const isTakpishkhanMigration = newDomainNorm === 'takpishkhan.com' || newDomainNorm === 'www.takpishkhan.com';
-  const inScheduledWindow = isTakpishkhanMigration && nowMs < scheduleEndMs;
+  const inScheduledWindow = (isTakpishkhanMigration || hasScheduleOverride) && nowMs < scheduleEndMs;
   const scheduledPercent = Math.max(0, Math.min(100, Math.round(((Math.min(nowMs, scheduleEndMs) - scheduleStartMs) / (scheduleEndMs - scheduleStartMs)) * 100)));
 
   let showMigrationPage = isMigrationActive(next) && isOldHost;
@@ -170,6 +174,17 @@ publicRouter.get('/domain-migration/status', asyncRoute(async (req, res) => {
     displayStatus = 'completed';
   }
 
+  // During scheduled window, redirect new domain to old domain (old domain shows transfer progress).
+  const redirectNewToOld = !!(
+    inScheduledWindow
+    && isNewHost
+    && !isOldHost
+    && oldDomainNorm
+    && newDomainNorm
+    && oldDomainNorm !== newDomainNorm
+    && (next.status === 'completed' || isMigrationActive(next))
+  );
+
   res.setHeader('cache-control', 'no-store');
   res.json({
     ok: true,
@@ -193,6 +208,8 @@ publicRouter.get('/domain-migration/status', asyncRoute(async (req, res) => {
       isNewHost,
       showMigrationPage,
       showMovedPage,
+      redirectNewToOld,
+      redirectToOldUrl: redirectNewToOld ? `https://${next.oldDomain}` : null,
       schedule: {
         startAt: new Date(scheduleStartMs).toISOString(),
         endAt: new Date(scheduleEndMs).toISOString(),

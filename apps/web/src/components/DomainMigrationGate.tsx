@@ -15,6 +15,8 @@ type MigrationStatus = {
   checks?: { dnsOk?: boolean; httpsOk?: boolean; checkedAt?: string; message?: string } | null;
   showMigrationPage?: boolean;
   showMovedPage?: boolean;
+  redirectNewToOld?: boolean;
+  redirectToOldUrl?: string | null;
 };
 
 const STEP_LABELS: Record<string, string> = {
@@ -63,6 +65,25 @@ export function DomainMigrationGate({ children }: { children?: any }) {
   }, []);
 
   if (!data) return <>{children}</>;
+
+  if (data.redirectNewToOld && data.redirectToOldUrl) {
+    const target = data.redirectToOldUrl;
+    try {
+      const currentHost = window.location.hostname.toLowerCase();
+      const targetHost = new URL(target).hostname.toLowerCase();
+      if (currentHost !== targetHost) {
+        window.location.replace(target + window.location.pathname + window.location.search + window.location.hash);
+        return (
+          <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', fontFamily: 'Vazirmatn, Tahoma, sans-serif', direction: 'rtl', color: '#10233d', background: '#f7f9fc', padding: 24 }}>
+            <div>در حال انتقال به دامنه فعلی...</div>
+          </div>
+        );
+      }
+    } catch {
+      // ignore and fall through
+    }
+  }
+
   if (!data.showMigrationPage && !data.showMovedPage) return <>{children}</>;
 
   const percent = Math.max(0, Math.min(100, Number(data.progressPercent || 0)));
