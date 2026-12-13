@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, CheckCircle2, Clock3, Gift, Headset, LockKeyhole, MapPin, MessageSquareText, PhoneCall, ShieldCheck, Smartphone, Sparkles, UserRound } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowLeft, ArrowRight, CheckCircle2, Clock3, Gift, Headset, LockKeyhole, MapPin, MessageSquareText, PhoneCall, ShieldCheck, Smartphone, Sparkles, UserRound, X } from 'lucide-react';
+import clsx from 'clsx';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { OtpInput } from '../OtpInput';
 import { SliderCaptcha, type CaptchaSolve } from '../captcha/SliderCaptcha';
@@ -15,6 +17,8 @@ import { ThemeToggle } from '../../lib/theme';
 type DeliveryChannel = 'sms' | 'voice';
 type CustomerFlow = 'login' | 'register';
 type Step = 'phone' | 'code' | 'details' | 'pending';
+type Presentation = 'page' | 'modal';
+type CustomerPhoneFirstFlowProps = { presentation?: Presentation; onClose?: () => void };
 type CityOption = { id: string; name: string; province: string };
 
 const toAsciiDigits = (value: string) => value.replace(/[۰-۹٠-٩]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'.indexOf(digit) % 10));
@@ -22,7 +26,7 @@ const fa = (value: number) => new Intl.NumberFormat('fa-IR').format(value);
 const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
 /** One customer entrance: the server selects login or registration from the mobile number. */
-export function CustomerPhoneFirstFlow() {
+export function CustomerPhoneFirstFlow({ presentation = 'page', onClose }: CustomerPhoneFirstFlowProps = {}) {
   const brand = useBrand();
   const { user, refresh, setUser } = useAuth();
   const navigate = useNavigate();
@@ -51,18 +55,57 @@ export function CustomerPhoneFirstFlow() {
   const [error, setError] = useState('');
   const [captcha, setCaptcha] = useState<CaptchaSolve | null>(null);
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
+  const [captchaRetryPending, setCaptchaRetryPending] = useState(false);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const verifyInFlightRef = useRef(false);
+  const verifyCodeRef = useRef<(event?: React.FormEvent) => Promise<void>>(async () => undefined);
 
   const normalizedMobile = toAsciiDigits(mobile).replace(/\D/g, '');
   const validMobile = /^09\d{9}$/.test(normalizedMobile);
 
-  useSeo({
+  useSeo(presentation === 'page' ? {
     title: `ورود یا ثبت‌نام با شماره موبایل | ${brand.name}`,
     description: `ورود مشتریان ${brand.name} فقط با شماره موبایل و کد یک‌بارمصرف.`,
     canonical: '/login',
     siteName: brand.name,
     ogTitle: `ورود با شماره موبایل | ${brand.name}`,
     ogDescription: `برای ورود یا ساخت حساب، شماره موبایل خود را تأیید کنید.`,
-  });
+  } : null);
+
+  useEffect(() => {
+    if (presentation !== 'modal') return undefined;
+    const previousOverflow = document.body.style.overflow;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    document.body.style.overflow = 'hidden';
+    const focusTimer = window.setTimeout(() => {
+      const phoneField = dialogRef.current?.querySelector<HTMLElement>('input:not([disabled])');
+      const firstAction = dialogRef.current?.querySelector<HTMLElement>('button:not([disabled])');
+      (phoneField ?? firstAction)?.focus();
+    }, 0);
+    const onDialogKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose?.();
+        return;
+      }
+      if (event.key !== 'Tab' || !dialogRef.current) return;
+      const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+      )).filter((element) => element.tabIndex >= 0);
+      if (focusable.length === 0) { event.preventDefault(); dialogRef.current.focus(); return; }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onDialogKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.removeEventListener('keydown', onDialogKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previouslyFocused?.focus();
+    };
+  }, [presentation, onClose]);
 
   useEffect(() => {
     const referral = params.get('ref');
@@ -124,6 +167,8 @@ export function CustomerPhoneFirstFlow() {
       setRegistrationToken('');
       setRegistrationComplete(false);
       setCode('');
+      setCaptcha(null);
+      setCaptchaRetryPending(false);
       setDebugCode(result.debugCode ?? '');
       setCountdown(result.resendIn ?? 60);
       setExpiresIn(result.expiresIn ?? 120);
@@ -161,20 +206,27 @@ export function CustomerPhoneFirstFlow() {
     navigate(destination, { replace: true });
   };
 
-  const verifyCode = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const verifyCode = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    if (verifyInFlightRef.current) return;
     setError('');
     if (verified && flow === 'login') {
+      verifyInFlightRef.current = true;
       setLoading(true);
       try { await finishSession(false); }
       catch (err) { setError(err instanceof Error ? err.message : 'بررسی نشست انجام نشد.'); }
-      finally { setLoading(false); }
+      finally { verifyInFlightRef.current = false; setLoading(false); }
       return;
     }
     if (code.length !== 6) {
       setError('کد شش‌رقمی را کامل وارد کنید.');
       return;
     }
+    if (expiresIn <= 0) {
+      setError('اعتبار کد تمام شده است؛ کد تازه درخواست کنید.');
+      return;
+    }
+    verifyInFlightRef.current = true;
     setLoading(true);
     let otpAccepted = false;
     try {
@@ -185,6 +237,7 @@ export function CustomerPhoneFirstFlow() {
       });
       otpAccepted = true;
       setCaptcha(null);
+      setCaptchaRetryPending(false);
       if (result.data.flow === 'register') {
         setRegistrationToken(result.data.registrationToken);
         setReferralCode(getReferral());
@@ -204,12 +257,24 @@ export function CustomerPhoneFirstFlow() {
       await finishSession(false);
     } catch (err) {
       setVerified(otpAccepted);
-      if (err instanceof ApiFailure && err.code === 'captcha_required') refreshCaptcha();
+      if (err instanceof ApiFailure && err.code === 'captcha_required') {
+        setCaptchaRetryPending(true);
+        refreshCaptcha();
+      }
       setError(err instanceof ApiFailure ? err.message : err instanceof Error ? err.message : 'کد واردشده معتبر نیست.');
     } finally {
+      verifyInFlightRef.current = false;
       setLoading(false);
     }
   };
+
+  verifyCodeRef.current = verifyCode;
+
+  useEffect(() => {
+    if (!captchaRetryPending || !captcha || step !== 'code' || code.length !== 6 || loading) return;
+    setCaptchaRetryPending(false);
+    void verifyCodeRef.current();
+  }, [captcha, captchaRetryPending, code, loading, step]);
 
   const submitRegistration = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -271,21 +336,31 @@ export function CustomerPhoneFirstFlow() {
     setRegistrationToken('');
     setRegistrationComplete(false);
     setCaptcha(null);
+    setCaptchaRetryPending(false);
   };
 
   const formatTime = (seconds: number) => `${fa(Math.floor(seconds / 60)).padStart(2, '۰')}:${fa(seconds % 60).padStart(2, '۰')}`;
   const provinces = Array.from(new Set(cities.map((city) => city.province))).sort((a, b) => a.localeCompare(b, 'fa'));
   const citiesInProvince = cities.filter((city) => city.province === province);
 
-  return (
-    <PublicLayout>
-      <section className="relative isolate overflow-hidden bg-[#edf3ff] py-8 text-[#102447] dark:bg-[#070d1d] dark:text-[#eff5ff] sm:py-12">
+  const content = (
+      <section className={clsx(
+        'relative isolate',
+        presentation === 'modal'
+          ? 'max-h-[calc(100dvh-1rem)] w-full overflow-x-hidden overflow-y-auto overscroll-contain rounded-[2rem] bg-[#edf3ff] p-2 text-[#102447] shadow-2xl dark:bg-[#070d1d] dark:text-[#eff5ff] sm:max-h-[calc(100dvh-2.5rem)] sm:p-3'
+          : 'overflow-hidden bg-[#edf3ff] py-8 text-[#102447] dark:bg-[#070d1d] dark:text-[#eff5ff] sm:py-12',
+      )}>
         <div aria-hidden="true" className="pointer-events-none absolute -top-36 left-[8%] size-[30rem] rounded-full bg-[#7eb8ff]/35 blur-[110px] dark:bg-[#1759d7]/20" />
         <div aria-hidden="true" className="pointer-events-none absolute -bottom-44 right-[6%] size-[32rem] rounded-full bg-[#b6a1ff]/35 blur-[125px] dark:bg-[#7c3aed]/15" />
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-[0.22] [background-image:radial-gradient(#5480cb_0.7px,transparent_0.7px)] [background-size:18px_18px] dark:opacity-[0.1]" />
 
-        <div className="relative mx-auto grid min-h-[min(760px,calc(100dvh-190px))] max-w-6xl items-center gap-8 px-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(390px,470px)] lg:gap-16">
-          <div className="hidden lg:block" dir="rtl">
+        <div className={clsx(
+          'relative mx-auto grid w-full items-center',
+          presentation === 'modal'
+            ? 'min-h-0 max-w-[470px] grid-cols-1 gap-0 px-0'
+            : 'min-h-[min(760px,calc(100dvh-190px))] max-w-6xl gap-8 px-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(390px,470px)] lg:gap-16',
+        )}>
+          {presentation === 'page' && <div className="hidden lg:block" dir="rtl">
             <div className="inline-flex items-center gap-2 rounded-full border border-brand-500/20 bg-white/65 px-4 py-2 text-xs font-bold text-brand-800 shadow-sm backdrop-blur dark:border-blue-300/15 dark:bg-white/5 dark:text-blue-200">
               <LockKeyhole className="size-4" /> ورود امن با تأیید شماره موبایل
             </div>
@@ -306,7 +381,7 @@ export function CustomerPhoneFirstFlow() {
               <ShieldCheck className="absolute bottom-[20%] left-[18%] size-7 text-blue-500 dark:text-cyan-300" />
               <div className="absolute bottom-5 right-5 rounded-xl border border-white/70 bg-white/65 px-3 py-2 text-[11px] font-bold text-slate-700 backdrop-blur dark:border-white/10 dark:bg-white/5 dark:text-slate-200">سریع، امن، بدون رمز عبور</div>
             </div>
-          </div>
+          </div>}
 
           <div className="mx-auto w-full max-w-[470px]" dir="rtl">
             <div className="relative overflow-hidden rounded-[2rem] border border-white/80 bg-white/80 p-5 shadow-[0_26px_80px_-30px_rgba(30,64,175,.36)] backdrop-blur-2xl dark:border-white/10 dark:bg-[#0b1530]/85 dark:shadow-[0_28px_90px_-34px_rgba(0,0,0,.85)] sm:p-7">
@@ -319,12 +394,14 @@ export function CustomerPhoneFirstFlow() {
                   onClick={() => {
                     if (step === 'code' || (step === 'details' && !registrationComplete)) goBackToPhone();
                     else if (step === 'pending') { setStep('phone'); setMobile(''); setError(''); }
+                    else if (presentation === 'modal') onClose?.();
                     else navigate('/');
                   }}
                   disabled={step === 'details' && registrationComplete}
                   className="inline-flex items-center gap-1 rounded-xl border border-slate-200/80 bg-white/70 px-3 py-2 text-xs font-bold text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:border-blue-300/30 dark:hover:text-white"
                 >
-                  <ArrowRight className="size-4" /> بازگشت
+                  {presentation === 'modal' && step === 'phone' ? <X className="size-4" /> : <ArrowRight className="size-4" />}
+                  {presentation === 'modal' && step === 'phone' ? 'بستن' : 'بازگشت'}
                 </button>
                 <div className="flex items-center gap-2">
                   <div className="hidden sm:block"><BrandLockup compact /></div>
@@ -395,7 +472,7 @@ export function CustomerPhoneFirstFlow() {
                   </div>
 
                   <form onSubmit={verifyCode} className="mt-6 space-y-4">
-                    <OtpInput value={code} onChange={setCode} length={6} autoFocus verified={verified} />
+                    <OtpInput value={code} onChange={setCode} length={6} autoFocus verified={verified} onComplete={() => { void verifyCodeRef.current(); }} />
                     <div className={`flex items-center justify-center gap-1.5 text-[11px] ${expiresIn > 0 ? 'text-blue-700 dark:text-blue-200' : 'font-bold text-rose-600 dark:text-rose-300'}`}>
                       <Clock3 className="size-3.5" /> {expiresIn > 0 ? `اعتبار کد: ${formatTime(expiresIn)}` : 'اعتبار کد تمام شده است؛ کد تازه درخواست کنید.'}
                     </div>
@@ -416,15 +493,16 @@ export function CustomerPhoneFirstFlow() {
                     </Button>
                   </form>
 
-                  <button type="button" disabled={loading || countdown > 0} onClick={() => void requestCode('voice')} className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl border border-blue-300/70 bg-gradient-to-l from-blue-600 to-cyan-500 text-sm font-extrabold text-white shadow-lg shadow-blue-800/20 transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-55 dark:border-blue-300/25">
-                    <PhoneCall className="size-4" />
-                    {countdown > 0 ? `تماس صوتی پس از ${fa(countdown)} ثانیه` : 'دریافت کد از طریق تماس'}
-                  </button>
-                  <div className="my-3 flex items-center gap-3 text-[10px] text-slate-400 dark:text-slate-500"><span className="h-px flex-1 bg-slate-200 dark:bg-white/10" /><span>یا</span><span className="h-px flex-1 bg-slate-200 dark:bg-white/10" /></div>
-                  <button type="button" disabled={loading || countdown > 0} onClick={() => void requestCode('sms')} className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-violet-600 via-blue-600 to-cyan-500 text-sm font-extrabold text-white shadow-lg shadow-blue-800/20 transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-55">
-                    <MessageSquareText className="size-4" />
-                    {countdown > 0 ? `ارسال مجدد پس از ${fa(countdown)} ثانیه` : 'ارسال مجدد کد'}
-                  </button>
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <button type="button" disabled={loading || countdown > 0} onClick={() => void requestCode('voice')} className="flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl border border-blue-300/70 bg-gradient-to-l from-blue-600 to-cyan-500 px-2 py-1.5 text-[11px] font-extrabold text-white shadow-md shadow-blue-800/15 transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-55 dark:border-blue-300/25">
+                      <span className="flex items-center gap-1.5"><PhoneCall className="size-3.5 shrink-0" /> تماس صوتی</span>
+                      {countdown > 0 && <span className="text-[9px] font-semibold opacity-85">پس از {fa(countdown)} ثانیه</span>}
+                    </button>
+                    <button type="button" disabled={loading || countdown > 0} onClick={() => void requestCode('sms')} className="flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl border border-violet-300/60 bg-gradient-to-l from-violet-600 via-blue-600 to-cyan-500 px-2 py-1.5 text-[11px] font-extrabold text-white shadow-md shadow-blue-800/15 transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-55">
+                      <span className="flex items-center gap-1.5"><MessageSquareText className="size-3.5 shrink-0" /> ارسال مجدد پیامک</span>
+                      {countdown > 0 && <span className="text-[9px] font-semibold opacity-85">پس از {fa(countdown)} ثانیه</span>}
+                    </button>
+                  </div>
                   <p className="flex items-center justify-center gap-1.5 pt-2 text-[10px] text-slate-500 dark:text-slate-400"><Headset className="size-3.5" /> اگر کد را دریافت نکردید، با پشتیبانی تماس بگیرید.</p>
                 </div>
               ) : step === 'details' ? (
@@ -504,6 +582,19 @@ export function CustomerPhoneFirstFlow() {
           </div>
         </div>
       </section>
-    </PublicLayout>
+  );
+
+  if (presentation === 'page') return <PublicLayout>{content}</PublicLayout>;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-950/65 p-2 backdrop-blur-sm sm:p-5"
+      onMouseDown={(event) => { if (event.target === event.currentTarget) onClose?.(); }}
+    >
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="ورود و ثبت‌نام" tabIndex={-1} className="my-auto w-full max-w-[486px] outline-none">
+        {content}
+      </div>
+    </div>,
+    document.body,
   );
 }

@@ -14,9 +14,13 @@ import { env } from '../../env.js';
  * APIs as the web panel — one backend, one database, one set of users.
  */
 
+const DEFAULT_ANDROID_UPDATE_URL = 'https://github.com/khajavy8056/Pishkan/releases/latest/download/app-release.apk';
+
 export async function appConfig() {
   const siteName = await getString('site.name');
-  const updateUrl = (await getString('app.update_url')) || (await getString('landing.app_android_url'));
+  const updateUrl = (await getString('app.update_url'))
+    || (await getString('landing.app_android_url'))
+    || DEFAULT_ANDROID_UPDATE_URL;
   return {
     brand: {
       name: siteName,

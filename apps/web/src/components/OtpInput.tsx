@@ -16,6 +16,7 @@ type Props = {
 export function OtpInput({ value, onChange, length = 6, autoFocus, verified = false, onComplete }: Props) {
   const id = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const onCompleteRef = useRef(onComplete);
   const count = Math.min(8, Math.max(4, length));
   const normalized = value.slice(0, count);
   const activeIndex = Math.min(normalized.length, count - 1);
@@ -25,8 +26,12 @@ export function OtpInput({ value, onChange, length = 6, autoFocus, verified = fa
   }, [autoFocus]);
 
   useEffect(() => {
-    if (normalized.length === count && onComplete) onComplete(normalized);
-  }, [normalized, count, onComplete]);
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
+
+  useEffect(() => {
+    if (normalized.length === count) onCompleteRef.current?.(normalized);
+  }, [normalized, count]);
 
   // Web OTP API (best-effort): auto-read SMS code on supported Android browsers/WebViews.
   useEffect(() => {

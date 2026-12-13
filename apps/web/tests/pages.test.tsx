@@ -4,6 +4,8 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from '../src/lib/auth';
 import { formatDuration, SiteProvider } from '../src/lib/site';
 import { ToastProvider } from '../src/components/ui';
+import { PublicLayout } from '../src/components/public-layout';
+import { AppShell } from '../src/components/shell';
 
 import { HomePage } from '../src/pages/public/Home';
 import { ServicesPage, ServiceDetailPage } from '../src/pages/public/Services';
@@ -203,7 +205,7 @@ describe('public pages render', () => {
     expect(screen.queryByRole('button', { name: /ادامه با شماره موبایل/ })).toBeNull();
   });
 
-  it('opens the phone entry form directly from the landing login action', async () => {
+  it('opens a responsive phone-first OTP dialog from the landing login action without navigating away', async () => {
     render(
       <AuthProvider><SiteProvider><ToastProvider><MemoryRouter initialEntries={['/']}><Routes>
         <Route path="/" element={<HomePage />} /><Route path="/login" element={<LoginPage />} />
@@ -211,8 +213,47 @@ describe('public pages render', () => {
     );
     await waitFor(() => expect(document.querySelector('header button[aria-label="ورود"]')).not.toBeNull());
     fireEvent.click(document.querySelector('header button[aria-label="ورود"]')!);
-    await screen.findByLabelText(/شماره موبایل/);
-    expect(screen.queryByRole('dialog', { name: 'ورود و ثبت‌نام' })).toBeNull();
+    const dialog = await screen.findByRole('dialog', { name: 'ورود و ثبت‌نام' });
+    expect(screen.getByLabelText(/شماره موبایل/)).toBeTruthy();
+    expect(document.body.style.overflow).toBe('hidden');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'ورود و ثبت‌نام' })).toBeNull());
+    expect(document.body.style.overflow).toBe('');
+    expect(dialog.isConnected).toBe(false);
+  });
+
+  it('opens the same OTP dialog from other public-page headers', async () => {
+    renderAt('/services', <PublicLayout><p>فهرست خدمات</p></PublicLayout>);
+    const headerLogin = document.querySelector('header button[aria-label="ورود"]');
+    expect(headerLogin).not.toBeNull();
+    fireEvent.click(headerLogin!);
+    const dialog = await screen.findByRole('dialog', { name: 'ورود و ثبت‌نام' });
+    expect(screen.getByLabelText(/شماره موبایل/)).toBeTruthy();
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+  });
+
+  it('keeps the account and notification menus aligned inside narrow viewports', async () => {
+    const previousWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 320 });
+    setAuthUser({
+      id: 'usr_shell_mobile', kind: 'customer', fullName: 'مشتری آزمون', mobile: '09123456789', email: null,
+      username: null, nationalId: null, mobileVerified: true, status: 'active', mfaEnabled: false,
+      mustChangePassword: false, roleCode: 'customer', roleName: null, permissions: [],
+    });
+    try {
+      renderAt('/app', <AppShell variant="customer"><p>پنل مشتری</p></AppShell>);
+      fireEvent.click(await screen.findByRole('button', { name: 'حساب کاربری' }));
+      const accountMenu = await screen.findByRole('dialog', { name: 'حساب کاربری' });
+      expect(Number.parseFloat(accountMenu.style.left)).toBeGreaterThanOrEqual(0);
+      expect(accountMenu.className).toContain('max-w-[calc(100vw-1.5rem)]');
+      fireEvent.click(screen.getByRole('button', { name: 'اعلان‌ها' }));
+      const notificationsMenu = await screen.findByRole('dialog', { name: 'اعلان‌ها' });
+      expect(Number.parseFloat(notificationsMenu.style.left)).toBeGreaterThanOrEqual(0);
+      expect(notificationsMenu.className).toContain('max-w-[calc(100vw-1.5rem)]');
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: previousWidth });
+      setAuthUser(null);
+    }
   });
 
   it('does not enter a protected panel if the browser session cookie cannot be verified', async () => {
@@ -283,6 +324,46 @@ describe('public pages render', () => {
     } finally { fetchMock.mockImplementation(originalFetch!); }
   });
 
+  it('automatically verifies the complete SMS code and signs the customer in without a submit click', async () => {
+    const originalFetch = fetchMock.getMockImplementation();
+    let verifyCalls = 0;
+    let verifyPayload: any = null;
+    let meCalls = 0;
+    const customer = { id: 'usr_auto_otp', kind: 'customer', fullName: 'مشتری خودکار', roleCode: null, permissions: [], profileState: { complete: true } };
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : String(input.url);
+      const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+      if (url === '/api/auth/otp/request') return json({ ok: true, data: { sent: true, resendIn: 0, expiresIn: 120, codeLength: 6, channel: 'sms', flow: 'login' } });
+      if (url === '/api/auth/otp/customer/verify') {
+        verifyCalls++;
+        verifyPayload = JSON.parse(String(init?.body));
+        return json({ ok: true, data: { flow: 'login', requiresApproval: false } });
+      }
+      if (url.includes('/api/auth/me')) {
+        meCalls++;
+        return meCalls === 1
+          ? json({ ok: false, error: { code: 'unauthorized', message: 'ابتدا وارد شوید.' } }, 401)
+          : json({ ok: true, data: customer });
+      }
+      return originalFetch!(input, init);
+    });
+
+    try {
+      render(<AuthProvider><SiteProvider><ToastProvider><MemoryRouter initialEntries={['/login']}><Routes>
+        <Route path="/login" element={<LoginPage />} /><Route path="/app" element={<p>پنل مشتری</p>} />
+      </Routes></MemoryRouter></ToastProvider></SiteProvider></AuthProvider>);
+      await screen.findByRole('heading', { name: 'ورود یا ثبت‌نام' });
+      fireEvent.change(screen.getByLabelText(/شماره موبایل/), { target: { value: '09123456789' } });
+      fireEvent.click(screen.getByRole('button', { name: 'دریافت کد با پیامک' }));
+      fireEvent.change(await screen.findByLabelText('کد تأیید'), { target: { value: '۱۲۳۴۵۶' } });
+      await screen.findByText('پنل مشتری');
+      expect(verifyCalls).toBe(1);
+      expect(verifyPayload).toMatchObject({ mobile: '09123456789', code: '123456' });
+    } finally {
+      fetchMock.mockImplementation(originalFetch!);
+    }
+  });
+
   it('does not resubmit OTP registration when session verification needs a retry', async () => {
     const originalFetch = fetchMock.getMockImplementation();
     let completions = 0;
@@ -312,10 +393,9 @@ describe('public pages render', () => {
       fireEvent.change(screen.getByLabelText(/شماره موبایل/), { target: { value: '09123456789' } });
       fireEvent.click(screen.getByRole('button', { name: 'دریافت کد با پیامک' }));
       await screen.findByLabelText('کد تأیید');
-      expect(screen.getByRole('button', { name: 'دریافت کد از طریق تماس' })).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'ارسال مجدد کد' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'تماس صوتی' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'ارسال مجدد پیامک' })).toBeTruthy();
       fireEvent.change(screen.getByLabelText('کد تأیید'), { target: { value: '123456' } });
-      fireEvent.click(screen.getByRole('button', { name: 'تأیید شماره و ادامه ثبت‌نام' }));
       await screen.findByRole('heading', { name: 'تکمیل اطلاعات حساب' });
       await waitFor(() => expect((screen.getByLabelText(/استان محل سکونت/) as HTMLSelectElement).options.length).toBeGreaterThan(1));
       fireEvent.change(screen.getByLabelText(/نام و نام خانوادگی/), { target: { value: 'مشتری آزمون' } });
@@ -378,7 +458,6 @@ describe('public pages render', () => {
       fireEvent.change(screen.getByLabelText(/شماره موبایل/), { target: { value: '09123456789' } });
       fireEvent.click(screen.getByRole('button', { name: 'دریافت کد با پیامک' }));
       fireEvent.change(await screen.findByLabelText('کد تأیید'), { target: { value: '123456' } });
-      fireEvent.click(screen.getByRole('button', { name: 'تأیید شماره و ادامه ثبت‌نام' }));
       await screen.findByRole('heading', { name: 'تکمیل اطلاعات حساب' });
       await waitFor(() => expect((screen.getByLabelText(/استان محل سکونت/) as HTMLSelectElement).options.length).toBeGreaterThan(1));
       expect((screen.getByLabelText('کد دعوت (اختیاری)') as HTMLInputElement).value).toBe(token);

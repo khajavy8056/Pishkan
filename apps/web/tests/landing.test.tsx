@@ -76,6 +76,16 @@ const STYLES = fs.readFileSync(path.resolve(__dirname, '../src/styles.css'), 'ut
 const LANDING_STYLES = fs.readFileSync(path.resolve(__dirname, '../src/styles/landing.css'), 'utf8');
 
 describe('landing page', () => {
+  it('shows the branded home loader instead of an alarming pre-app network warning', () => {
+    const html = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf8');
+    const splashCss = fs.readFileSync(path.resolve(__dirname, '../public/boot-splash.css'), 'utf8');
+    expect(html).toContain('id="boot-splash"');
+    expect(html).toContain('href="/boot-splash.css"');
+    expect(html).toContain('در حال آماده‌سازی صفحه…');
+    expect(html).not.toContain('اگر صفحه باز نشد');
+    expect(splashCss).toContain('prefers-reduced-motion');
+  });
+
   it('renders the hero, aurora shell, 5-layer journey stack and app section', async () => {
     const { container } = renderAt('/', <HomePage />);
 
@@ -396,7 +406,7 @@ describe('landing page', () => {
     expect(services).not.toContain('className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3"');
   });
 
-  it('routes the landing login action straight to the phone form without an extra modal', async () => {
+  it('opens the landing login action in a phone-first OTP dialog', async () => {
     const { container } = render(
       <ThemeProvider><AuthProvider><SiteProvider><ToastProvider><MemoryRouter initialEntries={['/']}><Routes>
         <Route path="/" element={<HomePage />} /><Route path="/login" element={<LoginPage />} />
@@ -407,8 +417,9 @@ describe('landing page', () => {
     expect(loginTrigger).toBeTruthy();
 
     fireEvent.click(loginTrigger);
-    await screen.findByLabelText(/شماره موبایل/);
-    expect(screen.queryByRole('dialog')).toBeNull();
+    const dialog = await screen.findByRole('dialog', { name: 'ورود و ثبت‌نام' });
+    expect(screen.getByLabelText(/شماره موبایل/)).toBeTruthy();
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
   });
 
   it('uses real server service and category images and never renders emoji icons', async () => {

@@ -1,0 +1,61 @@
+/* Initial paint while the client bundle boots. The landing React preloader takes over as soon as the app mounts. */
+#boot-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: #102447;
+  background: radial-gradient(circle at 50% 42%, rgb(56 189 248 / 0.12), transparent 35%), #f2f6fc;
+  font-family: 'Vazirmatn Variable', 'Vazirmatn', Tahoma, system-ui, sans-serif;
+  text-align: center;
+}
+
+html.dark #boot-splash {
+  color: #eff5ff;
+  background: radial-gradient(circle at 50% 42%, rgb(56 189 248 / 0.1), transparent 35%), #070d1d;
+}
+
+.boot-splash__content { display: flex; flex-direction: column; align-items: center; }
+.boot-splash__mark {
+  position: relative;
+  display: grid;
+  width: 80px;
+  height: 80px;
+  place-items: center;
+  border-radius: 28px;
+  color: white;
+  background: linear-gradient(135deg, #22d3ee, #0ea5e9 55%, #1d4ed8);
+  box-shadow: 0 24px 48px -18px rgb(14 165 233 / 0.6);
+}
+.boot-splash__mark::after {
+  position: absolute;
+  inset: -8px;
+  border: 1px solid rgb(34 211 238 / 0.35);
+  border-radius: 32px;
+  content: '';
+  animation: boot-splash-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+.boot-splash__brand { margin: 20px 0 0; font-size: 18px; font-weight: 900; }
+.boot-splash__label { margin: 4px 0 0; color: #64748b; font-size: 12px; font-weight: 600; }
+html.dark .boot-splash__label { color: #94a3b8; }
+.boot-splash__track { width: 176px; height: 6px; margin-top: 20px; overflow: hidden; border-radius: 999px; background: rgb(148 163 184 / 0.2); }
+.boot-splash__bar {
+  width: 66.666%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #22d3ee, #38bdf8, #34d399);
+  animation: boot-splash-slide 1.1s ease-in-out infinite;
+}
+@keyframes boot-splash-ping {
+  75%, 100% { transform: scale(1.12); opacity: 0; }
+}
+@keyframes boot-splash-slide {
+  0% { transform: translateX(-70%); }
+  50% { transform: translateX(15%); }
+  100% { transform: translateX(80%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .boot-splash__mark::after, .boot-splash__bar { animation: none; }
+}

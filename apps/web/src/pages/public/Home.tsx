@@ -1,5 +1,5 @@
-import { type ReactNode } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { useCallback, useState, type ReactNode } from 'react';
+import { NavLink } from 'react-router-dom';
 import { House, LayoutGrid, Newspaper, Sparkles, UserRound } from 'lucide-react';
 import clsx from 'clsx';
 import { homeFor, useAuth } from '../../lib/auth';
@@ -7,7 +7,7 @@ import { useBrand } from '../../lib/brand';
 import { useSeo } from '../../lib/seo';
 import { parseListSetting, useSite } from '../../lib/site';
 import { ChatWidget } from '../../components/ChatWidget';
-import { getReferral } from '../../lib/referral';
+import { CustomerPhoneFirstFlow } from '../../components/auth/CustomerPhoneFirstFlow';
 import { LandingTopNav } from '../../components/landing/LandingTopNav';
 import { LandingPreloader } from '../../components/landing/LandingPreloader';
 import { LandingHero } from '../../components/landing/LandingHero';
@@ -29,9 +29,10 @@ import {
 export function HomePage() {
   const { user } = useAuth();
   const panelLink = homeFor(user);
-  const navigate = useNavigate();
   const { setting } = useSite();
   const brand = useBrand();
+  const [authOpen, setAuthOpen] = useState(false);
+  const closeAuth = useCallback(() => setAuthOpen(false), []);
 
   const faqItems = parseListSetting<{ q: string; a: string }>(setting('landing.faq'), []);
   const siteName = brand.name || String(setting('site.name') || '').trim() || 'تک پیشخوان';
@@ -121,13 +122,9 @@ export function HomePage() {
   });
 
   const openAuth = (_tab: 'login' | 'register' = 'login') => {
-    // Customer login and signup share the same phone-first entrance. Skip the
-    // extra "continue with mobile" dialog so the phone field is the first step.
-    const referral = new URLSearchParams(window.location.search).get('ref') || getReferral();
-    const query = new URLSearchParams();
-    if (referral) query.set('ref', referral);
-    const search = query.toString();
-    navigate(`/login${search ? `?${search}` : ''}`);
+    // Customer login and signup share one phone-first OTP flow. Keep the
+    // landing page in place and show it in a focus-managed dialog instead.
+    setAuthOpen(true);
   };
 
   const dockLinks: { to: string; label: string; icon: ReactNode; end?: boolean }[] = [
@@ -227,6 +224,7 @@ export function HomePage() {
       </nav>
 
       <ChatWidget placement="page" />
+      {authOpen && <CustomerPhoneFirstFlow presentation="modal" onClose={closeAuth} />}
     </>
   );
 }
