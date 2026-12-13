@@ -30,6 +30,11 @@ on:
         description: 'Environment label (local / staging / production)'
         required: false
         default: 'local'
+      publish_server_apk:
+        description: 'Publish the official universal APK bundle for automatic server updates (kept out of Git history)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -47,6 +52,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Validate server APK publication request
+        if: ${{ inputs.publish_server_apk }}
+        run: |
+          if [ "$APP_ENV" != "production" ]; then
+            echo '::error::Server APK publication requires app_env=production.'
+            exit 1
+          fi
+          case "$GITHUB_REF" in
+            refs/heads/main|refs/tags/android-v*) ;;
+            *) echo '::error::Server APK publication is allowed only from main or an android-v* release tag.'; exit 1 ;;
+          esac
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -124,6 +141,83 @@ jobs:
           cp build/app/outputs/bundle/release/*.aab ../../dist-android/
           ls -lh ../../dist-android
 
+      - name: Prepare official server APK bundle
+        if: ${{ inputs.publish_server_apk }}
+        run: |
+          set -euo pipefail
+          apk='build/app/outputs/flutter-apk/app-release.apk'
+          [[ -s "$apk" ]] || { echo '::error::Universal app-release.apk is missing.'; exit 1; }
+
+          version_line="$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -n 1 | tr -d '[:space:]')"
+          if [[ ! "$version_line" =~ ^([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)$ ]]; then
+            echo '::error::Could not parse version: x.y.z+BUILD from pubspec.yaml.'
+            exit 1
+          fi
+          version_name="${BASH_REMATCH[1]}"
+          version_code="${BASH_REMATCH[2]}"
+          release_tag="android-v${version_name}"
+          if [[ "$GITHUB_REF" == refs/tags/android-v* && "$GITHUB_REF_NAME" != "$release_tag" ]]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match pubspec version $release_tag."
+            exit 1
+          fi
+
+          expected_signer="$(tr -d ':[:space:]' < android/release-signing-cert.sha256 | tr '[:upper:]' '[:lower:]')"
+          [[ "$expected_signer" =~ ^[a-f0-9]{64}$ ]] || { echo '::error::Official signing certificate pin is malformed.'; exit 1; }
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          apksigner="$(command -v apksigner || true)"
+          if [ -z "$apksigner" ] && [ -n "$sdk_root" ]; then
+            apksigner="$(find "$sdk_root/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          [ -n "$apksigner" ] || { echo '::error::Android apksigner was not found.'; exit 1; }
+          signer_output="$("$apksigner" verify --verbose --print-certs "$apk" 2>&1)" || {
+            echo '::error::apksigner rejected the APK.'
+            printf '%s\n' "$signer_output"
+            exit 1
+          }
+          if ! grep -Fq 'Verified using v1 scheme (JAR signing): true' <<<"$signer_output"; then
+            echo '::error::APK does not have the v1 JAR signature required by the server verifier.'
+            printf '%s\n' "$signer_output"
+            exit 1
+          fi
+          mapfile -t signer_fingerprints < <(grep -E 'Signer #[0-9]+ certificate SHA-256 digest:' <<<"$signer_output" | sed 's/.*digest:[[:space:]]*//' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          if [ "${#signer_fingerprints[@]}" -ne 1 ] || [ "${signer_fingerprints[0]}" != "$expected_signer" ]; then
+            echo '::error::APK is not signed by the pinned official certificate.'
+            printf 'Expected signer SHA-256: %s\n' "$expected_signer"
+            printf 'Observed signers: %s\n' "${signer_fingerprints[*]:-none}"
+            exit 1
+          fi
+
+          bundle_dir="$(mktemp -d "$RUNNER_TEMP/pishkan-android-server.XXXXXX")"
+          trap 'rm -rf "$bundle_dir"' EXIT
+          cp "$apk" "$bundle_dir/app-release.apk"
+          apk_sha256="$(sha256sum "$bundle_dir/app-release.apk" | awk '{print $1}')"
+          python3 - "$bundle_dir/manifest.json" "$version_name" "$version_code" "$release_tag" "$GITHUB_SHA" "$apk_sha256" "$expected_signer" <<'PY'
+          import json, sys
+          path, version, code, tag, commit, apk_sha, signer = sys.argv[1:]
+          manifest = {
+              'schemaVersion': 1,
+              'version': version,
+              'versionCode': int(code),
+              'releaseTag': tag,
+              'commit': commit,
+              'applicationId': 'ir.pishkan.app',
+              'apk': 'app-release.apk',
+              'apkSha256': apk_sha,
+              'signerCertificateSha256': signer,
+          }
+          with open(path, 'w', encoding='utf-8') as f:
+              json.dump(manifest, f, sort_keys=True, separators=(',', ':'))
+              f.write('\n')
+          PY
+          python3 - "$bundle_dir" "$GITHUB_WORKSPACE/dist-android/pishkan-android-server.zip" <<'PY'
+          import os, sys, zipfile
+          source, destination = sys.argv[1:]
+          with zipfile.ZipFile(destination, 'w', compression=zipfile.ZIP_STORED) as archive:
+              archive.write(os.path.join(source, 'app-release.apk'), 'app-release.apk')
+              archive.write(os.path.join(source, 'manifest.json'), 'manifest.json')
+          PY
+          echo "Server bundle ready for $release_tag; APK SHA-256: $apk_sha256"
+
       - name: Upload CI artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -144,3 +238,26 @@ jobs:
 
             بعد از نصب، اپ را به آدرس سامانهٔ دفترتان وصل کنید (اگر در این بیلد از پیش تنظیم نشده باشد، در اولین اجرا آدرس را می‌پرسد).
           files: dist-android/*
+
+      - name: Publish server APK bundle to the versioned Release asset
+        if: ${{ inputs.publish_server_apk }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version_line="$(sed -n 's/^version:[[:space:]]*//p' apps/mobile/pubspec.yaml | head -n 1 | tr -d '[:space:]')"
+          version_name="${version_line%%+*}"
+          release_tag="android-v${version_name}"
+          bundle="$GITHUB_WORKSPACE/dist-android/pishkan-android-server.zip"
+          [[ -s "$bundle" ]] || { echo '::error::Server APK bundle is missing.'; exit 1; }
+
+          if gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$release_tag" "$bundle" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$release_tag" "$bundle" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Pishkan Android ${version_name}" \
+              --notes "Official-signature universal APK bundle for automatic server updates. This asset is stored outside Git history."
+          fi
+          echo "Published pishkan-android-server.zip for $release_tag; re-running this version replaces the existing bundle."

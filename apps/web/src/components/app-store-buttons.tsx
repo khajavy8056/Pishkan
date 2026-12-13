@@ -1,16 +1,11 @@
 /**
  * Android install buttons.
  *
- * Three ways to install, side by side, because Iranian customers expect all
- * three: a direct APK from this server, and the two stores the app is
- * published on (Café Bazaar and Myket).
- *
- * Each destination has its own setting (`landing.app_android_url`,
- * `landing.app_bazaar_url`, `landing.app_myket_url`). Until a link is filled
- * in — which is the state today, before release — that button renders as a
- * disabled "coming soon" card instead of a dead link. Nothing has to be
- * rewired when the links arrive: fill them in the admin panel and the same
- * component starts emitting real anchors.
+ * Three ways to install: a direct APK from this server at the fixed
+ * `/downloads/pishkan-android-latest.apk` path, plus the store pages configured
+ * for Café Bazaar and Myket. The direct URL is supplied by callers and never
+ * points customers to an external release host; unconfigured store links show
+ * a disabled "coming soon" card instead of a dead link.
  *
  * The store glyphs are drawn here as inline SVG rather than shipped as image
  * files. They are simplified marks — a shop bag for Bazaar, a rounded "m" for

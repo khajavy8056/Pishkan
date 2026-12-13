@@ -149,10 +149,21 @@ class ApiClient {
     throw ApiException('پاسخ نامعتبر هنگام بارگذاری فایل');
   }
 
-  /// Download an authenticated file into [savePath] (e.g. delivered results).
-  Future<void> downloadTo(String path, String savePath) async {
+  /// Download a server file into [savePath] (e.g. delivered results or the
+  /// customer APK). Progress and cancellation are exposed for large transfers.
+  Future<void> downloadTo(
+    String path,
+    String savePath, {
+    ProgressCallback? onReceiveProgress,
+    CancelToken? cancelToken,
+  }) async {
     try {
-      final response = await _client.download(path, savePath);
+      final response = await _client.download(
+        path,
+        savePath,
+        onReceiveProgress: onReceiveProgress,
+        cancelToken: cancelToken,
+      );
       if ((response.statusCode ?? 500) >= 400) {
         throw ApiException('دانلود فایل انجام نشد. دوباره تلاش کنید.');
       }

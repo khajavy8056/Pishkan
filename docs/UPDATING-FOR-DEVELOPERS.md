@@ -219,10 +219,11 @@ psql -U pishkan -d pishkan -c "SELECT count(*) FROM requests"
 
 ### یک انتشار، قدم‌به‌قدم — تا دکمهٔ «به‌روزرسانی» در پنل آن را نصب کند
 
-سرور (و تب به‌روزرسانی پنل) یک چیز می‌خوانند: **تازه‌ترین commitِ شاخه‌ای که در
-`deploy.conf` آمده** (پیش‌فرض `main`)؛ و اپ اندروید هم فقط `app.latest_version`
-را می‌خواند. هیچ سرویس میانی، هیچ آپلود دستی، هیچ فایلِ کپی‌شده‌ای در این مسیر
-نیست — پس «منتشر کردم» یعنی «روی آن شاخه merge شد».
+سرور (و تب به‌روزرسانی پنل) تازه‌ترین commitِ شاخه‌ای را که در `deploy.conf`
+آمده می‌خوانند (پیش‌فرض `main`). اپ اندروید همچنان تنظیم `app.latest_version` را
+می‌خواند. APK یک خط انتشار مستقل دارد: با checkbox اختیاری workflow می‌توان asset
+رسمی را در GitHub Release گذاشت؛ `pishkan update` آن را به‌صورت داخلی به مسیر ثابت
+سرور handoff می‌کند. GitHub لینک دانلود مشتری نیست و APK وارد Git history نمی‌شود.
 
 1. کار روی branch خودتان تمام شده و `npm run verify` سبز است.
 2. `<build>` را در محل‌های سرور بالا ببرید؛ محل‌های اندروید را فقط برای انتشار واقعی APK تغییر دهید. سپس `python3 tools/checks/version_consistency.py` را بگیرید.
@@ -230,13 +231,16 @@ psql -U pishkan -d pishkan -c "SELECT count(*) FROM requests"
    PostgreSQL هر دو** اجرا شود (`INTEGER`/`TEXT`، بدون `UPDATE … FROM`). اگر
    ستونی لازم است که به کدِ تازه وابسته است، اول migration، بعد کد — همان بخش ۱.
 4. merge به `main` و پوش. از این لحظه روی هر سروری «چیزی برای نصب هست» می‌شود.
-5. اگر اپ اندروید تغییر کرده: `git tag android-v1.0.<build> && git push origin --tags`،
-   صبر کنید CI ساخت رسمی را بسازد و assetها را در GitHub Releases منتشر کند.
-   API لینک به‌روزرسانی را از `app.update_url`، سپس `landing.app_android_url` و
-   در نبود هر دو از پیوند پایدار آخرین APK رسمی GitHub Releases می‌گیرد.
-   مهاجرت انتشار فقط `app.latest_version` ذخیره‌شده‌ای را بالا می‌برد که هنوز دقیقاً
-   مقدار پیش‌فرض انتشار قبلی است؛ تنظیم سفارشی دفتر دست‌نخورده می‌ماند. اگر نسخهٔ
-   سفارشی یا قدیمی در پنل ذخیره شده، مدیر باید آن را با نسخهٔ واقعاً منتشرشده برابر کند.
+5. اگر APK اندروید باید منتشر شود، `apps/mobile/pubspec.yaml` و نسخه‌های هماهنگ‌شدهٔ
+   سامانه را بالا ببرید. برای ساخت فروشگاهی تگ `android-v1.0.<build>` را push کنید؛ برای
+   handoff خودکار به سرور، **Actions → Run workflow** را با `app_env=production` و checkbox
+   انتشار APK اجرا کنید. CI امضای رسمی را fail-closed بررسی می‌کند و bundle را به‌صورت Release
+   asset (قابل‌جایگزینی، خارج از Git history) می‌گذارد. اجرای `sudo pishkan update` حتی بدون
+   تغییر commit سرور، release جدیدتر را بررسی و پس از اعتبارسنجی امضا/نسخه به مسیر
+   `/var/lib/pishkan/downloads/pishkan-android-latest.apk` اتمیک می‌برد. Termux uploader
+   همچنان روش دستی جایگزین است و از همان verifier رسمی/نسخه استفاده می‌کند. پس از تأیید پاسخ
+   URL عمومی، نسخهٔ آخر/حداقل را در پنل هماهنگ کنید؛ مقدار سفارشی دفتر دست‌نخورده می‌ماند.
+   هیچ fallback دانلود مشتری به GitHub وجود ندارد.
 6. روی سرور: تب «به‌روزرسانی سامانه» در پنل ادمین، یا `sudo pishkan update`.
    ترتیب ثابت است: پشتیبان → clone همان یک commit → `npm ci` و build → مهاجرت →
    سوییچ اتمیک `current` → بررسی `/api/health` → در خطا، بازگشت خودکار.

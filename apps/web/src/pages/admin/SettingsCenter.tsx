@@ -1139,8 +1139,11 @@ function SettingRow({ item, value, onChange, onReset, dirty, revealed, onToggleR
 
   const body = (() => {
     if (item.immutable) {
-      return <div className="rounded-xl bg-surface-3 px-3 py-2 text-xs font-medium text-navy-700">
-        {Boolean(value) ? 'فعال — این مقدار با سیاست سامانه ثابت شده است.' : 'غیرفعال — این مقدار با سیاست سامانه ثابت شده است.'}
+      const fixedValue = item.type === 'boolean'
+        ? (Boolean(value) ? 'فعال — این مقدار با سیاست سامانه ثابت شده است.' : 'غیرفعال — این مقدار با سیاست سامانه ثابت شده است.')
+        : String(value ?? '');
+      return <div className="rounded-xl bg-surface-3 px-3 py-2 text-xs font-medium text-navy-700" dir={item.type === 'text' || item.type === 'url' ? 'ltr' : undefined}>
+        {fixedValue || 'این مقدار با سیاست سامانه ثابت شده است.'}
       </div>;
     }
     switch (item.type) {

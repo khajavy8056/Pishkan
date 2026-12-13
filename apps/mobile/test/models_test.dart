@@ -3,6 +3,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pishkan_app/models/models.dart';
 
 void main() {
+  test('app config marks only a complete version policy as available', () {
+    final complete = AppConfig.fromJson({
+      'version': {'latest': '1.0.1253', 'min': '1.0.100', 'forceUpdate': true},
+    });
+    expect(complete.versionPolicyAvailable, isTrue);
+    expect(AppConfig.fromJson({}).versionPolicyAvailable, isFalse);
+    expect(AppConfig.fromJson({'version': {'latest': '', 'min': '1.0.100', 'forceUpdate': false}}).versionPolicyAvailable, isFalse);
+  });
+
   test('category reads managed artwork', () {
     final category = ServiceCategory.fromJson({'title': 'دسته', 'image': '/uploads/public/c.webp', 'icon': '/uploads/public/i.webp', 'color': '#123456'});
     expect(category.image, '/uploads/public/c.webp');

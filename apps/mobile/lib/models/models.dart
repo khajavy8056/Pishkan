@@ -25,6 +25,10 @@ class AppConfig {
         minVersion = _str(_map(json['version'])['min']),
         updateUrl = _str(_map(json['version'])['updateUrl']),
         forceUpdate = _bool(_map(json['version'])['forceUpdate']),
+        versionPolicyAvailable = json['version'] is Map &&
+            _str(_map(json['version'])['latest']).isNotEmpty &&
+            _str(_map(json['version'])['min']).isNotEmpty &&
+            _map(json['version']).containsKey('forceUpdate'),
         announcement = _str(json['announcement']),
         announcementColor = _str(json['announcementColor']),
         announcementLink = _str(json['announcementLink']),
@@ -45,6 +49,7 @@ class AppConfig {
   final String minVersion;
   final String updateUrl;
   final bool forceUpdate;
+  final bool versionPolicyAvailable;
   final String announcement;
   final String announcementColor;
   final String announcementLink;

@@ -19,12 +19,13 @@ final session = SessionStore.instance;
 
 /// ---------- App surface (banners / config / device stats feed) ----------
 
-Future<AppConfig?> fetchAppConfig() async {
+Future<AppConfig?> fetchAppConfig({bool allowCache = true}) async {
   try {
     final data = await api.getData('/api/app/config');
     await JsonCache.put('app-config', data);
     return AppConfig.fromJson(asMap(data));
   } catch (_) {
+    if (!allowCache) rethrow;
     final cached = await JsonCache.get('app-config');
     return cached == null ? null : AppConfig.fromJson(asMap(cached.value));
   }

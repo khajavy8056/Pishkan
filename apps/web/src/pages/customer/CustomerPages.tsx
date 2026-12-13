@@ -18,6 +18,7 @@ import { useAuth } from '../../lib/auth';
 import { faDate, faDateTime, faNum, relative, rial, STATUS_LABELS } from '../../lib/format';
 import { parseListSetting, useSite, type FormField } from '../../lib/site';
 import { useBrand } from '../../lib/brand';
+import { ANDROID_APK_PATH } from '../../lib/android-app';
 import { CategoryArt, CategoryIcon, PhoneMockup, ShieldArt, Tilt } from '../../components/visual';
 import { availableRequestDocumentRequirements, defaultRequestDocumentRequirementKey, requestDocumentRequirements } from '../../lib/request-documents';
 import { ThemeSegmented } from '../../lib/theme';
@@ -73,7 +74,7 @@ export function CustomerDashboard() {
 
   const noticeIcons = [<Megaphone className="size-5" />, <Star className="size-5" />, <BellRing className="size-5" />];
   const showApp = setting('landing.show_app_section') !== 'false';
-  const appUrl = setting('landing.app_android_url');
+  const appUrl = ANDROID_APK_PATH;
   const quickCategories = (site?.categories ?? []).slice(0, 6);
 
   const slides: { key: string; title: string; sub?: string; text?: string; ctaTo: string; ctaLabel: string }[] = [

@@ -1257,6 +1257,20 @@ prune_releases() {
   return 0
 }
 
+sync_android_apk_for_release() {
+  local release_dir="${1:-$(current_release)}"
+  local helper="${release_dir}/scripts/lib/sync_android_release.py"
+  if [ ! -f "$helper" ]; then
+    warn "This server release has no Android release-sync helper; the existing APK was left unchanged."
+    return 1
+  fi
+  python3 "$helper" \
+    --release-dir "$release_dir" \
+    --owner "$REPO_OWNER" \
+    --repo "$REPO_NAME" \
+    --destination "${STATE_DIR}/downloads"
+}
+
 cmd_update() {
   require_root
   local ref="" no_backup=0 dry_run=0 json_out=0
@@ -1283,6 +1297,12 @@ cmd_update() {
   if [ -z "$ref" ]; then
     ref="${PISHKAN_COMMIT:-}"
   fi
+  if [ "$dry_run" != "1" ] && { [ -z "$ref" ] || is_full_commit "$ref"; }; then
+    heading "Checking the official Android APK"
+    if ! sync_android_apk_for_release "$(current_release)"; then
+      warn "The Android APK check did not complete; its existing file was left unchanged. Re-run pishkan update to retry."
+    fi
+  fi
   if [ -z "$ref" ]; then
     log "Checking the repository for a newer version…"
     ref="$(resolve_remote_branch_commit "$REPO_BRANCH" || true)"
@@ -1297,11 +1317,6 @@ cmd_update() {
   old_release="$(current_release)"
   old_commit="$(read_env_value PISHKAN_RELEASE_REF)"
 
-  if [ "${ref,,}" = "${old_commit,,}" ]; then
-    ok "The installed version is already ${ref:0:12}; nothing to update."
-    return 0
-  fi
-
   if [ "$dry_run" = "1" ]; then
     heading "Update check (dry run)"
     echo "  Current version: ${old_commit:0:12}"
@@ -1310,6 +1325,11 @@ cmd_update() {
     echo "  Releases kept:   $(config_get KEEP_RELEASES 5)"
     echo
     log "Nothing was changed. To apply: sudo pishkan update"
+    return 0
+  fi
+
+  if [ "${ref,,}" = "${old_commit,,}" ]; then
+    ok "The installed version is already ${ref:0:12}; the Android APK check has also completed."
     return 0
   fi
 
@@ -1524,6 +1544,15 @@ cmd_update() {
         err "  To diagnose and re-apply: sudo pishkan provision"
         exit 1
       fi
+    fi
+
+    # APK releases have their own independent version line, so check them even
+    # when this server-code update happened to ship the same mobile version.
+    # A network/validation problem is reported but cannot roll back a healthy
+    # server update or disturb the last verified APK.
+    heading "Checking the official Android APK"
+    if ! sync_android_apk_for_release "$CURRENT_LINK"; then
+      warn "The Android APK check did not complete; its existing file was left unchanged. Re-run pishkan update to retry."
     fi
 
     # Old releases are what fill the disk and, eventually, break an update.

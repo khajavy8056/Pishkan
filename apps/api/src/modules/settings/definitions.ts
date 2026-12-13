@@ -45,7 +45,7 @@ export const SETTING_GROUPS: {
   order: number;
 }[] = [
   { code: 'general', title: 'تنظیمات عمومی سایت', description: 'نام، لوگو، اطلاعات تماس، ساعات کاری و متن‌های عمومی', icon: 'store', order: 1 },
-  { code: 'landing', title: 'صفحهٔ فرود و هویت بصری', description: 'برند و لوگو، متن و تصویر صفحهٔ اصلی، بخش اپلیکیشن و پیوندهای نصب (دانلود مستقیم، کافه‌بازار، مایکت)، آمار نمایشی و HTML سفارشی — هر تغییری بلافاصله در صفحهٔ اصلی و پنل مشتری دیده می‌شود', icon: 'sparkles', order: 2 },
+  { code: 'landing', title: 'صفحهٔ فرود و هویت بصری', description: 'برند و لوگو، متن و تصویر صفحهٔ اصلی، بخش اپلیکیشن و پیوندهای فروشگاهی؛ APK مستقیم همیشه از نشانی ثابت همین سرور ارائه می‌شود. آمار نمایشی و HTML سفارشی نیز اینجا تنظیم می‌شود.', icon: 'sparkles', order: 2 },
   { code: 'domain', title: 'دامنه و نشانی‌ها', description: 'دامنه اصلی، زیردامنه API، HTTPS و اتصال Cloudflare', icon: 'globe', order: 3 },
   { code: 'auth', title: 'ورود و ثبت‌نام', description: 'روش ورود مشتریان و کارکنان، ثبت‌نام و سیاست رمز عبور', icon: 'key', order: 4 },
   { code: 'captcha', title: 'کپچا و اعتبارسنجی امنیتی ورود', description: 'کپچای تعاملی ورود کارکنان و مشتریان، حالت Basic/Premium، کلیدها و تست اتصال', icon: 'shield', order: 4.5 },
@@ -153,7 +153,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'landing.show_app_section', group: 'landing', type: 'boolean', label: 'نمایش بخش اپلیکیشن موبایل', default: bool(true), public: true },
   { key: 'landing.app_title', group: 'landing', type: 'text', label: 'عنوان بخش اپلیکیشن', hint: 'خالی یعنی: اپلیکیشن اندروید «نام سامانه».', default: '', public: true },
   { key: 'landing.app_text', group: 'landing', type: 'textarea', label: 'متن بخش اپلیکیشن', default: 'خدمات دولتی را همیشه و همه‌جا در دسترس داشته باشید؛ ثبت و پیگیری درخواست‌ها، مشاهدهٔ اعلان‌ها و مدیریت کیف پول از روی گوشی.', public: true },
-  { key: 'landing.app_android_url', group: 'landing', type: 'url', label: 'پیوند دانلود مستقیم (فایل APK)', hint: 'نشانی مستقیم فایل APK روی همین دامنه یا جای دیگر. خالی بماند، دکمهٔ دانلود مستقیم «به‌زودی» نمایش داده می‌شود؛ بررسی به‌روزرسانی اپ در این حالت از آخرین نسخهٔ GitHub Releases استفاده می‌کند.', default: '', public: true },
+  { key: 'landing.app_android_url', group: 'landing', type: 'text', label: 'نشانی ثابت دانلود مستقیم APK', hint: 'فایل APK فقط از سرور همین سامانه ارائه می‌شود. پس از هر انتشار، فایل روی سرور جایگزین می‌شود و این نشانی تغییر نمی‌کند.', default: '/downloads/pishkan-android-latest.apk', public: true, immutable: true },
   { key: 'landing.app_button_label', group: 'landing', type: 'text', label: 'متن دکمهٔ دانلود مستقیم', hint: 'مثلاً «دانلود مستقیم فایل».', default: 'دانلود مستقیم', public: true },
   { key: 'landing.app_bazaar_url', group: 'landing', type: 'url', label: 'پیوند کافه‌بازار', hint: 'نشانی صفحهٔ اپ در کافه‌بازار، مثل https://cafebazaar.ir/app/ir.example.app — خالی یعنی «به‌زودی».', default: '', public: true },
   { key: 'landing.app_myket_url', group: 'landing', type: 'url', label: 'پیوند مایکت', hint: 'نشانی صفحهٔ اپ در مایکت، مثل https://myket.ir/app/ir.example.app — خالی یعنی «به‌زودی».', default: '', public: true },
@@ -483,9 +483,8 @@ export const SETTINGS: SettingDef[] = [
   { key: 'multibranch.allow_cross_branch_reports', group: 'multibranch', type: 'boolean', label: 'گزارش تلفیقی بین دفاتر', default: bool(false) },
 
   /* --------------------------- Android customer app --------------------------- */
-  { key: 'app.latest_version', group: 'android_app', type: 'text', label: 'آخرین نسخه منتشرشده اپ', hint: 'نسخهٔ منتشرشدهٔ اپ؛ انتشار اندروید مقدار پیش‌فرض را به‌روزرسانی می‌کند. اپ قدیمی‌تر پیام دریافت نسخهٔ جدید می‌گیرد.', default: '1.0.1252', public: true },
+  { key: 'app.latest_version', group: 'android_app', type: 'text', label: 'آخرین نسخه منتشرشده اپ', hint: 'نسخهٔ منتشرشدهٔ اپ؛ انتشار اندروید مقدار پیش‌فرض را به‌روزرسانی می‌کند. اپ قدیمی‌تر پیام دریافت نسخهٔ جدید می‌گیرد.', default: '1.0.1253', public: true },
   { key: 'app.min_version', group: 'android_app', type: 'text', label: 'حداقل نسخه مجاز', hint: 'نسخه‌های قدیمی‌تر از این نمی‌توانند ادامه دهند و باید به‌روزرسانی شوند. پایین نگه داشتنش یعنی هیچ کاربری به‌خاطر نسخه از اپ بیرون نمی‌ماند.', default: '1.0.0', public: true },
-  { key: 'app.update_url', group: 'android_app', type: 'url', label: 'پیوند دریافت نسخه تازه', hint: 'لینک مستقیم APK یا صفحه فروشگاه؛ خالی یعنی ابتدا از پیوند دانلود صفحهٔ فرود و در نبود آن از آخرین APK در GitHub Releases استفاده شود.', default: '', public: true },
   { key: 'app.force_update', group: 'android_app', type: 'boolean', label: 'به‌روزرسانی اجباری', hint: 'وقتی روشن است، کاربر قدیمی بدون به‌روزرسانی نمی‌تواند وارد اپ شود.', default: bool(false), public: true },
   { key: 'app.banners_enabled', group: 'android_app', type: 'boolean', label: 'نمایش بنرها در اپ', hint: 'وقتی خاموش باشد، ریل بنرها در صفحهٔ اصلی اپ پنهان می‌شود؛ بنرها پاک نمی‌شوند.', default: bool(true), public: true },
   { key: 'app.announcement', group: 'broadcasts', type: 'textarea', label: 'اطلاعیه سراسری داخل اپ', hint: 'وقتی پر باشد، بالای صفحه اصلی اپ به همه مشتری‌ها نشان داده می‌شود.', default: '', public: true },

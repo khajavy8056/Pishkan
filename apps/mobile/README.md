@@ -51,26 +51,23 @@ python3 tools/sync_service_media.py --check  # فقط گزارش، بدون کپ
 | `ANDROID_KEY_ALIAS` | `pishkan` |
 
 بدون این سکرت‌ها: بیلدهای شعبه‌ها با کلید دیباگ امضا می‌شوند (برای تست کافی است).
-**گارد fail-closed برای production** روی `.github/workflows/android.yml` فعال است (بیلد روی تگ `android-v*` یا `app_env=production` بدون سکرت‌ها عمداً با خطا متوقف می‌شود، به‌جای دادن APK دیباگ‌امضاشده). گردش‌کار روی `main`، روی PRهایی که `apps/mobile/**` را لمس می‌کنند، و روی تگ `android-v*` اجرا می‌شود. **`apps/mobile/ci/android.workflow.yml` فقط یک کپی ارجاعیِ همان گردش‌کار است** (همگام نگه داشته می‌شود). انتشار فقط با تگ انجام می‌شود؛ قبل از تگ مطمئن شوید چهار سکرت `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_PASSWORD` / `ANDROID_KEY_ALIAS` ثبت شده‌اند — در غیر این صورت بیلد تگ عمداً رد می‌شود.
+**گارد fail-closed برای production** روی `.github/workflows/android.yml` فعال است (بیلد روی تگ `android-v*` یا `app_env=production` بدون سکرت‌ها عمداً با خطا متوقف می‌شود، به‌جای دادن APK دیباگ‌امضاشده). گردش‌کار روی `main`، روی PRهایی که `apps/mobile/**` را لمس می‌کنند، روی تگ `android-v*` و به‌صورت دستی از Actions اجرا می‌شود. **`apps/mobile/ci/android.workflow.yml` فقط یک کپی ارجاعیِ همان گردش‌کار است** و باید همگام بماند. پیش از انتشار رسمی مطمئن شوید چهار سکرت `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_PASSWORD` / `ANDROID_KEY_ALIAS` ثبت شده‌اند — در غیر این صورت بیلد production عمداً رد می‌شود.
 
 ### انتشار در کافه‌بازار و مایکت
 
-1. `apps/mobile/pubspec.yaml` ← `version` را بالا ببرید (`version: x.y.z+BUILD`؛ `BUILD` همان `versionCode` است و باید همیشه بزرگ‌تر از قبلی باشد — این نسخه `1.0.1222+1222` است).
+1. `apps/mobile/pubspec.yaml` ← `version` را بالا ببرید (`version: x.y.z+BUILD`؛ `BUILD` همان `versionCode` است و باید همیشه بزرگ‌تر از قبلی باشد — نسخهٔ این شاخه `1.0.1253+1253` است).
 2. تگ بزنید: `git tag android-v1.0.0 && git push origin android-v1.0.0` → CI انتشار GitHub Release را با APKهای split + یونیورسال + AAB امضاشده می‌سازد.
 3. برای **کافه‌بازار**: فایل یونیورسال `app-release.apk`. برای **مایکت**: APK یا AAB هر دو پذیرفته می‌شود.
 4. **اگر نسخهٔ دیباگ‌امضاشدهٔ قبلی روی دستگاه‌ها نصب است:** امضا عوض می‌شود؛ هر دستگاه یک بار باید اپ را پاک و نسخهٔ رسمی را نصب کند. از آن به بعد تمام آپدیت‌ها روی نسخهٔ موجود می‌نشینند.
 5. **بکاپ کلید:** پوشهٔ `pishkan-signing-backup/` را آفلاین نگه دارید؛ گم شدن کلید یعنی همهٔ کاربران باید پاک و دوباره نصب کنند.
 
-### انتشار نسخه (GitHub Release)
+### انتشار نسخه در Release و handoff به سرور
 
-```bash
-git tag android-v1.0.0
-git push origin android-v1.0.0
-```
+برای انتشار فروشگاهی، مانند قبل تگ `android-vX.Y.Z` را بسازید و push کنید؛ CI APKهای split، APK یونیورسال و AAB را در GitHub Release می‌گذارد. برای handoff خودکار به سرور، از **Actions → Android (Customer App) → Run workflow** استفاده کنید و فقط وقتی واقعاً قصد انتشار رسمی دارید، checkbox **Publish the official universal APK bundle for automatic server updates** را تیک بزنید. در این حالت `app_env` باید `production` باشد و workflow فقط از `main` یا تگ `android-v*` قبول می‌کند. اگر checkbox خاموش باشد، این handoff اجرا نمی‌شود و رفتار عادی build باقی می‌ماند.
 
-CI یک Release با APKهای `arm64-v8a` و `armeabi-v7a` (و x86_64) + فایل AAB می‌سازد.
-بعد از انتشار، در پنل مدیر کل («اپ اندروید مشتریان» ← تنظیمات و نسخه‌ها) شمارهٔ
-`app.latest_version` را به همان نسخه تغییر دهید و در صورت تمایل «به‌روزرسانی اجباری» را روشن کنید.
+پیش از انتشار، pubspec را به `version: x.y.z+BUILD` بالا ببرید و چهار سکرت رسمی را ثبت کنید. Workflow فقط `app-release.apk` یونیورسال را با `apksigner` و fingerprint گواهی رسمی بررسی می‌کند و همراه manifest نسخه/هش، در `pishkan-android-server.zip` می‌گذارد. این ZIP به‌عنوان Release asset نگه‌داری و در اجرای مجدد همان نسخه جایگزین می‌شود؛ APK وارد Git history نمی‌شود. بیلد debug، نسخهٔ staging یا امضای ناشناس fail-closed است.
+
+`sudo pishkan update` آخرین Release دارای این asset را حتی وقتی کد سرور تغییر نکرده بررسی می‌کند. سرور APK را فقط اگر `versionName` و `versionCode` هر دو از فایل فعلی جدیدتر باشند می‌گیرد؛ سپس هش manifest، شناسهٔ اپ، امضای JAR/CMS و گواهی رسمی را بررسی می‌کند و فقط در پایان مسیر ثابت را اتمیک جایگزین می‌کند. خطای شبکه یا اعتبارسنجی فایل فعلی را حفظ می‌کند. لینک مشتریان همچنان فقط `https://دامنهٔ سامانه/downloads/pishkan-android-latest.apk` است؛ هیچ دانلود مشتری از GitHub انجام نمی‌شود. روش دستی Termux هم باقی است و همان بررسی امضا/نسخه را پیش از جایگزینی اجرا می‌کند. راهنما: `docs/APK-DIRECT-DOWNLOAD.md`.
 
 ## اجرای محلی کنار نصب ویندوزی
 

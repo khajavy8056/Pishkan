@@ -4,6 +4,7 @@ import { PublicLayout } from '../../components/public-layout';
 import { useSite } from '../../lib/site';
 import { useBrand } from '../../lib/brand';
 import { useSeo } from '../../lib/seo';
+import { ANDROID_APK_PATH } from '../../lib/android-app';
 
 function StoreButton({
   href,
@@ -53,7 +54,7 @@ export function DownloadAppPage() {
   const brand = useBrand();
   const siteName = brand.name || 'تک پیشخوان';
 
-  const directUrl = String(setting('landing.app_android_url') || setting('landing.app_direct_url') || '').trim();
+  const directUrl = ANDROID_APK_PATH;
   const bazaarUrl = String(setting('landing.app_bazaar_url') || '').trim();
   const myketUrl = String(setting('landing.app_myket_url') || '').trim();
   const appTitle = String(setting('landing.app_title') || '').trim() || 'اپلیکیشن اندروید ' + siteName;

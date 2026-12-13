@@ -113,6 +113,16 @@ const pair = () => [
 ];
 
 describe('admin banner management', () => {
+  it('shows the fixed server APK path as read-only in version settings', async () => {
+    installApi([]);
+    renderPage();
+    fireEvent.click(await screen.findByText('تنظیمات و نسخه‌ها'));
+    const path = await screen.findByDisplayValue('/downloads/pishkan-android-latest.apk');
+    expect((path as HTMLInputElement).readOnly).toBe(true);
+    expect(screen.getByText(/GitHub Actions/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /GitHub/ })).toBeNull();
+  });
+
   it('lists banners with their destination spelled out in words', async () => {
     installApi([banner()]);
     renderPage();

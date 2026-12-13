@@ -63,6 +63,7 @@ check "CLI SQLite restore preflight and failure cleanup" python3 "$REPO_ROOT/too
 check "Portable backup authenticated encryption" node --test "$REPO_ROOT/tools/checks/test_backup_crypto.mjs"
 check "PostgreSQL connection parsing and secret handling" python3 "$REPO_ROOT/tools/checks/test_pg_connection.py"
 check "Read-only site diagnostic snapshot" python3 "$REPO_ROOT/tools/checks/test_site_diagnostics.py"
+check "official Android APK version, signature and atomic-publish checks" python3 "$REPO_ROOT/tools/checks/test_sync_android_release.py"
 
 section "config: parsing"
 # ---------------------------------------------------------------------------
@@ -821,6 +822,18 @@ pishkan_update_accepts_json_flag() {
 }
 check "pishkan update accepts the panel's --json flag" pishkan_update_accepts_json_flag
 
+update_checks_apk_without_server_code_change() {
+  local body dry_guard same_line sync_line
+  body="$(awk '/^cmd_update\(\)/,/^}/' "$REPO_ROOT/scripts/pishkan")"
+  dry_guard="$(grep -nF 'if [ "$dry_run" != "1" ] && { [ -z "$ref" ] || is_full_commit "$ref"; }; then' <<<"$body" | head -1 | cut -d: -f1)"
+  same_line="$(grep -nF 'if [ "${ref,,}" = "${old_commit,,}" ]; then' <<<"$body" | head -1 | cut -d: -f1)"
+  sync_line="$(grep -nF 'sync_android_apk_for_release "$(current_release)"' <<<"$body" | head -1 | cut -d: -f1)"
+  [ -n "$dry_guard" ] && [ -n "$same_line" ] && [ -n "$sync_line" ] \
+    && [ "$dry_guard" -lt "$sync_line" ] && [ "$sync_line" -lt "$same_line" ] \
+    && grep -q 'sync_android_apk_for_release "$CURRENT_LINK"' <<<"$body"
+}
+check "pishkan update checks for a newer APK even when the server commit is unchanged" update_checks_apk_without_server_code_change
+
 # The panel shows this JSON verbatim, so its shape is part of the contract: either
 # a refusal that explains itself, or a payload with all three sections filled.
 check_update_json_is_parseable() {
@@ -1142,9 +1155,39 @@ nginx_downloads_gated() {
   block="$(sed -n '/^    location \/downloads\/ {/,/^    }/p' "$NGINX_TPL")"
   grep -q 'alias /var/lib/pishkan/downloads/' <<<"$block" \
     && grep -q 'pishkan-maintenance.conf' <<<"$block" \
-    && grep -q 'application/vnd.android.package-archive' <<<"$block"
+    && grep -q 'application/vnd.android.package-archive' <<<"$block" \
+    && grep -Fq 'location ~ ^/downloads/\.' "$NGINX_TPL" \
+    && grep -q 'Cache-Control "no-store, no-cache, must-revalidate"' <<<"$block" \
+    && ! grep -q 'immutable' <<<"$block"
 }
-check "the APK downloads location serves the stable dir with the package MIME and stays behind the maintenance gate" nginx_downloads_gated
+check "the fixed APK download is served from the stable dir without stale caching and stays behind the maintenance gate" nginx_downloads_gated
+
+termux_apk_uploader_contract() {
+  local script="$REPO_ROOT/scripts/termux-upload-android-apk.sh"
+  local verifier="$REPO_ROOT/scripts/lib/sync_android_release.py"
+  [[ -f "$script" ]] \
+    && grep -q 'storage/downloads/appAndroid' "$script" \
+    && grep -q -- '--info=progress2' "$script" \
+    && grep -q 'sha256sum' "$script" \
+    && grep -q '/var/lib/pishkan/downloads' "$script" \
+    && grep -q -- '--local-apk' "$script" \
+    && grep -q 'verify_official_apk' "$verifier" \
+    && grep -q 'os.replace(temp_apk, apk_path)' "$verifier"
+}
+check "the Termux uploader selects, verifies the official signature/version and atomically publishes the phone APK" termux_apk_uploader_contract
+
+android_release_workflow_contract() {
+  local workflow="$REPO_ROOT/.github/workflows/android.yml"
+  cmp -s "$workflow" "$REPO_ROOT/apps/mobile/ci/android.workflow.yml" \
+    && grep -q '^      publish_server_apk:' "$workflow" \
+    && grep -q 'type: boolean' "$workflow" \
+    && grep -q 'verify --verbose --print-certs' "$workflow" \
+    && grep -q 'Verified using v1 scheme (JAR signing): true' "$workflow" \
+    && grep -q 'v1SigningEnabled true' "$REPO_ROOT/apps/mobile/android/app/build.gradle" \
+    && grep -q 'pishkan-android-server.zip' "$workflow" \
+    && grep -q -- '--clobber' "$workflow"
+}
+check "the Android workflow publishes only a checked, replaceable server APK bundle" android_release_workflow_contract
 
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------

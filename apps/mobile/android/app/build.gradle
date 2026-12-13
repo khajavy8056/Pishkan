@@ -86,6 +86,10 @@ android {
     signingConfigs {
         if (keystorePropertiesFile.exists()) {
             release {
+                // Keep APK Signature Scheme v1 enabled as well as the newer
+                // Android schemes: the server verifies the signed JAR digest
+                // chain and pinned official certificate before publishing.
+                v1SigningEnabled true
                 keyAlias = keystoreProperties['keyAlias']
                 keyPassword = keystoreProperties['keyPassword']
                 // `rootProject.file`, NOT `file`: key.properties lives at the

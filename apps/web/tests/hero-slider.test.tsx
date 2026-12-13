@@ -20,7 +20,7 @@ describe('hero slider', () => {
     fireEvent.click(screen.getByRole('button', { name: 'دانلود نسخه اندروید' }));
     expect(screen.getByRole('link', { name: 'کافه‌بازار' }).getAttribute('href')).toContain('cafebazaar.ir');
     expect(screen.queryByRole('link', { name: 'مایکت' })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'دانلود مستقیم' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'دانلود مستقیم' }).getAttribute('href')).toBe('/downloads/pishkan-android-latest.apk');
   });
   it('renders transparent artwork and independent decorative layers', () => {
     slider();
@@ -90,7 +90,8 @@ describe('hero slider', () => {
     fireEvent.click(trigger);
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('link', { name: 'مایکت' }).getAttribute('href')).toBe('https://myket.ir/app/example');
-    expect(screen.getByRole('link', { name: 'دانلود مستقیم' }).getAttribute('href')).toBe('https://example.com/app.apk');
+    expect(screen.getByRole('link', { name: 'دانلود مستقیم' }).getAttribute('href')).toBe('/downloads/pishkan-android-latest.apk');
+    expect(screen.queryByRole('link', { name: /github/i })).toBeNull();
     expect(screen.queryByRole('link', { name: 'کافه‌بازار' })).toBeNull();
     expect(screen.getByText('به‌زودی')).toBeTruthy();
     fireEvent.keyDown(trigger, { key: 'Escape' });
