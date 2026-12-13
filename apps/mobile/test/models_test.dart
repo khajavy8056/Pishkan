@@ -91,9 +91,11 @@ void main() {
   });
 
   group('AppConfig + banners', () {
-    test('config defaults stay customer-friendly', () {
+    test('config defaults keep customer auth OTP-only and banners enabled', () {
       final config = AppConfig.fromJson({});
-      expect(config.passwordLogin, isTrue);
+      expect(config.passwordLogin, isFalse);
+      expect(config.otpLogin, isTrue);
+      expect(config.passwordReset, isFalse);
       expect(config.registrationOpen, isTrue);
       expect(config.bannersEnabled, isTrue);
       expect(config.forceUpdate, isFalse);
