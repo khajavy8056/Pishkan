@@ -64,6 +64,7 @@ check "Portable backup authenticated encryption" node --test "$REPO_ROOT/tools/c
 check "PostgreSQL connection parsing and secret handling" python3 "$REPO_ROOT/tools/checks/test_pg_connection.py"
 check "Read-only site diagnostic snapshot" python3 "$REPO_ROOT/tools/checks/test_site_diagnostics.py"
 check "official Android APK version, signature and atomic-publish checks" python3 "$REPO_ROOT/tools/checks/test_sync_android_release.py"
+check "Android release APK v1/v2 post-signing and certificate pin" python3 "$REPO_ROOT/tools/checks/test_sign_android_apk_v1.py"
 
 section "config: parsing"
 # ---------------------------------------------------------------------------
@@ -1183,8 +1184,11 @@ android_release_workflow_contract() {
     && grep -q '^      publish_server_apk:' "$workflow" \
     && grep -q 'type: boolean' "$workflow" \
     && grep -q 'sign_android_apk_v1.sh' "$workflow" \
+    && grep -q 'android/release-signing-cert.sha256' "$workflow" \
     && grep -q -- '--v1-signing-enabled true' "$v1_signer" \
     && grep -q -- '--v2-signing-enabled true' "$v1_signer" \
+    && grep -q 'certificate SHA-256 digest:' "$v1_signer" \
+    && grep -q 'pinned official key' "$v1_signer" \
     && grep -q 'verify --verbose --print-certs' "$workflow" \
     && grep -q 'Verified using v1 scheme (JAR signing): true' "$workflow" \
     && grep -q 'v1SigningEnabled true' "$REPO_ROOT/apps/mobile/android/app/build.gradle" \

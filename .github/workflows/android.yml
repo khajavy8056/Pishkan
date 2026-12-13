@@ -134,7 +134,7 @@ jobs:
             --dart-define=APP_ENV="$APP_ENV" \
             --dart-define=API_BASE_URL="$API_BASE_URL"
 
-      - name: Ensure v1 JAR signature on release APKs
+      - name: Ensure pinned v1/v2 signature on release APKs
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
@@ -146,7 +146,7 @@ jobs:
           fi
           for apk in build/app/outputs/flutter-apk/*-release.apk; do
             [[ -s "$apk" ]] || continue
-            bash ../../scripts/sign_android_apk_v1.sh "$apk" android/pishkan-release.p12
+            bash ../../scripts/sign_android_apk_v1.sh "$apk" android/pishkan-release.p12 android/release-signing-cert.sha256
           done
 
       - name: Collect outputs

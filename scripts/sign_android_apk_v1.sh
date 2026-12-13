@@ -1,47 +1,126 @@
 #!/usr/bin/env bash
-# Ensure release APKs contain both the v1 JAR signature and v2 signature.
+# Ensure release APKs have valid v1/v2 signatures from the pinned official key.
 # AGP may emit a v2-only APK even when its signing config asks for v1; the
-# server-side verifier intentionally validates the v1 JAR/CMS chain before it
-# publishes an APK. This post-sign step uses the same official keystore, then
-# verifies the result before replacing the build output.
+# server-side verifier validates the v1 JAR/CMS chain before publication. This
+# post-sign step uses the official keystore and checks the certificate pin.
 set -euo pipefail
 
-if [[ $# -ne 2 ]]; then
-  echo "Usage: $0 <apk-path> <pkcs12-keystore-path>" >&2
+if [[ $# -ne 3 ]]; then
+  echo "Usage: $0 <apk-path> <pkcs12-keystore-path> <sha256-pin-file>" >&2
   exit 2
 fi
 
 apk="$1"
 keystore="$2"
-[[ -s "$apk" ]] || { echo "APK is missing or empty: $apk" >&2; exit 1; }
+pin_file="$3"
+
+redact_secrets() {
+  local detail="$1"
+  local secret
+
+  for secret in \
+    "${ANDROID_KEYSTORE_PASSWORD:-}" \
+    "${ANDROID_KEY_PASSWORD:-}" \
+    "${ANDROID_KEY_ALIAS:-}"; do
+    [[ -n "$secret" ]] || continue
+    detail="${detail//"$secret"/[REDACTED]}"
+  done
+  printf '%s' "$detail"
+}
+
+report_error() {
+  local title="$1"
+  local detail
+  detail="$(redact_secrets "$2")"
+  detail="${detail:0:1800}"
+  detail="${detail//%/%25}"
+  detail="${detail//$'\r'/%0D}"
+  detail="${detail//$'\n'/%0A}"
+  printf '::error title=%s::%s\n' "$title" "$detail"
+}
+
+fail() {
+  local title="$1"
+  shift
+  local detail
+  detail="$(redact_secrets "$*")"
+  printf '%s\n' "$detail" >&2
+  report_error "$title" "$detail"
+  exit 1
+}
+
+[[ -s "$apk" ]] || fail 'Release APK missing' "APK is missing or empty: $apk"
+[[ -s "$pin_file" ]] || fail 'Official signing pin missing' "SHA-256 certificate pin is missing or empty: $pin_file"
+
+expected_signer="$(tr -d ':[:space:]' < "$pin_file" | tr '[:upper:]' '[:lower:]')"
+[[ "$expected_signer" =~ ^[a-f0-9]{64}$ ]] || \
+  fail 'Official signing pin invalid' "Expected a 64-character SHA-256 fingerprint in $pin_file."
 
 sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
 apksigner="$(command -v apksigner || true)"
 if [[ -z "$apksigner" && -n "$sdk_root" ]]; then
   apksigner="$(find "$sdk_root/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
 fi
-[[ -n "$apksigner" ]] || { echo 'Android apksigner was not found.' >&2; exit 1; }
+[[ -n "$apksigner" ]] || \
+  fail 'Android apksigner not found' "apksigner was not found in PATH or under the Android SDK build-tools directory."
 
-verify_output="$("$apksigner" verify --verbose --print-certs "$apk" 2>&1)" || {
-  echo 'apksigner rejected the unsigned/invalid release APK.' >&2
-  printf '%s\n' "$verify_output" >&2
-  exit 1
+verify_apk() {
+  local path="$1"
+  local label="$2"
+  local output
+  if ! output="$("$apksigner" verify --verbose --print-certs "$path" 2>&1)"; then
+    fail 'Release APK verification failed' "apksigner verify rejected $(basename "$path") ($label): $output"
+  fi
+  printf '%s' "$output"
 }
-if grep -Fq 'Verified using v1 scheme (JAR signing): true' <<<"$verify_output"; then
-  echo 'Release APK already has a valid v1 JAR signature.'
-  exit 0
+
+verified_signers() {
+  local output="$1"
+  local -a signers=()
+  mapfile -t signers < <(
+    grep -E 'Signer #[0-9]+ certificate SHA-256 digest:' <<<"$output" \
+      | sed 's/.*digest:[[:space:]]*//' \
+      | tr -d ':' \
+      | tr -d '[:space:]' \
+      | tr '[:upper:]' '[:lower:]' || true
+  )
+  if [[ "${#signers[@]}" -gt 0 ]]; then
+    printf '%s\n' "${signers[@]}"
+  fi
+}
+
+has_required_signatures() {
+  local output="$1"
+  grep -Fq 'Verified using v1 scheme (JAR signing): true' <<<"$output" \
+    && grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true' <<<"$output"
+}
+
+verify_output="$(verify_apk "$apk" 'before post-sign')"
+if has_required_signatures "$verify_output"; then
+  mapfile -t signer_fingerprints < <(verified_signers "$verify_output")
+  if [[ "${#signer_fingerprints[@]}" -eq 1 && "${signer_fingerprints[0]}" == "$expected_signer" ]]; then
+    echo 'Release APK already has valid v1/v2 signatures from the pinned official certificate.'
+    exit 0
+  fi
 fi
 
-[[ -s "$keystore" ]] || { echo "Official signing keystore is missing: $keystore" >&2; exit 1; }
-: "${ANDROID_KEYSTORE_PASSWORD:?ANDROID_KEYSTORE_PASSWORD is required to add the v1 signature}"
-: "${ANDROID_KEY_PASSWORD:?ANDROID_KEY_PASSWORD is required to add the v1 signature}"
-: "${ANDROID_KEY_ALIAS:?ANDROID_KEY_ALIAS is required to add the v1 signature}"
+[[ -s "$keystore" ]] || \
+  fail 'Official signing keystore missing' "Official signing keystore is missing or empty: $keystore"
+for required_env in ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD ANDROID_KEY_ALIAS; do
+  [[ -n "${!required_env:-}" ]] || \
+    fail 'Android signing secret missing' "$required_env is required to add the official v1/v2 signature."
+done
 
-tmp_dir="$(mktemp -d "$(dirname "$apk")/.apksigner.XXXXXX")"
-trap 'rm -rf "$tmp_dir"' EXIT
+tmp_dir=""
+if ! tmp_dir="$(mktemp -d "$(dirname "$apk")/.apksigner.XXXXXX" 2>&1)"; then
+  fail 'Could not create signing workspace' "$tmp_dir"
+fi
+trap 'rm -rf -- "$tmp_dir"' EXIT
 signed_apk="$tmp_dir/$(basename "$apk")"
 
-"$apksigner" sign \
+echo "Adding official v1/v2 signature to $(basename "$apk")."
+sign_output=""
+if ! sign_output="$("$apksigner" sign \
   --ks "$keystore" \
   --ks-type PKCS12 \
   --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
@@ -50,23 +129,27 @@ signed_apk="$tmp_dir/$(basename "$apk")"
   --v1-signing-enabled true \
   --v2-signing-enabled true \
   --out "$signed_apk" \
-  "$apk"
+  "$apk" 2>&1)"; then
+  fail 'apksigner could not sign release APK' "Signing $(basename "$apk") failed: $sign_output"
+fi
+[[ -s "$signed_apk" ]] || \
+  fail 'apksigner produced no output' "apksigner did not create a signed APK for $(basename "$apk")."
 
-verify_output="$("$apksigner" verify --verbose --print-certs "$signed_apk" 2>&1)" || {
-  echo 'apksigner rejected the APK after adding the v1 signature.' >&2
-  printf '%s\n' "$verify_output" >&2
-  exit 1
-}
+verify_output="$(verify_apk "$signed_apk" 'after post-sign')"
 if ! grep -Fq 'Verified using v1 scheme (JAR signing): true' <<<"$verify_output"; then
-  echo 'The signed APK still does not have the required v1 JAR signature.' >&2
-  printf '%s\n' "$verify_output" >&2
-  exit 1
+  fail 'Release APK is missing v1 JAR signing' "$(basename "$apk") still lacks a valid v1 JAR signature: $verify_output"
 fi
 if ! grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true' <<<"$verify_output"; then
-  echo 'The APK lost its v2 signature while adding the v1 signature.' >&2
-  printf '%s\n' "$verify_output" >&2
-  exit 1
+  fail 'Release APK is missing v2 signing' "$(basename "$apk") lacks a valid v2 signature after signing: $verify_output"
 fi
 
-mv -f -- "$signed_apk" "$apk"
-echo 'Added and verified v1 JAR signing; v2 signing remains enabled.'
+mapfile -t signer_fingerprints < <(verified_signers "$verify_output")
+if [[ "${#signer_fingerprints[@]}" -ne 1 || "${signer_fingerprints[0]}" != "$expected_signer" ]]; then
+  fail 'Release APK signer is not the pinned official key' \
+    "Expected signer SHA-256: $expected_signer; observed signer(s): ${signer_fingerprints[*]:-none}. $verify_output"
+fi
+
+if ! mv -f -- "$signed_apk" "$apk"; then
+  fail 'Could not install signed APK' "Failed to replace $(basename "$apk") with its verified signed output."
+fi
+echo 'Added and verified v1/v2 signing with the pinned official certificate.'
