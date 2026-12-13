@@ -3,7 +3,7 @@ import { MfaRecovery } from '../../components/MfaRecovery';
 import { SliderCaptcha, type CaptchaSolve } from '../../components/captcha/SliderCaptcha';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Smartphone, KeyRound, ArrowRight, ShieldCheck, Eye, EyeOff, RefreshCw, Info, LogOut, Headset, Zap, LockKeyhole } from 'lucide-react';
+import { Smartphone, KeyRound, ShieldCheck, Eye, EyeOff, RefreshCw, Info, LogOut, Headset, Zap, LockKeyhole, ArrowLeft } from 'lucide-react';
 import clsx from 'clsx';
 import { PublicLayout } from '../../components/public-layout';
 import { useSite } from '../../lib/site';
@@ -37,14 +37,14 @@ function LoginPanel({ audience }: { audience: Audience }) {
 
   const otpEnabled = audience === 'staff' ? Boolean(site?.authMethods.staffOtp) : (site?.authMethods.otp ?? false);
   const passwordEnabled = audience === 'staff' ? true : (site?.authMethods.password ?? false);
-  const [mode, setMode] = useState<'otp' | 'password'>('password');
+  const [mode, setMode] = useState<'otp' | 'password'>(otpEnabled ? 'otp' : 'password');
 
   useEffect(() => {
     if (otpEnabled && !passwordEnabled) setMode('otp');
     else if (!otpEnabled && passwordEnabled) setMode('password');
+    else if (otpEnabled) setMode((m) => (m === 'password' && passwordEnabled ? 'password' : 'otp'));
   }, [otpEnabled, passwordEnabled]);
 
-  const [referral, setReferral] = useState(() => getReferral());
   const [mobile, setMobile] = useState('');
   const [code, setCode] = useState('');
   const [codeLength, setCodeLength] = useState(5);
@@ -135,7 +135,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
       setDebugCode(res.data.debugCode ?? '');
       setCaptcha(null);
       setCaptchaResetKey((k) => k + 1);
-      if (res.data.sent) notify(res.data.channel === 'voice' ? 'تماس صوتی کد تأیید درخواست شد.' : 'درخواست کد تأیید پذیرفته شد.', 'success');
+      if (res.data.sent) notify(res.data.channel === 'voice' ? 'تماس صوتی کد تأیید درخواست شد.' : 'کد تأیید ارسال شد.', 'success');
       else notify(res.data.error ?? 'ارسال پیامک انجام نشد؛ با پشتیبانی تماس بگیرید.', 'error');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'خطا در ارسال کد');
@@ -148,7 +148,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
     setError('');
     setLoading(true);
     try {
-      const res = await api.post<any>('/api/auth/otp/verify', { mobile, code, kind: audience, ...(audience === 'customer' && referral.trim() ? { referralCode: referral.trim() } : {}), ...(captcha ? { captcha } : {}) });
+      const res = await api.post<any>('/api/auth/otp/verify', { mobile, code, kind: audience, ...(captcha ? { captcha } : {}) });
       if (audience === 'customer') clearReferral();
       if (res.data.mfaRequired) { setMfa({ token: res.data.mfaToken, mode: 'totp', message: 'کد برنامه تأیید دومرحله‌ای را وارد کنید.' }); return; }
       await afterLogin();
@@ -250,23 +250,24 @@ function LoginPanel({ audience }: { audience: Audience }) {
     );
   }
 
+  const showModeToggle = otpEnabled && passwordEnabled;
+
   return (
     <div>
-      <div className="mb-5 flex gap-1 rounded-2xl bg-surface-3 p-1">
-        {otpEnabled && (
+      {showModeToggle && (
+        <div className="mb-5 flex gap-1 rounded-2xl bg-surface-3 p-1">
           <button onClick={() => { setMode('otp'); setError(''); }} className={clsx('flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-sm transition', mode === 'otp' ? 'bg-surface font-bold text-navy-900 shadow-sm' : 'text-navy-600')} aria-pressed={mode === 'otp'}>
             <Smartphone className="size-4" /> کد یک‌بارمصرف
           </button>
-        )}
-        {passwordEnabled && (
           <button onClick={() => { setMode('password'); setError(''); }} className={clsx('flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-sm transition', mode === 'password' ? 'bg-surface font-bold text-navy-900 shadow-sm' : 'text-navy-600')} aria-pressed={mode === 'password'}>
             <KeyRound className="size-4" /> نام کاربری و رمز
           </button>
-        )}
-        {!otpEnabled && !passwordEnabled && (
-          <p className="px-3 py-2 text-sm text-amber-700">روش ورود توسط مدیر سامانه غیرفعال شده است. با دفتر تماس بگیرید.</p>
-        )}
-      </div>
+        </div>
+      )}
+
+      {!otpEnabled && !passwordEnabled && (
+        <p className="rounded-2xl bg-amber-50 px-3 py-3 text-sm text-amber-700">روش ورود توسط مدیر سامانه غیرفعال شده است. با دفتر تماس بگیرید.</p>
+      )}
 
       {audience === 'staff' && <button className="mb-4 text-xs text-accent" onClick={() => setRecoverMfa(true)}>بازیابی ورود دومرحله‌ای</button>}
 
@@ -274,28 +275,68 @@ function LoginPanel({ audience }: { audience: Audience }) {
         <div className="space-y-4">
           {step === 'request' ? (
             <>
-              {audience === 'customer' && <Field label="کد دعوت (اختیاری)" hint="فقط هنگام ساخت حساب جدید اعمال می‌شود."><Input value={referral} onChange={e=>{setReferral(e.target.value); if(e.target.value) saveReferral(e.target.value); else clearReferral();}} dir="ltr" /></Field>}
-              <Field label="شماره موبایل" hint="کد تأیید به همین شماره ارسال می‌شود." required>
-                <Input value={mobile} onChange={(e) => setMobile(e.target.value)} placeholder="09123456789" inputMode="tel" dir="ltr" className="text-left" />
-              </Field>
-              {error && <p className="text-xs text-rose-700">{error}</p>}
-          {sessionCheck}
+              <div className="rounded-3xl border border-line bg-gradient-to-b from-brand-50/60 to-white p-4 sm:p-5">
+                <div className="mb-4 flex items-start gap-3">
+                  <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-white text-brand-700 shadow-sm ring-1 ring-brand-100">
+                    <Smartphone className="size-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-navy-900">
+                      {audience === 'customer' ? 'ورود یا ثبت‌نام با شماره موبایل' : 'ورود با کد یک‌بارمصرف'}
+                    </p>
+                    <p className="mt-1 text-xs leading-6 text-navy-500">
+                      {audience === 'customer'
+                        ? 'شماره موبایل خود را وارد کنید. کد تأیید برای شما ارسال می‌شود.'
+                        : 'شماره موبایل خود را وارد کنید تا کد تأیید ارسال شود.'}
+                    </p>
+                  </div>
+                </div>
+
+                <Field label="شماره موبایل" hint="مثال: 09123456789" required>
+                  <Input
+                    value={mobile}
+                    onChange={(e) => setMobile(e.target.value)}
+                    placeholder="09123456789"
+                    inputMode="tel"
+                    dir="ltr"
+                    className="text-left text-base tracking-wide"
+                    autoComplete="tel"
+                  />
+                </Field>
+              </div>
+
+              {error && <p className="rounded-2xl bg-rose-50 px-3 py-2 text-xs leading-6 text-rose-700">{error}</p>}
+              {sessionCheck}
               <Button className="w-full" loading={loading} onClick={requestOtp} disabled={mobile.replace(/\D/g, '').length < 10}>
                 دریافت کد تأیید
+                <ArrowLeft className="size-4" />
               </Button>
             </>
           ) : (
             <>
-              <p className="text-sm text-navy-600">کد ارسال‌شده به <span dir="ltr" className="font-medium">{mobile}</span> را وارد کنید.</p>
-              <Field label="کد تأیید" required>
-                <OtpInput value={code} onChange={setCode} length={codeLength} />
-              </Field>
-              {debugCode && (
-                <div className="flex items-start gap-2 rounded-2xl bg-amber-50 p-3 text-xs text-amber-900 ring-1 ring-amber-200">
-                  <Info className="mt-0.5 size-4 shrink-0" />
-                  <span>حالت توسعه: پیامک واقعی ارسال نشده است. کد آزمایشی: <b dir="ltr">{debugCode}</b></span>
+              <div className="rounded-3xl border border-line bg-gradient-to-b from-brand-50/60 to-white p-4 sm:p-5">
+                <div className="mb-4 text-center">
+                  <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-2xl bg-white text-brand-700 shadow-sm ring-1 ring-brand-100">
+                    <ShieldCheck className="size-5" />
+                  </div>
+                  <p className="text-sm font-bold text-navy-900">کد تأیید را وارد کنید</p>
+                  <p className="mt-1.5 text-xs leading-6 text-navy-500">
+                    کد ارسال‌شده به شماره <span dir="ltr" className="font-semibold text-navy-800">{mobile}</span> را وارد کنید.
+                  </p>
                 </div>
-              )}
+
+                <Field label="کد تأیید" required>
+                  <OtpInput value={code} onChange={setCode} length={codeLength} autoFocus />
+                </Field>
+
+                {debugCode && (
+                  <div className="mt-4 flex items-start gap-2 rounded-2xl bg-amber-50 p-3 text-xs text-amber-900 ring-1 ring-amber-200">
+                    <Info className="mt-0.5 size-4 shrink-0" />
+                    <span>حالت توسعه: پیامک واقعی ارسال نشده است. کد آزمایشی: <b dir="ltr">{debugCode}</b></span>
+                  </div>
+                )}
+              </div>
+
               <SliderCaptcha
                 purpose={audience === 'staff' ? 'login_staff' : 'login_customer'}
                 audience={audience}
@@ -304,11 +345,15 @@ function LoginPanel({ audience }: { audience: Audience }) {
                 onSolve={setCaptcha}
                 onClear={() => setCaptcha(null)}
               />
-              {error && <p className="text-xs text-rose-700">{error}</p>}
-          {sessionCheck}
-              <Button className="w-full" loading={loading} onClick={verifyOtp} disabled={code.length < 4}>ورود</Button>
+              {error && <p className="rounded-2xl bg-rose-50 px-3 py-2 text-xs leading-6 text-rose-700">{error}</p>}
+              {sessionCheck}
+              <Button className="w-full" loading={loading} onClick={verifyOtp} disabled={code.length < 4}>
+                تایید و ادامه
+              </Button>
               <div className="flex items-center justify-between gap-2 text-xs">
-                <button type="button" className="btn-ghost btn-sm" onClick={() => { setStep('request'); setCode(''); }}>تغییر شماره</button>
+                <button type="button" className="btn-ghost btn-sm" onClick={() => { setStep('request'); setCode(''); setError(''); }}>
+                  تغییر شماره
+                </button>
                 <button type="button" className="btn-soft btn-sm" disabled={countdown > 0 || loading} onClick={requestOtp}>
                   <RefreshCw className="size-3.5" />
                   {countdown > 0 ? `ارسال مجدد در ${countdown} ثانیه` : 'ارسال مجدد کد'}
@@ -347,7 +392,7 @@ function LoginPanel({ audience }: { audience: Audience }) {
             onSolve={setCaptcha}
             onClear={() => setCaptcha(null)}
           />
-          {error && <p className="text-xs text-rose-700">{error}</p>}
+          {error && <p className="rounded-2xl bg-rose-50 px-3 py-2 text-xs leading-6 text-rose-700">{error}</p>}
           {sessionCheck}
           <Button type="submit" className="w-full" loading={loading}>ورود</Button>
           {audience === 'customer' && site?.authMethods.passwordReset && (
@@ -372,6 +417,11 @@ export function LoginPage() {
     ogDescription: `ورود به حساب کاربری و دسترسی به خدمات آنلاین ${brand.name}.`,
   });
 
+  const otpEnabled = site?.authMethods?.otp ?? false;
+  const passwordEnabled = site?.authMethods?.password ?? false;
+  const registrationOpen = site?.authMethods?.registrationOpen ?? false;
+  const otpOnly = otpEnabled && !passwordEnabled;
+
   return (
     <PublicLayout>
       <section className="hero-sky">
@@ -395,15 +445,17 @@ export function LoginPage() {
           <div className="card card-pad mx-auto w-full max-w-lg self-center lg:mx-0">
             <div className="mb-6 text-center">
               <div className="mb-3 flex justify-center lg:hidden"><BrandMark className="size-14" /></div>
-              <h1 className="text-xl font-black text-navy-900">ورود مشتریان</h1>
+              <h1 className="text-xl font-black text-navy-900">{otpOnly ? 'ورود / ثبت‌نام' : 'ورود مشتریان'}</h1>
               <p className="mt-1.5 text-xs leading-6 text-navy-500">
-                خوش برگشتید! برای ادامه وارد حساب مشتری خود در {brand.shortName} شوید.
+                {otpOnly
+                  ? `برای ورود یا ثبت‌نام در ${brand.shortName}، شماره موبایل خود را وارد کنید.`
+                  : `خوش برگشتید! برای ادامه وارد حساب مشتری خود در ${brand.shortName} شوید.`}
               </p>
             </div>
 
             <LoginPanel audience="customer" />
 
-            {site?.authMethods.registrationOpen && (
+            {registrationOpen && !otpOnly && (
               <p className="mt-5 border-t border-line pt-4 text-center text-xs text-navy-500">
                 حساب ندارید؟ <Link to="/register" className="font-bold text-accent hover:underline">ثبت‌نام مشتری جدید</Link>
               </p>
@@ -476,6 +528,14 @@ export function RegisterPage() {
   const registrationOpen = site?.authMethods?.registrationOpen ?? false;
   // when password registration is disabled, fall back to OTP (mobile-only) flow
   const useOtpFlow = !passwordEnabled && otpEnabled;
+
+  // When OTP code verification is the registration method, login and register are unified.
+  useEffect(() => {
+    if (useOtpFlow) {
+      const q = params.toString();
+      navigate(`/login${q ? `?${q}` : ''}`, { replace: true });
+    }
+  }, [useOtpFlow, navigate, params]);
 
   const [referralCode, setReferralCode] = useState(() => params.get('ref') || getReferral());
   const [form, setForm] = useState({ fullName: '', username: '', mobile: '', password: '', email: '', nationalId: '' });
@@ -570,6 +630,10 @@ export function RegisterPage() {
     }
   };
 
+  if (useOtpFlow) {
+    return null;
+  }
+
   if (!registrationOpen) {
     return (
       <PublicLayout>
@@ -577,7 +641,7 @@ export function RegisterPage() {
           <div className="card card-pad">
             <h1 className="text-lg font-bold text-navy-900">ثبت‌نام غیرفعال است</h1>
             <p className="mt-2 text-sm text-navy-500">در حال حاضر امکان ثبت‌نام عمومی وجود ندارد. برای ایجاد حساب با دفتر تماس بگیرید.</p>
-            <Link to="/login" className="btn-primary mt-4">ورود با کد یک‌بارمصرف</Link>
+            <Link to="/login" className="btn-primary mt-4">ورود</Link>
           </div>
         </div>
       </PublicLayout>
@@ -633,7 +697,7 @@ export function RegisterPage() {
                   <p className="text-sm text-navy-600">
                     کد ارسال‌شده به <span dir="ltr" className="font-bold text-navy-900">{form.mobile}</span> را وارد کنید.
                   </p>
-                  <OtpInput value={otpCode} onChange={setOtpCode} length={codeLength} />
+                  <OtpInput value={otpCode} onChange={setOtpCode} length={codeLength} autoFocus />
                   {debugCode ? (
                     <div className="flex items-start gap-2 rounded-xl border border-amber-300/60 bg-amber-50 p-3 text-[11px] text-amber-800">
                       <Info className="mt-0.5 size-3.5 shrink-0" />
@@ -690,18 +754,6 @@ export function RegisterPage() {
     </PublicLayout>
   );
 }
-
-/* -------------------------------- assistant ------------------------------- */
-
-/**
- * The assistant now lives in its own module (`./Assistant`) because it renders
- * the full structured reply contract — service, case, invoice and wallet cards,
- * quick actions and the guided request draft. Re-exported here so existing
- * imports keep working.
- */
-export { AssistantPage } from './Assistant';
-
-/* --------------------------------- legal ---------------------------------- */
 
 export function LegalPage() {
   const brand = useBrand();
@@ -960,3 +1012,5 @@ export function VerifyEmailPage() {
     </PublicLayout>
   );
 }
+
+export { AssistantPage } from './Assistant';
