@@ -1,10 +1,14 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../core/api.dart';
 import '../core/biometric.dart';
+import '../core/env.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../services/notifier.dart' show AppPrefs;
@@ -108,12 +112,14 @@ class _SplashScreenState extends State<SplashScreen> {
     }
     AppConfig? config;
     try {
-      config = await fetchAppConfig().timeout(const Duration(seconds: 6));
+      // Version policy is a gate, not ordinary display data: never accept a
+      // stale cache here because it could miss a newly forced minimum version.
+      config = await fetchAppConfig(allowCache: false).timeout(const Duration(seconds: 6));
     } catch (_) {
-      config = null; // Offline on a slow LAN must not gate the login screen.
+      config = null;
     }
     if (!mounted) return;
-    _status(config == null ? 'سامانه پاسخ نداد؛ ادامهٔ کار به‌صورت آفلاین…' : 'دریافت اطلاعات و تنظیمات…');
+    _status(config == null ? 'دریافت وضعیت نسخه از سرور…' : 'دریافت اطلاعات و تنظیمات…');
     final cfg = config;
     if (cfg != null) {
       setState(() {
@@ -122,16 +128,22 @@ class _SplashScreenState extends State<SplashScreen> {
       });
     }
 
-    if (cfg != null && cfg.minVersion.isNotEmpty) {
-      _status('بررسی نسخهٔ نصب‌شده…');
-      final current = await currentAppVersion();
-      final outdated = compareAppVersions(current, cfg.minVersion) < 0;
-      final newerExists = isAppUpdateAvailable(current, cfg.latestVersion);
-      if (outdated || newerExists) {
-        final hardBlock = outdated && cfg.forceUpdate;
-        await _showUpdateDialog(cfg.updateUrl, forced: hardBlock);
-        if (hardBlock && mounted) return;
-      }
+    // Without a fresh, complete version policy the app cannot know whether its
+    // installed build is still permitted. Fail closed until the server answers.
+    if (cfg == null || !cfg.versionPolicyAvailable) {
+      _status('برای بررسی نسخه، اتصال به سامانه لازم است…');
+      await _showVersionCheckRequiredDialog();
+      return;
+    }
+
+    _status('بررسی نسخهٔ نصب‌شده…');
+    final current = await currentAppVersion();
+    final outdated = compareAppVersions(current, cfg.minVersion) < 0;
+    final newerExists = isAppUpdateAvailable(current, cfg.latestVersion);
+    if (outdated || newerExists) {
+      final hardBlock = outdated && cfg.forceUpdate;
+      await _showUpdateDialog(cfg, forced: hardBlock);
+      if (hardBlock && mounted) return;
     }
 
     if (!session.isSignedIn) {
@@ -168,32 +180,193 @@ class _SplashScreenState extends State<SplashScreen> {
     _go(const HomeShell());
   }
 
-  Future<void> _showUpdateDialog(String updateUrl, {required bool forced}) async {
+  Future<void> _showVersionCheckRequiredDialog() async {
     await showDialog<void>(
       context: context,
-      barrierDismissible: !forced,
-      builder: (ctx) => AlertDialog(
-        title: const Text('نسخهٔ جدید اپلیکیشن'),
-        content: Text(
-          forced
-              ? 'برای ادامهٔ استفاده از اپ، لازم است نسخهٔ جدید را نصب کنید.'
-              : 'نسخهٔ جدیدی از اپلیکیشن منتشر شده است. پیشنهاد می‌کنیم همین حالا به‌روز کنید.',
-          style: const TextStyle(height: 1.8, fontSize: 14),
-        ),
-        actions: [
-          if (!forced) TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('بعداً')),
-          FilledButton(
-            onPressed: () async {
-              final url = updateUrl.isEmpty ? session.serverUrl : updateUrl;
-              final uri = Uri.tryParse(api.absolute(url));
-              if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
-              if (!forced && ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('دریافت نسخهٔ جدید'),
+      barrierDismissible: false,
+      builder: (ctx) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          icon: const Icon(Icons.cloud_off_rounded),
+          title: const Text('اتصال به سامانه لازم است'),
+          content: const Text(
+            'برای بررسی حداقل نسخه باید وضعیت تازه از سرور دریافت شود. تا وقتی سرور پاسخ ندهد، ورود و ادامهٔ کار ممکن نیست.',
+            style: TextStyle(height: 1.8, fontSize: 14),
           ),
-        ],
+          actions: [
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                unawaited(_boot());
+              },
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('تلاش دوباره'),
+            ),
+          ],
+        ),
       ),
     );
+  }
+
+  Future<void> _showUpdateDialog(AppConfig config, {required bool forced}) async {
+    var downloading = false;
+    var installerOpened = false;
+    var received = 0;
+    var total = 0;
+    String? downloadError;
+    CancelToken? activeCancelToken;
+
+    String megabytes(int bytes) => '${(bytes / (1024 * 1024)).toStringAsFixed(1)} مگابایت';
+
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            Future<void> downloadAndInstall() async {
+              if (downloading) return;
+              final cancelToken = CancelToken();
+              activeCancelToken = cancelToken;
+              setDialogState(() {
+                downloading = true;
+                installerOpened = false;
+                received = 0;
+                total = 0;
+                downloadError = null;
+              });
+
+              File? partialFile;
+              try {
+                final directory = await getTemporaryDirectory();
+                partialFile = File('${directory.path}${Platform.pathSeparator}pishkan-android-latest.apk.part');
+                if (await partialFile.exists()) await partialFile.delete();
+
+                await api.downloadTo(
+                  androidApkDownloadPath,
+                  partialFile.path,
+                  cancelToken: cancelToken,
+                  onReceiveProgress: (count, contentLength) {
+                    if (!dialogContext.mounted) return;
+                    setDialogState(() {
+                      received = count;
+                      total = contentLength;
+                    });
+                  },
+                );
+
+                final length = await partialFile.length();
+                if (length < 1024 * 1024) {
+                  throw ApiException('فایل دریافت‌شده معتبر به نظر نمی‌رسد؛ دوباره تلاش کنید.');
+                }
+                final handle = await partialFile.open(mode: FileMode.read);
+                final signature = await handle.read(4);
+                await handle.close();
+                if (signature.length != 4 || signature[0] != 0x50 || signature[1] != 0x4b) {
+                  throw ApiException('فایل سرور APK معتبر نیست؛ نصب انجام نشد.');
+                }
+
+                final apkFile = File('${directory.path}${Platform.pathSeparator}pishkan-android-latest.apk');
+                if (await apkFile.exists()) await apkFile.delete();
+                await partialFile.rename(apkFile.path);
+
+                final result = await OpenFilex.open(
+                  apkFile.path,
+                  type: 'application/vnd.android.package-archive',
+                );
+                if (result.type != ResultType.done) {
+                  throw ApiException('اندروید نتوانست صفحهٔ نصب را باز کند. اجازهٔ نصب برنامه از این منبع را در تنظیمات گوشی بررسی کنید.');
+                }
+                if (!dialogContext.mounted) return;
+                setDialogState(() {
+                  downloading = false;
+                  installerOpened = true;
+                  received = length;
+                  total = length;
+                });
+              } catch (error) {
+                if (partialFile != null) {
+                  try { if (await partialFile.exists()) await partialFile.delete(); } catch (_) {}
+                }
+                if (!dialogContext.mounted) return;
+                setDialogState(() {
+                  downloading = false;
+                  downloadError = error is ApiException
+                      ? error.message
+                      : 'دریافت فایل از سرور یا بازکردن نصب‌کننده ناموفق بود. اتصال را بررسی و دوباره تلاش کنید.';
+                });
+              } finally {
+                if (identical(activeCancelToken, cancelToken)) activeCancelToken = null;
+              }
+            }
+
+            final progress = total > 0 ? (received / total).clamp(0.0, 1.0).toDouble() : null;
+            return PopScope(
+              canPop: !forced && !downloading,
+              child: AlertDialog(
+                title: Text(forced ? 'به‌روزرسانی لازم است' : 'نسخهٔ جدید اپلیکیشن'),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      forced
+                          ? 'نسخهٔ نصب‌شده از حداقل نسخهٔ مجاز پایین‌تر است. برای ادامه باید نسخهٔ جدید را نصب کنید.'
+                          : 'نسخهٔ ${config.latestVersion} منتشر شده است. می‌توانید فایل را از سرور دریافت و نصب کنید.',
+                      style: const TextStyle(height: 1.8, fontSize: 14),
+                    ),
+                    if (downloading) ...[
+                      const SizedBox(height: 16),
+                      LinearProgressIndicator(value: progress, minHeight: 6),
+                      const SizedBox(height: 8),
+                      Text(
+                        total > 0
+                            ? 'دریافت ${progress == null ? '' : '${(progress * 100).round()}٪ — '}${megabytes(received)} از ${megabytes(total)}'
+                            : 'در حال دریافت از سرور… ${megabytes(received)}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ],
+                    if (installerOpened) ...[
+                      const SizedBox(height: 12),
+                      const Text(
+                        'صفحهٔ نصب Android باز شد؛ نصب را در همان صفحه تأیید کنید. اگر نصب را لغو کردید، می‌توانید دوباره تلاش کنید.',
+                        style: TextStyle(height: 1.8, fontSize: 12, color: Colors.green),
+                      ),
+                    ],
+                    if (downloadError != null) ...[
+                      const SizedBox(height: 12),
+                      Text(downloadError!, style: const TextStyle(height: 1.8, fontSize: 12, color: Colors.red)),
+                    ],
+                  ],
+                ),
+                actions: [
+                  if (!forced && !downloading)
+                    TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('بعداً')),
+                  if (!forced && downloading)
+                    TextButton(
+                      onPressed: () {
+                        activeCancelToken?.cancel('customer cancelled download');
+                        Navigator.of(dialogContext).pop();
+                      },
+                      child: const Text('لغو دانلود'),
+                    ),
+                  FilledButton.icon(
+                    onPressed: downloading ? null : () => unawaited(downloadAndInstall()),
+                    icon: downloading
+                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                        : Icon(installerOpened ? Icons.install_mobile_rounded : Icons.download_rounded),
+                    label: Text(downloading ? 'در حال دریافت…' : 'دریافت نسخهٔ جدید'),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      );
+    } finally {
+      activeCancelToken?.cancel('update dialog closed');
+    }
   }
 
   Future<void> _go(Widget page) async {

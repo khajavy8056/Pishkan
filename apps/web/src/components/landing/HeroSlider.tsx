@@ -3,6 +3,7 @@ import { ArrowDownToLine, ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Pau
 import { faNum } from '../../lib/format';
 import { FALLBACK_HERO_SLIDE, parseHeroSlides, safeHeroUrl, type HeroButton } from '../../lib/hero-slider';
 import { useSite } from '../../lib/site';
+import { ANDROID_APK_PATH } from '../../lib/android-app';
 
 const HERO_SRCSET = '/images/landing-hero-building-640.webp 640w, /images/landing-hero-building-1024.webp 1024w, /images/landing-hero-building.webp 1536w';
 const BUILDING = '/images/landing-hero-building-1024.webp';
@@ -66,7 +67,7 @@ export function HeroSlider({ brandName }: { brandName: string }) {
     return () => document.removeEventListener('pointerdown', dismiss);
   }, [menuOpen]);
   const choose = (next: number) => { setMenuFor(null); setIndex((next + slides.length) % slides.length); setManualUntil(Date.now() + interval); };
-  const resolveButton = (button: HeroButton) => safeHeroUrl(button.kind === 'direct' ? setting('landing.app_android_url') : button.kind === 'bazaar' ? setting('landing.app_bazaar_url') : button.kind === 'myket' ? setting('landing.app_myket_url') : button.url);
+  const resolveButton = (button: HeroButton) => safeHeroUrl(button.kind === 'direct' ? ANDROID_APK_PATH : button.kind === 'bazaar' ? setting('landing.app_bazaar_url') : button.kind === 'myket' ? setting('landing.app_myket_url') : button.url);
   const slide = slides[safeIndex]!;
   const legacyImage = safeHeroUrl(setting('landing.hero_image_url'));
   const customImage = safeHeroUrl(slide.imageUrl);

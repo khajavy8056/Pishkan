@@ -135,7 +135,7 @@ describe('editable landing surface', () => {
     expect(res.status).toBe(200);
     const { settings, stats } = res.body.data;
     expect(settings['landing.hero_subtitle']).toContain('همراه شما');
-    expect(settings['landing.app_android_url']).toBe('');
+    expect(settings['landing.app_android_url']).toBe('/downloads/pishkan-android-latest.apk');
     // Round-2 install surface: three destinations, all unpublished by default,
     // and the coming-soon cards switched on so the page can ship before release.
     expect(settings['landing.app_bazaar_url']).toBe('');

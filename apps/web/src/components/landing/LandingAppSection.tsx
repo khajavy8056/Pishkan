@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useBrand } from '../../lib/brand';
 import { useSite } from '../../lib/site';
+import { ANDROID_APK_PATH } from '../../lib/android-app';
 import { usePrefersReducedMotion, useReveal, useVisibilityPause } from '../landing-motion';
 
 type Beat = 'compose' | 'sent' | 'track';
@@ -277,7 +278,7 @@ export function LandingAppSection() {
   const text =
     setting('landing.app_text') ||
     'نسخهٔ اندروید برای ثبت سریع درخواست، عکس‌برداری از مدارک، پرداخت آنلاین و دریافت اعلان وضعیت طراحی شده است.';
-  const directUrl = setting('landing.app_android_url') || setting('landing.app_direct_url');
+  const directUrl = ANDROID_APK_PATH;
   const bazaarUrl = setting('landing.app_bazaar_url');
   const myketUrl = setting('landing.app_myket_url');
   const apkNote =

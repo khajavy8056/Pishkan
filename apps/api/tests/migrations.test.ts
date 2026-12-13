@@ -48,4 +48,26 @@ describe('migration registry', () => {
       db.close();
     }
   });
+
+  it('pins the stable server APK path and retires legacy external update URLs', () => {
+    const sql = fs.readFileSync(path.resolve(__dirname, '../migrations/072_android_fixed_apk_download.sql'), 'utf8');
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)');
+      const insert = db.prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)');
+      insert.run('app.latest_version', '1.0.1252', 'previous-default');
+      insert.run('landing.app_android_url', 'https://github.com/example/old.apk', 'old');
+      insert.run('app.update_url', 'https://github.com/example/old.apk', 'old');
+      db.exec(sql);
+      expect(db.prepare('SELECT value FROM settings WHERE key = ?').get('app.latest_version')?.value).toBe('1.0.1253');
+      expect(db.prepare('SELECT value FROM settings WHERE key = ?').get('landing.app_android_url')?.value).toBe('/downloads/pishkan-android-latest.apk');
+      expect(db.prepare('SELECT value FROM settings WHERE key = ?').get('app.update_url')?.value).toBe('');
+
+      db.prepare('UPDATE settings SET value = ? WHERE key = ?').run('1.0.1200', 'app.latest_version');
+      db.exec(sql);
+      expect(db.prepare('SELECT value FROM settings WHERE key = ?').get('app.latest_version')?.value).toBe('1.0.1200');
+    } finally {
+      db.close();
+    }
+  });
 });

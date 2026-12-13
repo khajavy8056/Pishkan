@@ -13,6 +13,7 @@ import QRCode from 'qrcode';
 import { api, ApiFailure } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { faDateTime, faNum, relative } from '../../lib/format';
+import { ANDROID_APK_PATH } from '../../lib/android-app';
 
 /**
  * The customer app's banners.
@@ -154,7 +155,7 @@ export function AdminAndroidApp() {
     setSavingSettings(true);
     try {
       const keys = [
-        'app.latest_version', 'app.min_version', 'app.update_url', 'app.force_update',
+        'app.latest_version', 'app.min_version', 'app.force_update',
         'app.banners_enabled', 'app.welcome_title',
         'auth.customer_registration_open',
       ];
@@ -454,13 +455,12 @@ export function AdminAndroidApp() {
                 <div className="space-y-3">
                   <Field label="آخرین نسخه منتشرشده"><Input dir="ltr" className="text-left" value={values['app.latest_version'] ?? ''} onChange={(e) => setValues({ ...values, 'app.latest_version': e.target.value })} placeholder="1.0.0" /></Field>
                   <Field label="حداقل نسخه مجاز"><Input dir="ltr" className="text-left" value={values['app.min_version'] ?? ''} onChange={(e) => setValues({ ...values, 'app.min_version': e.target.value })} placeholder="1.0.0" /></Field>
-                  <Field label="پیوند دریافت نسخه تازه" hint="خالی یعنی از پیوند دانلود صفحهٔ فرود و در نبود آن از آخرین APK منتشرشده در GitHub Releases استفاده شود."><Input dir="ltr" className="text-left" value={values['app.update_url'] ?? ''} onChange={(e) => setValues({ ...values, 'app.update_url': e.target.value })} placeholder="https://…/pishkan.apk" /></Field>
-                  <Switch checked={Boolean(values['app.force_update'])} onChange={(v) => setValues({ ...values, 'app.force_update': v })} label="به‌روزرسانی اجباری برای نسخه‌های قدیمی‌تر از حداقل" />
-                  <p className="text-[11px] leading-6 text-navy-500">
-                    هر نسخهٔ اپ با تگ <span dir="ltr">android-vX.Y.Z</span> روی گیت‌هاب ساخته و در
-                    <a className="mx-1 text-accent hover:underline" href="https://github.com/khajavy8056/Pishkan/releases" target="_blank" rel="noreferrer">GitHub Releases</a>
-                    منتشر می‌شود. سرور پس از انتشار، نسخهٔ تازه را اعلام می‌کند و اگر پیوند اختصاصی ثبت نشده باشد، لینک مستقیم آخرین APK را می‌فرستد.
-                  </p>
+                  <Field label="نشانی ثابت دریافت APK" hint="این مسیر روی همین سرور است و بین انتشارها تغییر نمی‌کند؛ هر APK تازه باید جای فایل قبلی را در همین مسیر بگیرد."><Input dir="ltr" className="text-left" value={ANDROID_APK_PATH} readOnly /></Field>
+                  <Switch checked={Boolean(values['app.force_update'])} onChange={(v) => setValues({ ...values, 'app.force_update': v })} label="اجبار به‌روزرسانی برای نسخه‌های پایین‌تر از حداقل مجاز" />
+                  <div className="rounded-xl border border-brand-100 bg-brand-50 p-3 text-[11px] leading-6 text-brand-900">
+                    پس از انتشار APK رسمی با checkbox در GitHub Actions، <code dir="ltr">sudo pishkan update</code> فایل را در <code dir="ltr">/var/lib/pishkan/downloads/pishkan-android-latest.apk</code> به‌طور امن جایگزین می‌کند. انتقال دستی با Termux نیز باقی است. سپس «آخرین نسخه» را با نسخهٔ داخل APK هماهنگ کنید. اگر اجبار روشن است، اپ تا پاسخ سرور و نصب نسخهٔ حداقل اجازهٔ ادامه نمی‌دهد.
+                    راهنمای انتشار و انتقال: <code dir="ltr">docs/APK-DIRECT-DOWNLOAD.md</code>
+                  </div>
                 </div>
               </Card>
               <Card>

@@ -225,31 +225,30 @@ describe('landing page', () => {
     expect(servicesSection!.textContent).toContain('هنوز خدمتی در فهرست پرکاربرد منتشر نشده است');
   });
 
-  it('offers all three Android install routes on the landing page', async () => {
+  it('always offers the direct APK from the fixed server path', async () => {
     const { container } = renderAt('/', <HomePage />);
     const cards = container.querySelectorAll('.install-card');
     expect(cards.length).toBe(3);
-    const labels = Array.from(cards).map((el) => el.textContent ?? '');
-    expect(labels.some((t) => t.includes('دانلود مستقیم'))).toBe(true);
-    expect(labels.some((t) => t.includes('کافه‌بازار'))).toBe(true);
-    expect(labels.some((t) => t.includes('مایکت'))).toBe(true);
-    cards.forEach((el) => {
-      expect(el.tagName).toBe('SPAN');
-      expect(el.getAttribute('aria-disabled')).toBe('true');
-      expect(el.textContent).toContain('به‌زودی');
-    });
+    const direct = container.querySelector('a.install-card[href="/downloads/pishkan-android-latest.apk"]');
+    expect(direct).toBeTruthy();
+    expect(direct?.textContent).toContain('دانلود مستقیم');
+    const storeSoon = container.querySelectorAll('span.install-card');
+    expect(storeSoon.length).toBe(2);
+    expect(Array.from(storeSoon).some((el) => el.textContent?.includes('کافه‌بازار'))).toBe(true);
+    expect(Array.from(storeSoon).some((el) => el.textContent?.includes('مایکت'))).toBe(true);
   });
 
-  it('turns landing install cards into real external links once URLs are configured', async () => {
+  it('ignores legacy external APK settings but keeps configured app-store links', async () => {
     const { container } = renderWithSettings({
-      'landing.app_android_url': 'https://example.ir/app.apk',
+      'landing.app_android_url': 'https://github.com/example/app.apk',
       'landing.app_bazaar_url': 'https://cafebazaar.ir/app/pishkan',
       'landing.app_myket_url': '',
     });
     const anchors = container.querySelectorAll('a.install-card');
     expect(anchors.length).toBe(2);
-    expect(anchors[0].getAttribute('href')).toBe('https://example.ir/app.apk');
+    expect(anchors[0].getAttribute('href')).toBe('/downloads/pishkan-android-latest.apk');
     expect(anchors[1].getAttribute('href')).toBe('https://cafebazaar.ir/app/pishkan');
+    expect(container.querySelector('a.install-card[href*="github"]')).toBeNull();
     const soon = container.querySelectorAll('span.install-card');
     expect(soon.length).toBe(1);
     expect(soon[0].textContent).toContain('مایکت');

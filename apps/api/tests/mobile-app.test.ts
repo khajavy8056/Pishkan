@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
 import sharp from 'sharp';
+import { run } from '../src/db/index.js';
 import { adminSession, app, customerSession } from './helpers.js';
 
 /**
@@ -25,11 +26,26 @@ describe('android app backend', () => {
     const server = await app();
     const res = await request(server).get('/api/app/config').expect(200);
     expect(res.body.data.brand.name).toBeTruthy();
-    expect(res.body.data.version.latest).toBe('1.0.1252');
-    expect(res.body.data.version.updateUrl).toBe('https://github.com/khajavy8056/Pishkan/releases/latest/download/app-release.apk');
+    expect(res.body.data.version.latest).toBe('1.0.1253');
+    expect(res.body.data.version.updateUrl).toBe('/downloads/pishkan-android-latest.apk');
+    expect(res.body.data.version.updateUrl).not.toContain('github');
     expect(res.body.data.version).toHaveProperty('min');
     expect(res.body.data).toHaveProperty('bannersEnabled');
     expect(res.body.data.auth).toHaveProperty('otp');
+  });
+
+  it('keeps APK updates on the fixed server URL and rejects editable external destinations', async () => {
+    const server = await app();
+    const admin = await adminSession();
+
+    await request(server).put('/api/settings/admin').set('Cookie', admin.cookie)
+      .send({ values: { 'landing.app_android_url': 'https://github.com/example/app.apk' } }).expect(400);
+    await request(server).put('/api/settings/admin').set('Cookie', admin.cookie)
+      .send({ values: { 'app.update_url': 'https://github.com/example/app.apk' } }).expect(400);
+
+    const config = await request(server).get('/api/app/config').expect(200);
+    expect(config.body.data.version.updateUrl).toBe('/downloads/pishkan-android-latest.apk');
+    expect(JSON.stringify(config.body)).not.toContain('github.com');
   });
 
   it('publishes a banner from the admin side and streams its image to customers', async () => {

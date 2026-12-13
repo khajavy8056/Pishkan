@@ -15,6 +15,7 @@ import { ChatWidget } from './ChatWidget';
 import { ThemeToggle } from '../lib/theme';
 import { SiteAnnouncement } from './SiteAnnouncement';
 import { CustomerPhoneFirstFlow } from './auth/CustomerPhoneFirstFlow';
+import { ANDROID_APK_PATH } from '../lib/android-app';
 
 const links = [
   { to: '/', label: 'خانه', end: true, icon: <House className="size-4" /> },
@@ -47,7 +48,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
 
   const socials = parseListSetting<SocialLink>(setting('site.social_links'), [])
     .filter((item) => item?.title && item?.url);
-  const appUrl = setting('landing.app_android_url');
+  const appUrl = ANDROID_APK_PATH;
   const panelLink = homeFor(user);
   const dockItems: { to: string; label: string; icon: ReactNode; end?: boolean }[] = [
     { to: '/', label: 'خانه', icon: <House className="size-5" />, end: true },

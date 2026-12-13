@@ -10,6 +10,9 @@
 /// (CI does exactly this from the `ANDROID_API_BASE_URL` repository variable
 /// and the `APP_ENV` input; the default below is what a bare `flutter build`
 /// or a local run produces.)
+/// Stable APK path on the configured Pishkan server. Customer builds never use an external download host.
+const String androidApkDownloadPath = '/downloads/pishkan-android-latest.apk';
+
 class Env {
   static const String appEnv = String.fromEnvironment('APP_ENV', defaultValue: 'local');
   static const String defaultApiBaseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: 'https://omorino.ir');

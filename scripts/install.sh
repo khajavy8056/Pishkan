@@ -270,7 +270,7 @@ export DEBIAN_FRONTEND=noninteractive
 heading "Installing system prerequisites"
 apt-get update -qq
 apt-get install -y -qq \
-  curl ca-certificates gnupg lsb-release git rsync build-essential \
+  curl ca-certificates gnupg lsb-release git rsync build-essential openssl python3 \
   postgresql postgresql-contrib nginx certbot python3-certbot-nginx ufw jq >/dev/null
 ok "Base packages installed."
 journal_step "prerequisites" "ok" "apt packages installed"
