@@ -30,7 +30,7 @@ umask 077
 MAIL_ROOT="/opt/pishkan/mail"
 ENV_FILE="${MAIL_ROOT}/mail.env"
 CONTAINER="pishkan-mail"
-C=$'\033[36m'; G=$'\033[32m'; Y=$'\033[33m'; R=$'\033[0m'; B=$'\033[1m'
+C=$'\033[36m'; G=$'\033[32m'; Y=$'\033[33m'; RED=$'\033[31m'; R=$'\033[0m'; B=$'\033[1m'
 say() { printf '%s\n' "$*"; }
 die() { printf '✖ %s\n' "$*" >&2; exit 1; }
 
