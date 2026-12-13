@@ -1,20 +1,94 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 
-/** One real field preserves paste, accessibility, and OS one-time-code autofill. */
-export function OtpInput({ value, onChange, length = 5 }: { value: string; onChange: (value: string) => void; length?: number }) {
+type Props = {
+  value: string;
+  onChange: (value: string) => void;
+  length?: number;
+  autoFocus?: boolean;
+  onComplete?: (code: string) => void;
+};
+
+/**
+ * Professional OTP input: one real input (paste/accessibility/autofill preserved)
+ * with visual digit boxes. Also attempts Web OTP API auto-read when available.
+ */
+export function OtpInput({ value, onChange, length = 5, autoFocus, onComplete }: Props) {
   const id = useId();
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const count = Math.min(8, Math.max(4, length));
+  const normalized = value.slice(0, count);
+  const activeIndex = Math.min(normalized.length, count - 1);
+
+  useEffect(() => {
+    if (autoFocus) inputRef.current?.focus();
+  }, [autoFocus]);
+
+  useEffect(() => {
+    if (normalized.length === count && onComplete) onComplete(normalized);
+  }, [normalized, count, onComplete]);
+
+  // Web OTP API (best-effort): auto-read SMS code on supported Android browsers/WebViews.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const nav: any = navigator as any;
+    if (!nav.credentials || !('OTPCredential' in window)) return;
+    const ac = new AbortController();
+    nav.credentials
+      .get({ otp: { transport: ['sms'] }, signal: ac.signal })
+      .then((cred: any) => {
+        const code = String(cred?.code || '').replace(/\D/g, '').slice(0, count);
+        if (code) onChange(code);
+      })
+      .catch(() => {
+        // ignore (unsupported, denied, aborted, timeout)
+      });
+    return () => ac.abort();
+  }, [count, onChange]);
+
+  const handleChange = (raw: string) => {
+    const next = raw
+      .replace(/[۰-۹٠-٩]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'.indexOf(digit) % 10))
+      .replace(/\D/g, '')
+      .slice(0, count);
+    onChange(next);
+  };
+
   return (
-    <div className="group relative mx-auto max-w-sm" dir="ltr">
-      <input id={id} aria-label="کد تأیید" type="text" inputMode="numeric" autoComplete="one-time-code"
-        value={value} maxLength={count} onChange={(event) => onChange(event.target.value.replace(/[۰-۹٠-٩]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'.indexOf(digit) % 10)).replace(/\D/g, '').slice(0, count))}
-        className="peer absolute inset-0 z-10 h-full w-full cursor-text opacity-0" />
-      <div aria-hidden="true" className="flex justify-center gap-1.5 sm:gap-2">
-        {Array.from({ length: count }, (_, index) => (
-          <span key={index} className={`flex h-12 min-w-0 flex-1 items-center justify-center rounded-xl border text-xl font-bold transition-all duration-200 ${value[index] ? 'scale-105 border-brand-500 bg-brand-50 text-brand-900 shadow-sm' : 'border-line-strong bg-surface text-navy-900'} group-focus-within:border-brand-500`}>
-            {value[index] ?? ''}
-          </span>
-        ))}
+    <div className="group relative mx-auto w-full max-w-[420px]" dir="ltr">
+      <input
+        ref={inputRef}
+        id={id}
+        aria-label="کد تأیید"
+        type="text"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        value={normalized}
+        maxLength={count}
+        onChange={(event) => handleChange(event.target.value)}
+        className="peer absolute inset-0 z-10 h-full w-full cursor-text opacity-0"
+      />
+      <div aria-hidden="true" className="grid gap-2 sm:gap-3" style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}>
+        {Array.from({ length: count }, (_, index) => {
+          const filled = Boolean(normalized[index]);
+          const active = normalized.length < count ? index === activeIndex : index === count - 1;
+          const isCurrent = !filled && index === normalized.length;
+          return (
+            <span
+              key={index}
+              className={[
+                'flex aspect-[4/5] min-h-[56px] items-center justify-center rounded-2xl border-2 text-2xl font-extrabold tabular-nums transition-all duration-200',
+                filled
+                  ? 'border-brand-500 bg-brand-50 text-brand-900 shadow-sm'
+                  : isCurrent
+                    ? 'border-brand-400 bg-white text-navy-900 shadow-[0_0_0_4px_rgba(59,125,221,0.08)]'
+                    : 'border-line-strong bg-surface text-navy-900',
+                active ? 'group-focus-within:ring-0' : '',
+              ].join(' ')}
+            >
+              {normalized[index] ?? (isCurrent ? <span className="h-6 w-[2px] animate-pulse rounded-full bg-brand-400" /> : '')}
+            </span>
+          );
+        })}
       </div>
     </div>
   );
