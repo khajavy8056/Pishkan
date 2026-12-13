@@ -121,6 +121,7 @@ signed_apk="$tmp_dir/$(basename "$apk")"
 echo "Adding official v1/v2 signature to $(basename "$apk")."
 sign_output=""
 if ! sign_output="$("$apksigner" sign \
+  --verbose \
   --ks "$keystore" \
   --ks-type PKCS12 \
   --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
@@ -128,6 +129,7 @@ if ! sign_output="$("$apksigner" sign \
   --ks-key-alias "$ANDROID_KEY_ALIAS" \
   --v1-signing-enabled true \
   --v2-signing-enabled true \
+  --v3-signing-enabled false \
   --out "$signed_apk" \
   "$apk" 2>&1)"; then
   fail 'apksigner could not sign release APK' "Signing $(basename "$apk") failed: $sign_output"
@@ -136,17 +138,27 @@ fi
   fail 'apksigner produced no output' "apksigner did not create a signed APK for $(basename "$apk")."
 
 verify_output="$(verify_apk "$signed_apk" 'after post-sign')"
-if ! grep -Fq 'Verified using v1 scheme (JAR signing): true' <<<"$verify_output"; then
-  fail 'Release APK is missing v1 JAR signing' "$(basename "$apk") still lacks a valid v1 JAR signature: $verify_output"
+has_v1_signature=false
+has_v2_signature=false
+if grep -Fq 'Verified using v1 scheme (JAR signing): true' <<<"$verify_output"; then
+  has_v1_signature=true
 fi
-if ! grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true' <<<"$verify_output"; then
-  fail 'Release APK is missing v2 signing' "$(basename "$apk") lacks a valid v2 signature after signing: $verify_output"
+if grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true' <<<"$verify_output"; then
+  has_v2_signature=true
 fi
-
 mapfile -t signer_fingerprints < <(verified_signers "$verify_output")
+
 if [[ "${#signer_fingerprints[@]}" -ne 1 || "${signer_fingerprints[0]}" != "$expected_signer" ]]; then
   fail 'Release APK signer is not the pinned official key' \
-    "Expected signer SHA-256: $expected_signer; observed signer(s): ${signer_fingerprints[*]:-none}. $verify_output"
+    "Expected signer SHA-256: $expected_signer; observed signer(s): ${signer_fingerprints[*]:-none}; v1=$has_v1_signature; v2=$has_v2_signature; apksigner sign output: ${sign_output:-<empty>}; verification output: $verify_output"
+fi
+if [[ "$has_v1_signature" != true ]]; then
+  fail 'Release APK is missing v1 JAR signing' \
+    "$(basename "$apk") still lacks a valid v1 JAR signature; apksigner sign output: ${sign_output:-<empty>}; verification output: $verify_output"
+fi
+if [[ "$has_v2_signature" != true ]]; then
+  fail 'Release APK is missing v2 signing' \
+    "$(basename "$apk") lacks a valid v2 signature after signing; apksigner sign output: ${sign_output:-<empty>}; verification output: $verify_output"
 fi
 
 if ! mv -f -- "$signed_apk" "$apk"; then

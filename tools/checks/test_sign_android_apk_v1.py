@@ -38,7 +38,10 @@ case "$command" in
           output="$2"
           shift 2
           ;;
-        --ks|--ks-type|--ks-pass|--key-pass|--ks-key-alias|--v1-signing-enabled|--v2-signing-enabled)
+        --verbose)
+          shift
+          ;;
+        --ks|--ks-type|--ks-pass|--key-pass|--ks-key-alias|--v1-signing-enabled|--v2-signing-enabled|--v3-signing-enabled)
           shift 2
           ;;
         *)
