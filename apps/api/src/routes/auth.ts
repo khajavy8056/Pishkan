@@ -5,8 +5,9 @@ import { asyncRoute, rateLimit, requireAuth } from '../http/middleware.js';
 import { badRequest, forbidden, unauthorized } from '../http/errors.js';
 import {
   activeSessions, authContextFor, changePassword, completeMfaLogin, createSession, findUserById,
-  passwordLogin, permissionsOf, publicUser, registerCustomer, requestOtp, resetPasswordWithOtp,
-  revokeAllSessions, revokeSession, validatePasswordAgainstPolicy, verifyOtpAndLogin,
+  passwordLogin, permissionsOf, publicUser, requestOtp,
+  revokeAllSessions, revokeSession, verifyOtpAndLogin,
+  verifyOtpRegistration, completeOtpRegistration, customerOtpVerificationPurpose, verifyCustomerOtp,
 } from '../modules/auth/service.js';
 import { assertCaptchaForLogin } from '../modules/captcha/service.js';
 import { generateSecret, otpauthUrl, verifyTotp } from '../modules/auth/totp.js';
@@ -66,27 +67,39 @@ authRouter.post('/otp/request',
     const body = z.object({
       mobile: z.string().min(10).max(20),
       kind: z.enum(['customer', 'staff']),
-      purpose: z.enum(['login', 'register', 'reset']).optional(),
+      purpose: z.enum(['login', 'register', 'reset', 'customer']).optional(),
+      channel: z.enum(['sms', 'voice']).optional(),
       captcha: z.object({ challengeId: z.string().min(1).max(120), x: z.number().optional(), token: z.string().max(4096).optional() }).optional(),
     }).parse(req.body);
     const purpose = body.purpose ?? 'login';
     // For OTP login, enforce captcha at session-issuing verification step.
     // Keep SMS request protected by rate limiting; requiring captcha here too would double-solve.
-    const result = await requestOtp(body.mobile, purpose, { ip: req.ip, userAgent: req.header('user-agent') }, body.kind);
+    const result = await requestOtp(
+      body.mobile,
+      purpose,
+      { ip: req.ip, userAgent: req.header('user-agent') },
+      body.kind,
+      { channel: body.channel },
+    );
     res.json({ ok: true, data: result });
   }));
 
 authRouter.post('/otp/verify',
   rateLimit({ windowMs: 60_000, max: 15 }),
   asyncRoute(async (req, res) => {
+    // Staff/admin accounts are created and authenticated with their username
+    // and password; reject the forbidden OTP-registration door before code
+    // shape validation so it cannot look like a supported staff OTP flow.
+    if (req.body?.kind === 'staff' && req.body?.purpose === 'register') {
+      throw forbidden('ثبت‌نام کارکنان از طریق کد یک‌بارمصرف مجاز نیست.');
+    }
     const body = z.object({
       mobile: z.string().min(10).max(20),
-      code: z.string().min(4).max(8),
+      code: z.string().length(6),
       kind: z.enum(['customer', 'staff']),
       purpose: z.enum(['login', 'register', 'reset']).optional(),
-      referralCode: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/).optional(),
       captcha: z.object({ challengeId: z.string().min(1).max(120), x: z.number().optional(), token: z.string().max(4096).optional() }).optional(),
-    }).parse(req.body);
+    }).strict().parse(req.body);
     const purpose = body.purpose ?? 'login';
     if (purpose === 'login') {
       await assertCaptchaForLogin({
@@ -97,10 +110,74 @@ authRouter.post('/otp/verify',
         captcha: body.captcha,
       });
     }
-    const result = await verifyOtpAndLogin(body.mobile, body.code, { ip: req.ip, userAgent: req.header('user-agent') }, { purpose, kind: body.kind, referralCode: body.referralCode });
+    const result = await verifyOtpAndLogin(body.mobile, body.code, { ip: req.ip, userAgent: req.header('user-agent') }, { purpose, kind: body.kind });
+    if (result.requiresApproval) return res.json({ ok: true, data: { requiresApproval: true } });
     if(result.mfaRequired)return res.json({ok:true,data:{mfaRequired:true,mfaToken:result.mfaToken,mfaMode:result.mfaMode}});
     setSessionCookie(res, result.token, result.expiresAt);
     res.json({ ok: true, data: { ...(await sessionPayload(result.context, result.token, result.expiresAt)), isNewUser: result.isNewUser } });
+  }));
+
+authRouter.post('/otp/customer/verify',
+  rateLimit({ windowMs: 60_000, max: 15 }),
+  asyncRoute(async (req, res) => {
+    const body = z.object({
+      mobile: z.string().min(10).max(20),
+      code: z.string().length(6),
+      captcha: z.object({ challengeId: z.string().min(1).max(120), x: z.number().optional(), token: z.string().max(4096).optional() }).optional(),
+    }).strict().parse(req.body);
+    const purpose = await customerOtpVerificationPurpose(body.mobile);
+    if (purpose === 'login') {
+      await assertCaptchaForLogin({
+        purpose: 'login_customer',
+        audience: 'customer',
+        identifier: body.mobile,
+        ip: req.ip,
+        captcha: body.captcha,
+      });
+    }
+    const result = await verifyCustomerOtp(body.mobile, body.code, { ip: req.ip, userAgent: req.header('user-agent') });
+    if (result.flow === 'register') return res.json({ ok: true, data: { flow: 'register', registrationToken: result.registrationToken, expiresIn: result.expiresIn, maskedMobile: result.maskedMobile } });
+    if (result.requiresApproval) return res.json({ ok: true, data: { flow: 'login', requiresApproval: true } });
+    if (result.mfaRequired) return res.json({ ok: true, data: { flow: 'login', mfaRequired: true, mfaToken: result.mfaToken, mfaMode: result.mfaMode } });
+    setSessionCookie(res, result.token, result.expiresAt);
+    return res.json({ ok: true, data: { flow: 'login', ...(await sessionPayload(result.context, result.token, result.expiresAt)) } });
+  }));
+
+authRouter.post('/otp/registration/verify',
+  rateLimit({ windowMs: 60_000, max: 15 }),
+  asyncRoute(async (req, res) => {
+    const body = z.object({ mobile: z.string().min(10).max(20), code: z.string().length(6) }).parse(req.body);
+    const result = await verifyOtpRegistration(body.mobile, body.code, { ip: req.ip, userAgent: req.header('user-agent') });
+    res.json({ ok: true, data: result });
+  }));
+
+authRouter.post('/otp/registration/complete',
+  rateLimit({ windowMs: 600_000, max: 10 }),
+  asyncRoute(async (req, res) => {
+    const body = z.object({
+      registrationToken: z.string().min(30).max(120),
+      fullName: z.string().min(3).max(120).optional(),
+      email: z.string().email().max(254).optional().or(z.literal('')),
+      nationalId: z.string().max(20).optional().or(z.literal('')),
+      cityId: z.string().max(80).optional().or(z.literal('')),
+      referralCode: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/).optional(),
+    }).parse(req.body);
+    const result = await completeOtpRegistration({
+      registrationToken: body.registrationToken,
+      fullName: body.fullName,
+      email: body.email || undefined,
+      nationalId: body.nationalId || undefined,
+      cityId: body.cityId || undefined,
+      referralCode: body.referralCode,
+    }, { ip: req.ip, userAgent: req.header('user-agent') });
+    if (result.requiresApproval) {
+      return res.status(201).json({ ok: true, data: { userId: result.userId, requiresApproval: true } });
+    }
+    setSessionCookie(res, result.token!, result.expiresAt!);
+    return res.status(201).json({
+      ok: true,
+      data: { ...(await sessionPayload(result.context, result.token!, result.expiresAt!)), requiresApproval: false },
+    });
   }));
 
 /* ------------------------------ password login ----------------------------- */
@@ -108,6 +185,7 @@ authRouter.post('/otp/verify',
 const loginLimiter = rateLimit({ windowMs: 300_000, max: Number(process.env.AUTH_LOGIN_RATE_LIMIT ?? 15), message: 'تلاش‌های ورود بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.' });
 
 async function runPasswordLogin(req: any, res: any, audience: 'customer' | 'staff') {
+  if (audience === 'customer') throw forbidden('ورود مشتریان فقط با شماره موبایل و کد یک‌بارمصرف شش‌رقمی انجام می‌شود.');
   const body = z.object({
     identifier: z.string().min(3).max(120),
     password: z.string().min(1).max(200),
@@ -156,7 +234,7 @@ authRouter.post('/mfa/verify',
   asyncRoute(async (req, res) => {
     const body = z.object({
       ticket: z.string().min(10),
-      code: z.string().min(4).max(10),
+      code: z.string().length(6),
       mode: z.enum(['totp', 'otp']).default('totp'),
     }).parse(req.body);
     const result = await completeMfaLogin(body.ticket, body.code, { ip: req.ip, userAgent: req.header('user-agent') }, body.mode);
@@ -190,53 +268,25 @@ authRouter.post('/mfa/recovery/:id/approve', requireAuth, asyncRoute(async (req,
 
 authRouter.post('/register',
   rateLimit({ windowMs: 600_000, max: Number(process.env.AUTH_REGISTER_RATE_LIMIT ?? 10) }),
-  asyncRoute(async (req, res) => {
-    const body = z.object({
+  asyncRoute(async (req) => {
+    z.object({
       mobile: z.string().min(10).max(20),
       password: z.string().min(8).max(200),
       fullName: z.string().min(3).max(120),
-      username: z.string().min(3).max(60).optional(),
-      email: z.string().email().optional().or(z.literal('')),
-      nationalId: z.string().min(10).max(10).optional().or(z.literal('')),
-      referralCode: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/).optional(),
-    }).parse(req.body);
-    await validatePasswordAgainstPolicy(body.password);
-    const result = await registerCustomer({
-      mobile: body.mobile, password: body.password, fullName: body.fullName, username: body.username,
-      email: body.email || undefined, nationalId: body.nationalId || undefined, referralCode: body.referralCode,
-    }, { ip: req.ip, userAgent: req.header('user-agent') });
-
-    if (result.token) {
-      setSessionCookie(res, result.token, result.expiresAt!);
-      return res.status(201).json({
-        ok: true,
-        data: {
-          requiresVerification: result.requiresVerification,
-          requiresApproval: result.requiresApproval,
-          ...(await sessionPayload(result.context, result.token, result.expiresAt!)),
-        },
-      });
-    }
-    res.status(201).json({ ok: true, data: { requiresVerification: result.requiresVerification, requiresApproval: result.requiresApproval } });
+    }).passthrough().parse(req.body);
+    throw forbidden('ثبت‌نام مشتری فقط پس از تأیید کد شش‌رقمی موبایل انجام می‌شود.');
   }));
 
 authRouter.post('/password/reset',
   rateLimit({ windowMs: 600_000, max: 10 }),
-  asyncRoute(async (req, res) => {
-    const body = z.object({
-      mobile: z.string().min(10).max(20),
-      code: z.string().min(4).max(8),
-      newPassword: z.string().min(8).max(200),
-    }).parse(req.body);
-    const result = await resetPasswordWithOtp(body.mobile, body.code, body.newPassword, { ip: req.ip, userAgent: req.header('user-agent') });
-    setSessionCookie(res, result.token, result.expiresAt);
-    res.json({ ok: true, data: { message: 'رمز عبور با موفقیت تغییر کرد.', ...(await sessionPayload(result.context, result.token, result.expiresAt)) } });
+  asyncRoute(async () => {
+    throw forbidden('مشتریان رمز عبور ندارند؛ ورود فقط با کد یک‌بارمصرف انجام می‌شود.');
   }));
 
 /* ------------------------- email reset / verification --------------------- */
 
-// Password reset by a one-time emailed link — for staff AND customers. The
-// request endpoint answers identically whether or not the account exists.
+// Password reset by a one-time emailed link for staff and administrators.
+// Customer identifiers get the same generic response but never receive a token.
 authRouter.post('/password/reset-email/request',
   rateLimit({ windowMs: 600_000, max: 10 }),
   asyncRoute(async (req, res) => {
@@ -343,7 +393,7 @@ authRouter.post('/mobile/verify/request',requireAuth,asyncRoute(async(req,res)=>
  res.json({ok:true,data:result});
 }));
 authRouter.post('/mobile/verify/confirm',requireAuth,asyncRoute(async(req,res)=>{
- const b=z.object({code:z.string().min(4).max(8)}).parse(req.body);
+ const b=z.object({code:z.string().length(6)}).parse(req.body);
  await verifyOtpAndLogin(req.auth!.user.mobile ?? '',b.code,{ip:req.ip,userAgent:req.header('user-agent')},{purpose:'verify',kind:req.auth!.user.kind==='customer'?'customer':'staff',existingSession:{userId:req.auth!.user.id,sessionId:req.auth!.sessionId}});
  res.json({ok:true,data:{verified:true}});
 }));
@@ -615,8 +665,9 @@ authRouter.get('/login-info', asyncRoute(async (_req, res) => {
   res.json({
     ok: true,
     data: {
-      customerOtp: await getBool('auth.customer_otp_enabled'),
-      customerPassword: await getBool('auth.customer_password_enabled'),
+      customerOtp: true,
+      customerPassword: false,
+      passwordReset: false,
       registrationOpen: await getBool('auth.customer_registration_open'),
       staffPassword: await getBool('auth.staff_password_login'),
       staffOtp: await getBool('auth.staff_otp_enabled'),

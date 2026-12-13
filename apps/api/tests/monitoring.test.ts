@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import os from 'node:os';
 import request from 'supertest';
 import { adminSession, app, createStaff, customerSession } from './helpers.js';
 import { updateSettings } from '../src/modules/settings/service.js';
@@ -62,7 +63,9 @@ describe('monitoring centre', () => {
     expect(rows.length).toBeGreaterThanOrEqual(1);
     const cpu = Number(rows[rows.length - 1].value);
     expect(cpu).toBeGreaterThanOrEqual(0);
-    expect(cpu).toBeLessThanOrEqual(100 * 100);
+    // cpuPercent reports utilization as a percentage of one core, so a busy
+    // process can legitimately exceed 100% on a multi-core host.
+    expect(cpu).toBeLessThanOrEqual(100 * os.cpus().length * 100);
 
     for (const bucket of ['hour', 'day', 'week', 'month']) {
       const charts = await request(server).get(`/api/monitoring/charts?bucket=${bucket}`).set('Cookie', admin.cookie).expect(200);

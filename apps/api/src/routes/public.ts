@@ -241,10 +241,10 @@ publicRouter.get('/bootstrap', asyncRoute(async (req, res) => {
 
   const authMethods = {
     staffOtp:await getBool('auth.staff_otp_enabled'),
-    otp: await getBool('auth.customer_otp_enabled'),
-    password: await getBool('auth.customer_password_enabled'),
+    otp: true,
+    password: false,
     registrationOpen: await getBool('auth.customer_registration_open'),
-    passwordReset: await getBool('auth.allow_customer_password_reset'),
+    passwordReset: false,
   };
 
   res.json({

@@ -6,6 +6,7 @@ import '../core/api.dart';
 import '../core/biometric.dart';
 import '../core/format.dart';
 import '../core/motion.dart';
+import '../core/referral.dart';
 import '../core/sizes.dart';
 import '../core/theme.dart';
 import '../core/theme_mode.dart';
@@ -30,7 +31,7 @@ import '../core/tour.dart';
 import '../core/home_navigation.dart';
 
 /// Profile tab: identity card, quick links, connection settings and
-/// edit-profile / change-password / sign-out actions.
+/// edit-profile / sign-out actions.
 class ProfileTab extends StatefulWidget {
   const ProfileTab({super.key});
 
@@ -140,8 +141,6 @@ class _ProfileTabState extends State<ProfileTab> {
                 _link(Icons.folder_shared_rounded, 'مدارک پروفایل', 'مدرک‌های تأییدشده برای استفادهٔ دوباره', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DocumentsScreen()))),
                 const Divider(height: 1),
                 _link(Icons.notifications_rounded, 'اعلان‌ها', 'تغییر وضعیت پرونده‌ها و پاسخ‌ها', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen()))),
-                const Divider(height: 1),
-                _link(Icons.lock_reset_rounded, 'تغییر رمز عبور', 'رمز فعلی و رمز تازه', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChangePasswordScreen()))),
               ]),
             ),
             // The same entry point the web account menu offers. After a guide is
@@ -344,7 +343,9 @@ class EditProfileScreen extends StatefulWidget {
 
 class _EditProfileScreenState extends State<EditProfileScreen> {
   final Map<String, TextEditingController> _fields = {};
+  final TextEditingController _referral = TextEditingController();
   bool _busy = false;
+  bool _referralApplied = false;
   bool _loading = true;
   String? _loadError;
   String? _cityId;
@@ -367,6 +368,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     for (final (key, _, _) in _defs) {
       _fields[key] = TextEditingController();
     }
+    _referral.text = ReferralStore.code.value;
     _load();
   }
 
@@ -421,6 +423,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     for (final c in _fields.values) {
       c.dispose();
     }
+    _referral.dispose();
     super.dispose();
   }
 
@@ -451,6 +454,26 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       if (mounted) {
         showSuccess(context, 'مشخصات شما به‌روزرسانی شد.');
         Navigator.pop(context);
+      }
+    } on ApiException catch (error) {
+      if (mounted) showSnack(context, error.message, error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _applyReferral() async {
+    final code = _referral.text.trim();
+    if (code.isEmpty) {
+      showSnack(context, 'کد معرف را وارد کنید.', error: true);
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await applyReferralCode(code);
+      if (mounted) {
+        setState(() { _referralApplied = true; _referral.clear(); });
+        showSuccess(context, 'کد معرف با موفقیت ثبت شد.');
       }
     } on ApiException catch (error) {
       if (mounted) showSnack(context, error.message, error: true);
@@ -497,6 +520,20 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             if (_cities.isEmpty) TextButton(onPressed: _load, child: const Text('فهرست شهرها خالی است؛ دریافت دوباره')),
           ]),
         ),
+        const SizedBox(height: 12),
+        SoftCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('کد معرف (اختیاری)', style: TextStyle(fontWeight: FontWeight.w800, color: context.ink)),
+            const SizedBox(height: 5),
+            Text(_referralApplied ? 'کد معرف برای این حساب ثبت شد.' : 'اگر کد دعوت دارید، می‌توانید آن را اینجا وارد و ثبت کنید.', style: TextStyle(fontSize: 11.5, height: 1.7, color: _referralApplied ? context.positive : context.inkMuted)),
+            if (!_referralApplied) ...[
+              const SizedBox(height: 10),
+              TextField(controller: _referral, textDirection: TextDirection.ltr, decoration: const InputDecoration(labelText: 'کد معرف', prefixIcon: Icon(Icons.card_giftcard_rounded))),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(onPressed: _busy ? null : _applyReferral, icon: const Icon(Icons.redeem_rounded), label: const Text('ثبت کد معرف')),
+            ],
+          ]),
+        ),
         const SizedBox(height: 10),
         Text(
           _prefilled
@@ -517,72 +554,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           child: PlushButton(label: 'ذخیرهٔ تغییرات', icon: Icons.save_rounded, loading: _busy, onPressed: _save),
         ),
       ),
-    );
-  }
-}
-
-class ChangePasswordScreen extends StatefulWidget {
-  const ChangePasswordScreen({super.key});
-
-  @override
-  State<ChangePasswordScreen> createState() => _ChangePasswordScreenState();
-}
-
-class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
-  final _current = TextEditingController();
-  final _next = TextEditingController();
-  final _confirm = TextEditingController();
-  bool _busy = false;
-
-  @override
-  void dispose() {
-    _current.dispose();
-    _next.dispose();
-    _confirm.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    if (_current.text.isEmpty || _next.text.length < 8) {
-      showSnack(context, 'رمز فعلی و رمز تازه (حداقل ۸ نویسه) را وارد کنید.', error: true);
-      return;
-    }
-    if (_next.text != _confirm.text) {
-      showSnack(context, 'تکرار رمز تازه درست نیست.', error: true);
-      return;
-    }
-    setState(() => _busy = true);
-    try {
-      await api.postData('/api/auth/password/change', body: {'currentPassword': _current.text, 'newPassword': _next.text});
-      await logoutServer();
-      if (mounted) {
-        showSuccess(context, 'رمز عبور تغییر کرد؛ لطفاً با رمز تازه دوباره وارد شوید.');
-        Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false);
-      }
-    } on ApiException catch (error) {
-      if (mounted) showSnack(context, error.message, error: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('تغییر رمز عبور')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 10, 16, 24), children: [
-        SoftCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            TextField(controller: _current, obscureText: true, decoration: const InputDecoration(labelText: 'رمز عبور فعلی', prefixIcon: Icon(Icons.lock_outline_rounded))),
-            const SizedBox(height: 12),
-            TextField(controller: _next, obscureText: true, decoration: const InputDecoration(labelText: 'رمز عبور تازه', prefixIcon: Icon(Icons.lock_reset_rounded))),
-            const SizedBox(height: 12),
-            TextField(controller: _confirm, obscureText: true, decoration: const InputDecoration(labelText: 'تکرار رمز تازه', prefixIcon: Icon(Icons.lock_clock_rounded))),
-            const SizedBox(height: 18),
-            PlushButton(label: 'ثبت رمز تازه', icon: Icons.check_circle_rounded, loading: _busy, onPressed: _save),
-          ]),
-        ),
-      ]),
     );
   }
 }

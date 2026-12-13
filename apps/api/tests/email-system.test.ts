@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { adminSession, app, createStaff, login, staffCaptcha } from './helpers.js';
+import { adminSession, app, createStaff, login, staffCaptcha, registerCustomerViaOtp } from './helpers.js';
 import { one, run } from '../src/db/index.js';
 import { updateSettings } from '../src/modules/settings/service.js';
 import { notifyUser } from '../src/modules/notifications/service.js';
@@ -211,17 +211,19 @@ describe.skipIf(!hasPython)('password reset by email (staff and customer)', () =
     expect(res.body.error.message).toContain('مهلت');
   });
 
-  it('works for customers too, found by email', async () => {
+  it('never issues an email or SMS password reset to a customer', async () => {
     clearCaptured();
     const mobile = `0912${Math.floor(1000000 + Math.random() * 8999999)}`;
-    await request(server).post('/api/auth/register').send({ mobile, password: 'CustBefore#123', fullName: 'مشتری بازیابی ایمیلی' }).expect(201);
+    const registered = await registerCustomerViaOtp(mobile, 'مشتری بدون رمز');
     const id = (await one<{ id: string }>('SELECT id FROM users WHERE mobile = ?', [mobile]))!.id;
     await run('UPDATE users SET email = ? WHERE id = ?', ['customer-reset@test.local', id]);
     await request(server).post('/api/auth/password/reset-email/request').send({ identifier: 'customer-reset@test.local' }).expect(200);
-    const mails = await waitForMail(1);
-    const token = mails[0].text.match(/reset-password\?token=([A-Za-z0-9_-]+)/)![1];
-    await request(server).post('/api/auth/password/reset-email/confirm').send({ token, newPassword: 'CustAfter#456' }).expect(200);
-    await login(mobile, 'CustAfter#456', 'customer');
+    await request(server).post('/api/auth/otp/request').send({ mobile, kind: 'customer', purpose: 'reset' }).expect(403);
+    await request(server).post('/api/auth/password/reset').send({ mobile, code: '123456', newPassword: 'CustAfter#456' }).expect(403);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(captured().length).toBe(0);
+    expect(await one("SELECT id FROM email_tokens WHERE user_id=? AND purpose='reset_password'", [id])).toBeNull();
+    expect(registered.session.cookie.length).toBeGreaterThan(0);
   });
 });
 

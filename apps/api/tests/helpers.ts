@@ -6,14 +6,16 @@ import { createApp } from '../src/http/app.js';
 import { migrate } from '../src/db/migrate.js';
 import { runSeed } from '../src/modules/catalog/seed.js';
 import { updateSettings } from '../src/modules/settings/service.js';
+import { resetRateLimits } from '../src/http/middleware.js';
 import { closeDb } from '../src/db/index.js';
 import { env } from '../src/env.js';
+import { createSession } from '../src/modules/auth/service.js';
 
 let appPromise: Promise<Express> | null = null;
 let seeded = false;
 
 export const ADMIN = { username: 'testadmin', password: 'TestAdmin#12345' };
-export const CUSTOMER = { mobile: '09121112233', password: 'Customer#12345', fullName: 'مشتری آزمایشی' };
+export const CUSTOMER = { mobile: '09121112233', fullName: 'مشتری آزمایشی' };
 export const ACCOUNTANT = { username: 'acc_test', password: 'Accountant#12345', fullName: 'حسابدار آزمایشی' };
 export const EXPERT = { username: 'expert_test', password: 'Expert#12345', fullName: 'کارشناس آزمایشی' };
 
@@ -47,9 +49,8 @@ export async function setup() {
       log: () => undefined,
     });
 
-    // Test policy: password login for customers + console SMS transport.
+    // Customer authentication is fixed to phone OTP; tests use the console SMS transport.
     await updateSettings({
-      'auth.customer_password_enabled': true,
       'auth.customer_otp_enabled': true,
       'auth.staff_otp_enabled': true,
       'sms.enabled': true,
@@ -107,17 +108,72 @@ export async function staffCaptcha(server: Express, identifier: string) {
 }
 
 
+export async function customerOtpLogin(server: Express, mobile: string) {
+  const requested = await request(server).post('/api/auth/otp/request').send({
+    mobile, kind: 'customer', purpose: 'login',
+  });
+  if (requested.status !== 200 || !requested.body?.data?.debugCode) {
+    throw new Error(`customer OTP request failed: ${JSON.stringify(requested.body)}`);
+  }
+  const captcha = await solveCaptcha(server, 'login_customer', 'customer', mobile);
+  const response = await request(server).post('/api/auth/otp/verify').send({
+    mobile, code: requested.body.data.debugCode, kind: 'customer', purpose: 'login', ...(captcha ? { captcha } : {}),
+  });
+  if (!response.body?.ok) throw new Error(`customer OTP verification failed: ${JSON.stringify(response.body)}`);
+  const cookie = response.headers['set-cookie'] as unknown as string[];
+  return { response, session: { cookie } as Session };
+}
+
+/** Create a new customer through the same verified-phone registration contract used by the app. */
+export async function registerCustomerViaOtp(
+  mobile: string,
+  fullName: string,
+  options: { referralCode?: string; cityId?: string; email?: string; nationalId?: string } = {},
+) {
+  // Shared fixture databases often create many customers in one test file.
+  // Reset only the process-local HTTP throttles before this one setup request;
+  // per-mobile OTP cooldown and verification semantics still run normally.
+  resetRateLimits();
+  const server = await app();
+  const requested = await request(server).post('/api/auth/otp/request').send({ mobile, kind: 'customer', purpose: 'customer' });
+  if (requested.status !== 200 || !requested.body?.data?.debugCode) {
+    throw new Error(`customer registration OTP request failed: ${JSON.stringify(requested.body)}`);
+  }
+  const verified = await request(server).post('/api/auth/otp/registration/verify').send({
+    mobile, code: requested.body.data.debugCode,
+  });
+  if (verified.status !== 200 || !verified.body?.data?.registrationToken) {
+    throw new Error(`customer registration OTP verification failed: ${JSON.stringify(verified.body)}`);
+  }
+  const completion = await request(server).post('/api/auth/otp/registration/complete').send({
+    registrationToken: verified.body.data.registrationToken,
+    fullName,
+    ...(options.cityId ? { cityId: options.cityId } : {}),
+    ...(options.referralCode ? { referralCode: options.referralCode } : {}),
+    ...(options.email ? { email: options.email } : {}),
+    ...(options.nationalId ? { nationalId: options.nationalId } : {}),
+  });
+  if (completion.status !== 201 || !completion.body?.ok) {
+    throw new Error(`customer registration completion failed: ${JSON.stringify(completion.body)}`);
+  }
+  return { completion, session: { cookie: completion.headers['set-cookie'] as unknown as string[] } as Session };
+}
+
+async function customerFixtureSession(userId: string): Promise<Session> {
+  const session = await createSession(userId, { ip: '127.0.0.1', userAgent: 'pishkan-test-fixture' });
+  return { cookie: [`${env.sessionCookie}=${session.token}`] };
+}
+
 export async function login(identifier: string, password: string, audience: 'customer' | 'staff' = 'staff'): Promise<Session> {
   const server = await app();
-  const purpose = audience === 'staff' ? 'login_staff' : 'login_customer';
-  let res = await request(server).post(`/api/auth/${audience}/login`).send({ identifier, password });
-  if (!res.body.ok && res.body?.error?.code === 'captcha_required') {
-    const captcha = await solveCaptcha(server, purpose, audience, identifier);
-    res = await request(server).post(`/api/auth/${audience}/login`).send({ identifier, password, captcha });
-  }
-  if (!res.body.ok) throw new Error(`login failed for ${identifier}: ${JSON.stringify(res.body)}`);
-  const cookie = res.headers['set-cookie'] as unknown as string[];
-  return { cookie };
+  if (audience === 'customer') return (await customerOtpLogin(server, identifier)).session;
+  const res = await request(server).post(`/api/auth/${audience}/login`).send({ identifier, password });
+  if (res.body.ok) return { cookie: res.headers['set-cookie'] as unknown as string[] };
+  if (res.body?.error?.code !== 'captcha_required') throw new Error(`login failed for ${identifier}: ${JSON.stringify(res.body)}`);
+  const captcha = await solveCaptcha(server, 'login_staff', 'staff', identifier);
+  const retry = await request(server).post(`/api/auth/${audience}/login`).send({ identifier, password, ...(captcha ? { captcha } : {}) });
+  if (!retry.body.ok) throw new Error(`login failed for ${identifier}: ${JSON.stringify(retry.body)}`);
+  return { cookie: retry.headers['set-cookie'] as unknown as string[] };
 }
 
 export async function adminSession() {
@@ -126,25 +182,31 @@ export async function adminSession() {
 
 export async function customerSession() {
   const server = await app();
-  // register once, then log in
-  const reg = await request(server).post('/api/auth/register').send({
-    mobile: CUSTOMER.mobile, password: CUSTOMER.password, fullName: CUSTOMER.fullName,
-  });
-  if (!reg.body.ok && reg.body?.error?.code !== 'conflict') throw new Error(`register failed: ${JSON.stringify(reg.body)}`);
-  const session = await login(CUSTOMER.mobile, CUSTOMER.password, 'customer');
-  await request(server).patch('/api/auth/profile').set('Cookie',session.cookie).send({firstName:'مشتری',lastName:'آزمایشی',nationalId:'0013546295',cityId:'tehran'}).expect(200);
+  let customer = await one<{ id: string }>("SELECT id FROM users WHERE mobile=? AND kind='customer'", [CUSTOMER.mobile]);
+  let session: Session;
+  if (!customer) {
+    const created = await registerCustomerViaOtp(CUSTOMER.mobile, CUSTOMER.fullName);
+    customer = await one<{ id: string }>("SELECT id FROM users WHERE mobile=? AND kind='customer'", [CUSTOMER.mobile]);
+    if (!customer) throw new Error('OTP registration completed but the fixture customer was not created');
+    session = created.session;
+  } else {
+    session = await customerFixtureSession(customer.id);
+  }
+  await request(server).patch('/api/auth/profile').set('Cookie', session.cookie).send({
+    firstName: 'مشتری', lastName: 'آزمایشی', nationalId: '0013546295', cityId: 'tehran',
+  }).expect(200);
   return session;
 }
 
-/** A brand-new verified customer, for isolation and wallet-scope tests. */
-export async function newCustomer(name = 'مشتری دوم') {
-  const server = await app();
+/** A brand-new phone-verified customer, for isolation and wallet-scope tests. */
+export async function newCustomer(name = 'مشتری دوم', options: { referralCode?: string; cityId?: string; email?: string; nationalId?: string } = {}) {
   const mobile = `0935${Math.floor(1000000 + Math.random() * 8999999)}`;
-  const password = 'Customer#12345';
-  await request(server).post('/api/auth/register').send({ mobile, password, fullName: name }).expect(201);
-  const session = await login(mobile, password, 'customer');
+  const created = await registerCustomerViaOtp(mobile, name, options);
+  if (created.completion.body.data.requiresApproval) throw new Error('newCustomer fixture requires an active account');
+  const server = await app();
+  const session = created.session;
   await request(server).patch('/api/auth/profile').set('Cookie', session.cookie).send({
-    firstName: 'مشتری', lastName: 'دوم', nationalId: '0013546295', cityId: 'tehran',
+    firstName: 'مشتری', lastName: 'دوم', nationalId: options.nationalId ?? '0013546295', cityId: options.cityId ?? 'tehran',
   }).expect(200);
   const me = await request(server).get('/api/auth/me').set('Cookie', session.cookie).expect(200);
   return { session, id: me.body.data.id as string, mobile };

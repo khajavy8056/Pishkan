@@ -11,7 +11,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { app } from './helpers.js';
+import { app, registerCustomerViaOtp } from './helpers.js';
 import { one, run } from '../src/db/index.js';
 import { backfillProfileNames, splitFullName, withDerivedNames } from '../src/modules/profiles/service.js';
 
@@ -19,11 +19,10 @@ let server: Awaited<ReturnType<typeof app>>;
 
 async function registerWith(fullName: string) {
   const mobile = `0935${Math.floor(1000000 + Math.random() * 8999999)}`;
-  const password = 'Customer#12345';
-  await request(server).post('/api/auth/register').send({ mobile, password, fullName }).expect(201);
-  const login = await request(server).post('/api/auth/customer/login').send({ identifier: mobile, password }).expect(200);
-  const me = await request(server).get('/api/auth/me').set('Cookie', login.headers['set-cookie'] as string[]).expect(200);
-  return { cookie: login.headers['set-cookie'] as string[], id: me.body.data.id as string, me: me.body.data };
+  const registration = await registerCustomerViaOtp(mobile, fullName);
+  const cookie = registration.session.cookie;
+  const me = await request(server).get('/api/auth/me').set('Cookie', cookie).expect(200);
+  return { cookie, id: me.body.data.id as string, me: me.body.data };
 }
 
 describe('profile names come from the sign-up name', () => {

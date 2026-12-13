@@ -4,7 +4,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { adminSession, app, createStaff, customerSession } from './helpers.js';
+import { adminSession, app, createStaff, customerSession, newCustomer } from './helpers.js';
 import { one, run } from '../src/db/index.js';
 import { updateSettings } from '../src/modules/settings/service.js';
 import { env } from '../src/env.js';
@@ -38,16 +38,6 @@ let rotatedJpeg: Buffer;
 let smallPng: Buffer;
 let mediumPng: Buffer;
 let serviceId: string;
-
-async function logoutRegister() {
-  const res = await request(server).post('/api/auth/register').send({
-    mobile: '09127770011', password: 'OtherCustomer#1234', fullName: 'مشتری دوم',
-  });
-  expect([200, 201, 409]).toContain(res.status);
-  const login = await request(server).post('/api/auth/customer/login').send({ identifier: '09127770011', password: 'OtherCustomer#1234' });
-  expect(login.status).toBe(200);
-  return { cookie: login.headers['set-cookie'] as unknown as string[] };
-}
 
 function binary(response: request.Response): Buffer {
   return Buffer.isBuffer(response.body) ? response.body : Buffer.from(response.text ?? '', 'binary');
@@ -105,7 +95,7 @@ beforeAll(async () => {
   admin = await adminSession();
   customer = await customerSession();
   customerId = (await request(server).get('/api/auth/me').set('Cookie', customer.cookie)).body.data.id;
-  otherCustomer = await logoutRegister();
+  otherCustomer = (await newCustomer('مشتری دوم رسانه')).session;
   operator = await createStaff('service_expert', { username: 'media_operator', password: 'Operator#12345', fullName: 'کارشناس رسانه' });
   accountant = await createStaff('accountant', { username: 'media_accountant', password: 'Accountant#12345', fullName: 'حسابدار رسانه' });
   operatorId = (await request(server).get('/api/auth/me').set('Cookie', operator.cookie)).body.data.id;

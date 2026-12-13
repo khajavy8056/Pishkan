@@ -26,10 +26,10 @@ export async function appConfig() {
       welcomeTitle: (await getString('app.welcome_title')) || siteName,
     },
     auth: {
-      password: await getBool('auth.customer_password_enabled'),
-      otp: await getBool('auth.customer_otp_enabled'),
+      password: false,
+      otp: true,
       registrationOpen: await getBool('auth.customer_registration_open'),
-      passwordReset: await getBool('auth.allow_customer_password_reset'),
+      passwordReset: false,
     },
     version: {
       latest: (await getString('app.latest_version')) || '1.0.0',

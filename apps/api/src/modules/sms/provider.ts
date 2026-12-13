@@ -476,7 +476,12 @@ export async function smsReady(): Promise<boolean> {
 
 /* --------------------------------- facade --------------------------------- */
 
-export async function sendOtpSms(mobile: string, code: string, purpose = 'login', options: { allowVoiceFallback?: boolean } = {}): Promise<SmsResult> {
+export async function sendOtpSms(
+  mobile: string,
+  code: string,
+  purpose = 'login',
+  options: { allowVoiceFallback?: boolean; channel?: 'sms' | 'voice' } = {},
+): Promise<SmsResult> {
   const enabled = await getBool('sms.enabled');
   if (!enabled) {
     await logSms({ mobile, purpose, provider: 'disabled', status: 'skipped', error: 'ارسال پیامک غیرفعال است.' });
@@ -498,6 +503,10 @@ export async function sendOtpSms(mobile: string, code: string, purpose = 'login'
   const { provider, failure } = await readyProvider();
   if (!provider) {
     result = failure!;
+  } else if (options.channel === 'voice') {
+    result = provider.sendVoiceOtp
+      ? await attemptSend(provider, () => provider.sendVoiceOtp!(mobile, code))
+      : { ok: false, error: 'ارسال کد از طریق تماس صوتی توسط سرویس پیامک پشتیبانی نمی‌شود.', errorCode: 'voice_unsupported', provider: provider.name, channel: 'voice' };
   } else if (provider.sendOtp) {
     result = await attemptSend(provider, () => provider.sendOtp!(mobile, code, options.allowVoiceFallback));
   } else if (templateId) {

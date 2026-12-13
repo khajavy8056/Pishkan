@@ -5,6 +5,7 @@ type Props = {
   onChange: (value: string) => void;
   length?: number;
   autoFocus?: boolean;
+  verified?: boolean;
   onComplete?: (code: string) => void;
 };
 
@@ -12,7 +13,7 @@ type Props = {
  * Professional OTP input: one real input (paste/accessibility/autofill preserved)
  * with visual digit boxes. Also attempts Web OTP API auto-read when available.
  */
-export function OtpInput({ value, onChange, length = 5, autoFocus, onComplete }: Props) {
+export function OtpInput({ value, onChange, length = 6, autoFocus, verified = false, onComplete }: Props) {
   const id = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const count = Math.min(8, Math.max(4, length));
@@ -63,7 +64,6 @@ export function OtpInput({ value, onChange, length = 5, autoFocus, onComplete }:
         inputMode="numeric"
         autoComplete="one-time-code"
         value={normalized}
-        maxLength={count}
         onChange={(event) => handleChange(event.target.value)}
         className="peer absolute inset-0 z-10 h-full w-full cursor-text opacity-0"
       />
@@ -78,10 +78,12 @@ export function OtpInput({ value, onChange, length = 5, autoFocus, onComplete }:
               className={[
                 'flex aspect-[4/5] min-h-[56px] items-center justify-center rounded-2xl border-2 text-2xl font-extrabold tabular-nums transition-all duration-200',
                 filled
-                  ? 'border-brand-500 bg-brand-50 text-brand-900 shadow-sm'
+                  ? verified
+                    ? 'border-emerald-500 bg-emerald-50 text-emerald-800 shadow-[0_8px_18px_-10px_rgba(16,185,129,0.45)] dark:bg-emerald-500/15 dark:text-emerald-200'
+                    : 'border-brand-500 bg-brand-50 text-brand-900 shadow-[0_8px_18px_-10px_rgba(31,111,238,0.55)] dark:bg-brand-950/50 dark:text-brand-200'
                   : isCurrent
-                    ? 'border-brand-400 bg-white text-navy-900 shadow-[0_0_0_4px_rgba(59,125,221,0.08)]'
-                    : 'border-line-strong bg-surface text-navy-900',
+                    ? 'border-brand-400 bg-white text-navy-900 shadow-[0_0_0_4px_rgba(59,125,221,0.10),0_8px_18px_-12px_rgba(31,111,238,0.5)] dark:bg-surface-2 dark:text-text'
+                    : 'border-line-strong bg-surface text-navy-900 dark:text-text',
                 active ? 'group-focus-within:ring-0' : '',
               ].join(' ')}
             >

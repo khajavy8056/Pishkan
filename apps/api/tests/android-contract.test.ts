@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
 import sharp from 'sharp';
-import { ADMIN, adminSession, app, newCustomer } from './helpers.js';
+import { ADMIN, adminSession, app, newCustomer, solveCaptcha, customerOtpLogin, registerCustomerViaOtp } from './helpers.js';
 
 describe('Android customer API contract (real HTTP and SQLite)', () => {
   it('supports the full customer request flow and protects customer data', async () => {
     const server = await app();
     const customer = await newCustomer('مشتری آزمایش اندروید');
-    const login = await request(server).post('/api/auth/customer/login').send({ identifier: customer.mobile, password: 'Customer#12345' }).expect(200);
-    expect(login.body.data.user.kind).toBe('customer');
-    const bearer = `Bearer ${login.body.data.token}`;
-    await request(server).post('/api/auth/customer/login').send({ identifier: ADMIN.username, password: ADMIN.password }).expect(401);
+    const login = await customerOtpLogin(server, customer.mobile);
+    expect(login.response.body.data.user.kind).toBe('customer');
+    const bearer = `Bearer ${login.response.body.data.token}`;
+    await request(server).post('/api/auth/customer/login').send({ identifier: ADMIN.username, password: ADMIN.password }).expect(403);
 
     const catalog1 = await request(server).get('/api/public/services?page=1&pageSize=100').set('Authorization', bearer).expect(200);
     const catalog2 = await request(server).get('/api/public/services?page=2&pageSize=100').set('Authorization', bearer).expect(200);
@@ -74,13 +74,12 @@ describe('Android customer API contract (real HTTP and SQLite)', () => {
     expect((await request(server).get('/api/accounting/my/invoices').set('Authorization', bearer).expect(200)).body.data.some((invoice: any) => invoice.requestId === id)).toBe(true);
   });
 
-  it('accepts app profile completion and changes the actual password', async () => {
+  it('completes the customer profile after OTP registration and rejects password changes', async () => {
     const server = await app();
     const mobile = '09129997766';
-    const password = 'Password#12345';
-    const registered = await request(server).post('/api/auth/register').send({ mobile, password, fullName: 'مشتری جدید اندروید' }).expect(201);
-    expect(registered.body.data.user.kind).toBe('customer');
-    const bearer = `Bearer ${registered.body.data.token}`;
+    const registration = await registerCustomerViaOtp(mobile, 'مشتری جدید اندروید');
+    expect(registration.completion.body.data.user.kind).toBe('customer');
+    const bearer = `Bearer ${registration.completion.body.data.token}`;
     expect((await request(server).get('/api/auth/me').set('Authorization', bearer).expect(200)).body.data.profileState.complete).toBe(false);
     const cities = await request(server).get('/api/public/cities').expect(200);
     expect(cities.body.data.length).toBeGreaterThan(1000);
@@ -95,9 +94,11 @@ describe('Android customer API contract (real HTTP and SQLite)', () => {
     expect(refreshed.profileState.complete).toBe(true);
     expect(refreshed.profileState.profile).toMatchObject({ first_name: 'مشتری', last_name: 'اندروید', city_id: andimeshk.id, city: 'اندیمشک', province: 'خوزستان', father_name: 'رضا', address: 'نشانی آزمون', postal_code: '1234567890' });
     expect(refreshed).toMatchObject({ email: 'test@example.com', nationalId: '0013546295' });
-    await request(server).post('/api/auth/password/change').set('Authorization', bearer).send({ currentPassword: password, newPassword: 'NewPassword#12345' }).expect(200);
-    await request(server).post('/api/auth/customer/login').send({ identifier: mobile, password }).expect(401);
-    await request(server).post('/api/auth/customer/login').send({ identifier: mobile, password: 'NewPassword#12345' }).expect(200);
+    await request(server).post('/api/auth/password/change').set('Authorization', bearer)
+      .send({ currentPassword: 'Old#Password123', newPassword: 'NewPassword#12345' }).expect(403);
+    await request(server).post('/api/auth/password/reset').send({ mobile, code: '123456', newPassword: 'NewPassword#12345' }).expect(403);
+    await request(server).post('/api/auth/customer/login').send({ identifier: mobile, password: 'NewPassword#12345' }).expect(403);
+    await request(server).post('/api/auth/otp/request').send({ mobile, kind: 'customer', purpose: 'reset' }).expect(403);
   });
 
   it('uses real chat, support, documents and notification feeds', async () => {

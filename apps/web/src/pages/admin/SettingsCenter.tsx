@@ -27,7 +27,7 @@ interface SettingItem {
   key: string; group: string; type: string; label: string; hint?: string;
   value: any; hasValue?: boolean; isSecret?: boolean; masked?: string;
   options?: { value: string; label: string }[]; min?: number; max?: number;
-  placeholder?: string; critical?: boolean; defaultValue?: any;
+  placeholder?: string; critical?: boolean; immutable?: boolean; defaultValue?: any;
 }
 
 const GROUP_ICONS: Record<string, string> = {
@@ -116,7 +116,7 @@ export function SettingsCenter() {
 
   const meliOnly = new Set(['sms.auth_mode', 'sms.username', 'sms.password', 'sms.api_key', 'sms.sender_line', 'sms.base_url', 'sms.otp_template_id', 'sms.otp_template_body', 'sms.otp_param_name', 'sms.notify_template_id', 'push.sms_fallback_template_id']);
   const groupSettings = settings.filter((item) => item.group === activeGroup && (!meliOnly.has(item.key) || draft['sms.provider'] === 'melipayamak') && (!item.key.startsWith('sms.payam_resan_') || draft['sms.provider'] === 'payam_resan'));
-  const smsUnsaved = dirtyKeys.some((key) => key.startsWith('sms.') || key === 'auth.otp_code_length' || key === 'site.name');
+  const smsUnsaved = dirtyKeys.some((key) => key.startsWith('sms.') || key === 'site.name');
   const criticalDirty = settings.some((item) => item.critical && dirtyKeys.includes(item.key));
 
   const save = async (confirmed = false) => {
@@ -1131,12 +1131,18 @@ function SettingRow({ item, value, onChange, onReset, dirty, revealed, onToggleR
     <span className="flex flex-wrap items-center gap-1.5">
       {item.label}
       {item.critical && <Badge tone="danger">حساس</Badge>}
+      {item.immutable && <Badge tone="info">سیاست ثابت</Badge>}
       {item.isSecret && <Badge tone="default"><KeyRound className="size-3" /> رمزنگاری‌شده</Badge>}
       {dirty && <Badge tone="warning">تغییر یافته</Badge>}
     </span>
   );
 
   const body = (() => {
+    if (item.immutable) {
+      return <div className="rounded-xl bg-surface-3 px-3 py-2 text-xs font-medium text-navy-700">
+        {Boolean(value) ? 'فعال — این مقدار با سیاست سامانه ثابت شده است.' : 'غیرفعال — این مقدار با سیاست سامانه ثابت شده است.'}
+      </div>;
+    }
     switch (item.type) {
       case 'boolean':
         return <Switch checked={Boolean(value)} onChange={onChange} label={value ? 'فعال' : 'غیرفعال'} />;
@@ -1200,11 +1206,11 @@ function SettingRow({ item, value, onChange, onReset, dirty, revealed, onToggleR
           <p className="text-sm font-medium text-navy-900">{label}</p>
           {item.hint && <p className="mt-0.5 text-[11px] leading-5 text-navy-500">{item.hint}</p>}
         </div>
-        <div className="flex items-center gap-1">
+        {!item.immutable && <div className="flex items-center gap-1">
           <button onClick={onReset} className="rounded-lg p-1.5 text-navy-400 hover:bg-surface-3 hover:text-navy-700" title="بازگردانی پیش‌فرض" aria-label="بازگردانی">
             <RotateCcw className="size-3.5" />
           </button>
-        </div>
+        </div>}
       </div>
       <div className="mt-2">{body}</div>
       <p dir="ltr" className="mt-1.5 text-right text-[10px] text-navy-500">{item.key}</p>

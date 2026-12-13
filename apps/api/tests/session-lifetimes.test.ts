@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { app, createStaff, newCustomer, staffCaptcha } from './helpers.js';
+import { app, createStaff, newCustomer, staffCaptcha, login } from './helpers.js';
 import { one, run } from '../src/db/index.js';
 import { updateSettings } from '../src/modules/settings/service.js';
 import { totp } from '../src/modules/auth/totp.js';
@@ -26,8 +26,8 @@ describe('separate absolute session lifetimes', () => {
     await updateSettings({'auth.staff_session_ttl_hours':24},actor);
     await request(server).get('/api/auth/me').set('Cookie',staff.cookie).expect(401);
     await request(server).get('/api/auth/me').set('Cookie',customer.session.cookie).expect(200);
-    const next = await request(server).post('/api/auth/customer/login').send({identifier:customer.mobile,password:'Customer#12345'}).expect(200);
-    const nextMe = (await request(server).get('/api/auth/me').set('Cookie',next.headers['set-cookie'] as unknown as string[]).expect(200)).body.data;
+    const next = await login(customer.mobile, '', 'customer');
+    const nextMe = (await request(server).get('/api/auth/me').set('Cookie',next.cookie).expect(200)).body.data;
     const newCustomerSession = await one<{created_at:string;expires_at:string}>('SELECT created_at,expires_at FROM sessions WHERE id=?',[nextMe.sessionId]);
     expect((Date.parse(newCustomerSession!.expires_at)-Date.parse(newCustomerSession!.created_at))/3600000).toBeCloseTo(336,1);
     await updateSettings({'auth.session_ttl_hours':168},actor);

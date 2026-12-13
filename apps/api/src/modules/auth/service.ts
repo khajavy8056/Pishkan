@@ -16,6 +16,7 @@ import { verifyTotp } from './totp.js';
 import { createOtpCode } from './otp-code.js';
 import { sendMfaSms, consumeMfaSms } from './mfa-sms.js';
 import { recordAttribution, qualifyInvitation, validateReferral } from '../referrals/service.js';
+import { validNationalId } from '../profiles/service.js';
 
 /* -------------------------------------------------------------------------- */
 /*                                   types                                    */
@@ -343,7 +344,13 @@ export async function verifyRecoveryPassword(identifier: string, password: strin
 
 /* --------------------------------- OTP ------------------------------------ */
 
-export async function requestOtp(mobileRaw: string, purpose: 'login' | 'register' | 'reset' | 'verify', client: ClientInfo, requestedKind?: 'customer' | 'staff') {
+export async function requestOtp(
+  mobileRaw: string,
+  purpose: 'login' | 'register' | 'reset' | 'verify' | 'customer',
+  client: ClientInfo,
+  requestedKind?: 'customer' | 'staff',
+  options: { channel?: 'sms' | 'voice' } = {},
+) {
   const mobile = normalizeMobile(mobileRaw);
   if (!isValidMobile(mobile)) throw badRequest('شماره موبایل را به شکل ۰۹۱۲۳۴۵۶۷۸۹ وارد کنید.');
 
@@ -351,25 +358,40 @@ export async function requestOtp(mobileRaw: string, purpose: 'login' | 'register
   // Audience separation: the entrance (customer vs staff door) decides which
   // account family an OTP may ever touch. We never "helpfully" switch doors.
   const kind = requestedKind ?? 'customer';
+  if (kind === 'customer' && purpose === 'reset') throw forbidden('مشتریان رمز عبور ندارند؛ فقط با کد یک‌بارمصرف وارد می‌شوند.');
   if (kind === 'staff' && purpose !== 'login' && purpose !== 'verify') throw forbidden('برای کارکنان این روش ورود در دسترس نیست.');
   if (kind === 'staff' && (!staffAccount || (purpose !== 'verify' && !staffAccount.mobile_verified))) throw forbidden('ورود پیامکی کارکنان نیازمند حساب و شماره تأییدشده است.');
-  const otpEnabled = await getBool(kind === 'staff' ? 'auth.staff_otp_enabled' : 'auth.customer_otp_enabled');
-  if (!otpEnabled && purpose !== 'verify' && purpose !== 'reset') throw forbidden('ورود با رمز یک‌بارمصرف در حال حاضر فعال نیست.');
 
   const registrationOpen = await getBool('auth.customer_registration_open');
-  const autoRegister = await getBool('auth.customer_auto_register_otp');
   const existing = await findUserByMobile(mobile, 'customer');
-  if (purpose === 'reset' && !existing) throw badRequest('حسابی برای بازیابی یافت نشد.');
-  if (kind === 'customer' && !existing && purpose !== 'reset' && !(registrationOpen && autoRegister)) {
-    throw forbidden('حسابی با این شماره یافت نشد. برای ایجاد حساب با دفتر تماس بگیرید.');
+  // The public customer entrance sends one phone-first request. Account lookup
+  // chooses the internal OTP purpose without exposing separate login/signup
+  // forms to customers.
+  const effectivePurpose = kind === 'customer' && purpose === 'customer'
+    ? (existing ? 'login' : 'register')
+    : purpose;
+  const otpEnabled = kind === 'customer' || await getBool('auth.staff_otp_enabled');
+  if (!otpEnabled && effectivePurpose !== 'verify') throw forbidden('ورود با کد یک‌بارمصرف در حال حاضر فعال نیست.');
+
+  if (kind === 'customer' && effectivePurpose === 'register') {
+    if (!registrationOpen) throw forbidden('ثبت‌نام عمومی در حال حاضر غیرفعال است.');
+    if (existing) throw conflict('حسابی با این شماره موبایل قبلاً ثبت شده است؛ وارد شوید.');
   }
+  if (kind === 'customer' && effectivePurpose === 'login' && !existing) {
+    throw forbidden(registrationOpen
+      ? 'حسابی با این شماره یافت نشد. برای ساخت حساب، از بخش ورود با شماره موبایل استفاده کنید.'
+      : 'حسابی با این شماره یافت نشد. برای ایجاد حساب با دفتر تماس بگیرید.');
+  }
+  if (effectivePurpose === 'reset' && !existing) throw badRequest('حسابی برای بازیابی یافت نشد.');
 
   const resendSeconds = await getNumber('auth.otp_resend_seconds');
-  const recent = await one<{ created_at: string }>(
-    'SELECT created_at FROM otp_codes WHERE mobile = ? AND purpose = ? AND account_kind = ? ORDER BY created_at DESC LIMIT 1',
-    [mobile, purpose, kind],
+  const recent = await one<{ created_at: string; delivery_status: string | null }>(
+    `SELECT o.created_at,
+      (SELECT s.status FROM sms_logs s WHERE s.mobile=o.mobile AND s.purpose=o.purpose AND s.created_at>=o.created_at ORDER BY s.created_at DESC LIMIT 1) AS delivery_status
+     FROM otp_codes o WHERE o.mobile=? AND o.purpose=? AND o.account_kind=? ORDER BY o.created_at DESC LIMIT 1`,
+    [mobile, effectivePurpose, kind],
   );
-  if (recent) {
+  if (recent && !['failed', 'skipped'].includes(String(recent.delivery_status ?? ''))) {
     const elapsed = (Date.now() - new Date(recent.created_at).getTime()) / 1000;
     if (elapsed < resendSeconds) {
       throw tooMany(`برای ارسال مجدد کد، ${Math.ceil(resendSeconds - elapsed)} ثانیه دیگر صبر کنید.`);
@@ -393,14 +415,15 @@ export async function requestOtp(mobileRaw: string, purpose: 'login' | 'register
   const maxAttempts = await getNumber('auth.otp_max_attempts');
 
   // invalidate previous codes for the same purpose
-  await run('UPDATE otp_codes SET consumed_at = ? WHERE mobile = ? AND purpose = ? AND account_kind = ? AND consumed_at IS NULL', [nowIso(), mobile, purpose, kind]);
+  await run('UPDATE otp_codes SET consumed_at = ? WHERE mobile = ? AND purpose = ? AND account_kind = ? AND consumed_at IS NULL', [nowIso(), mobile, effectivePurpose, kind]);
+  const otpId = id('otp');
   await run(
     `INSERT INTO otp_codes (id, mobile, code_hash, purpose, attempts, max_attempts, expires_at, ip, created_at, account_kind)
      VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
-    [id('otp'), mobile, sha256(`${mobile}:${code}`), purpose, maxAttempts, expiresAt, client.ip ?? null, nowIso(), kind],
+    [otpId, mobile, sha256(`${mobile}:${code}`), effectivePurpose, maxAttempts, expiresAt, client.ip ?? null, nowIso(), kind],
   );
 
-  const result = await sendOtpSms(mobile, code, purpose);
+  const result = await sendOtpSms(mobile, code, effectivePurpose, { channel: options.channel });
   await logLogin({ identifier: mobile, method: 'otp-request', success: result.ok, reason: result.error, client });
 
   // The code is only echoed when no real transport is configured (local dev and
@@ -411,10 +434,11 @@ export async function requestOtp(mobileRaw: string, purpose: 'login' | 'register
 
   return {
     sent: result.ok,
-    channel: result.channel ?? 'sms',
+    channel: result.channel ?? options.channel ?? 'sms',
+    ...(kind === 'customer' && purpose === 'customer' ? { flow: effectivePurpose === 'register' ? 'register' : 'login' } : {}),
     smsEnabled,
     expiresIn: ttl,
-    resendIn: resendSeconds,
+    resendIn: result.ok ? resendSeconds : 0,
     codeLength,
     maskedMobile: maskMobile(mobile),
     error: result.ok ? undefined : result.error,
@@ -426,26 +450,31 @@ export async function verifyOtpAndLogin(
   mobileRaw: string,
   codeRaw: string,
   client: ClientInfo,
-  options: { purpose?: 'login' | 'register' | 'reset' | 'verify'; kind?: 'customer' | 'staff'; staffKinds?: ('staff' | 'admin')[]; referralCode?: string; existingSession?: { userId: string; sessionId: string } } = {},
-): Promise<{ context: AuthContext; token: string; expiresAt: string; isNewUser: boolean; mfaRequired?:boolean;mfaToken?:string;mfaMode?:'totp' }> {
+  options: { purpose?: 'login' | 'register' | 'reset' | 'verify'; kind?: 'customer' | 'staff'; staffKinds?: ('staff' | 'admin')[]; existingSession?: { userId: string; sessionId: string } } = {},
+): Promise<{ context: AuthContext | null; token: string; expiresAt: string; isNewUser: boolean; requiresApproval?: boolean; mfaRequired?:boolean;mfaToken?:string;mfaMode?:'totp' }> {
   const mobile = normalizeMobile(mobileRaw);
   const purpose = options.purpose ?? 'login';
   if (!isValidMobile(mobile)) throw badRequest('شماره موبایل معتبر نیست.');
   const code = normalizeOtp(codeRaw);
-  if (!/^\d{4,8}$/.test(code)) throw badRequest('کد ارسال‌شده معتبر نیست.');
+  if (!/^\d{6}$/.test(code)) throw badRequest('کد تأیید باید دقیقاً شش رقم باشد.');
 
   const staffAccount = await one<UserRow>("SELECT * FROM users WHERE mobile=? AND kind IN ('staff','admin')", [mobile]);
   const customerAccount = await findUserByMobile(mobile, 'customer');
   const kind = options.kind ?? 'customer';
-  // Register/reset codes are never staff login credentials. Otherwise an OTP
-  // issued for a different purpose could create a session without MFA.
+  // Register/reset codes are never staff login credentials, and customer
+  // password recovery is not a supported flow under the phone-OTP-only policy.
   if (kind === 'staff' && purpose !== 'login' && purpose !== 'verify') throw forbidden('برای کارکنان این روش ورود در دسترس نیست.');
-  if (purpose !== 'verify' && !(await getBool(kind === 'staff' ? 'auth.staff_otp_enabled' : 'auth.customer_otp_enabled'))) throw forbidden('ورود با رمز یک‌بارمصرف غیرفعال است.');
+  if (kind === 'customer' && purpose === 'reset') throw forbidden('مشتریان رمز عبور ندارند؛ فقط با کد یک‌بارمصرف وارد می‌شوند.');
+  if (purpose === 'register') throw badRequest('کد ثبت‌نام را فقط در مرحلهٔ تکمیل ثبت‌نام با OTP تأیید کنید.');
+  if (kind === 'staff' && purpose !== 'verify' && !(await getBool('auth.staff_otp_enabled'))) throw forbidden('ورود با رمز یک‌بارمصرف غیرفعال است.');
+  if (kind === 'customer' && purpose === 'login' && !customerAccount) {
+    throw forbidden('حسابی با این شماره یافت نشد. برای ساخت حساب، از بخش ثبت‌نام استفاده کنید.');
+  }
 
   const record = await one<{
-    id: string; attempts: number; max_attempts: number; expires_at: string; consumed_at: string | null;
+    id: string; code_hash: string; attempts: number; max_attempts: number; expires_at: string; consumed_at: string | null;
   }>(
-    'SELECT id, attempts, max_attempts, expires_at, consumed_at FROM otp_codes WHERE mobile = ? AND purpose = ? AND account_kind = ? ORDER BY created_at DESC LIMIT 1',
+    'SELECT id, code_hash, attempts, max_attempts, expires_at, consumed_at FROM otp_codes WHERE mobile = ? AND purpose = ? AND account_kind = ? ORDER BY created_at DESC LIMIT 1',
     [mobile, purpose, kind],
   );
   if (!record) throw badRequest('کدی برای این شماره ثبت نشده است. ابتدا درخواست کد بدهید.');
@@ -453,7 +482,7 @@ export async function verifyOtpAndLogin(
   if (new Date(record.expires_at).getTime() < Date.now()) throw badRequest('کد ارسال‌شده منقضی شده است. کد جدید درخواست کنید.');
   if (Number(record.attempts) >= Number(record.max_attempts)) throw tooMany('تعداد تلاش‌های این کد به پایان رسیده است. کد جدید درخواست کنید.');
 
-  if (sha256(`${mobile}:${code}`) !== (await one<{ code_hash: string }>('SELECT code_hash FROM otp_codes WHERE id = ?', [record.id]))?.code_hash) {
+  if (sha256(`${mobile}:${code}`) !== record.code_hash) {
     await run('UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?', [record.id]);
     await logLogin({ identifier: mobile, method: 'otp-verify', success: false, reason: 'wrong_code', client });
     throw badRequest('کد واردشده صحیح نیست.');
@@ -463,53 +492,23 @@ export async function verifyOtpAndLogin(
     throw forbidden('شماره متعلق به حساب جاری نیست.');
   }
 
-  if (kind === 'customer' && !customerAccount && options.referralCode) await validateReferral(options.referralCode, mobile);
-
   const consumed = await run('UPDATE otp_codes SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL AND attempts < max_attempts', [nowIso(), record.id]);
   if (!consumed.changes) throw conflict('کد قبلاً مصرف شده است.');
 
   let user = kind === 'staff' ? staffAccount : customerAccount;
-  let isNewUser = false;
-
-  if (kind === 'staff' && (!user || (purpose !== 'verify' && !user.mobile_verified))) throw forbidden('شماره کارکنان تأیید نشده است.');
-  if (!user) {
-    // Staff/admin accounts may also use OTP if they are the named account.
-    const staff = options.staffKinds?.length
-      ? await one<UserRow>('SELECT * FROM users WHERE mobile = ? AND kind IN (?, ?)', [mobile, 'staff', 'admin'])
-      : null;
-    if (staff) {
-      user = staff;
-    } else {
-      const registrationOpen = await getBool('auth.customer_registration_open');
-      const autoRegister = await getBool('auth.customer_auto_register_otp');
-      if (!registrationOpen || !autoRegister) {
-        throw forbidden('حسابی با این شماره یافت نشد.');
-      }
-      const requireApproval = await getBool('auth.customer_require_approval');
-      const ts = nowIso();
-      const userId = id('usr');
-      await tx(async () => {
-        await run(
-          `INSERT INTO users (id, kind, mobile, mobile_verified, full_name, status, created_at, updated_at)
-           VALUES (?, 'customer', ?, 1, ?, ?, ?, ?)`,
-          [userId, mobile, '', requireApproval ? 'pending' : 'active', ts, ts],
-        );
-        // An OTP sign-up collects no name at all, so this profile genuinely has
-        // nothing to prefill — the customer completes it on first use and the
-        // profile gate tells them exactly which parts are still missing.
-        await run('INSERT INTO customer_profiles (user_id, extra, created_at, updated_at) VALUES (?, ?, ?, ?)', [userId, '{}', ts, ts]);
-        await recordAttribution(options.referralCode, userId, mobile);
-      });
-      user = await findUserById(userId);
-      isNewUser = true;
-      await writeAudit({ actorId: userId, actorName: mobile, action: 'customer.self_register', entityType: 'user', entityId: userId, ip: client.ip });
-    }
-  } else {
-    const verified = purpose === 'verify'
-      ? await run('UPDATE users SET mobile_verified = 1 WHERE id = ? AND mobile = ?', [user.id, mobile])
-      : await run('UPDATE users SET mobile_verified = 1 WHERE id = ?', [user.id]);
-    if (!verified.changes) throw conflict('شماره حساب تغییر کرده است؛ دوباره کد درخواست کنید.');
+  // Preserve the optional internal staff lookup for trusted callers, while a
+  // public customer OTP can never create an empty account as a side effect.
+  if (!user && kind === 'staff' && options.staffKinds?.length) {
+    user = await one<UserRow>('SELECT * FROM users WHERE mobile = ? AND kind IN (?, ?)', [mobile, 'staff', 'admin']);
   }
+  if (!user) throw unauthorized('حسابی با این شماره یافت نشد. برای ساخت حساب، از بخش ثبت‌نام استفاده کنید.');
+  if (kind === 'staff' && (purpose !== 'verify' && !user.mobile_verified)) throw forbidden('شماره کارکنان تأیید نشده است.');
+
+  const verified = purpose === 'verify'
+    ? await run('UPDATE users SET mobile_verified = 1 WHERE id = ? AND mobile = ?', [user.id, mobile])
+    : await run('UPDATE users SET mobile_verified = 1 WHERE id = ?', [user.id]);
+  if (!verified.changes) throw conflict('شماره حساب تغییر کرده است؛ دوباره کد درخواست کنید.');
+  const isNewUser = false;
 
   if (!user) throw unauthorized('ورود ناموفق بود.');
   if (purpose === 'verify' && (!options.existingSession || options.existingSession.userId !== user.id)) throw forbidden('شماره متعلق به حساب جاری نیست.');
@@ -536,6 +535,136 @@ export async function verifyOtpAndLogin(
   return { context: await authContextFor(fresh!, session.sessionId), token: session.token, expiresAt: session.expiresAt, isNewUser };
 }
 
+/** Verify an OTP issued with purpose=register and return a short-lived,
+ * single-use grant. No account or session is created until profile completion. */
+export async function verifyOtpRegistration(mobileRaw: string, codeRaw: string, client: ClientInfo) {
+  const mobile = normalizeMobile(mobileRaw);
+  const code = normalizeOtp(codeRaw);
+  if (!isValidMobile(mobile)) throw badRequest('شماره موبایل معتبر نیست.');
+  if (!/^\d{6}$/.test(code)) throw badRequest('کد تأیید باید دقیقاً شش رقم باشد.');
+  if (!(await getBool('auth.customer_registration_open'))) throw forbidden('ثبت‌نام عمومی در حال حاضر غیرفعال است.');
+  if (await findUserByMobile(mobile, 'customer')) throw conflict('حسابی با این شماره موبایل قبلاً ثبت شده است؛ وارد شوید.');
+
+  const record = await one<{ id: string; code_hash: string; attempts: number; max_attempts: number; expires_at: string; consumed_at: string | null }>(
+    "SELECT id, code_hash, attempts, max_attempts, expires_at, consumed_at FROM otp_codes WHERE mobile=? AND purpose='register' AND account_kind='customer' ORDER BY created_at DESC LIMIT 1",
+    [mobile],
+  );
+  if (!record) throw badRequest('کد ثبت‌نامی برای این شماره ثبت نشده است. ابتدا کد را درخواست کنید.');
+  if (record.consumed_at) throw badRequest('این کد قبلاً استفاده شده است. کد جدید درخواست کنید.');
+  if (new Date(record.expires_at).getTime() < Date.now()) throw badRequest('کد ثبت‌نام منقضی شده است. کد جدید درخواست کنید.');
+  if (Number(record.attempts) >= Number(record.max_attempts)) throw tooMany('تعداد تلاش‌های این کد به پایان رسیده است. کد جدید درخواست کنید.');
+  if (sha256(`${mobile}:${code}`) !== record.code_hash) {
+    await run('UPDATE otp_codes SET attempts=attempts+1 WHERE id=? AND consumed_at IS NULL', [record.id]);
+    await logLogin({ identifier: mobile, method: 'otp-register-verify', success: false, reason: 'wrong_code', client });
+    throw badRequest('کد واردشده صحیح نیست.');
+  }
+
+  const registrationToken = randomToken(32);
+  const now = nowIso();
+  const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
+  await tx(async () => {
+    const consumed = await run('UPDATE otp_codes SET consumed_at=? WHERE id=? AND consumed_at IS NULL AND attempts<max_attempts', [now, record.id]);
+    if (!consumed.changes) throw conflict('کد قبلاً مصرف شده است.');
+    await run('UPDATE auth_registration_tickets SET consumed_at=? WHERE mobile=? AND consumed_at IS NULL', [now, mobile]);
+    await run('DELETE FROM auth_registration_tickets WHERE expires_at<? OR consumed_at<?', [now, new Date(Date.now() - 7 * 24 * 60 * 60_000).toISOString()]);
+    await run('INSERT INTO auth_registration_tickets(id,token_hash,mobile,expires_at,ip,created_at) VALUES(?,?,?,?,?,?)', [
+      id('art'), sha256(registrationToken), mobile, expiresAt, client.ip ?? null, now,
+    ]);
+  });
+  await logLogin({ identifier: mobile, method: 'otp-register-verify', success: true, client });
+  return { registrationToken, expiresIn: 900, maskedMobile: maskMobile(mobile) };
+}
+
+/** Latest server-side intent associated with a unified customer phone flow. */
+export async function customerOtpVerificationPurpose(mobileRaw: string): Promise<'login' | 'register'> {
+  const mobile = normalizeMobile(mobileRaw);
+  if (!isValidMobile(mobile)) throw badRequest('شماره موبایل معتبر نیست.');
+  const latest = await one<{ purpose: string }>(
+    "SELECT purpose FROM otp_codes WHERE mobile=? AND account_kind='customer' AND purpose IN ('login','register') ORDER BY created_at DESC LIMIT 1",
+    [mobile],
+  );
+  if (latest?.purpose !== 'login' && latest?.purpose !== 'register') throw badRequest('کدی برای این شماره ثبت نشده است. ابتدا درخواست کد بدهید.');
+  return latest.purpose;
+}
+
+/** The single customer verifier routes an issued code to login or signup. */
+export async function verifyCustomerOtp(mobile: string, code: string, client: ClientInfo) {
+  const purpose = await customerOtpVerificationPurpose(mobile);
+  if (purpose === 'register') {
+    return { flow: 'register' as const, ...await verifyOtpRegistration(mobile, code, client) };
+  }
+  return { flow: 'login' as const, ...await verifyOtpAndLogin(mobile, code, client, { purpose: 'login', kind: 'customer' }) };
+}
+
+/** Finish a phone-verified customer registration with profile fields only —
+ * this contract intentionally has no username or password. */
+export async function completeOtpRegistration(input: {
+  registrationToken: string;
+  fullName?: string;
+  email?: string;
+  nationalId?: string;
+  cityId?: string;
+  referralCode?: string;
+}, client: ClientInfo) {
+  if (!(await getBool('auth.customer_registration_open'))) throw forbidden('ثبت‌نام عمومی در حال حاضر غیرفعال است.');
+  const ticket = await one<{ mobile: string; expires_at: string; consumed_at: string | null }>(
+    'SELECT mobile, expires_at, consumed_at FROM auth_registration_tickets WHERE token_hash=?', [sha256(input.registrationToken)],
+  );
+  if (!ticket || ticket.consumed_at || new Date(ticket.expires_at).getTime() <= Date.now()) {
+    throw unauthorized('مهلت تأیید شماره تمام شده است؛ دوباره کد ثبت‌نام درخواست کنید.');
+  }
+  const mobile = normalizeMobile(ticket.mobile);
+  const fullName = String(input.fullName ?? '').trim().replace(/\s+/g, ' ');
+  const email = String(input.email ?? '').trim().toLowerCase() || undefined;
+  const nationalId = normalizeOtp(String(input.nationalId ?? '').trim()) || undefined;
+  if ((fullName && fullName.length < 3) || fullName.length > 120) throw badRequest('نام و نام خانوادگی را کامل وارد کنید.');
+  if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) throw badRequest('ایمیل معتبر وارد کنید.');
+  if (nationalId && !validNationalId(nationalId)) throw badRequest('کد ملی معتبر نیست. اعتبار قالب، اثبات هویت نیست.');
+  const cityId = String(input.cityId ?? '').trim() || undefined;
+  const city = cityId ? await one<{ id: string; name: string; province: string }>(
+    'SELECT id, name, province FROM cities WHERE id=? AND is_active=1', [cityId],
+  ) : null;
+  if (cityId && !city) throw badRequest('شهر را از فهرست انتخاب کنید.');
+  if (input.referralCode) await validateReferral(input.referralCode, mobile);
+
+  const userId = id('usr');
+  const ts = nowIso();
+  const requireApproval = await getBool('auth.customer_require_approval');
+  await tx(async () => {
+    const consumed = await run(
+      'UPDATE auth_registration_tickets SET consumed_at=? WHERE token_hash=? AND consumed_at IS NULL AND expires_at>?',
+      [ts, sha256(input.registrationToken), ts],
+    );
+    if (!consumed.changes) throw conflict('این مرحلهٔ ثبت‌نام قبلاً تکمیل شده یا مهلت آن تمام شده است.');
+    if (await findUserByMobile(mobile, 'customer')) throw conflict('حسابی با این شماره موبایل قبلاً ثبت شده است؛ وارد شوید.');
+    if (email && await one('SELECT id FROM users WHERE LOWER(email)=?', [email])) throw conflict('این ایمیل قبلاً برای حساب دیگری ثبت شده است.');
+    await run(
+      `INSERT INTO users (id,kind,mobile,mobile_verified,email,full_name,national_id,status,created_at,updated_at)
+       VALUES(?,'customer',?,1,?,?,?,?,?,?)`,
+      [userId, mobile, email ?? null, fullName, nationalId ?? null, requireApproval ? 'pending' : 'active', ts, ts],
+    );
+    await run(
+      'INSERT INTO customer_profiles (user_id,city_id,city,province,extra,created_at,updated_at) VALUES(?,?,?,?,?,?,?)',
+      [userId, city?.id ?? null, city?.name ?? null, city?.province ?? null, '{}', ts, ts],
+    );
+    await recordAttribution(input.referralCode, userId, mobile);
+  });
+
+  await writeAudit({ actorId: userId, actorName: fullName, action: 'customer.self_register', entityType: 'user', entityId: userId, ip: client.ip });
+  try { await qualifyInvitation(userId); } catch { console.error('Referral qualification/payment needs retry'); }
+  if (requireApproval) return { userId, requiresApproval: true };
+
+  const user = await findUserById(userId);
+  const session = await createSession(userId, client);
+  return {
+    userId,
+    requiresApproval: false,
+    context: await authContextFor(user!, session.sessionId),
+    token: session.token,
+    expiresAt: session.expiresAt,
+  };
+}
+
 function normalizeOtp(value: string): string {
   return String(value ?? '').replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/\D/g, '');
 }
@@ -548,21 +677,15 @@ export async function passwordLogin(
   client: ClientInfo,
   audience: 'customer' | 'staff',
 ): Promise<{ context: AuthContext; token: string; expiresAt: string; mfaRequired?: boolean; mfaToken?: string; mfaMode?: 'totp' | 'otp'; mfaDebugCode?: string }> {
+  if (audience === 'customer') throw forbidden('ورود مشتریان فقط با شماره موبایل و کد یک‌بارمصرف شش‌رقمی انجام می‌شود.');
   const ident = String(identifier ?? '').trim();
   if (!ident || !password) throw badRequest('نام کاربری و رمز عبور الزامی است.');
 
-  // The two entrances are fully separated: the customer door only ever sees
-  // customer accounts and the staff door only staff/admin accounts. Valid
-  // credentials presented at the wrong door fail exactly like unknown ones,
-  // so an entrance never reveals which door an account belongs to.
-  const kinds: ('customer' | 'staff' | 'admin')[] = audience === 'customer' ? ['customer'] : ['staff', 'admin'];
+  // Customer credentials have been rejected above; the remaining password
+  // audience is exclusively staff/admin.
+  const kinds: ('staff' | 'admin')[] = ['staff', 'admin'];
   const byMobile = isValidMobile(ident)
-    ? await one<UserRow>(
-      audience === 'customer'
-        ? "SELECT * FROM users WHERE mobile = ? AND kind = 'customer'"
-        : "SELECT * FROM users WHERE mobile = ? AND kind IN ('staff','admin')",
-      [normalizeMobile(ident)],
-    )
+    ? await one<UserRow>("SELECT * FROM users WHERE mobile = ? AND kind IN ('staff','admin')", [normalizeMobile(ident)])
     : null;
   let user = byMobile;
   if (!user) {
@@ -579,9 +702,6 @@ export async function passwordLogin(
     throw unauthorized('نام کاربری یا رمز عبور صحیح نیست.');
   }
 
-  if (user.kind === 'customer' && !(await getBool('auth.customer_password_enabled'))) {
-    throw forbidden('ورود با رمز عبور برای مشتریان فعال نیست. از ورود با کد یک‌بارمصرف استفاده کنید.');
-  }
   const recoveryRole=user.role_id?await one<any>('SELECT code FROM roles WHERE id=?',[user.role_id]):null;
   if (user.kind !== 'customer' && recoveryRole?.code!=='super_admin' && !(await getBool('auth.staff_password_login'))) {
     throw forbidden('ورود کارکنان با رمز عبور غیرفعال شده است. با مدیر سامانه تماس بگیرید.');
@@ -607,12 +727,6 @@ export async function passwordLogin(
     }
     if (!user.mfa_secret) throw forbidden('ورود دومرحله‌ای حساب قابل استفاده نیست؛ با مدیر کل تماس بگیرید.');
     return { context: null as any, token: '', expiresAt: '', mfaRequired: true, mfaToken: mfaTicket(user, 'totp'), mfaMode: 'totp' };
-  }
-
-  if (user.kind === 'customer' && (await getBool('auth.customer_combined_required')) && (await getBool('auth.customer_otp_enabled'))) {
-    // combined mode: password verified, a fresh OTP is required next
-    await requestOtp(user.mobile ?? '', 'login', client, 'customer');
-    return { context: null as any, token: '', expiresAt: '', mfaRequired: true, mfaToken: mfaTicket(user, 'otp'), mfaMode: 'otp' };
   }
 
   await run('UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?', [user.id]);
@@ -662,6 +776,7 @@ export async function completeMfaLogin(
   } else if (user.kind === 'customer') {
     const result = await verifyOtpAndLogin(user.mobile ?? '', code, client, { purpose: 'login' });
     ticketStore.delete(ticket);
+    if (!result.context) throw unauthorized('ورود دومرحله‌ای کامل نشد؛ دوباره تلاش کنید.');
     return { context: result.context, token: result.token, expiresAt: result.expiresAt };
   } else { throw forbidden('روش تأیید با حساب سازگار نیست.'); }
 
@@ -678,78 +793,7 @@ export async function completeMfaLogin(
   return { context: await authContextFor(user, session.sessionId), token: session.token, expiresAt: session.expiresAt };
 }
 
-/* ------------------------------ registration ------------------------------- */
-
-export interface RegisterInput {
-  mobile?: string;
-  username?: string;
-  password: string;
-  fullName: string;
-  email?: string;
-  nationalId?: string;
-  referralCode?: string;
-}
-
-export async function registerCustomer(input: RegisterInput, client: ClientInfo) {
-  const registrationOpen = await getBool('auth.customer_registration_open');
-  if (!registrationOpen) throw forbidden('ثبت‌نام عمومی در حال حاضر غیرفعال است.');
-  if (!(await getBool('auth.customer_password_enabled'))) {
-    throw forbidden('ثبت‌نام با رمز عبور فعال نیست. با شماره موبایل وارد شوید.');
-  }
-  const mobile = normalizeMobile(input.mobile ?? '');
-  if (!isValidMobile(mobile)) throw badRequest('شماره موبایل معتبر نیست.');
-  const fullName = String(input.fullName ?? '').trim();
-  if (fullName.length < 3) throw badRequest('نام و نام خانوادگی را کامل وارد کنید.');
-
-  validatePasswordPolicy(input.password);
-  const existing = await findUserByMobile(mobile, 'customer');
-  if (existing) throw conflict('حسابی با این شماره موبایل قبلاً ثبت شده است.');
-
-  const username = input.username?.trim().toLowerCase() || null;
-  if (username && !/^[a-z][a-z0-9._-]{2,59}$/.test(username)) throw badRequest('نام کاربری باید ۳ تا ۶۰ حرف لاتین، رقم یا نقطه باشد.');
-  if (username && await findUserByUsername(username)) throw conflict('نام کاربری قبلاً استفاده شده است.');
-  const requireApproval = await getBool('auth.customer_require_approval');
-  const requireVerification = await getBool('auth.customer_require_mobile_verification');
-  const ts = nowIso();
-  const userId = id('usr');
-  const passwordHash = await hashPassword(input.password);
-  await tx(async () => {
-    await run(
-      `INSERT INTO users (id, kind, mobile, mobile_verified, email, password_hash, full_name, national_id, status, created_at, updated_at, username)
-       VALUES (?, 'customer', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [userId, mobile, 0, input.email ?? null, passwordHash, fullName, input.nationalId ?? null, requireApproval ? 'pending' : 'active', ts, ts, username],
-    );
-    // Store full_name only (single field). Do not auto-split into first/last
-    // because multi-word names are ambiguous and splitting causes wrong results.
-    await run(
-      'INSERT INTO customer_profiles (user_id, extra, created_at, updated_at) VALUES (?, ?, ?, ?)',
-      [userId, '{}', ts, ts],
-    );
-    await recordAttribution(input.referralCode, userId, mobile);
-  });
-  await writeAudit({ actorId: userId, actorName: fullName, action: 'customer.register', entityType: 'user', entityId: userId, ip: client.ip });
-
-  if (requireVerification && (await getBool('auth.customer_otp_enabled'))) {
-    await requestOtp(mobile, 'register', client);
-    return { userId, requiresVerification: true, requiresApproval: requireApproval };
-  }
-  const user = await findUserById(userId);
-  const session = await createSession(userId, client);
-  return {
-    userId,
-    requiresVerification: false,
-    requiresApproval: requireApproval,
-    context: await authContextFor(user!, session.sessionId),
-    token: session.token,
-    expiresAt: session.expiresAt,
-  };
-}
-
-export function validatePasswordPolicy(password: string): void {
-  // synchronous fast checks; length/character policy read separately by callers when needed
-  if (!password || password.length < 8) throw badRequest('رمز عبور باید حداقل ۸ کاراکتر باشد.');
-  if (password.length > 200) throw badRequest('رمز عبور بیش از حد طولانی است.');
-}
+/* ------------------------------ password policy ---------------------------- */
 
 export async function validatePasswordAgainstPolicy(password: string): Promise<void> {
   const min = await getNumber('auth.password_min_length');
@@ -764,6 +808,7 @@ export async function validatePasswordAgainstPolicy(password: string): Promise<v
 export async function changePassword(userId: string, currentPassword: string, newPassword: string, client: ClientInfo) {
   const user = await findUserById(userId);
   if (!user) throw unauthorized();
+  if (user.kind === 'customer') throw forbidden('مشتریان رمز عبور ندارند؛ ورود با کد یک‌بارمصرف انجام می‌شود.');
   if (user.password_hash) {
     const ok = await verifyPassword(currentPassword, user.password_hash);
     if (!ok) throw badRequest('رمز عبور فعلی صحیح نیست.');
@@ -775,16 +820,6 @@ export async function changePassword(userId: string, currentPassword: string, ne
   );
   await revokeAllSessions(userId);
   await writeAudit({ actorId: userId, actorName: user.full_name, action: 'auth.password_changed', entityType: 'user', entityId: userId, ip: client.ip });
-}
-
-export async function resetPasswordWithOtp(mobileRaw: string, code: string, newPassword: string, client: ClientInfo) {
-  if (!(await getBool('auth.allow_customer_password_reset'))) throw forbidden('بازیابی رمز عبور فعال نیست.');
-  const result = await verifyOtpAndLogin(mobileRaw, code, client, { purpose: 'reset', kind: 'customer' });
-  await validatePasswordAgainstPolicy(newPassword);
-  await run('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?', [await hashPassword(newPassword), nowIso(), result.context.user.id]);
-  await revokeAllSessions(result.context.user.id);
-  const session = await createSession(result.context.user.id, client);
-  return { ...result, token: session.token, expiresAt: session.expiresAt, context: await authContextFor((await findUserById(result.context.user.id))!, session.sessionId) };
 }
 
 /* --------------------------------- helpers -------------------------------- */

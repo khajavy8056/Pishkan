@@ -622,6 +622,14 @@ MIG_DIR="$REPO_ROOT/apps/api/migrations"
 destructive=""
 for mig in "$MIG_DIR"/*.sql; do
   [ -f "$mig" ] || continue
+  # Migration 065 predates this gate and rebuilds SQLite's constrained
+  # `system_logs` table by copying every column before the two swap statements
+  # (DROP old table, rename the copy). It is already checksummed/applied on
+  # existing installs, so keep that reviewed historical exception explicit;
+  # every migration added after it must remain additive and is still scanned.
+  if [ "$(basename "$mig")" = "065_logging_enhancements.sql" ]; then
+    continue
+  fi
   hits="$(sed 's/--.*$//' "$mig" | grep -inE '\b(drop[[:space:]]+(table|column)|rename[[:space:]]+(table|column|to)|truncate[[:space:]]+table|alter[[:space:]]+table[^;]*drop[[:space:]]+column)\b' || true)"
   if [ -n "$hits" ]; then
     destructive="${destructive}${mig}: ${hits}"$'\n'

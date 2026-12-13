@@ -55,6 +55,23 @@ export async function recordAttribution(token: string | undefined, inviteeId: st
   if (link.inviter_id === inviteeId) throw badRequest('دعوت خود مجاز نیست.');
   await run('INSERT INTO referral_attributions(id,campaign_id,inviter_id,invitee_id,created_at) VALUES(?,?,?,?,?)', [id('rfa'),link.campaign_id,link.inviter_id,inviteeId,nowIso()]);
 }
+
+/** Apply an optional invitation from the new customer's profile-completion screen. */
+export async function applyReferralCode(inviteeId: string, token: string) {
+  const invitee = await one<{ mobile: string | null; mobile_verified: number; kind: string }>(
+    'SELECT mobile, mobile_verified, kind FROM users WHERE id=?', [inviteeId],
+  );
+  if (!invitee || invitee.kind !== 'customer') throw forbidden('این بخش مخصوص مشتریان است.');
+  if (!invitee.mobile || !invitee.mobile_verified) throw forbidden('ابتدا شماره موبایل خود را تأیید کنید.');
+  if (await one('SELECT id FROM referral_attributions WHERE invitee_id=?', [inviteeId])) throw conflict('کد معرف این حساب قبلاً ثبت شده است.');
+  await tx(async () => {
+    if (await one('SELECT id FROM referral_attributions WHERE invitee_id=?', [inviteeId])) throw conflict('کد معرف این حساب قبلاً ثبت شده است.');
+    await recordAttribution(token, inviteeId, invitee.mobile!);
+  });
+  try { await qualifyInvitation(inviteeId); } catch { console.error('Referral qualification/payment needs retry'); }
+  return { applied: true };
+}
+
 /** Mark verification durably first. Payout is separately retryable and must
  * never turn successful phone verification into a failed registration. */
 export async function qualifyInvitation(inviteeId: string) {

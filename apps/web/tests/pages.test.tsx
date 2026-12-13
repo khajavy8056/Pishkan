@@ -59,7 +59,7 @@ describe('public pages render', () => {
     expect(screen.getAllByText('کارت ملی').length).toBeGreaterThan(0);
     const loginCta = screen.getByRole('link', { name: /ورود و ثبت درخواست/ });
     expect(decodeURIComponent(loginCta.getAttribute('href') ?? '')).toBe('/login?next=/app/services/insurance-history');
-    expect(screen.getByRole('link', { name: /حساب ندارم/ })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /حساب ندارم/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'ثبت نهایی درخواست' })).toBeNull();
     expect(screen.queryByLabelText(/کد ملی/)).toBeNull();
   });
@@ -195,10 +195,24 @@ describe('public pages render', () => {
     }
   });
 
-  it('shows OTP login when it is enabled in settings', async () => {
+  it('starts at the phone entry screen without an extra continue step', async () => {
     renderAt('/login', <LoginPage />);
-    await waitFor(() => expect(screen.getByText('کد یک‌بارمصرف')).toBeTruthy());
-    expect(screen.getByText('نام کاربری و رمز')).toBeTruthy();
+    await screen.findByRole('heading', { name: 'ورود یا ثبت‌نام' });
+    expect(screen.getByLabelText(/شماره موبایل/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'دریافت کد با پیامک' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /ادامه با شماره موبایل/ })).toBeNull();
+  });
+
+  it('opens the phone entry form directly from the landing login action', async () => {
+    render(
+      <AuthProvider><SiteProvider><ToastProvider><MemoryRouter initialEntries={['/']}><Routes>
+        <Route path="/" element={<HomePage />} /><Route path="/login" element={<LoginPage />} />
+      </Routes></MemoryRouter></ToastProvider></SiteProvider></AuthProvider>,
+    );
+    await waitFor(() => expect(document.querySelector('header button[aria-label="ورود"]')).not.toBeNull());
+    fireEvent.click(document.querySelector('header button[aria-label="ورود"]')!);
+    await screen.findByLabelText(/شماره موبایل/);
+    expect(screen.queryByRole('dialog', { name: 'ورود و ثبت‌نام' })).toBeNull();
   });
 
   it('does not enter a protected panel if the browser session cookie cannot be verified', async () => {
@@ -219,8 +233,6 @@ describe('public pages render', () => {
 
     try {
       renderAt('/login-admin', <StaffLoginPage />);
-      await screen.findByText('نام کاربری و رمز');
-      fireEvent.click(screen.getByText('نام کاربری و رمز'));
       await screen.findByLabelText(/نام کاربری یا موبایل/);
       fireEvent.change(screen.getByLabelText(/نام کاربری یا موبایل/), { target: { value: 'preview-admin' } });
       fireEvent.change(screen.getByLabelText(/رمز عبور/), { target: { value: 'example-password' } });
@@ -236,14 +248,22 @@ describe('public pages render', () => {
     const originalFetch = fetchMock.getMockImplementation();
     let meCalls = 0;
     let loginCalls = 0;
+    let postLoginChecks = 0;
     const admin = { id: 'usr_admin', kind: 'admin', fullName: 'مدیر سامانه', roleCode: 'super_admin', permissions: '*' };
     fetchMock.mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : String(input.url);
       if (url.includes('/api/auth/staff/login')) { loginCalls++; return new Response(JSON.stringify({ ok: true, data: { user: admin } }), { status: 200, headers: { 'content-type': 'application/json' } }); }
       if (url.includes('/api/auth/me')) {
         meCalls++;
-        const body = meCalls === 1 ? { ok: false, error: { code: 'unauthorized', message: 'ورود لازم است' } } : meCalls === 2 ? { ok: false, error: { code: 'unavailable', message: 'ارتباط موقتاً قطع است' } } : { ok: true, data: admin };
-        return new Response(JSON.stringify(body), { status: meCalls === 1 ? 401 : meCalls === 2 ? 503 : 200, headers: { 'content-type': 'application/json' } });
+        if (loginCalls === 0) return new Response(JSON.stringify({ ok: false, error: { code: 'unauthorized', message: 'ورود لازم است' } }), { status: 401, headers: { 'content-type': 'application/json' } });
+        postLoginChecks++;
+        const body = postLoginChecks === 1
+          ? { ok: false, error: { code: 'unauthorized', message: 'ورود لازم است' } }
+          : postLoginChecks === 2
+            ? { ok: false, error: { code: 'unavailable', message: 'ارتباط موقتاً قطع است' } }
+            : { ok: true, data: admin };
+        const status = postLoginChecks === 1 ? 401 : postLoginChecks === 2 ? 503 : 200;
+        return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
       }
       return originalFetch!(input, init);
     });
@@ -256,45 +276,67 @@ describe('public pages render', () => {
       fireEvent.change(screen.getByLabelText(/نام کاربری یا موبایل/), { target: { value: 'preview-admin' } });
       fireEvent.change(screen.getByLabelText(/رمز عبور/), { target: { value: 'example-password' } });
       fireEvent.click(screen.getByRole('button', { name: 'ورود' }));
-      await screen.findByText('ارتباط موقتاً قطع است');
+      await screen.findByText(/ورود انجام شد اما تأیید نشست در مرورگر کامل نشد/);
       fireEvent.click(screen.getByRole('button', { name: /بررسی دوباره نشست/ }));
       await screen.findByText('پنل مدیر');
       expect(loginCalls).toBe(1);
     } finally { fetchMock.mockImplementation(originalFetch!); }
   });
 
-  it('does not resubmit a successfully created account when session verification fails', async () => {
+  it('does not resubmit OTP registration when session verification needs a retry', async () => {
     const originalFetch = fetchMock.getMockImplementation();
-    let registrations = 0;
+    let completions = 0;
     let checks = 0;
-    const admin = { id: 'usr_customer', kind: 'customer', fullName: 'مشتری', roleCode: null, permissions: [], profileState: { complete: true } };
+    let completionPayload: any = null;
+    const customer = { id: 'usr_customer', kind: 'customer', fullName: 'مشتری آزمون', roleCode: null, permissions: [], profileState: { complete: false } };
     fetchMock.mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : String(input.url);
-      if (url === '/api/auth/register') { registrations++; return new Response(JSON.stringify({ ok: true, data: {} }), { status: 200, headers: { 'content-type': 'application/json' } }); }
+      const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+      if (url === '/api/auth/otp/request') return json({ ok: true, data: { sent: true, debugCode: '123456', resendIn: 0, expiresIn: 120, codeLength: 6, channel: 'sms', flow: 'register' } });
+      if (url === '/api/auth/otp/customer/verify') return json({ ok: true, data: { flow: 'register', registrationToken: 'registration-ticket-token-1234567890', expiresIn: 900 } });
+      if (url === '/api/auth/otp/registration/complete') { completions++; completionPayload = JSON.parse(String(init?.body)); return json({ ok: true, data: { requiresApproval: false } }, 201); }
+      if (url === '/api/public/cities') return json({ ok: true, data: [{ id: 'tehran', name: 'تهران', province: 'تهران' }] });
       if (url === '/api/auth/me') {
         checks++;
-        const body = checks === 1 ? { ok: false, error: { code: 'unauthorized', message: 'ورود لازم است' } } : checks === 2 ? { ok: false, error: { code: 'unavailable', message: 'خطای موقت' } } : { ok: true, data: admin };
-        return new Response(JSON.stringify(body), { status: checks === 1 ? 401 : checks === 2 ? 503 : 200, headers: { 'content-type': 'application/json' } });
+        if (checks <= 2) return json({ ok: false, error: { code: 'unauthorized', message: 'ورود لازم است' } }, 401);
+        if (checks === 3) return json({ ok: false, error: { code: 'unavailable', message: 'خطای موقت' } }, 503);
+        return json({ ok: true, data: customer });
       }
       return originalFetch!(input, init);
     });
     try {
       render(<AuthProvider><SiteProvider><ToastProvider><MemoryRouter initialEntries={['/register']}><Routes>
-        <Route path="/register" element={<RegisterPage />} /><Route path="/app" element={<p>پنل مشتری</p>} />
+        <Route path="/register" element={<RegisterPage />} /><Route path="/app/profile" element={<p>پروفایل مشتری</p>} />
       </Routes></MemoryRouter></ToastProvider></SiteProvider></AuthProvider>);
-      await screen.findByRole('button', { name: 'ثبت‌نام' });
+      await screen.findByRole('heading', { name: 'ورود یا ثبت‌نام' });
+      fireEvent.change(screen.getByLabelText(/شماره موبایل/), { target: { value: '09123456789' } });
+      fireEvent.click(screen.getByRole('button', { name: 'دریافت کد با پیامک' }));
+      await screen.findByLabelText('کد تأیید');
+      expect(screen.getByRole('button', { name: 'دریافت کد از طریق تماس' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'ارسال مجدد کد' })).toBeTruthy();
+      fireEvent.change(screen.getByLabelText('کد تأیید'), { target: { value: '123456' } });
+      fireEvent.click(screen.getByRole('button', { name: 'تأیید شماره و ادامه ثبت‌نام' }));
+      await screen.findByRole('heading', { name: 'تکمیل اطلاعات حساب' });
+      await waitFor(() => expect((screen.getByLabelText(/استان محل سکونت/) as HTMLSelectElement).options.length).toBeGreaterThan(1));
+      fireEvent.change(screen.getByLabelText(/نام و نام خانوادگی/), { target: { value: 'مشتری آزمون' } });
+      fireEvent.change(screen.getByLabelText(/استان محل سکونت/), { target: { value: 'تهران' } });
+      fireEvent.change(screen.getByLabelText(/شهر محل سکونت/), { target: { value: 'tehran' } });
       await waitFor(() => expect(checks).toBe(1));
-      fireEvent.click(screen.getByRole('button', { name: 'ثبت‌نام' }));
-      await screen.findByText(/ثبت‌نام را دوباره ارسال نکنید/);
-      fireEvent.click(screen.getByRole('button', { name: 'بررسی دوباره نشست' }));
-      await screen.findByText('پنل مشتری');
-      expect(registrations).toBe(1);
+      fireEvent.click(screen.getByRole('button', { name: 'ساخت حساب و ادامه' }));
+      await screen.findByText(/نشست مرورگر تأیید نشد/);
+      expect(completions).toBe(1);
+      expect(completionPayload).toMatchObject({ fullName: 'مشتری آزمون', cityId: 'tehran' });
+      fireEvent.click(screen.getByRole('button', { name: 'بررسی نشست و ادامه' }));
+      await screen.findByText('پروفایل مشتری');
+      expect(completions).toBe(1);
     } finally { fetchMock.mockImplementation(originalFetch!); }
   });
 
-  it('renders the registration form when open', async () => {
+  it('routes legacy registration links into the same phone-first customer flow', async () => {
     renderAt('/register', <RegisterPage />);
-    await waitFor(() => expect(screen.getByText('ایجاد حساب مشتری')).toBeTruthy());
+    await screen.findByRole('heading', { name: 'ورود یا ثبت‌نام' });
+    expect(screen.getByLabelText(/شماره موبایل/)).toBeTruthy();
+    expect(screen.queryByLabelText(/رمز عبور/)).toBeNull();
   });
 
   it('carries the code from the invitation page into the registration form', async () => {
@@ -308,31 +350,44 @@ describe('public pages render', () => {
       const open = await screen.findByRole('link', {name:'باز کردن اپ اندروید'});
       expect(open.getAttribute('href')).toContain(`pishkan://invite?ref=${token}`);
       fireEvent.click(screen.getByRole('link',{name:'ثبت‌نام در وب'}));
-      expect((await screen.findByLabelText('کد دعوت (اختیاری)') as HTMLInputElement).value).toBe(token);
+      await screen.findByRole('heading', { name: 'ورود یا ثبت‌نام' });
+      await waitFor(() => expect(sessionStorage.getItem('pishkan.referral')).toBe(token));
     } finally { sessionStorage.removeItem('pishkan.referral'); }
   });
 
-  it('carries the invitation to password registration and clears it only after the server accepts the account', async () => {
+  it('carries an invitation into OTP signup and clears it only after the server accepts it', async () => {
     const originalFetch = fetchMock.getMockImplementation();
     const token = 'abcdefghijklmnopqrstuvwxyz123456';
     let payload: any = null;
     sessionStorage.setItem('pishkan.referral', token);
     fetchMock.mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : String(input.url);
-      if (url === '/api/auth/register') {
+      const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+      if (url === '/api/auth/otp/request') return json({ ok: true, data: { sent: true, debugCode: '123456', resendIn: 0, expiresIn: 120, codeLength: 6, channel: 'sms', flow: 'register' } });
+      if (url === '/api/auth/otp/customer/verify') return json({ ok: true, data: { flow: 'register', registrationToken: 'registration-ticket-token-1234567890', expiresIn: 900 } });
+      if (url === '/api/auth/otp/registration/complete') {
         payload = JSON.parse(String(init?.body));
-        return { ok: true, status: 201, headers: new Headers({ 'content-type': 'application/json' }), json: async () => ({ok:true,data:{requiresVerification:true}}), blob: async () => new Blob(), text: async () => '' } as unknown as Response;
+        return json({ ok: true, data: { requiresApproval: true } }, 201);
       }
-      return originalFetch!(input,init);
+      if (url === '/api/public/cities') return json({ ok: true, data: [{ id: 'tehran', name: 'تهران', province: 'تهران' }] });
+      return originalFetch!(input, init);
     });
     try {
       renderAt('/register', <RegisterPage />);
-      expect((await screen.findByLabelText('کد دعوت (اختیاری)') as HTMLInputElement).value).toBe(token);
-      fireEvent.change(screen.getByLabelText(/نام و نام خانوادگی/), {target:{value:'کاربر آزمون'}});
-      fireEvent.change(screen.getByLabelText(/شماره موبایل/), {target:{value:'09123456789'}});
-      fireEvent.change(screen.getByLabelText(/رمز عبور/), {target:{value:'Password123'}});
-      fireEvent.click(screen.getByRole('button',{name:'ثبت‌نام'}));
-      await waitFor(()=>expect(payload?.referralCode).toBe(token));
+      await screen.findByRole('heading', { name: 'ورود یا ثبت‌نام' });
+      fireEvent.change(screen.getByLabelText(/شماره موبایل/), { target: { value: '09123456789' } });
+      fireEvent.click(screen.getByRole('button', { name: 'دریافت کد با پیامک' }));
+      fireEvent.change(await screen.findByLabelText('کد تأیید'), { target: { value: '123456' } });
+      fireEvent.click(screen.getByRole('button', { name: 'تأیید شماره و ادامه ثبت‌نام' }));
+      await screen.findByRole('heading', { name: 'تکمیل اطلاعات حساب' });
+      await waitFor(() => expect((screen.getByLabelText(/استان محل سکونت/) as HTMLSelectElement).options.length).toBeGreaterThan(1));
+      expect((screen.getByLabelText('کد دعوت (اختیاری)') as HTMLInputElement).value).toBe(token);
+      fireEvent.change(screen.getByLabelText(/نام و نام خانوادگی/), { target: { value: 'کاربر آزمون' } });
+      fireEvent.change(screen.getByLabelText(/استان محل سکونت/), { target: { value: 'تهران' } });
+      fireEvent.change(screen.getByLabelText(/شهر محل سکونت/), { target: { value: 'tehran' } });
+      fireEvent.click(screen.getByRole('button', { name: 'ساخت حساب و ادامه' }));
+      await screen.findByRole('heading', { name: 'درخواست ثبت‌نام ارسال شد' });
+      expect(payload).toMatchObject({ fullName: 'کاربر آزمون', cityId: 'tehran', referralCode: token });
       expect(sessionStorage.getItem('pishkan.referral')).toBeNull();
     } finally { sessionStorage.removeItem('pishkan.referral'); fetchMock.mockImplementation(originalFetch!); }
   });

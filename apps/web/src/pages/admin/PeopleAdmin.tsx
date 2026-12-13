@@ -26,7 +26,7 @@ export function AdminCustomers() {
   const [selected, setSelected] = useState<any>(null);
   const [editing, setEditing] = useState<any>(null);
   const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState<any>({ fullName: '', mobile: '', nationalId: '', email: '', password: '', city: '', province: '', address: '' });
+  const [form, setForm] = useState<any>({ fullName: '', mobile: '', nationalId: '', email: '', city: '', province: '', address: '' });
 
   const load = () => {
     setLoading(true);
@@ -50,7 +50,7 @@ export function AdminCustomers() {
       await api.post('/api/customers', form);
       notify('مشتری ایجاد شد.', 'success');
       setCreating(false);
-      setForm({ fullName: '', mobile: '', nationalId: '', email: '', password: '', city: '', province: '', address: '' });
+      setForm({ fullName: '', mobile: '', nationalId: '', email: '', city: '', province: '', address: '' });
       load();
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'خطا', 'error');
@@ -67,16 +67,6 @@ export function AdminCustomers() {
       notify('تغییرات ذخیره شد.', 'success');
       setEditing(null);
       load();
-    } catch (err) {
-      notify(err instanceof ApiFailure ? err.message : 'خطا', 'error');
-    }
-  };
-
-  const resetPassword = async (customer: any) => {
-    if (!window.confirm(`لینک/رمز موقت برای ${customer.fullName} ایجاد شود؟`)) return;
-    try {
-      const res = await api.post<{ data: any }>(`/api/customers/${customer.id}/reset-password`, {});
-      notify(res.data.temporaryPassword ? `رمز موقت: ${res.data.temporaryPassword}` : 'درخواست بازیابی ثبت شد.', 'success');
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'خطا', 'error');
     }
@@ -131,7 +121,6 @@ export function AdminCustomers() {
               <div className="flex flex-wrap justify-end gap-1.5">
                 <Button size="sm" variant="ghost" onClick={() => openDetail(customer)}>پرونده</Button>
                 {can('customers.edit') && <Button size="sm" variant="ghost" onClick={() => setEditing({ ...customer, profile: customer.profile ?? {} })}>ویرایش</Button>}
-                {can('customers.edit') && <Button size="sm" variant="ghost" onClick={() => resetPassword(customer)} aria-label="بازیابی رمز"><KeyRound className="size-3.5" /></Button>}
                 {can('customers.delete') && <Button size="sm" variant="ghost" onClick={() => remove(customer)} aria-label="غیرفعال‌سازی"><Trash2 className="size-3.5" /></Button>}
               </div>
             </div>
@@ -153,8 +142,7 @@ export function AdminCustomers() {
                     <div className="flex justify-end gap-1">
                       <Button size="sm" variant="ghost" onClick={() => openDetail(customer)}>پرونده</Button>
                       {can('customers.edit') && <Button size="sm" variant="ghost" onClick={() => setEditing({ ...customer, profile: customer.profile ?? {} })}>ویرایش</Button>}
-                      {can('customers.edit') && <Button size="sm" variant="ghost" onClick={() => resetPassword(customer)} aria-label="بازیابی رمز"><KeyRound className="size-3.5" /></Button>}
-                      {can('customers.delete') && <Button size="sm" variant="ghost" onClick={() => remove(customer)} aria-label="غیرفعال‌سازی"><Trash2 className="size-3.5" /></Button>}
+                            {can('customers.delete') && <Button size="sm" variant="ghost" onClick={() => remove(customer)} aria-label="غیرفعال‌سازی"><Trash2 className="size-3.5" /></Button>}
                     </div>
                   </td>
                 </tr>
@@ -237,9 +225,6 @@ export function AdminCustomers() {
             <Field label="موبایل" required><Input value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} dir="ltr" className="text-left" /></Field>
             <Field label="کد ملی"><Input value={form.nationalId} onChange={(e) => setForm({ ...form, nationalId: e.target.value })} dir="ltr" className="text-left" maxLength={10} /></Field>
           </div>
-          <Field label="رمز عبور اولیه (اختیاری)" hint="حداقل ۸ کاراکتر؛ در صورت خالی بودن، ورود با کد پیامکی انجام می‌شود.">
-            <Input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} dir="ltr" className="text-left" />
-          </Field>
         </div>
       </Modal>
     </AppShell>

@@ -78,6 +78,7 @@ const routes: { match: (url: string) => boolean; body: () => unknown }[] = [
       : { ok: false, error: { code: 'unauthorized', message: 'ابتدا وارد شوید.' } }),
   },
   { match: (u) => u.includes('/api/public/bootstrap'), body: () => jsonBody(bootstrap) },
+  { match: (u) => u.includes('/api/public/cities'), body: () => jsonBody([{ id: 'tehran', name: 'تهران', province: 'تهران' }]) },
   { match: (u) => u.includes('/api/public/services/'), body: () => jsonBody(serviceDetail) },
   { match: (u) => u.includes('/api/public/services'), body: () => jsonBody([bootstrap.popularServices[0]], { total: 1, page: 1, pageSize: 12 }) },
   { match: (u) => u.includes('/api/public/search'), body: () => jsonBody([]) },

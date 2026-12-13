@@ -1002,7 +1002,7 @@ export function StaffCustomers() {
   const [selected, setSelected] = useState<any>(null);
   const [creating, setCreating] = useState(false);
   const [profileViewer, setProfileViewer] = useState<any>(null);
-  const [form, setForm] = useState({ fullName: '', mobile: '', nationalId: '', email: '', password: '' });
+  const [form, setForm] = useState({ fullName: '', mobile: '', nationalId: '', email: '' });
   const { notify } = useToast();
   const { user } = useAuth();
   const can = (permission: string) => user?.permissions === '*' || Boolean(user?.permissions?.includes(permission));
@@ -1043,7 +1043,7 @@ export function StaffCustomers() {
       await api.post('/api/customers', form);
       notify('مشتری جدید ایجاد شد.', 'success');
       setCreating(false);
-      setForm({ fullName: '', mobile: '', nationalId: '', email: '', password: '' });
+      setForm({ fullName: '', mobile: '', nationalId: '', email: '' });
       setSearch('');
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'خطا', 'error');
@@ -1163,9 +1163,6 @@ export function StaffCustomers() {
           <Field label="موبایل" required><Input value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} dir="ltr" className="text-left" /></Field>
           <Field label="کد ملی"><Input value={form.nationalId} onChange={(e) => setForm({ ...form, nationalId: e.target.value })} dir="ltr" className="text-left" maxLength={10} /></Field>
           <Field label="ایمیل"><Input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} dir="ltr" className="text-left" /></Field>
-          <Field label="رمز عبور اولیه (اختیاری)" hint="در صورت خالی بودن، مشتری با کد پیامکی وارد می‌شود.">
-            <Input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} dir="ltr" className="text-left" />
-          </Field>
         </div>
       </Modal>
     </AppShell>

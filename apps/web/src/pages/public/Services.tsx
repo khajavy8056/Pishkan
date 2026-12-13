@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   Search, ArrowLeft, Clock, FileText, CheckCircle2, AlertTriangle, UploadCloud, Wallet,
   ListOrdered, ChevronLeft, ShieldCheck, Info, TicketPercent, UserRoundCheck, X,
-  Landmark, LogIn, UserPlus,
+  Landmark, LogIn,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { PublicLayout } from '../../components/public-layout';
@@ -961,9 +961,6 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
                     </p>
                     <Link to={`/login?next=${encodeURIComponent(`/app/services/${service.slug}`)}`} className="btn-primary btn-lg mt-4 w-full">
                       <LogIn className="size-5" /> ورود و ثبت درخواست
-                    </Link>
-                    <Link to={`/register?next=${encodeURIComponent(`/app/services/${service.slug}`)}`} className="btn-ghost mt-2 w-full">
-                      <UserPlus className="size-4" /> حساب ندارم — ثبت‌نام سریع
                     </Link>
                   </>
                 ) : user.kind === 'customer' ? (

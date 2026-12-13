@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
+import { type ReactNode } from 'react';
+import { NavLink, useNavigate } from 'react-router-dom';
 import { House, LayoutGrid, Newspaper, Sparkles, UserRound } from 'lucide-react';
 import clsx from 'clsx';
 import { homeFor, useAuth } from '../../lib/auth';
@@ -7,8 +7,8 @@ import { useBrand } from '../../lib/brand';
 import { useSeo } from '../../lib/seo';
 import { parseListSetting, useSite } from '../../lib/site';
 import { ChatWidget } from '../../components/ChatWidget';
+import { getReferral } from '../../lib/referral';
 import { LandingTopNav } from '../../components/landing/LandingTopNav';
-import { LandingAuthModal } from '../../components/landing/LandingAuthModal';
 import { LandingPreloader } from '../../components/landing/LandingPreloader';
 import { LandingHero } from '../../components/landing/LandingHero';
 import {
@@ -29,8 +29,7 @@ import {
 export function HomePage() {
   const { user } = useAuth();
   const panelLink = homeFor(user);
-  const [authOpen, setAuthOpen] = useState(false);
-  const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
+  const navigate = useNavigate();
   const { setting } = useSite();
   const brand = useBrand();
 
@@ -121,9 +120,14 @@ export function HomePage() {
     },
   });
 
-  const openAuth = (tab: 'login' | 'register' = 'login') => {
-    setAuthTab(tab);
-    setAuthOpen(true);
+  const openAuth = (_tab: 'login' | 'register' = 'login') => {
+    // Customer login and signup share the same phone-first entrance. Skip the
+    // extra "continue with mobile" dialog so the phone field is the first step.
+    const referral = new URLSearchParams(window.location.search).get('ref') || getReferral();
+    const query = new URLSearchParams();
+    if (referral) query.set('ref', referral);
+    const search = query.toString();
+    navigate(`/login${search ? `?${search}` : ''}`);
   };
 
   const dockLinks: { to: string; label: string; icon: ReactNode; end?: boolean }[] = [
@@ -164,8 +168,6 @@ export function HomePage() {
 
         <LandingFooter />
       </div>
-
-      <LandingAuthModal open={authOpen} onClose={() => setAuthOpen(false)} initialTab={authTab} />
 
       <nav
         aria-label="دسترسی سریع موبایل"

@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { ADMIN, CUSTOMER, adminSession, app, customerSession, login, staffCaptcha } from './helpers.js';
+import { ADMIN, CUSTOMER, adminSession, app, customerSession, login, customerOtpLogin, staffCaptcha } from './helpers.js';
 import { one, run } from '../src/db/index.js';
 import { ensureSettingDefaults } from '../src/modules/settings/service.js';
 
 /**
- * Round 4 — entry separation + editable landing.
+ * Round 4 — fixed customer phone OTP policy + editable landing.
  *
- * The customer entrance and the staff entrance are different doors in the
- * API itself: valid credentials at the wrong door fail like unknown ones,
- * OTP/password-reset can never cross account families, and the landing page
- * is driven by admin-editable settings exposed through public bootstrap.
+ * Customers enter only through the phone OTP flow. Password-login and reset
+ * compatibility routes are closed for customers, while staff keep their
+ * separate password door and email recovery path.
  */
 
 async function createStaffWithMobile(username: string, mobile: string, password = 'Expert#12345') {
@@ -33,13 +32,12 @@ async function createStaffWithMobile(username: string, mobile: string, password 
 }
 
 describe('separated login doors', () => {
-  it('customer door refuses the super-admin credentials; staff door accepts them', async () => {
+  it('customer password login is unavailable while staff password login remains functional', async () => {
     const server = await app();
-    const wrongDoor = await request(server).post('/api/auth/customer/login')
+    const customerPassword = await request(server).post('/api/auth/customer/login')
       .send({ identifier: ADMIN.username, password: ADMIN.password });
-    expect(wrongDoor.status).toBe(401);
-    expect(wrongDoor.body.error.message).toContain('صحیح نیست');
-    expect(wrongDoor.headers['set-cookie']).toBeUndefined();
+    expect(customerPassword.status).toBe(403);
+    expect(customerPassword.headers['set-cookie']).toBeUndefined();
 
     const rightDoorCaptcha = await staffCaptcha(server, ADMIN.username);
     const rightDoor = await request(server).post('/api/auth/staff/login')
@@ -48,44 +46,38 @@ describe('separated login doors', () => {
     expect(rightDoor.body.data.user.kind).toBe('admin');
   });
 
-  it('staff door refuses customer credentials; customer door accepts them', async () => {
-    await customerSession(); // ensures the fixture customer exists
+  it('customers sign in with OTP and cannot use passwords at either login door', async () => {
+    await customerSession();
     const server = await app();
+    const wrongStaffCaptcha = await staffCaptcha(server, CUSTOMER.mobile);
+    const wrongStaffDoor = await request(server).post('/api/auth/staff/login')
+      .send({ identifier: CUSTOMER.mobile, password: 'Customer#12345', ...(wrongStaffCaptcha ? { captcha: wrongStaffCaptcha } : {}) });
+    expect(wrongStaffDoor.status).toBe(401);
 
-    const wrongDoorCaptcha = await staffCaptcha(server, CUSTOMER.mobile);
-    const wrongDoor = await request(server).post('/api/auth/staff/login')
-      .send({ identifier: CUSTOMER.mobile, password: CUSTOMER.password, captcha: wrongDoorCaptcha });
-    expect(wrongDoor.status).toBe(401);
-
-    const rightDoor = await request(server).post('/api/auth/customer/login')
-      .send({ identifier: CUSTOMER.mobile, password: CUSTOMER.password });
-    expect(rightDoor.status).toBe(200);
-    expect(rightDoor.body.data.user.kind).toBe('customer');
+    await request(server).post('/api/auth/customer/login')
+      .send({ identifier: CUSTOMER.mobile, password: 'Customer#12345' }).expect(403);
+    const otp = await customerOtpLogin(server, CUSTOMER.mobile);
+    expect(otp.response.body.data.user.kind).toBe('customer');
   });
 
-  it('knocking on the wrong door does not count as a failed attempt on the real account', async () => {
+  it('the closed customer-password door does not count as a staff credential failure', async () => {
     const server = await app();
     const staff = await createStaffWithMobile('r4_door_expert', '09129990001');
+    const before = await one<any>('SELECT failed_attempts FROM users WHERE username=?', [staff.username]);
     for (let i = 0; i < 3; i += 1) {
-      let res = await request(server).post('/api/auth/customer/login')
+      const res = await request(server).post('/api/auth/customer/login')
         .send({ identifier: staff.username, password: staff.password });
-      if (res.status === 400 && res.body?.error?.code === 'captcha_required') {
-        const ch = await request(server).post('/api/captcha/public/challenge').send({ purpose: 'login_customer', audience: 'customer', identifier: staff.username });
-        const row = await one<any>('SELECT answer_payload FROM captcha_challenges WHERE id=?', [ch.body.data.challengeId]);
-        const payload = JSON.parse(row?.answer_payload ?? '{}');
-        res = await request(server).post('/api/auth/customer/login')
-          .send({ identifier: staff.username, password: staff.password, captcha: { challengeId: ch.body.data.challengeId, x: Number(payload.answerX) } });
-      }
-      expect(res.status).toBe(401);
+      expect(res.status).toBe(403);
     }
-    // The account is untouched: the correct door still opens immediately.
+    const after = await one<any>('SELECT failed_attempts FROM users WHERE username=?', [staff.username]);
+    expect(Number(after?.failed_attempts)).toBe(Number(before?.failed_attempts));
     const session = await login(staff.username, staff.password, 'staff');
     const me = await request(server).get('/api/auth/me').set('Cookie', session.cookie);
     expect(me.status).toBe(200);
     expect(me.body.data.kind).toBe('staff');
   });
 
-  it('the legacy /login shim requires an explicit audience', async () => {
+  it('the legacy /login shim requires an explicit audience and blocks customer passwords', async () => {
     const server = await app();
     const missing = await request(server).post('/api/auth/login')
       .send({ identifier: ADMIN.username, password: ADMIN.password });
@@ -96,40 +88,24 @@ describe('separated login doors', () => {
       .send({ identifier: ADMIN.username, password: ADMIN.password, audience: 'staff', captcha });
     expect(explicit.status).toBe(200);
 
-    let wrongAudience = await request(server).post('/api/auth/login')
+    const customerDoor = await request(server).post('/api/auth/login')
       .send({ identifier: ADMIN.username, password: ADMIN.password, audience: 'customer' });
-    if (wrongAudience.status === 400 && wrongAudience.body?.error?.code === 'captcha_required') {
-      const ch = await request(server).post('/api/captcha/public/challenge').send({ purpose: 'login_customer', audience: 'customer', identifier: ADMIN.username });
-      const row = await one<any>('SELECT answer_payload FROM captcha_challenges WHERE id=?', [ch.body.data.challengeId]);
-      const payload = JSON.parse(row?.answer_payload ?? '{}');
-      wrongAudience = await request(server).post('/api/auth/login')
-        .send({ identifier: ADMIN.username, password: ADMIN.password, audience: 'customer', captcha: { challengeId: ch.body.data.challengeId, x: Number(payload.answerX) } });
-    }
-    expect(wrongAudience.status).toBe(401);
+    expect(customerDoor.status).toBe(403);
   });
 
-  it('OTP at the customer door never signs into a staff account that shares the mobile', async () => {
+  it('customer OTP login rejects a staff-only mobile instead of auto-creating a customer', async () => {
     const server = await app();
     const staff = await createStaffWithMobile('r4_shared_mobile', '09129998877');
 
     const otpRequest = await request(server).post('/api/auth/otp/request')
-      .send({ mobile: staff.mobile, kind: 'customer' });
-    expect(otpRequest.status).toBe(200);
-    const code = otpRequest.body.data.debugCode;
-    expect(code).toBeTruthy();
+      .send({ mobile: staff.mobile, kind: 'customer', purpose: 'login' });
+    expect(otpRequest.status).toBe(403);
+    expect(await one('SELECT id FROM users WHERE mobile=? AND kind=\'customer\'', [staff.mobile])).toBeNull();
 
-    let verify = await request(server).post('/api/auth/otp/verify')
-      .send({ mobile: staff.mobile, code, kind: 'customer' });
-    if (verify.status === 400 && verify.body?.error?.code === 'captcha_required') {
-      const ch = await request(server).post('/api/captcha/public/challenge').send({ purpose: 'login_customer', audience: 'customer', identifier: staff.mobile });
-      const row = await one<any>('SELECT answer_payload FROM captcha_challenges WHERE id=?', [ch.body.data.challengeId]);
-      const payload = JSON.parse(row?.answer_payload ?? '{}');
-      verify = await request(server).post('/api/auth/otp/verify')
-        .send({ mobile: staff.mobile, code, kind: 'customer', captcha: { challengeId: ch.body.data.challengeId, x: Number(payload.answerX) } });
-    }
-    expect(verify.status).toBe(200);
-    expect(verify.body.data.user.kind).toBe('customer');
-    expect(verify.body.data.user.id).not.toBe(staff.id);
+    const staffSession = await login(staff.username, staff.password, 'staff');
+    const me = await request(server).get('/api/auth/me').set('Cookie', staffSession.cookie).expect(200);
+    expect(me.body.data.kind).toBe('staff');
+    expect(me.body.data.id).toBe(staff.id);
   });
 
   it('password reset at the customer door cannot touch a staff-only mobile', async () => {
@@ -138,7 +114,7 @@ describe('separated login doors', () => {
 
     const reset = await request(server).post('/api/auth/otp/request')
       .send({ mobile: staff.mobile, kind: 'customer', purpose: 'reset' });
-    expect(reset.status).toBe(400);
+    expect(reset.status).toBe(403);
 
     // The staff password is untouched.
     const session = await login(staff.username, staff.password, 'staff');

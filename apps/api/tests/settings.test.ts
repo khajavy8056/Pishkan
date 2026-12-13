@@ -3,10 +3,16 @@ import crypto from 'node:crypto';
 import { ensureSettingDefaults, getBool, getSecret, updateSettings } from '../src/modules/settings/service.js';
 import { one, run } from '../src/db/index.js';
 import request from 'supertest';
-import { adminSession, app, createStaff, EXPERT } from './helpers.js';
-import { SETTINGS, SETTING_GROUPS } from '../src/modules/settings/definitions.js';
+import { adminSession, app, createStaff, customerSession, EXPERT } from './helpers.js';
+import { defaultValues, SETTINGS, SETTING_GROUPS } from '../src/modules/settings/definitions.js';
 
 describe('admin settings', () => {
+  it('defaults fresh customer authentication to phone OTP only', () => {
+    const values = defaultValues();
+    expect(values['auth.customer_otp_enabled']).toBe(true);
+    expect(values['auth.customer_password_enabled']).toBe(false);
+  });
+
   it('exposes every declared setting group and masks secrets', async () => {
     const admin = await adminSession();
     const server = await app();
@@ -96,14 +102,14 @@ describe('admin settings', () => {
 
   });
 
-  it('never allows disabling every customer login method', async () => {
+  it('rejects attempts to change the fixed customer OTP policy', async () => {
     const admin = await adminSession();
     const server = await app();
     const res = await request(server).put('/api/settings/admin').set('Cookie', admin.cookie).send({
       values: { 'auth.customer_otp_enabled': false, 'auth.customer_password_enabled': false },
     });
     expect(res.status).toBe(400);
-    expect(res.body.error.message).toContain('روش‌های ورود');
+    expect(res.body.error.message).toContain('سیاست ثابت');
   });
 
   it('refuses to disable staff password login without a recovery path', async () => {
@@ -124,21 +130,31 @@ describe('admin settings', () => {
     expect(flag.value).toBe(true);
   });
 
-  it('allows switching the customer login method from the panel', async () => {
+  it('keeps customer OTP and password settings immutable across admin update, import and reset', async () => {
     const admin = await adminSession();
     const server = await app();
-    await request(server).put('/api/settings/admin').set('Cookie', admin.cookie).send({
+    const current = await request(server).get('/api/settings/admin').set('Cookie', admin.cookie).expect(200);
+    for (const [key, value] of [['auth.customer_otp_enabled', true], ['auth.customer_password_enabled', false], ['auth.allow_customer_password_reset', false]] as const) {
+      expect(current.body.data.settings.find((setting: any) => setting.key === key)).toMatchObject({ value, immutable: true });
+    }
+
+    for (const url of ['/api/settings/admin', '/api/settings/import']) {
+      await request(server).put(url).set('Cookie', admin.cookie).send({
+        values: { 'auth.customer_otp_enabled': false, 'auth.customer_password_enabled': true },
+      }).expect(url.endsWith('/import') ? 404 : 400);
+    }
+    await request(server).post('/api/settings/import').set('Cookie', admin.cookie).send({
       values: { 'auth.customer_otp_enabled': false, 'auth.customer_password_enabled': true },
-    }).expect(200);
+    }).expect(400);
+    await request(server).post('/api/settings/admin/reset').set('Cookie', admin.cookie)
+      .send({ key: 'auth.customer_otp_enabled' }).expect(400);
 
-    const loginInfo = await request(server).get('/api/auth/login-info');
-    expect(loginInfo.body.data.customerOtp).toBe(false);
-    expect(loginInfo.body.data.customerPassword).toBe(true);
-
-    // restore OTP so other tests can rely on it
-    await request(server).put('/api/settings/admin').set('Cookie', admin.cookie).send({
-      values: { 'auth.customer_otp_enabled': true, 'auth.customer_password_enabled': true },
-    });
+    const loginInfo = await request(server).get('/api/auth/login-info').expect(200);
+    expect(loginInfo.body.data.customerOtp).toBe(true);
+    expect(loginInfo.body.data.customerPassword).toBe(false);
+    expect(loginInfo.body.data.passwordReset).toBe(false);
+    const bootstrap = await request(server).get('/api/public/bootstrap').expect(200);
+    expect(bootstrap.body.data.authMethods).toMatchObject({ otp: true, password: false, passwordReset: false });
   });
 
   it('persists general settings without touching other data', async () => {
@@ -213,7 +229,7 @@ describe('admin settings', () => {
       expect(response.body.data.ok).toBe(true);
       expect(fetchMock).toHaveBeenCalledOnce();
       expect(String(fetchMock.mock.calls[0][0])).toBe('https://www.payam-resan.com/uapi/v4/SendVoiceOtp');
-      expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ apiKey: 'voice-secret-example', destination: 9120000000, code: expect.stringMatching(/^\d{5}$/), repeat: false });
+      expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ apiKey: 'voice-secret-example', destination: 9120000000, code: expect.stringMatching(/^\d{6}$/), repeat: false });
       expect(JSON.stringify(response.body)).not.toContain('voice-secret-example');
     } finally {
       vi.unstubAllGlobals();
@@ -221,11 +237,11 @@ describe('admin settings', () => {
     }
   });
 
-  it('generates a fresh configured-length code for each SMS and voice test without exposing it', async () => {
+  it('generates a fresh six-digit code for each SMS and voice test without exposing it', async () => {
     const server = await app();
     const admin = await adminSession();
     const actor = { id: 'system', name: 'test' };
-    await updateSettings({ 'sms.enabled': true, 'sms.provider': 'payam_resan', 'sms.payam_resan_api_key': 'test-key-example', 'sms.payam_resan_voice_fallback': false, 'sms.daily_limit': 100000, 'auth.otp_code_length': 6, 'sms.log_body': true }, actor);
+    await updateSettings({ 'sms.enabled': true, 'sms.provider': 'payam_resan', 'sms.payam_resan_api_key': 'test-key-example', 'sms.payam_resan_voice_fallback': false, 'sms.daily_limit': 100000, 'sms.log_body': true }, actor);
     // Fixed randomness makes this test deterministic and checks leading zeroes too.
     const random = vi.spyOn(crypto, 'randomInt').mockReturnValueOnce(1234).mockReturnValueOnce(5678).mockReturnValueOnce(9012).mockReturnValueOnce(3456);
     const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify({ success: true, result: [{ id: '1850000000000000001' }] })));
@@ -251,15 +267,16 @@ describe('admin settings', () => {
     } finally {
       random.mockRestore();
       vi.unstubAllGlobals();
-      await updateSettings({ 'sms.provider': 'console', 'auth.otp_code_length': 5, 'sms.log_body': false }, actor);
+      await updateSettings({ 'sms.provider': 'console', 'sms.log_body': false }, actor);
     }
   });
 
   it('sends the login test with the same OTP request fields as a customer login', async () => {
+    await customerSession();
     const server = await app();
     const admin = await adminSession();
     const actor = { id: 'system', name: 'test' };
-    await updateSettings({ 'sms.enabled': true, 'sms.provider': 'payam_resan', 'sms.payam_resan_api_key': 'test-key-example', 'sms.payam_resan_voice_fallback': false, 'sms.daily_limit': 100000, 'auth.otp_code_length': 6, 'auth.customer_otp_enabled': true, 'auth.customer_registration_open': true, 'auth.customer_auto_register_otp': true }, actor);
+    await updateSettings({ 'sms.enabled': true, 'sms.provider': 'payam_resan', 'sms.payam_resan_api_key': 'test-key-example', 'sms.payam_resan_voice_fallback': false, 'sms.daily_limit': 100000, 'auth.customer_otp_enabled': true, 'auth.customer_registration_open': true }, actor);
     const random = vi.spyOn(crypto, 'randomInt').mockReturnValueOnce(456789).mockReturnValueOnce(123456);
     const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify({ success: true, result: [{ id: '1850000000000000001' }] })));
     vi.stubGlobal('fetch', fetchMock);
@@ -280,7 +297,7 @@ describe('admin settings', () => {
     } finally {
       random.mockRestore();
       vi.unstubAllGlobals();
-      await updateSettings({ 'sms.provider': 'console', 'auth.otp_code_length': 5 }, actor);
+      await updateSettings({ 'sms.provider': 'console' }, actor);
     }
   });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
 import sharp from 'sharp';
-import { adminSession, app, newCustomer } from './helpers.js';
+import { adminSession, app, newCustomer, customerOtpLogin } from './helpers.js';
 
 /**
  * The banner surface, end to end.
@@ -39,8 +39,8 @@ describe('app banners', () => {
     const server = await app();
     const admin = await adminSession();
     const customer = await newCustomer('مشتری آزمون بنر');
-    const bearer = `Bearer ${(await request(server).post('/api/auth/customer/login')
-      .send({ identifier: customer.mobile, password: 'Customer#12345' }).expect(200)).body.data.token}`;
+    const customerLogin = await customerOtpLogin(server, customer.mobile);
+    const bearer = `Bearer ${customerLogin.response.body.data.token}`;
 
     const upload = await request(server).post('/api/files/upload?purpose=banner')
       .set('Cookie', admin.cookie).attach('file', await png(), 'banner.png').expect(201);
@@ -107,8 +107,8 @@ describe('app banners', () => {
     const server = await app();
     const admin = await adminSession();
     const customer = await newCustomer('مشتری ترتیب بنر');
-    const bearer = `Bearer ${(await request(server).post('/api/auth/customer/login')
-      .send({ identifier: customer.mobile, password: 'Customer#12345' }).expect(200)).body.data.token}`;
+    const customerLogin = await customerOtpLogin(server, customer.mobile);
+    const bearer = `Bearer ${customerLogin.response.body.data.token}`;
     const upload = await request(server).post('/api/files/upload?purpose=banner')
       .set('Cookie', admin.cookie).attach('file', await png(), 'banner.png').expect(201);
     const fileId = upload.body.data.id;
@@ -135,8 +135,8 @@ describe('app banners', () => {
     const server = await app();
     const admin = await adminSession();
     const customer = await newCustomer('مشتری اعلان بنر');
-    const bearer = `Bearer ${(await request(server).post('/api/auth/customer/login')
-      .send({ identifier: customer.mobile, password: 'Customer#12345' }).expect(200)).body.data.token}`;
+    const customerLogin = await customerOtpLogin(server, customer.mobile);
+    const bearer = `Bearer ${customerLogin.response.body.data.token}`;
     const upload = await request(server).post('/api/files/upload?purpose=banner')
       .set('Cookie', admin.cookie).attach('file', await png(), 'banner.png').expect(201);
 
@@ -176,8 +176,8 @@ describe('app banners', () => {
     const server = await app();
     const admin = await adminSession();
     const customer = await newCustomer('مشتری بنر خاموش');
-    const bearer = `Bearer ${(await request(server).post('/api/auth/customer/login')
-      .send({ identifier: customer.mobile, password: 'Customer#12345' }).expect(200)).body.data.token}`;
+    const customerLogin = await customerOtpLogin(server, customer.mobile);
+    const bearer = `Bearer ${customerLogin.response.body.data.token}`;
     const upload = await request(server).post('/api/files/upload?purpose=banner')
       .set('Cookie', admin.cookie).attach('file', await png(), 'banner.png').expect(201);
 
