@@ -50,9 +50,9 @@ const DEFAULT_STATE: DomainMigrationState = {
 };
 
 function stateFilePath(): string {
-  const explicit = String(process.env.PISHKAN_DOMAIN_MIGRATION_STATE_FILE || '').trim();
+  const explicit = String(process.env.PISHKAN_DOMAIN_MIGRATION_STATE_FILE || process.env.DOMAIN_MIGRATION_STATE_FILE || '').trim();
   if (explicit) return explicit;
-  const dataDir = String(process.env.PISHKAN_DATA_DIR || '').trim() || path.join(process.cwd(), 'data');
+  const dataDir = String(process.env.PISHKAN_DATA_DIR || process.env.DATA_DIR || '').trim() || path.join(process.cwd(), 'data');
   return path.join(dataDir, 'domain-migration-state.json');
 }
 
