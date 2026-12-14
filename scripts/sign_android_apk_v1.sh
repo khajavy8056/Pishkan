@@ -3,7 +3,7 @@
 # Some Android build-tools versions leave an already-v2-signed APK v2-only even
 # when asked to add v1. Create the JAR (v1) signature with jarsigner, restore APK
 # alignment, then add the APK (v2) signature while preserving the JAR signature.
-set -euo pipefail
+set -Eeuo pipefail
 
 if [[ $# -ne 3 ]]; then
   echo "Usage: $0 <apk-path> <pkcs12-keystore-path> <sha256-pin-file>" >&2
@@ -48,6 +48,8 @@ fail() {
   report_error "$title" "$detail"
   exit 1
 }
+
+trap 'status=$?; report_error "Unexpected APK signing helper failure" "line ${BASH_LINENO[0]:-unknown}: ${BASH_COMMAND} (exit $status)"; exit "$status"' ERR
 
 [[ -s "$apk" ]] || fail 'Release APK missing' "APK is missing or empty: $apk"
 [[ -s "$pin_file" ]] || fail 'Official signing pin missing' "SHA-256 certificate pin is missing or empty: $pin_file"
