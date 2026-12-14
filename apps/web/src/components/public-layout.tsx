@@ -212,7 +212,8 @@ export function PublicLayout({ children }: { children: ReactNode }) {
             {setting('office.working_hours') && <span className="flex items-center gap-1.5"><Clock className="size-3.5 text-accent" />{setting('office.working_hours')}</span>}
             {(appUrl || setting('landing.app_bazaar_url') || setting('landing.app_myket_url')) && (
               <AppStoreButtons
-                className="ms-auto w-full max-w-md sm:w-auto"
+                className="ms-auto"
+                size="compact"
                 links={{
                   direct: appUrl || undefined,
                   bazaar: setting('landing.app_bazaar_url') || undefined,

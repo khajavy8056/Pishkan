@@ -70,4 +70,22 @@ describe('migration registry', () => {
       db.close();
     }
   });
+
+  it('advances only the previous Android release default to 1.0.1254 and preserves an office override', () => {
+    const sql = fs.readFileSync(path.resolve(__dirname, '../migrations/073_android_release_1254.sql'), 'utf8');
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)');
+      const insert = db.prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)');
+      insert.run('app.latest_version', '1.0.1253', 'previous-default');
+      db.exec(sql);
+      expect(db.prepare('SELECT value FROM settings WHERE key = ?').get('app.latest_version')?.value).toBe('1.0.1254');
+
+      db.prepare('UPDATE settings SET value = ? WHERE key = ?').run('1.0.1200', 'app.latest_version');
+      db.exec(sql);
+      expect(db.prepare('SELECT value FROM settings WHERE key = ?').get('app.latest_version')?.value).toBe('1.0.1200');
+    } finally {
+      db.close();
+    }
+  });
 });
