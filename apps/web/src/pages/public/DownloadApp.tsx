@@ -12,12 +12,14 @@ function StoreButton({
   title,
   hint,
   tone,
+  download = false,
 }: {
   href?: string;
   icon: React.ReactNode;
   title: string;
   hint: string;
   tone: 'primary' | 'bazaar' | 'myket';
+  download?: boolean;
 }) {
   const base = 'flex items-center gap-3 rounded-2xl border px-4 py-3 text-right transition';
   const tones: Record<string, string> = {
@@ -41,8 +43,9 @@ function StoreButton({
   return (
     <a
       href={href}
+      download={download ? '' : undefined}
       className={`${base} ${tones[tone]}`}
-      {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+      {...(external && !download ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
     >
       {content}
     </a>
@@ -169,7 +172,7 @@ export function DownloadAppPage() {
             </p>
 
             <div className="mt-6 grid gap-3 sm:max-w-xl">
-              <StoreButton tone="primary" href={directUrl || undefined} icon={<Download className="size-5 text-brand-700" />} title="دانلود مستقیم APK" hint="نصب مستقیم نسخه اندروید" />
+              <StoreButton tone="primary" href={directUrl || undefined} download icon={<Download className="size-5 text-brand-700" />} title="دانلود مستقیم APK" hint="نصب مستقیم نسخه اندروید" />
               <StoreButton tone="bazaar" href={bazaarUrl || undefined} icon={<Store className="size-5 text-emerald-700" />} title="دریافت از کافه‌بازار" hint="صفحه رسمی اپ در بازار" />
               <StoreButton tone="myket" href={myketUrl || undefined} icon={<Store className="size-5 text-sky-700" />} title="دریافت از مایکت" hint="صفحه رسمی اپ در مایکت" />
             </div>

@@ -110,7 +110,7 @@ export function HeroSlider({ brandName }: { brandName: string }) {
               const url = resolveButton(button);
               const icon = button.kind === 'direct' ? <ArrowDownToLine size={17} /> : <Store size={17} />;
               const content = <><span className={`hero-download-icon hero-download-icon--${button.kind}`} aria-hidden="true">{icon}</span><span className="hero-download-label">{button.label}</span>{url ? <ArrowLeft size={15} aria-hidden="true" /> : <span className="hero-download-soon">به‌زودی</span>}</>;
-              return url ? <a className="hero-download-option" href={url} key={`${button.kind}-${i}`}>{content}</a> : <div className="hero-download-option is-unavailable" aria-disabled="true" key={`${button.kind}-${i}`}>{content}</div>;
+              return url ? <a className="hero-download-option" href={url} download={button.kind === 'direct' ? '' : undefined} key={`${button.kind}-${i}`}>{content}</a> : <div className="hero-download-option is-unavailable" aria-disabled="true" key={`${button.kind}-${i}`}>{content}</div>;
             })}
           </div>}
         </div>

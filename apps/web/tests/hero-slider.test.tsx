@@ -20,7 +20,10 @@ describe('hero slider', () => {
     fireEvent.click(screen.getByRole('button', { name: 'دانلود نسخه اندروید' }));
     expect(screen.getByRole('link', { name: 'کافه‌بازار' }).getAttribute('href')).toContain('cafebazaar.ir');
     expect(screen.queryByRole('link', { name: 'مایکت' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'دانلود مستقیم' }).getAttribute('href')).toBe('/downloads/pishkan-android-latest.apk');
+    const directLink = screen.getByRole('link', { name: 'دانلود مستقیم' });
+    expect(directLink.getAttribute('href')).toBe('/downloads/pishkan-android-latest.apk');
+    expect(directLink.hasAttribute('download')).toBe(true);
+    expect(directLink.getAttribute('target')).toBeNull();
   });
   it('renders transparent artwork and independent decorative layers', () => {
     slider();

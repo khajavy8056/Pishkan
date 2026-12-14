@@ -194,8 +194,9 @@ export function AppStoreButtons({
           <a
             key={item.id}
             href={item.href}
-            target="_blank"
-            rel="noreferrer"
+            download={item.id === 'direct' ? '' : undefined}
+            target={item.id === 'direct' ? undefined : '_blank'}
+            rel={item.id === 'direct' ? undefined : 'noreferrer'}
             className={base}
             style={compactStyle ?? item.style}
             aria-label={accessibleLabel}
