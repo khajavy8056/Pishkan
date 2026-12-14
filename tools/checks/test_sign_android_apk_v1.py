@@ -11,8 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/sign_android_apk_v1.sh"
-PINNED_CERT = "bd4c978862240a21f7f381861384ef94196ff61e43c209f45785e1ae9c03b048"
-OTHER_CERT = "d54f3907b4d858cda2a5e599c57a3fbaa21849dd747ec779d3f2b5bcb165fdf2"
+PINNED_CERT = "d54f3907b4d858cda2a5e599c57a3fbaa21849dd747ec779d3f2b5bcb165fdf2"
+OTHER_CERT = "bd4c978862240a21f7f381861384ef94196ff61e43c209f45785e1ae9c03b048"
 
 FAKE_APKSIGNER = r'''#!/usr/bin/env bash
 set -euo pipefail
