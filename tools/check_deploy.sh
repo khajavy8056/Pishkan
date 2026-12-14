@@ -1185,6 +1185,7 @@ android_release_workflow_contract() {
     && grep -q 'type: boolean' "$workflow" \
     && grep -q 'sign_android_apk_v1.sh' "$workflow" \
     && grep -q 'android/release-signing-cert.sha256' "$workflow" \
+    && grep -q -- '--min-sdk-version 21' "$v1_signer" \
     && grep -q -- '--v1-signing-enabled true' "$v1_signer" \
     && grep -q -- '--v2-signing-enabled true' "$v1_signer" \
     && grep -q -- '--v3-signing-enabled false' "$v1_signer" \

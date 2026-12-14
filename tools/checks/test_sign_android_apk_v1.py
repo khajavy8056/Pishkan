@@ -26,7 +26,11 @@ case "$command" in
     printf 'Verified using v2 scheme (APK Signature Scheme v2): %s\n' "$v2"
     fingerprint="$(sed -n 's/^fingerprint=//p' "$apk" | tail -n 1)"
     if [[ -n "$fingerprint" ]]; then
-      printf 'Signer #1 certificate SHA-256 digest: %s\n' "$fingerprint"
+      if [[ "${FAKE_CERT_FORMAT:-modern}" == 'legacy' ]]; then
+        printf 'Signer #1 certificate SHA-256 digest: %s\n' "$fingerprint"
+      else
+        printf 'V2 Signer: certificate SHA-256 digest: %s\n' "$fingerprint"
+      fi
     fi
     ;;
   sign)
@@ -41,7 +45,7 @@ case "$command" in
         --verbose)
           shift
           ;;
-        --ks|--ks-type|--ks-pass|--key-pass|--ks-key-alias|--v1-signing-enabled|--v2-signing-enabled|--v3-signing-enabled)
+        --ks|--ks-type|--ks-pass|--key-pass|--ks-key-alias|--min-sdk-version|--v1-signing-enabled|--v2-signing-enabled|--v3-signing-enabled)
           shift 2
           ;;
         *)
@@ -121,6 +125,7 @@ class AndroidApkSigningScriptTests(unittest.TestCase):
         original = "payload\nv1=true\nv2=true\nfingerprint=" + PINNED_CERT + "\n"
         self.apk.write_text(original, encoding="ascii")
         self.env["FAKE_SIGN_FAIL"] = "1"
+        self.env["FAKE_CERT_FORMAT"] = "legacy"
 
         result = self.run_script()
 

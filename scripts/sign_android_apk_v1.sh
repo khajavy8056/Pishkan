@@ -78,11 +78,12 @@ verified_signers() {
   local output="$1"
   local -a signers=()
   mapfile -t signers < <(
-    grep -E 'Signer #[0-9]+ certificate SHA-256 digest:' <<<"$output" \
+    grep -E '^(V[0-9]+([.][0-9]+)? )?Signer( #[0-9]+)?(:)? certificate SHA-256 digest:' <<<"$output" \
       | sed 's/.*digest:[[:space:]]*//' \
       | tr -d ':' \
       | tr -d '[:space:]' \
-      | tr '[:upper:]' '[:lower:]' || true
+      | tr '[:upper:]' '[:lower:]' \
+      | sort -u || true
   )
   if [[ "${#signers[@]}" -gt 0 ]]; then
     printf '%s\n' "${signers[@]}"
@@ -127,6 +128,7 @@ if ! sign_output="$("$apksigner" sign \
   --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
   --key-pass env:ANDROID_KEY_PASSWORD \
   --ks-key-alias "$ANDROID_KEY_ALIAS" \
+  --min-sdk-version 21 \
   --v1-signing-enabled true \
   --v2-signing-enabled true \
   --v3-signing-enabled false \
