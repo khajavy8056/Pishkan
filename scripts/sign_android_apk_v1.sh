@@ -154,6 +154,10 @@ if ! jar_sign_output="$("$jarsigner" \
 fi
 [[ -s "$jar_signed_apk" ]] || \
   fail 'jarsigner produced no output' "jarsigner did not create a v1-signed APK for $(basename "$apk")."
+jar_verify_output="$(verify_apk "$jar_signed_apk" 'after jarsigner')"
+if ! grep -Fq 'Verified using v1 scheme (JAR signing): true' <<<"$jar_verify_output"; then
+  fail 'jarsigner output is missing a valid v1 signature' "$(basename "$apk") is still v1-unsigned after jarsigner: $jar_verify_output"
+fi
 
 zipalign_output=""
 if ! zipalign_output="$("$zipalign" -f -P 16 4 "$jar_signed_apk" "$aligned_apk" 2>&1)"; then
@@ -161,6 +165,10 @@ if ! zipalign_output="$("$zipalign" -f -P 16 4 "$jar_signed_apk" "$aligned_apk" 
 fi
 [[ -s "$aligned_apk" ]] || \
   fail 'zipalign produced no output' "zipalign did not create an aligned APK for $(basename "$apk")."
+aligned_verify_output="$(verify_apk "$aligned_apk" 'after zipalign')"
+if ! grep -Fq 'Verified using v1 scheme (JAR signing): true' <<<"$aligned_verify_output"; then
+  fail 'zipalign invalidated the v1 signature' "$(basename "$apk") lost its v1 signature after zipalign: $aligned_verify_output"
+fi
 
 apksigner_output=""
 if ! apksigner_output="$("$apksigner" sign \
@@ -171,10 +179,9 @@ if ! apksigner_output="$("$apksigner" sign \
   --key-pass env:ANDROID_KEY_PASSWORD \
   --ks-key-alias "$ANDROID_KEY_ALIAS" \
   --min-sdk-version 21 \
-  --v1-signing-enabled false \
+  --v1-signing-enabled true \
   --v2-signing-enabled true \
   --v3-signing-enabled false \
-  --append-signature true \
   --out "$signed_apk" \
   "$aligned_apk" 2>&1)"; then
   fail 'apksigner could not add the v2 signature' "APK signing $(basename "$apk") failed: $apksigner_output"
