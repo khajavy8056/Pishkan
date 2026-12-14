@@ -106,6 +106,22 @@ describe('public mobile navigation', () => {
     expect(chat.className).toContain('lg:bottom-6');
   });
 
+  it('keeps Android install links compact in the public footer without changing the fixed APK URL', async () => {
+    installApi();
+    const { container } = renderAt(<PublicLayout><p>محتوا</p></PublicLayout>, '/');
+
+    const buttons = await waitFor(() => {
+      const items = container.querySelectorAll<HTMLElement>('footer .app-store-btn--compact');
+      expect(items).toHaveLength(3);
+      return items;
+    });
+    expect(buttons[0]?.tagName).toBe('A');
+    expect(buttons[0]?.getAttribute('href')).toBe('/downloads/pishkan-android-latest.apk');
+    expect(buttons[0]?.getAttribute('aria-label')).toBe('دانلود مستقیم — فایل APK');
+    expect(buttons[0]?.className).toContain('min-h-9');
+    expect(buttons[0]?.textContent).toContain('APK');
+  });
+
   it('swaps the dock login cell for «پنل من» once signed in', async () => {
     setAuthUser({ ...contentUser, kind: 'customer', roleCode: null, roleName: null, permissions: [] });
     installApi();

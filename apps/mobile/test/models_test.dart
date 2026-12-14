@@ -5,7 +5,7 @@ import 'package:pishkan_app/models/models.dart';
 void main() {
   test('app config marks only a complete version policy as available', () {
     final complete = AppConfig.fromJson({
-      'version': {'latest': '1.0.1253', 'min': '1.0.100', 'forceUpdate': true},
+      'version': {'latest': '1.0.1254', 'min': '1.0.100', 'forceUpdate': true},
     });
     expect(complete.versionPolicyAvailable, isTrue);
     expect(AppConfig.fromJson({}).versionPolicyAvailable, isFalse);

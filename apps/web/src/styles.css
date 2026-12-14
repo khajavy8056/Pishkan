@@ -849,6 +849,11 @@ details > summary::marker { content: ''; }
   .app-store-btn { min-width: calc(50% - 0.35rem); flex: 0 0 auto; }
 }
 
+/* The public footer uses small glass chips, not the larger install cards. */
+.app-store-btn--compact { min-width: 0; flex: 0 0 auto; }
+.app-store-btn--compact.app-store-btn--soon { opacity: 0.58; filter: none; }
+.app-store-btn--compact.app-store-btn--soon:hover { opacity: 0.58; }
+
 @media (prefers-reduced-motion: reduce) {
   .app-store-btn,
   .app-store-btn:hover,

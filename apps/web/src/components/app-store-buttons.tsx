@@ -90,8 +90,9 @@ export function AppStoreButtons({
 }: {
   links: AppLinks;
   className?: string;
-  size?: 'md' | 'lg';
+  size?: 'compact' | 'md' | 'lg';
 }) {
+  const compact = size === 'compact';
   const destinations: Destination[] = [
     {
       id: 'direct',
@@ -132,37 +133,50 @@ export function AppStoreButtons({
   if (!visible.length) return null;
 
   return (
-    <div className={clsx('flex flex-wrap items-stretch gap-2.5', className)}>
+    <div className={clsx('flex flex-wrap', compact ? 'items-center gap-1.5' : 'items-stretch gap-2.5', className)}>
       {visible.map((item) => {
         const coming = !item.href;
+        const accessibleLabel = `${item.label} — ${coming ? 'به‌زودی' : item.hint}`;
+        const shortLabel = item.id === 'direct' ? 'APK' : item.id === 'bazaar' ? 'بازار' : 'مایکت';
         const base = clsx(
-          'app-store-btn group relative flex min-w-[9.5rem] flex-1 items-center gap-2.5 overflow-hidden rounded-2xl px-4 text-white transition-all duration-200',
-          size === 'lg' ? 'py-3' : 'py-2.5',
+          'app-store-btn group relative flex overflow-hidden transition-all duration-200',
+          compact
+            ? 'app-store-btn--compact min-h-9 min-w-0 flex-none items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 text-[11px] leading-none text-shell-fg hover:border-white/20 hover:bg-white/10'
+            : 'min-w-[9.5rem] flex-1 items-center gap-2.5 rounded-2xl px-4 text-white',
+          !compact && (size === 'lg' ? 'py-3' : 'py-2.5'),
           coming && 'app-store-btn--soon cursor-default',
         );
+        const compactStyle = compact ? { backgroundImage: 'none', boxShadow: 'none' } : undefined;
 
         const inner = (
           <>
-            {/* glossy top light, so the button matches the existing pill buttons */}
-            <span aria-hidden="true" className="app-store-btn-gloss" />
+            {!compact && <span aria-hidden="true" className="app-store-btn-gloss" />}
             <span
               className={clsx(
-                'relative grid size-9 shrink-0 place-items-center rounded-xl bg-white/20 ring-1 ring-white/25',
+                'relative grid shrink-0 place-items-center',
+                compact
+                  ? 'size-6 rounded-full bg-white/10 ring-1 ring-white/10'
+                  : 'size-9 rounded-xl bg-white/20 ring-1 ring-white/25',
+                compact && (item.id === 'myket' ? 'text-sky-300' : 'text-emerald-300'),
                 coming && 'opacity-60',
               )}
-              style={{ fontSize: size === 'lg' ? '1rem' : '0.9rem' }}
+              style={{ fontSize: compact ? '0.75rem' : size === 'lg' ? '1rem' : '0.9rem' }}
             >
               {item.glyph}
             </span>
-            <span className="relative min-w-0 text-right leading-tight">
-              <span className={clsx('block truncate font-black', size === 'lg' ? 'text-[13.5px]' : 'text-[12.5px]')}>
-                {item.label}
+            <span className={clsx('relative min-w-0 text-right leading-tight', compact && 'font-bold')}>
+              <span className={clsx('block truncate font-black', compact ? 'text-[11px]' : size === 'lg' ? 'text-[13.5px]' : 'text-[12.5px]')}>
+                {compact ? shortLabel : item.label}
               </span>
-              <span className="block truncate text-[10px] font-medium text-white/75">
-                {coming ? 'به‌زودی' : item.hint}
-              </span>
+              {compact ? (
+                <span className="sr-only">{coming ? 'به‌زودی' : item.hint}</span>
+              ) : (
+                <span className="block truncate text-[10px] font-medium text-white/75">
+                  {coming ? 'به‌زودی' : item.hint}
+                </span>
+              )}
             </span>
-            {!coming && (
+            {!compact && !coming && (
               <Download className="relative mr-auto size-4 shrink-0 text-white/70 transition group-hover:translate-y-0.5" />
             )}
           </>
@@ -170,7 +184,7 @@ export function AppStoreButtons({
 
         if (coming) {
           return (
-            <span key={item.id} className={base} style={{ backgroundImage: 'linear-gradient(180deg,#64748b 0%,#475569 58%,#334155 100%)', boxShadow: 'inset 0 1px 0 rgb(255 255 255 / .18), inset 0 -2px 0 rgb(0 0 0 / .2)' }} aria-disabled="true">
+            <span key={item.id} className={base} style={compactStyle ?? { backgroundImage: 'linear-gradient(180deg,#64748b 0%,#475569 58%,#334155 100%)', boxShadow: 'inset 0 1px 0 rgb(255 255 255 / .18), inset 0 -2px 0 rgb(0 0 0 / .2)' }} aria-disabled="true" title={accessibleLabel}>
               {inner}
             </span>
           );
@@ -183,8 +197,9 @@ export function AppStoreButtons({
             target="_blank"
             rel="noreferrer"
             className={base}
-            style={item.style}
-            aria-label={`${item.label} — ${item.hint}`}
+            style={compactStyle ?? item.style}
+            aria-label={accessibleLabel}
+            title={accessibleLabel}
           >
             {inner}
           </a>

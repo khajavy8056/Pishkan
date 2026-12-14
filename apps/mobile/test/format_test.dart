@@ -85,10 +85,10 @@ void main() {
     });
 
     test('newer Android releases are offered even when the update is optional', () {
-      expect(isAppUpdateAvailable('1.0.1251', '1.0.1252'), isTrue);
-      expect(isAppUpdateAvailable('1.0.1252', '1.0.1252'), isFalse);
-      expect(isAppUpdateAvailable('1.0.1253', '1.0.1252'), isFalse);
-      expect(isAppUpdateAvailable('1.0.1251', ''), isFalse);
+      expect(isAppUpdateAvailable('1.0.1253', '1.0.1254'), isTrue);
+      expect(isAppUpdateAvailable('1.0.1254', '1.0.1254'), isFalse);
+      expect(isAppUpdateAvailable('1.0.1255', '1.0.1254'), isFalse);
+      expect(isAppUpdateAvailable('1.0.1253', ''), isFalse);
     });
   });
 }

@@ -26,7 +26,7 @@ describe('android app backend', () => {
     const server = await app();
     const res = await request(server).get('/api/app/config').expect(200);
     expect(res.body.data.brand.name).toBeTruthy();
-    expect(res.body.data.version.latest).toBe('1.0.1253');
+    expect(res.body.data.version.latest).toBe('1.0.1254');
     expect(res.body.data.version.updateUrl).toBe('/downloads/pishkan-android-latest.apk');
     expect(res.body.data.version.updateUrl).not.toContain('github');
     expect(res.body.data.version).toHaveProperty('min');
