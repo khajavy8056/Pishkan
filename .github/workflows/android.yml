@@ -263,7 +263,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version_line="$(sed -n 's/^version:[[:space:]]*//p' apps/mobile/pubspec.yaml | head -n 1 | tr -d '[:space:]')"
+          version_line="$(sed -n 's/^version:[[:space:]]*//p' "$GITHUB_WORKSPACE/apps/mobile/pubspec.yaml" | head -n 1 | tr -d '[:space:]')"
           version_name="${version_line%%+*}"
           release_tag="android-v${version_name}"
           bundle="$GITHUB_WORKSPACE/dist-android/pishkan-android-server.zip"
