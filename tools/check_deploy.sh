@@ -1192,6 +1192,7 @@ android_release_workflow_contract() {
     && grep -q -- '--min-sdk-version 21' "$v1_signer" \
     && grep -q -- '--v1-signing-enabled true' "$v1_signer" \
     && grep -q -- '--v2-signing-enabled true' "$v1_signer" \
+    && grep -q -- '-verify -certs' "$v1_signer" \
     && grep -q "after jarsigner" "$v1_signer" \
     && grep -q "after zipalign" "$v1_signer" \
     && grep -q -- '--v3-signing-enabled false' "$v1_signer" \

@@ -75,6 +75,15 @@ esac
 
 FAKE_JARSIGNER = r'''#!/usr/bin/env bash
 set -euo pipefail
+if [[ "${1:-}" == '-verify' ]]; then
+  apk="${@: -1}"
+  if [[ "${FAKE_JAR_VERIFY_FAIL:-0}" == '1' ]] || ! grep -qx 'v1=true' "$apk"; then
+    echo 'jar is unsigned or invalid.'
+    exit 1
+  fi
+  echo 'jar verified.'
+  exit 0
+fi
 output=''
 input=''
 while (($#)); do
@@ -184,6 +193,18 @@ class AndroidApkSigningScriptTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertEqual(self.apk.read_text(encoding="ascii"), original)
+        self.assertFalse(self.sign_marker.exists())
+
+    def test_rejects_invalid_intermediate_v1_signature_and_keeps_original_apk(self) -> None:
+        original = "payload\nv1=false\nv2=true\nfingerprint=" + PINNED_CERT + "\n"
+        self.apk.write_text(original, encoding="ascii")
+        self.env["FAKE_JAR_VERIFY_FAIL"] = "1"
+
+        result = self.run_script()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.apk.read_text(encoding="ascii"), original)
+        self.assertIn("jarsigner verify rejected", result.stdout + result.stderr)
         self.assertFalse(self.sign_marker.exists())
 
     def test_rejects_wrong_post_signing_certificate_and_keeps_original_apk(self) -> None:

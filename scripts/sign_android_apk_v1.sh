@@ -84,6 +84,18 @@ verify_apk() {
   printf -v "$output_var" '%s' "$output"
 }
 
+verify_jar_signature() {
+  local path="$1"
+  local label="$2"
+  local output
+  if ! output="$(LC_ALL=C "$jarsigner" -verify -certs "$path" 2>&1)"; then
+    fail 'Release APK JAR verification failed' "jarsigner verify rejected $(basename "$path") ($label): $output"
+  fi
+  if ! grep -Fqi 'jar verified' <<<"$output"; then
+    fail 'Release APK is missing a valid v1 JAR signature' "jarsigner did not verify a v1 signature on $(basename "$path") ($label): $output"
+  fi
+}
+
 verified_signers() {
   local output="$1"
   local -a signers=()
@@ -171,10 +183,7 @@ if ! jar_sign_output="$("$jarsigner" \
 fi
 [[ -s "$jar_signed_apk" ]] || \
   fail 'jarsigner produced no output' "jarsigner did not create a v1-signed APK for $(basename "$apk")."
-verify_apk "$jar_signed_apk" 'after jarsigner' jar_verify_output
-if ! grep -Fq 'Verified using v1 scheme (JAR signing): true' <<<"$jar_verify_output"; then
-  fail 'jarsigner output is missing a valid v1 signature' "$(basename "$apk") is still v1-unsigned after jarsigner: $jar_verify_output"
-fi
+verify_jar_signature "$jar_signed_apk" 'after jarsigner'
 
 zipalign_output=""
 if ! zipalign_output="$("$zipalign" -f -P 16 4 "$jar_signed_apk" "$aligned_apk" 2>&1)"; then
@@ -182,10 +191,7 @@ if ! zipalign_output="$("$zipalign" -f -P 16 4 "$jar_signed_apk" "$aligned_apk" 
 fi
 [[ -s "$aligned_apk" ]] || \
   fail 'zipalign produced no output' "zipalign did not create an aligned APK for $(basename "$apk")."
-verify_apk "$aligned_apk" 'after zipalign' aligned_verify_output
-if ! grep -Fq 'Verified using v1 scheme (JAR signing): true' <<<"$aligned_verify_output"; then
-  fail 'zipalign invalidated the v1 signature' "$(basename "$apk") lost its v1 signature after zipalign: $aligned_verify_output"
-fi
+verify_jar_signature "$aligned_apk" 'after zipalign'
 
 apksigner_output=""
 if ! apksigner_output="$("$apksigner" sign \
