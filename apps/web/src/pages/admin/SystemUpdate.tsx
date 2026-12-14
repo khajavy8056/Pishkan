@@ -40,8 +40,10 @@ type Check = {
 
 type Job = {
   id: string;
-  status: 'running' | 'completed' | 'failed' | 'interrupted' | 'unknown';
+  status: 'scheduled' | 'running' | 'completed' | 'failed' | 'interrupted' | 'cancelled' | 'unknown';
   startedAt?: string;
+  scheduledAt?: string;
+  targetCommit?: string;
   finishedAt?: string;
   lines: string[];
 };
@@ -57,6 +59,7 @@ export function AdminSystemUpdate() {
   const [check, setCheck] = useState<Check | null>(null);
   const [loading, setLoading] = useState(true);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmMode, setConfirmMode] = useState<'immediate' | 'scheduled'>('immediate');
   const [job, setJob] = useState<Job | null>(null);
   const [starting, setStarting] = useState(false);
   const logRef = useRef<HTMLDivElement | null>(null);
@@ -65,6 +68,10 @@ export function AdminSystemUpdate() {
     try {
       const res = await api.get<{ data: Check }>('/api/system/update/check');
       setCheck(res.data);
+      try {
+        const active = await api.get<{ data: Job | null }>('/api/system/update/active');
+        if (active.data) setJob(active.data);
+      } catch { /* update status is secondary to the current release check */ }
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'خواندن وضعیت به‌روزرسانی ممکن نشد.', 'error');
     } finally {
@@ -74,18 +81,19 @@ export function AdminSystemUpdate() {
 
   useEffect(() => { void load(); }, [load]);
 
-  // Poll the job while it runs. The transcript is a file on the server, so this
-  // keeps working after the API restarts under it — which a successful update does
-  // on purpose, and is exactly the moment a websocket-only design would go dark.
+  // Poll scheduled and running jobs. Their report lives on disk, so it remains
+  // readable across the API restart performed by a successful update.
   useEffect(() => {
-    if (job?.status !== 'running') return;
+    const active = job?.status === 'running' || job?.status === 'scheduled';
+    if (!active || !job) return;
+    const interval = job.status === 'scheduled' ? 30_000 : 2500;
     const timer = window.setInterval(async () => {
       try {
         const res = await api.get<{ data: Job }>(`/api/system/update/job/${job.id}`);
         setJob(res.data);
-        if (res.data.status !== 'running') void load();
-      } catch { /* the service is restarting; the next tick will find it */ }
-    }, 2500);
+        if (res.data.status !== 'running' && res.data.status !== 'scheduled') void load();
+      } catch { /* the API restarts or the scheduled timer is still pending */ }
+    }, interval);
     return () => window.clearInterval(timer);
   }, [job, load]);
 
@@ -95,13 +103,17 @@ export function AdminSystemUpdate() {
 
   const apply = async () => {
     setStarting(true);
+    const scheduled = confirmMode === 'scheduled';
     try {
-      const res = await api.post<{ data: Job }>('/api/system/update/start', {});
+      const endpoint = scheduled ? '/api/system/update/schedule' : '/api/system/update/start';
+      const res = await api.post<{ data: Job }>(endpoint, {});
       setJob(res.data);
       setConfirmOpen(false);
-      notify('به‌روزرسانی آغاز شد. تا پایان، سامانه ممکن است برای یک دقیقه در دسترس نباشد.', 'info');
+      notify(scheduled
+        ? `به‌روزرسانی برای ${faDateTime(res.data.scheduledAt)} روی commit تأییدشده ${short(res.data.targetCommit)} زمان‌بندی شد.`
+        : 'به‌روزرسانی آغاز شد؛ درخواست‌های فعال پیش از restart فرصت پایان دارند.', 'info');
     } catch (err) {
-      notify(err instanceof ApiFailure ? err.message : 'آغاز به‌روزرسانی ممکن نشد.', 'error');
+      notify(err instanceof ApiFailure ? err.message : 'ثبت درخواست به‌روزرسانی ممکن نشد.', 'error');
     } finally {
       setStarting(false);
     }
@@ -110,8 +122,9 @@ export function AdminSystemUpdate() {
   if (loading) return <AppShell variant="admin"><Loading /></AppShell>;
 
   const safety = check?.safety;
-  const blocked = check?.mode !== 'privileged' || !check?.available;
-  const state = job?.status ?? (check?.available ? 'idle' : 'current');
+  const pinned = Boolean(check?.target?.pinnedCommit);
+  const jobActive = job?.status === 'running' || job?.status === 'scheduled';
+  const blocked = check?.mode !== 'privileged' || !check?.available || jobActive || pinned;
 
   return (
     <AppShell variant="admin">
@@ -134,7 +147,10 @@ export function AdminSystemUpdate() {
               <h3 className="text-sm font-bold text-navy-900">
                 نسخهٔ نصب‌شده: {check?.installed?.version || '—'}
               </h3>
-              <StatusBadge status={check?.available ? 'warning' : 'active'} label={check?.available ? 'نسخهٔ تازه موجود است' : 'به‌روز'} />
+              <StatusBadge
+                status={check?.available ? 'warning' : 'active'}
+                label={check?.target?.pinnedCommit ? 'قفل commit فعال است' : check?.available ? 'نسخهٔ تازه موجود است' : 'به‌روز'}
+              />
             </div>
             <span className="text-[11px] text-navy-400">شاخهٔ فعال: {check?.target?.branch || 'main'}</span>
           </div>
@@ -170,17 +186,30 @@ export function AdminSystemUpdate() {
           )}
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
-            {canApply && (
-              <Button onClick={() => setConfirmOpen(true)} disabled={blocked || starting || job?.status === 'running'}>
-                <Play className="size-4" /> به‌روزرسانی سامانه
-              </Button>
+            {canApply && !pinned && (
+              <>
+                <Button
+                  onClick={() => { setConfirmMode('immediate'); setConfirmOpen(true); }}
+                  disabled={blocked || starting}
+                >
+                  <Play className="size-4" /> به‌روزرسانی فوری
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() => { setConfirmMode('scheduled'); setConfirmOpen(true); }}
+                  disabled={blocked || starting}
+                >
+                  <Clock className="size-4" /> زمان‌بندی برای حدود یک ساعت بعد
+                </Button>
+              </>
             )}
-            {job?.status === 'running' && (
+            {jobActive && (
               <span className="flex items-center gap-2 text-xs text-navy-600">
-                <span className="size-2 animate-pulse rounded-full bg-brand-600" /> در حال اجرا…
+                <span className="size-2 animate-pulse rounded-full bg-brand-600" />
+                {job?.status === 'scheduled' ? `زمان‌بندی‌شده برای ${faDateTime(job.scheduledAt)}` : 'در حال اجرا…'}
               </span>
             )}
-            {!check?.available && check?.mode === 'privileged' && (
+            {!check?.available && check?.mode === 'privileged' && !jobActive && !check?.target?.pinnedCommit && (
               <span className="text-xs text-navy-500">چیزی برای نصب نیست؛ همین commit تازه‌ترین است.</span>
             )}
           </div>
@@ -242,6 +271,12 @@ export function AdminSystemUpdate() {
                 ? job.lines.map((line, index) => <div key={`${line}-${index}`} className="whitespace-pre-wrap break-words">{line}</div>)
                 : <p className="text-navy-300">هنوز به‌روزرسانی‌ای از این پنل آغاز نشده است.</p>}
             </div>
+            {job?.status === 'scheduled' && (
+              <p className="mt-2 text-[11px] leading-5 text-brand-700">
+                اجرای قفل‌شده: {faDateTime(job.scheduledAt)} — SHA کامل:{' '}
+                <span className="break-all font-mono" dir="ltr">{job.targetCommit}</span>
+              </p>
+            )}
             {job?.startedAt && (
               <p className="mt-2 flex items-center gap-1.5 text-[11px] text-navy-500">
                 <Clock className="size-3" /> {faDateTime(job.startedAt)} — وضعیت: {job.status}
@@ -254,29 +289,36 @@ export function AdminSystemUpdate() {
       <Modal
         open={confirmOpen}
         onClose={() => setConfirmOpen(false)}
-        title="به‌روزرسانی سامانه"
+        title={confirmMode === 'scheduled' ? 'زمان‌بندی به‌روزرسانی' : 'به‌روزرسانی فوری'}
         footer={(
           <>
             <Button variant="ghost" onClick={() => setConfirmOpen(false)}>انصراف</Button>
             <Button onClick={apply} disabled={starting}>
-              {starting ? 'در حال آغاز…' : 'پشتیبان بگیر و به‌روزرسانی کن'}
+              {starting ? 'در حال ثبت…' : confirmMode === 'scheduled' ? 'تأیید و زمان‌بندی' : 'پشتیبان بگیر و به‌روزرسانی کن'}
             </Button>
           </>
         )}
       >
         <p className="text-sm leading-7 text-navy-700">
           از {check?.installed?.version || 'نسخهٔ فعلی'} ({short(check?.installed?.commit)}) به commit{' '}
-          {short(check?.target?.commit)} شاخهٔ {check?.target?.branch || 'main'} می‌روید.
+          <span className="font-mono">{short(check?.target?.commit)}</span> شاخهٔ {check?.target?.branch || 'main'} می‌روید.
         </p>
+        {confirmMode === 'scheduled' && (
+          <p className="mt-2 rounded-lg bg-brand-50 p-3 text-xs leading-6 text-navy-700">
+            اجرای به‌روزرسانی حدود یک ساعت بعد آغاز می‌شود. SHA کامل همین commit در timer ذخیره و پیش از اجرا قفل می‌شود؛
+            اگر شاخه تا زمان ثبت جابه‌جا شود، زمان‌بندی رد خواهد شد. SHA کاملِ تأییدشده:
+            <span className="mt-1 block break-all font-mono" dir="ltr">{check?.target?.commit}</span>
+          </p>
+        )}
         <ul className="mt-3 space-y-1.5 text-xs leading-6 text-navy-600">
           <li>• پشتیبان کامل، پیش از هر تغییر، گرفته می‌شود و اگر گرفتنش ناموفق باشد کاری انجام نمی‌شود.</li>
-          <li>• در زمان سوییچ، سرویس یک‌بار راه‌اندازی مجدد می‌شود؛ معمولاً کمتر از یک دقیقه.</li>
+          <li>• maintenance فقط وقتی فعال می‌شود که release صریحاً آن را لازم بداند یا سیاستش معتبر نباشد.</li>
+          <li>• درخواست‌های فعال پیش از restart API فرصت پایان دارند؛ قطع اجباری انجام نمی‌شود.</li>
           <li>• اگر نسخهٔ تازه سالم نباشد، به‌طور خودکار به همین نسخهٔ فعلی بازمی‌گردد.</li>
-          <li>• دادهٔ مشتری‌ها، فاکتورها و مدارک در این مسیر حذف یا بازنویسی نمی‌شوند.</li>
         </ul>
         <p className="mt-3 text-[11px] leading-6 text-navy-500">
-          انتخاب commit مشخص از پنل ممکن نیست — عمداً: مجوزی که به این دکمه داده شده فقط «تازه‌ترین commit
-          همین شاخه» را اجازه می‌دهد. برای یک نسخهٔ خاص، روی سرور: <span className="font-mono">sudo pishkan update --ref &lt;SHA&gt;</span>
+          انتخاب commit دلخواه از پنل ممکن نیست — عمداً: مجوز پنل فقط tip همین شاخه را اجازه می‌دهد. برای یک نسخهٔ خاص،
+          روی سرور: <span className="font-mono">sudo pishkan update --ref &lt;SHA&gt;</span>
         </p>
       </Modal>
     </AppShell>

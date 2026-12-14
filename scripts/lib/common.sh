@@ -167,6 +167,19 @@ read_env_value() {
   grep -E "^${key}=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' || true
 }
 
+# A persisted pin is the source of truth for an installed server. Also honor a
+# process-level pin for explicit CLI invocations and installs that have not yet
+# persisted their environment, but never let it override a configured pin.
+pishkan_commit_pin() {
+  local persisted
+  persisted="$(read_env_value PISHKAN_COMMIT)"
+  if [ -n "$persisted" ]; then
+    printf '%s' "$persisted"
+  else
+    printf '%s' "${PISHKAN_COMMIT:-}"
+  fi
+}
+
 # Resolve the API's configured file tree for both backup and restore. Refuse
 # ambiguous environment syntax or a conflicting CLI override rather than back
 # up an unrelated empty default directory or restore over the wrong tree.

@@ -6,18 +6,17 @@
 #   pishkan logs [api|nginx|live] [-f] [-n lines]
 #   pishkan restart
 #   pishkan update [--ref <40-char-commit-SHA>] [--no-backup]
+#   pishkan schedule-update --json (panel: approved SHA is supplied on stdin)
 #   pishkan rollback [--to <release-id>]
 #   pishkan backup [--dest <dir>] [--quiet]
 #   pishkan restore <backup-file> [--yes]
 #   pishkan migrate | seed [--catalog-only] | reset-admin
 #   pishkan provision [--tls]
 #   pishkan maintenance [on [CODE] [--minutes N]|off|status]
-#   During `pishkan update` the site is closed behind the maintenance gate
-#   automatically. Whenever that gate is armed — by hand or by the updater —
-#   it is scheduled to disarm itself the moment the countdown on the holding
-#   page reaches zero; a manual re-arm reschedules it and `maintenance off`
-#   cancels it. (If the update fails, the gate still reopens at the end of
-#   the original countdown.)
+#   `pishkan update` reads the verified release's deploy/update-policy.json.
+#   Only an explicit maintenance-required policy arms the site gate; missing or
+#   invalid policy fails closed. An online release leaves customer traffic open.
+#   Whenever maintenance is armed, its countdown still disarms automatically.
 #   pishkan doctor
 #
 # Customer, invoice, transaction, settings and administrator data are never
@@ -64,7 +63,7 @@ Pishkan — install lifecycle management
   pishkan logs list-days         list available daily archives
   pishkan logs menu              interactive logs menu (Live / Daily Archive)
   pishkan restart                restart the API service
-  pishkan update [--ref SHA]     update from a pinned full commit; rolls back on failure
+  pishkan update [--ref SHA]     update from a pinned full commit; policy-gated maintenance and rollback
   pishkan provision [--tls]      re-apply deploy.conf to nginx, TLS and settings
   pishkan domain-migrate         migrate system to a new primary domain (interactive)
   pishkan rollback [--to ID]     roll back to the previous version
@@ -81,8 +80,8 @@ Pishkan — install lifecycle management
   pishkan maintenance on [CODE] [--minutes N]  hold the site behind the holding page (owner bypass code)
   pishkan maintenance off        reopen the site to everyone now
   (the countdown IS the contract: the gate disarms itself when the timer reaches zero;
-   during `pishkan update` it arms itself and reopens 10 minutes after the update completes;
-   if maintenance was already on, the update leaves it alone)
+   `pishkan update` arms it only for a release that declares maintenance-required or has no valid policy;
+   an online release leaves the current maintenance state untouched)
   pishkan maintenance status     whether the holding page is armed
   pishkan diagnose-site          read-only site health snapshot (no credentials or raw logs)
   pishkan doctor                 full check of prerequisites and configuration
@@ -1271,6 +1270,383 @@ sync_android_apk_for_release() {
     --destination "${STATE_DIR}/downloads"
 }
 
+# Read release policy as data, never by sourcing it as shell. Any absent,
+# malformed, incomplete or unknown policy fails closed to a maintenance update.
+read_release_update_policy() {
+  local release_dir="$1" result
+  if result="$(python3 - "${release_dir}/deploy/update-policy.json" 2>/dev/null <<'PYUPDATEPOLICY'
+import json, sys
+try:
+    with open(sys.argv[1], encoding='utf-8') as f:
+        value = json.load(f)
+    if not isinstance(value, dict) or set(value) != {'mode', 'reason'}:
+        raise ValueError('unexpected policy shape')
+    mode, reason = value.get('mode'), value.get('reason')
+    if mode not in ('online', 'maintenance-required'):
+        raise ValueError('unknown mode')
+    if not isinstance(reason, str) or not reason.strip() or len(reason.strip()) > 500:
+        raise ValueError('reason is missing or too long')
+    if any(ord(char) < 32 for char in reason):
+        raise ValueError('reason contains control characters')
+    print(mode + '\t' + reason.strip())
+except Exception:
+    sys.exit(1)
+PYUPDATEPOLICY
+  )"; then
+    printf '%s\n' "$result"
+  else
+    printf 'maintenance-required\tNo valid deploy/update-policy.json was found in the verified release; conservatively requiring maintenance.\n'
+  fi
+}
+
+# A phase is a truthful current/completed task, not a guessed percentage. On a
+# terminal the current phase replaces the same line; non-interactive callers
+# (including the panel's --json job log) get an ordinary durable transcript.
+update_progress() {
+  local state="$1" label="$2"
+  if [ "${json_out:-0}" = "1" ] || [ ! -t 1 ]; then
+    log "Update ${state}: ${label}"
+  elif [ "$state" = "running" ]; then
+    printf '\r\033[2K  [..] %s…' "$label"
+  elif [ "$state" = "failed" ]; then
+    printf '\r\033[2K  [!!] %s\n' "$label"
+  else
+    printf '\r\033[2K  [ok] %s\n' "$label"
+  fi
+}
+
+# Scheduling metadata and its lock are control-plane files: STATE_DIR is
+# writable by the API user, so no root authority or root-written file may live
+# there. CONFIG_DIR is root-owned (/etc/pishkan); the reports are group-readable
+# by the API but never writable by it.
+update_jobs_dir() { printf '%s/update-jobs' "$CONFIG_DIR"; }
+update_schedule_manifest() { printf '%s/update-schedule.json' "$CONFIG_DIR"; }
+update_schedule_state_file() { printf '%s/%s.state' "$(update_jobs_dir)" "$1"; }
+update_schedule_log_file() { printf '%s/%s.log' "$(update_jobs_dir)" "$1"; }
+
+ensure_update_control_storage() {
+  local jobs_dir lock_file manifest_file config_mode config_gid app_gid
+  jobs_dir="$(update_jobs_dir)"
+  lock_file="${CONFIG_DIR}/update.lock"
+  manifest_file="$(update_schedule_manifest)"
+  [ -d "$CONFIG_DIR" ] && [ ! -L "$CONFIG_DIR" ] \
+    || die "The update control directory ${CONFIG_DIR} is missing or unsafe."
+  [ "$(stat -c '%u' "$CONFIG_DIR" 2>/dev/null || echo unknown)" = "0" ] \
+    || die "The update control directory ${CONFIG_DIR} must be owned by root."
+  config_mode="$(stat -c '%a' "$CONFIG_DIR" 2>/dev/null || echo 777)"
+  (( (8#${config_mode} & 0022) == 0 )) \
+    || die "The update control directory ${CONFIG_DIR} must not be group- or world-writable."
+  getent group "$APP_GROUP" >/dev/null 2>&1 || die "The API group ${APP_GROUP} does not exist."
+  config_gid="$(stat -c '%g' "$CONFIG_DIR" 2>/dev/null || echo unknown)"
+  app_gid="$(getent group "$APP_GROUP" | cut -d: -f3)"
+  [ "$config_gid" = "$app_gid" ] && (( (8#${config_mode} & 0050) == 0050 )) \
+    || die "The update control directory must be traversable by the API group without being writable."
+  [ ! -L "$jobs_dir" ] || die "The scheduled-job directory must not be a symlink."
+  install -d -o root -g "$APP_GROUP" -m 2750 "$jobs_dir" \
+    || die "Could not prepare the root-owned scheduled-job directory."
+  [ -d "$jobs_dir" ] && [ ! -L "$jobs_dir" ] \
+    && [ "$(stat -c '%u' "$jobs_dir" 2>/dev/null || echo unknown)" = "0" ] \
+    || die "The scheduled-job directory is not a root-owned real directory."
+  chown root:"$APP_GROUP" "$jobs_dir"
+  chmod 2750 "$jobs_dir"
+  if [ -e "$lock_file" ] || [ -L "$lock_file" ]; then
+    [ -f "$lock_file" ] && [ ! -L "$lock_file" ] \
+      && [ "$(stat -c '%u' "$lock_file" 2>/dev/null || echo unknown)" = "0" ] \
+      || die "The update lock is not a root-owned regular file."
+    chmod 0600 "$lock_file"
+  fi
+  if [ -e "$manifest_file" ] || [ -L "$manifest_file" ]; then
+    [ -f "$manifest_file" ] && [ ! -L "$manifest_file" ] \
+      && [ "$(stat -c '%u' "$manifest_file" 2>/dev/null || echo unknown)" = "0" ] \
+      || die "The scheduled-update manifest is not a root-owned regular file."
+    chmod 0600 "$manifest_file"
+  fi
+}
+
+write_scheduled_job_state() {
+  local id="$1" state="$2" state_file
+  state_file="$(update_schedule_state_file "$id")"
+  printf '%s\n' "$state" >"${state_file}.tmp"
+  chown root:"$APP_GROUP" "${state_file}.tmp"
+  chmod 0640 "${state_file}.tmp"
+  mv -f "${state_file}.tmp" "$state_file"
+}
+
+cleanup_scheduled_update_units() {
+  systemctl disable --now pishkan-update-scheduled.timer >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/pishkan-update-scheduled.timer /etc/systemd/system/pishkan-update-scheduled.service
+  systemctl daemon-reload >/dev/null 2>&1 || true
+}
+
+cancel_pending_scheduled_update() {
+  local manifest id state job_log
+  manifest="$(update_schedule_manifest)"
+  [ -s "$manifest" ] || return 0
+  id="$(python3 - "$manifest" 2>/dev/null <<'PYGETID' || true
+import json, sys
+try: print(json.load(open(sys.argv[1], encoding='utf-8')).get('id', ''))
+except Exception: pass
+PYGETID
+  )"
+  [[ "$id" =~ ^update-[0-9]{14}-[a-f0-9]{8}$ ]] || id=""
+  if [ -n "$id" ]; then
+    state="$(cat "$(update_schedule_state_file "$id")" 2>/dev/null || echo scheduled)"
+    if [ "$state" = "running" ]; then
+      warn "A scheduled update is already running; it cannot be replaced by another update."
+      return 1
+    fi
+    job_log="$(update_schedule_log_file "$id")"
+    printf '%s\n' 'Scheduled update cancelled because an immediate update was requested.' >>"$job_log" 2>/dev/null || true
+    write_scheduled_job_state "$id" cancelled || true
+  fi
+  cleanup_scheduled_update_units
+  rm -f "$manifest"
+}
+
+cmd_schedule_update() {
+  require_root
+  local json_out=0 approved_commit latest_commit from_commit pinned_commit release now scheduled_at calendar id unit job_dir manifest timer_file service_file tmp_timer tmp_service
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --json) json_out=1 ;;
+      *) die "Unknown argument for schedule-update: $1" ;;
+    esac
+    shift
+  done
+  if [ -t 0 ] || ! IFS= read -r -t 10 approved_commit; then
+    printf '{"ok":false,"error":"approved_commit_required"}\n'
+    return 0
+  fi
+  is_full_commit "$approved_commit" || { printf '{"ok":false,"error":"invalid_commit"}\n'; return 0; }
+  is_installed || { printf '{"ok":false,"error":"not_installed"}\n'; return 0; }
+  pinned_commit="$(pishkan_commit_pin)"
+  if [ -n "$pinned_commit" ]; then
+    printf '{"ok":false,"error":"pinned_install"}\n'
+    return 0
+  fi
+  mkdir -p "$STATE_DIR"
+  ensure_update_control_storage
+  exec 9>"${CONFIG_DIR}/update.lock"
+  chmod 0600 "${CONFIG_DIR}/update.lock"
+  if ! flock -n 9; then printf '{"ok":false,"error":"update_running"}\n'; return 0; fi
+
+  latest_commit="$(resolve_remote_branch_commit "$REPO_BRANCH" || true)"
+  if ! is_full_commit "$latest_commit" || [ "${latest_commit,,}" != "${approved_commit,,}" ]; then
+    printf '{"ok":false,"error":"stale_commit","targetCommit":"%s"}\n' "${latest_commit:-}"
+    return 0
+  fi
+  manifest="$(update_schedule_manifest)"
+  if [ -s "$manifest" ]; then
+    local old_id old_state
+    old_id="$(python3 - "$manifest" 2>/dev/null <<'PYGETOLD' || true
+import json, sys
+try: print(json.load(open(sys.argv[1], encoding='utf-8')).get('id', ''))
+except Exception: pass
+PYGETOLD
+    )"
+    if [[ "$old_id" =~ ^update-[0-9]{14}-[a-f0-9]{8}$ ]]; then
+      old_state="$(cat "$(update_schedule_state_file "$old_id")" 2>/dev/null || echo scheduled)"
+    else
+      old_state=invalid
+    fi
+    if [ "$old_state" = "scheduled" ] || [ "$old_state" = "running" ]; then
+      printf '{"ok":false,"error":"schedule_exists"}\n'
+      return 0
+    fi
+    cleanup_scheduled_update_units
+    rm -f "$manifest"
+  fi
+  if systemctl is-active --quiet pishkan-update-scheduled.timer 2>/dev/null; then
+    printf '{"ok":false,"error":"schedule_exists"}\n'
+    return 0
+  fi
+
+  release="$(current_release)"
+  from_commit="$(cat "${release}/.release-commit" 2>/dev/null || git -C "$release" rev-parse HEAD 2>/dev/null || true)"
+  is_full_commit "$from_commit" || { printf '{"ok":false,"error":"installed_commit_unknown"}\n'; return 0; }
+  now="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+  scheduled_at="$(date -u -d '+1 hour' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || true)"
+  calendar="$(date -u -d '+1 hour' '+%Y-%m-%d %H:%M:%S UTC' 2>/dev/null || true)"
+  if [ -z "$scheduled_at" ] || [ -z "$calendar" ]; then
+    printf '{"ok":false,"error":"schedule_time_unavailable"}\n'
+    return 0
+  fi
+  id="update-$(date -u '+%Y%m%d%H%M%S')-$(random_hex 4)"
+  unit="pishkan-update-scheduled"
+  job_dir="$(update_jobs_dir)"
+  printf 'Scheduled update at %s UTC; approved commit %s.\n' "$scheduled_at" "$approved_commit" >"${job_dir}/${id}.log"
+  chown root:"$APP_GROUP" "${job_dir}/${id}.log"
+  chmod 0640 "${job_dir}/${id}.log"
+  python3 - "${job_dir}/${id}.json" "$id" "$now" "$scheduled_at" "$from_commit" "$approved_commit" <<'PYJOB'
+import json, os, sys
+path, job_id, started, scheduled, old, target = sys.argv[1:]
+job = {
+    'id': job_id, 'status': 'scheduled', 'startedAt': started,
+    'scheduledAt': scheduled, 'fromCommit': old, 'targetCommit': target,
+    'actor': 'admin panel',
+}
+tmp = path + '.tmp'
+with open(tmp, 'w', encoding='utf-8') as f:
+    json.dump(job, f, ensure_ascii=False, indent=2)
+    f.write('\n')
+os.chmod(tmp, 0o640)
+os.replace(tmp, path)
+PYJOB
+  chown root:"$APP_GROUP" "${job_dir}/${id}.json"
+  if [ -x "$(command -v systemd-analyze 2>/dev/null || true)" ] \
+      && ! systemd-analyze calendar "$calendar" >/dev/null 2>&1; then
+    write_scheduled_job_state "$id" failed
+    printf '%s\n' 'systemd rejected the scheduled calendar time.' >>"${job_dir}/${id}.log"
+    printf '{"ok":false,"error":"invalid_schedule_time"}\n'
+    return 0
+  fi
+
+  timer_file=/etc/systemd/system/pishkan-update-scheduled.timer
+  service_file=/etc/systemd/system/pishkan-update-scheduled.service
+  tmp_timer="$(mktemp /etc/systemd/system/pishkan-update-scheduled.timer.XXXXXX)"
+  tmp_service="$(mktemp /etc/systemd/system/pishkan-update-scheduled.service.XXXXXX)"
+  cat >"$tmp_service" <<'PISHKANSERVICE'
+[Unit]
+Description=Run a reviewed Pishkan update
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/pishkan/pishkan.env
+ExecStart=/usr/local/bin/pishkan run-scheduled-update
+StandardOutput=journal
+StandardError=journal
+PISHKANSERVICE
+  cat >"$tmp_timer" <<PISHKANTIMER
+[Unit]
+Description=Run the reviewed Pishkan update at ${scheduled_at}
+
+[Timer]
+OnCalendar=${calendar}
+AccuracySec=1s
+Persistent=true
+Unit=pishkan-update-scheduled.service
+
+[Install]
+WantedBy=timers.target
+PISHKANTIMER
+  chmod 0644 "$tmp_service" "$tmp_timer"
+  mv -f "$tmp_service" "$service_file"
+  mv -f "$tmp_timer" "$timer_file"
+  if ! systemctl daemon-reload >/dev/null 2>&1 || ! systemctl enable --now pishkan-update-scheduled.timer >/dev/null 2>&1; then
+    cleanup_scheduled_update_units
+    write_scheduled_job_state "$id" failed
+    printf '%s\n' 'Could not enable the persistent systemd timer.' >>"${job_dir}/${id}.log"
+    printf '{"ok":false,"error":"timer_enable_failed"}\n'
+    return 0
+  fi
+  python3 - "$manifest" "$id" "$approved_commit" "$from_commit" "$scheduled_at" <<'PYMANIFEST'
+import json, os, sys
+path, job_id, target, old, scheduled = sys.argv[1:]
+tmp = path + '.tmp'
+with open(tmp, 'w', encoding='utf-8') as f:
+    json.dump({'id': job_id, 'commit': target, 'fromCommit': old, 'scheduledAt': scheduled}, f)
+    f.write('\n')
+os.chmod(tmp, 0o600)
+os.replace(tmp, path)
+PYMANIFEST
+  printf '{"ok":true,"scheduled":true,"id":"%s","commit":"%s","scheduledAt":"%s"}\n' "$id" "$approved_commit" "$scheduled_at"
+}
+
+cmd_run_scheduled_update() {
+  require_root
+  [ $# -eq 0 ] || die "run-scheduled-update takes no arguments."
+  local manifest id commit from_commit pinned_commit scheduled_at fields job_dir state_file log_file current_commit rc
+  ensure_update_control_storage
+  manifest="$(update_schedule_manifest)"
+  [ -s "$manifest" ] || die "No approved scheduled update is recorded."
+  if ! fields="$(python3 - "$manifest" <<'PYREADSCHEDULE'
+import json, re, sys
+try:
+    value = json.load(open(sys.argv[1], encoding='utf-8'))
+    job_id, commit, old = value['id'], value['commit'], value['fromCommit']
+    scheduled = value['scheduledAt']
+    if not re.fullmatch(r'update-[0-9]{14}-[a-f0-9]{8}', job_id): raise ValueError()
+    if not re.fullmatch(r'[a-fA-F0-9]{40}', commit) or not re.fullmatch(r'[a-fA-F0-9]{40}', old): raise ValueError()
+    if not isinstance(scheduled, str): raise ValueError()
+    print('\t'.join((job_id, commit, old, scheduled)))
+except Exception:
+    sys.exit(1)
+PYREADSCHEDULE
+  )"; then
+    die "The approved scheduled update record is invalid; no update was run."
+  fi
+  IFS=$'\t' read -r id commit from_commit scheduled_at <<<"$fields"
+  job_dir="$(update_jobs_dir)"
+  state_file="$(update_schedule_state_file "$id")"
+  log_file="$(update_schedule_log_file "$id")"
+  write_scheduled_job_state "$id" running
+  systemctl disable --now pishkan-update-scheduled.timer >/dev/null 2>&1 || true
+  current_commit="$(cat "$(current_release)/.release-commit" 2>/dev/null || git -C "$(current_release)" rev-parse HEAD 2>/dev/null || true)"
+  if [ "${current_commit,,}" != "${from_commit,,}" ]; then
+    printf 'Scheduled update cancelled: active commit changed from %s to %s after approval.\n' "$from_commit" "${current_commit:-unknown}" >>"$log_file"
+    write_scheduled_job_state "$id" cancelled
+    rm -f "$manifest"
+    rm -f /etc/systemd/system/pishkan-update-scheduled.timer /etc/systemd/system/pishkan-update-scheduled.service
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    return 0
+  fi
+  pinned_commit="$(pishkan_commit_pin)"
+  if [ -n "$pinned_commit" ]; then
+    printf 'Scheduled update cancelled: PISHKAN_COMMIT was pinned after approval.\n' >>"$log_file"
+    write_scheduled_job_state "$id" cancelled
+    rm -f "$manifest"
+    rm -f /etc/systemd/system/pishkan-update-scheduled.timer /etc/systemd/system/pishkan-update-scheduled.service
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    return 0
+  fi
+  printf 'Starting the approved update of %s (scheduled for %s).\n' "$commit" "$scheduled_at" >>"$log_file"
+  if PISHKAN_SCHEDULED_RUN=1 bash "${SCRIPT_DIR}/pishkan" update --ref "$commit" --json >>"$log_file" 2>&1; then
+    rc=0
+  else
+    rc=$?
+  fi
+  if [ "$rc" -eq 0 ]; then
+    write_scheduled_job_state "$id" completed
+  elif [ "$rc" -eq 75 ] && grep -Fq '"error":"pinned_install"' "$log_file"; then
+    printf 'Scheduled update cancelled: PISHKAN_COMMIT was pinned after approval and before activation.\n' >>"$log_file"
+    write_scheduled_job_state "$id" cancelled
+  else
+    printf 'Scheduled updater exited with status %s.\n' "$rc" >>"$log_file"
+    write_scheduled_job_state "$id" failed
+  fi
+  rm -f "$manifest"
+  rm -f /etc/systemd/system/pishkan-update-scheduled.timer /etc/systemd/system/pishkan-update-scheduled.service
+  systemctl daemon-reload >/dev/null 2>&1 || true
+}
+
+restore_api_unit_for_release() {
+  local release_dir="$1" source="${1}/deploy/systemd/${SERVICE_NAME}.service"
+  local target="/etc/systemd/system/${SERVICE_NAME}.service"
+  [ -f "$source" ] || return 1
+  install -m 0644 "$source" "$target" || return 1
+  python3 - "$target" <<'PYUNIT'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding='utf-8')
+lines = text.splitlines()
+found = False
+for index, line in enumerate(lines):
+    if line.startswith('TimeoutStopSec='):
+        lines[index] = 'TimeoutStopSec=infinity'
+        found = True
+if not found:
+    try:
+        service = lines.index('[Service]')
+    except ValueError:
+        raise SystemExit('API unit has no [Service] section')
+    lines.insert(service + 1, 'TimeoutStopSec=infinity')
+path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+PYUNIT
+  systemctl daemon-reload
+}
+
 cmd_update() {
   require_root
   local ref="" no_backup=0 dry_run=0 json_out=0
@@ -1292,10 +1668,32 @@ cmd_update() {
 
   is_installed || die "Pishkan is not installed."
 
-  # With no --ref, look up the branch tip. An explicit PISHKAN_COMMIT still
-  # wins, so the piped installer examples keep working unchanged.
-  if [ -z "$ref" ]; then
-    ref="${PISHKAN_COMMIT:-}"
+  local pinned_commit
+  pinned_commit="$(pishkan_commit_pin)"
+  if [ -n "$pinned_commit" ] && ! is_full_commit "$pinned_commit"; then
+    [ "$json_out" = "1" ] && printf '{"ok":false,"updated":false,"error":"invalid_pinned_commit"}\n'
+    die "PISHKAN_COMMIT must be a full 40-character commit SHA; refusing an unlocked update."
+  fi
+  # A timer checks the lock before it starts; check again inside the actual
+  # updater so a pin written in the tiny hand-off window still cancels the job.
+  if [ "${PISHKAN_SCHEDULED_RUN:-0}" = "1" ] && [ -n "$pinned_commit" ]; then
+    printf '{"ok":false,"updated":false,"error":"pinned_install"}\n'
+    err "Scheduled update cancelled because PISHKAN_COMMIT was pinned after approval."
+    exit 75
+  fi
+  if [ -n "$pinned_commit" ]; then
+    if [ -n "$ref" ] && [ "${ref,,}" != "${pinned_commit,,}" ]; then
+      [ "$json_out" = "1" ] && printf '{"ok":false,"updated":false,"error":"pinned_install"}\n'
+      die "This installation is pinned to ${pinned_commit}; remove PISHKAN_COMMIT before installing another commit."
+    fi
+    # The panel uses this same no-argument path with --json. Unlike the direct
+    # CLI it must never turn a newly-added pin into an unreviewed update target.
+    if [ "$json_out" = "1" ] && [ -z "$ref" ]; then
+      printf '{"ok":false,"updated":false,"error":"pinned_install"}\n'
+      err "The admin-panel update was refused because this installation is pinned."
+      exit 1
+    fi
+    [ -n "$ref" ] || ref="$pinned_commit"
   fi
   if [ "$dry_run" != "1" ] && { [ -z "$ref" ] || is_full_commit "$ref"; }; then
     heading "Checking the official Android APK"
@@ -1313,7 +1711,7 @@ cmd_update() {
 
   is_full_commit "$ref" || die 'Updates require a full 40-character commit SHA: pishkan update --ref <SHA>'
 
-  local old_release new_dir commit old_commit
+  local old_release new_dir commit old_commit restart_rc activation_rc
   old_release="$(current_release)"
   old_commit="$(read_env_value PISHKAN_RELEASE_REF)"
 
@@ -1333,138 +1731,221 @@ cmd_update() {
     return 0
   fi
 
-  # --- Maintenance for the whole update --------------------------------------
-  # Nobody works against a half-migrated database. The gate is armed BEFORE
-  # anything on disk is touched. If the site was already in maintenance (armed
-  # by hand) the update leaves it exactly as it is. The armed countdown is
-  # the contract: the gate reopens by itself when the timer on the holding
-  # page reaches zero. On a successful update the deadline is re-anchored to
-  # ten minutes past the completion (a fresh timer); if the update fails, the
-  # original countdown still reopens the gate at its end — re-arm with a
-  # fresh --minutes to hold it closed longer.
-  # NOTE: deliberately NOT `local` — the EXIT trap that reports a failed
-  # update runs after this function has unwound, so locals are gone by then.
-  maintenance_was_on=0 update_armed_maintenance=0
-  if maintenance_snippet_on; then
-    maintenance_was_on=1
-    warn "Maintenance mode is ALREADY ON — the update will not touch it, and it will NOT reopen automatically afterwards."
-  else
-    heading "Maintenance mode during the update"
-    log "The site is being closed behind the holding page so no request can land on a half-updated system."
-    log "Open pages reload into the holding page; only the bypass code passes."
-    local auto_code
-    auto_code="$(shuf -i 100000-999999 -n 1 2>/dev/null || echo "$((RANDOM % 900000 + 100000))")"
-    if PISHKAN_NONINTERACTIVE=1 cmd_maintenance on "$auto_code" --minutes 60; then
-      update_armed_maintenance=1
-      trap 'rc=$?; if [ "$update_armed_maintenance" = "1" ] && [ "$rc" -ne 0 ]; then
-              err "The update did NOT complete — the gate stays up until the countdown ends (or until you reopen it)."
-              err "  Fix the problem and re-run the update, or reopen the site now with:"
-              err "    sudo pishkan maintenance off"
-              err "  or extend the hold with a fresh window, e.g.:  sudo pishkan maintenance on --minutes 120"
-            fi' EXIT
-    else
-      die "Could not arm maintenance mode; the update was stopped before making any changes. Run: sudo pishkan provision, then retry the update."
-    fi
+  mkdir -p "$STATE_DIR"
+  ensure_update_control_storage
+  exec 9>"${CONFIG_DIR}/update.lock"
+  chmod 0600 "${CONFIG_DIR}/update.lock"
+  flock -n 9 || die "Another Pishkan update is already running."
+  if [ "${PISHKAN_SCHEDULED_RUN:-0}" != "1" ]; then
+    cancel_pending_scheduled_update || die "A scheduled update is already running; wait for it to finish."
   fi
 
   new_dir="${RELEASES_DIR}/$(date -u +%Y%m%d%H%M%S)"
-
   heading "Updating Pishkan (${ref})"
-  if [ "$no_backup" != "1" ]; then
-    log "Backing up before update…"
-    cmd_backup --quiet || die "Backup failed; update stopped."
-  else
-    warn "Pre-update backup was skipped at your request."
-  fi
 
-  log "Fetching the pinned commit…"
+  update_progress running "Fetch and verify commit ${ref:0:12}"
   commit="$(clone_verified_commit "$ref" "$new_dir")"
   printf '%s\n' "$commit" >"${new_dir}/.release-commit"
   chown -R "$APP_USER:$APP_GROUP" "$new_dir"
-  ok "New version: $commit"
+  update_progress done "Verified commit ${commit:0:12}"
 
-  log "Installing dependencies and building…"
-  run_as_app "$new_dir" npm ci --no-audit --no-fund >/dev/null
+  local policy_result update_mode update_reason
+  policy_result="$(read_release_update_policy "$new_dir")"
+  IFS=$'\t' read -r update_mode update_reason <<<"$policy_result"
+  if [ "$update_mode" = "online" ]; then
+    log "Update policy: online — ${update_reason}"
+  else
+    update_mode=maintenance-required
+    warn "Update policy: maintenance-required — ${update_reason}"
+  fi
 
+  update_progress running "Install release dependencies"
+  if ! run_as_app "$new_dir" npm ci --no-audit --no-fund >/dev/null; then
+    update_progress failed "Install release dependencies"
+    err "Dependency installation failed. The current version was left untouched."
+    rm -rf "$new_dir"
+    exit 1
+  fi
+  update_progress done "Release dependencies installed"
+
+  update_progress running "Build API and web"
   local failed=0
   run_as_app "$new_dir" npm run build --workspace apps/api >/dev/null || failed=1
   run_as_app "$new_dir" npm run build --workspace apps/web >/dev/null || failed=1
   if [ "$failed" = "1" ]; then
+    update_progress failed "Build API and web"
     err "Building the new version failed. The current version was left untouched."
     rm -rf "$new_dir"
     exit 1
   fi
+  update_progress done "API and web builds succeeded"
 
-  # Close the API in nginx NOW — before migrations touch any data. The arm
-  # step only reaches the locations this server's *current* nginx knows
-  # (pages/assets); the /api gate and /maintenance-mode probe ship in THIS
-  # release's template. Re-rendering here means that from the moment data
-  # changes start, nothing on the machine answers except the holding page —
-  # not even /api — and the SPA's reload probe already works. The render is
-  # applied only if it validates (the previous files are restored otherwise),
-  # and the site serves the previous release either way: the web root is a
-  # stable symlink and it has not moved yet.
+  # Render and validate the target release's nginx configuration before backup,
+  # maintenance, migrations, or activation. This preflight changes no live files.
   if [ -f "${CONFIG_DIR}/deploy.conf" ]; then
-    log "Closing the API behind the holding page for the update…"
-    pre_provision_log="$(mktemp /tmp/pishkan-provision-pre.XXXXXX.log)"
-    if "${new_dir}/scripts/pishkan" provision >"$pre_provision_log" 2>&1; then
-      ok "Nginx closed around the app; the holding page and the reload probe are live."
-      rm -f "$pre_provision_log"
-    else
-      provision_rc=$?
-      [ "$json_out" = "1" ] && printf '{"ok":false,"updated":false,"error":"nginx_preapply_failed","commit":"%s"}\n' "$commit"
-      err "Re-rendering nginx from this release failed (exit ${provision_rc}); the update was stopped BEFORE any data was touched."
-      err "  The running site is unchanged; the holding page is up. Details:"
-      tail -n 40 "$pre_provision_log" | sed 's/^/    /'
-      err "  Full log kept at: ${pre_provision_log}"
-      err "  Diagnose and re-apply: sudo pishkan provision   (from the new release)"
-      exit 1
-    fi
-  fi
-
-  log "Running migrations…"
-  if ! run_cli_script "$new_dir" migrate; then
-    err "Migration failed. The current version is kept (no data changed)."
-    rm -rf "$new_dir"
-    exit 1
-  fi
-
-  # --- nginx pre-flight -----------------------------------------------------
-  # The cheapest failure to fix is the one that never happens. The release is
-  # built; before the switch we must know nginx takes the configuration it
-  # ships. This runs the same render and the same `nginx -t` that provision
-  # uses, against THIS release's templates, in validate-only mode: the previous
-  # files are put back afterwards, so the on-disk configuration never runs
-  # ahead of the release that is actually serving. A rejection stops the
-  # update here, before anything about the running system is changed.
-  if [ -f "${CONFIG_DIR}/deploy.conf" ]; then
-    log "Checking nginx against this release's configuration…"
+    update_progress running "Validate target nginx configuration"
     preflight_log="$(mktemp /tmp/pishkan-nginx-preflight.XXXXXX.log)"
     if bash "${new_dir}/scripts/pishkan" nginx-preflight --from "$new_dir" >"$preflight_log" 2>&1; then
       rm -f "$preflight_log"
-      ok "nginx accepts this release's configuration."
+      update_progress done "Target nginx configuration passed preflight"
     else
+      update_progress failed "Target nginx configuration preflight"
       [ "$json_out" = "1" ] && printf '{"ok":false,"updated":false,"error":"nginx_preflight_failed","commit":"%s"}\n' "$commit"
-      err "nginx does not accept the configuration this release ships; the update was stopped before switching."
+      err "nginx does not accept the configuration this release ships; the update was stopped before maintenance, data changes, or activation."
       err "  The current version keeps running, unchanged."
       tail -n 30 "$preflight_log" | sed 's/^/    /'
       err "  Full log kept at: ${preflight_log}"
+      rm -rf "$new_dir"
       exit 1
     fi
   fi
 
-  log "Activating the new version…"
-  ln -sfn "$old_release" "${APP_ROOT}/previous"
-  ln -sfn "$new_dir" "$CURRENT_LINK"
-  # The switch replaced the webroot with a fresh build that does not carry the
-  # maintenance artifacts. Re-sync them now so the holding page (with the
-  # countdown stamp) and maintenance.flag exist in the *new* current release.
-  maintenance_resync_webroot "${MAINTENANCE_LAST_UNTIL:-}"
-  install -m 0644 "${CURRENT_LINK}/deploy/systemd/pishkan-api.service" "/etc/systemd/system/${SERVICE_NAME}.service"
-  systemctl daemon-reload
-  systemctl restart "$SERVICE_NAME"
+  if [ "$no_backup" != "1" ]; then
+    update_progress running "Create pre-update backup"
+    if ! cmd_backup --quiet; then
+      update_progress failed "Create pre-update backup"
+      die "Backup failed; update stopped before maintenance."
+    fi
+    update_progress done "Pre-update backup completed"
+  else
+    warn "Pre-update backup was skipped at your request."
+  fi
 
+  # NOTE: deliberately NOT `local` — the EXIT trap reports an unsuccessful
+  # maintenance-required update after this function has unwound.
+  maintenance_was_on=0 update_armed_maintenance=0 maintenance_gate_pending=0
+  if [ "$update_mode" = "maintenance-required" ]; then
+    if maintenance_snippet_on; then
+      maintenance_was_on=1
+      warn "Maintenance mode is already ON; the update leaves the existing gate unchanged."
+    else
+      update_progress running "Enable maintenance gate"
+      heading "Maintenance mode for this release"
+      log "The verified release explicitly requires customer traffic to be held during its sensitive operation."
+      local auto_code
+      auto_code="$(shuf -i 100000-999999 -n 1 2>/dev/null || echo "$((RANDOM % 900000 + 100000))")"
+      maintenance_gate_pending=1
+      # The gate helper contains deliberate `exit` paths for failed nginx
+      # activation. This temporary trap makes those failures visible as a real
+      # failed phase; on success it is replaced by the recovery guidance below.
+      trap 'rc=$?; if [ "$maintenance_gate_pending" = "1" ] && [ "$rc" -ne 0 ]; then update_progress failed "Enable maintenance gate"; fi' EXIT
+      if PISHKAN_NONINTERACTIVE=1 cmd_maintenance on "$auto_code" --minutes 60; then
+        maintenance_gate_pending=0
+        update_armed_maintenance=1
+        trap 'rc=$?; if [ "$update_armed_maintenance" = "1" ] && [ "$rc" -ne 0 ]; then
+                err "The update did NOT complete — the gate stays up until its countdown ends (or until you reopen it)."
+                err "  Fix the problem and re-run the update, or reopen the site now with:"
+                err "    sudo pishkan maintenance off"
+                err "  or extend the hold with a fresh window, e.g.:  sudo pishkan maintenance on --minutes 120"
+              fi' EXIT
+        update_progress done "Maintenance gate enabled"
+      else
+        maintenance_gate_pending=0
+        update_progress failed "Enable maintenance gate"
+        die "Could not arm maintenance mode; the update was stopped before its sensitive operation. Run: sudo pishkan provision, then retry."
+      fi
+    fi
+  else
+    log "No maintenance gate: this verified release explicitly declares online-safe activation."
+  fi
+
+  # For an update that needs a gate, make the new /api holding-page route live
+  # before its migration. A normal online release never closes the API in nginx.
+  if [ "$update_mode" = "maintenance-required" ] && [ -f "${CONFIG_DIR}/deploy.conf" ]; then
+    update_progress running "Apply maintenance nginx gate before migration"
+    log "Closing the API behind the holding page for the update…"
+    pre_provision_log="$(mktemp /tmp/pishkan-provision-pre.XXXXXX.log)"
+    if "${new_dir}/scripts/pishkan" provision >"$pre_provision_log" 2>&1; then
+      rm -f "$pre_provision_log"
+      update_progress done "Maintenance nginx gate is serving"
+    else
+      provision_rc=$?
+      update_progress failed "Apply maintenance nginx gate before migration"
+      [ "$json_out" = "1" ] && printf '{"ok":false,"updated":false,"error":"nginx_preapply_failed","commit":"%s"}\n' "$commit"
+      err "Re-rendering nginx from this release failed (exit ${provision_rc}); migration was not started."
+      err "  The holding page is up. Details:"
+      tail -n 40 "$pre_provision_log" | sed 's/^/    /'
+      err "  Full log kept at: ${pre_provision_log}"
+      err "  Diagnose and re-apply: sudo pishkan provision"
+      exit 1
+    fi
+  fi
+
+  update_progress running "Run database migrations"
+  log "Running migrations…"
+  if ! run_cli_script "$new_dir" migrate; then
+    update_progress failed "Run database migrations"
+    err "Migration failed. The current version is kept (no code activation)."
+    rm -rf "$new_dir"
+    exit 1
+  fi
+  update_progress done "Database migrations completed"
+
+  update_progress running "Activate release and drain the API before restart"
+  log "Activating the new version…"
+  if ! ln -sfn "$old_release" "${APP_ROOT}/previous"; then
+    update_progress failed "Record previous release"
+    [ "$json_out" = "1" ] && printf '{"ok":false,"updated":false,"error":"release_link_failed","commit":"%s"}\n' "$commit"
+    die "Could not record the previous release; the active version was not changed."
+  fi
+  if ! ln -sfn "$new_dir" "$CURRENT_LINK"; then
+    update_progress failed "Activate release"
+    [ "$json_out" = "1" ] && printf '{"ok":false,"updated":false,"error":"release_link_failed","commit":"%s"}\n' "$commit"
+    die "Could not activate the new release; the previous version remains active."
+  fi
+  # Re-sync only when a maintenance gate is actually armed; ordinary online
+  # releases must not create a holding page or maintenance flag.
+  if maintenance_snippet_on; then
+    maintenance_resync_webroot "${MAINTENANCE_LAST_UNTIL:-}"
+  fi
+  if install -m 0644 "${CURRENT_LINK}/deploy/systemd/pishkan-api.service" "/etc/systemd/system/${SERVICE_NAME}.service" \
+      && systemctl daemon-reload; then
+    :
+  else
+    activation_rc=$?
+    update_progress failed "Install/reload API service unit"
+    [ "$json_out" = "1" ] && printf '{"ok":false,"updated":false,"error":"service_unit_failed","commit":"%s"}\n' "$commit"
+    err "Could not install or reload the API service unit (exit ${activation_rc}); restoring the previous release."
+    if ! ln -sfn "$old_release" "$CURRENT_LINK"; then
+      err "Could not restore the previous current symlink. Leave the current API process untouched and repair ${CURRENT_LINK} manually."
+      exit 1
+    fi
+    if ! restore_api_unit_for_release "$old_release"; then
+      warn "The previous API service unit could not be restored; inspect /etc/systemd/system/${SERVICE_NAME}.service."
+    fi
+    systemctl daemon-reload || warn "systemd could not reload the restored API service unit."
+    if systemctl restart "$SERVICE_NAME" && wait_for_health 60; then
+      err "The previous release was restored and passed its health check."
+    else
+      err "Automatic recovery failed. Manual inspection required: journalctl -u ${SERVICE_NAME} -n 200"
+    fi
+    exit 1
+  fi
+  if systemctl restart "$SERVICE_NAME"; then
+    update_progress done "API restart completed after its active requests drained"
+  else
+    restart_rc=$?
+    update_progress failed "Restart API service after request drain"
+    [ "$json_out" = "1" ] && printf '{"ok":false,"updated":false,"error":"service_restart_failed","commit":"%s"}\n' "$commit"
+    err "The API service did not restart cleanly (exit ${restart_rc}); restoring the previous release."
+    if ! ln -sfn "$old_release" "$CURRENT_LINK"; then
+      err "Could not restore the previous current symlink. Manual inspection required: ${CURRENT_LINK} and journalctl -u ${SERVICE_NAME}."
+      exit 1
+    fi
+    if ! restore_api_unit_for_release "$old_release"; then
+      warn "The previous API service unit could not be restored; inspect /etc/systemd/system/${SERVICE_NAME}.service."
+    fi
+    if systemctl restart "$SERVICE_NAME" && wait_for_health 60; then
+      err "The previous release was restored and passed its health check."
+    else
+      err "Automatic recovery failed. Manual inspection required: journalctl -u ${SERVICE_NAME} -n 200"
+    fi
+    exit 1
+  fi
+
+  update_progress running "Verify the new API health endpoint"
   if wait_for_health 90; then
+    update_progress done "New API passed health check"
     set_env_value PISHKAN_RELEASE_REF "$commit"
     # APP_VERSION is written once, by install.sh, and nothing refreshed it after
     # that — so `pishkan version`, the backup manifest and the admin panel went on
@@ -1536,6 +2017,7 @@ cmd_update() {
         rm -f "$provision_log"
       else
         provision_rc=$?
+        update_progress failed "Re-apply deployment configuration"
         [ "$json_out" = "1" ] && printf '{"ok":false,"updated":true,"error":"nginx_reapply_failed","commit":"%s"}\n' "$commit"
         err "Re-applying deployment configuration failed (exit ${provision_rc}); the site keeps working with the previous settings, but this update did NOT align nginx."
         err "  Last lines of the log:"
@@ -1584,13 +2066,21 @@ cmd_update() {
     elif [ "$maintenance_was_on" = "1" ]; then
       warn "Maintenance mode was already ON before the update — it stays ON. Reopen with: sudo pishkan maintenance off"
     fi
+    update_progress done "Update completed on verified commit ${commit:0:12}"
   else
+    update_progress failed "New API health check failed; rolling back"
     [ "$json_out" = "1" ] && printf '{"ok":false,"updated":false,"error":"unhealthy_rolled_back","commit":"%s"}\n' "$commit"
     err "The new service was not healthy; rolling back…"
-    ln -sfn "$old_release" "$CURRENT_LINK"
-    maintenance_resync_webroot ""
-    systemctl restart "$SERVICE_NAME"
-    if wait_for_health 60; then
+    if ! ln -sfn "$old_release" "$CURRENT_LINK"; then
+      err "Could not restore the previous current symlink. Manual inspection required: ${CURRENT_LINK} and journalctl -u ${SERVICE_NAME}."
+      exit 1
+    fi
+    # The old release's built maintenance page and flag were never replaced;
+    # switching the symlink back restores their original countdown unchanged.
+    if ! restore_api_unit_for_release "$old_release"; then
+      warn "The previous API service unit could not be restored; inspect /etc/systemd/system/${SERVICE_NAME}.service."
+    fi
+    if systemctl restart "$SERVICE_NAME" && wait_for_health 60; then
       err "Rollback completed. The new version remains at ${new_dir} for inspection."
     else
       err "Automatic rollback failed. Manual inspection required: journalctl -u ${SERVICE_NAME} -n 200"
@@ -2140,7 +2630,7 @@ cmd_check_update() {
   version="$(read_env_value APP_VERSION)"
   commit="$(cat "${release}/.release-commit" 2>/dev/null || git -C "$release" rev-parse HEAD 2>/dev/null || echo '')"
   remote="$(resolve_remote_branch_commit "$REPO_BRANCH" || true)"
-  pinned="$(read_env_value PISHKAN_COMMIT)"
+  pinned="$(pishkan_commit_pin)"
   free_mb="$(df -Pm "$APP_ROOT" 2>/dev/null | awk 'NR==2{print $4}')"
   backup="$(config_get BACKUP_ENABLED true)"
   keep="$(config_get KEEP_RELEASES 5)"
@@ -2150,7 +2640,7 @@ cmd_check_update() {
   [ -n "$latest_tag" ] && tag_version="1.0.${latest_tag}"
 
   available="false"
-  if is_full_commit "$remote" && [ "${remote,,}" != "${commit,,}" ]; then
+  if [ -z "$pinned" ] && is_full_commit "$remote" && [ "${remote,,}" != "${commit,,}" ]; then
     available="true"
   fi
 
@@ -3345,6 +3835,8 @@ case "$CMD" in
   logs)     require_root; cmd_logs "$@" ;;
   restart)  cmd_restart ;;
   update)   cmd_update "$@" ;;
+  schedule-update) cmd_schedule_update "$@" ;;
+  run-scheduled-update) cmd_run_scheduled_update "$@" ;;
   system-upgrade) cmd_system_upgrade "$@" ;;
   nginx-preflight) cmd_nginx_preflight "$@" ;;
   check-update) cmd_check_update "$@" ;;

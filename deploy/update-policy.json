@@ -1,0 +1,4 @@
+{
+  "mode": "online",
+  "reason": "This change adds fail-closed update policy checks, honors the explicit PISHKAN_COMMIT pin, stores scheduled-update control metadata root-owned with API-read-only reports, pins timer targets, and gracefully drains API requests. It introduces no incompatible schema migration or offline data conversion; dependency installation, both builds, and nginx validation finish before activation, and migrations remain online-compatible."
+}

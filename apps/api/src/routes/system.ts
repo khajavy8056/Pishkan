@@ -24,7 +24,7 @@ import { logAsync } from '../modules/logging/service.js';
 import { getBool, getNumber, getString } from '../modules/settings/service.js';
 import { param } from '../http/params.js';
 import { lanAccessInfo } from '../lib/server-bind.js';
-import { checkForUpdate, startUpdate, getUpdateJob, updateJobDto } from '../modules/system/update.js';
+import { checkForUpdate, startUpdate, scheduleUpdate, getActiveUpdateJob, getUpdateJob, updateJobDto } from '../modules/system/update.js';
 
 export const systemRouter = Router();
 systemRouter.use(requireAuth);
@@ -66,11 +66,26 @@ systemRouter.get('/update/check', requirePermission('system.view'), asyncRoute(a
   ok(res, await checkForUpdate());
 }));
 
+systemRouter.get('/update/active', requirePermission('system.view'), asyncRoute(async (_req, res) => {
+  const job = await getActiveUpdateJob();
+  ok(res, job ? updateJobDto(job) : null);
+}));
+
 systemRouter.post('/update/start', requirePermission('system.edit'), asyncRoute(async (req, res) => {
   const job = await startUpdate(req.auth!.user.fullName);
   await writeAudit({
     actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'system.update_start',
     entityType: 'system', entityId: job.id, after: { fromCommit: job.fromCommit }, ip: req.ip,
+  });
+  ok(res, updateJobDto(job));
+}));
+
+systemRouter.post('/update/schedule', requirePermission('system.edit'), asyncRoute(async (req, res) => {
+  const job = await scheduleUpdate(req.auth!.user.fullName);
+  await writeAudit({
+    actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'system.update_schedule',
+    entityType: 'system', entityId: job.id,
+    after: { fromCommit: job.fromCommit, targetCommit: job.targetCommit, scheduledAt: job.scheduledAt }, ip: req.ip,
   });
   ok(res, updateJobDto(job));
 }));

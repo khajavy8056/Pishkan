@@ -21,12 +21,11 @@ import { conflict } from '../../http/errors.js';
  *
  *  1. **Root comes from a sudoers grant, never from a password the operator
  *     types.** The installer drops a file that allows the service user to run
- *     *exactly* two commands as root — `check-update --json` and `update --json`.
- *     Because the grant enumerates full argument lists, the panel physically
- *     cannot smuggle `--no-backup` (backups are therefore not a checkbox, they
- *     are a property of the install) and cannot pass `--ref` (the server can only
- *     be moved to the tip of the configured branch — pointing production at an
- *     arbitrary commit stays a human decision made on the machine itself).
+ *     exactly three argument-fixed commands as root — `check-update --json`,
+ *     `update --json`, and `schedule-update --json`. Scheduling writes the
+ *     reviewed SHA to stdin; the root script verifies that it is still the
+ *     configured branch tip before creating a persistent timer for that SHA.
+ *     The grant does not permit `--no-backup`, `--ref`, or arbitrary arguments.
  *  2. **No URL, no token, nothing to fill in.** The repository address and its
  *     credentials are read from `deploy.conf`/git config by the script. If the
  *     panel ever asks for them, this module is wrong.
@@ -60,24 +59,29 @@ export type UpdateCheck = {
 
 export type UpdateJob = {
   id: string;
-  status: 'running' | 'completed' | 'failed' | 'interrupted';
+  status: 'scheduled' | 'running' | 'completed' | 'failed' | 'interrupted' | 'cancelled';
   startedAt: string;
+  scheduledAt?: string;
   finishedAt?: string;
   exitCode?: number | null;
   /** The release we started from — how a restarted server tells success from having been killed. */
   fromCommit: string;
+  /** Full SHA approved when a delayed update was scheduled. */
+  targetCommit?: string;
   actor: string;
   lines: string[];
 };
 
-/** Where the transcript of a run lives. Deliberately outside the release dirs,
- *  which are replaced on every update. */
+/** Immediate update transcripts are writable by the unprivileged API process.
+ *  They are separate from the root-owned scheduled-update control plane. */
 const jobDir = () => path.join(path.dirname(env.uploadDir), 'update-jobs');
+const scheduledJobDir = () => path.join(process.env.PISHKAN_CONFIG_DIR || '/etc/pishkan', 'update-jobs');
+const JOB_ID_PATTERN = /^update-[0-9]{14}(?:-[a-f0-9]{8})?$/i;
+const isUpdateJobId = (id: string) => JOB_ID_PATTERN.test(id);
 
-/** A generous ceiling for `npm ci` + two builds on a small VPS. Killing earlier
- *  would abort a healthy update; the process is a child of the API, so it must
- *  not be allowed to outlive it silently either. */
-const UPDATE_TIMEOUT_MS = 20 * 60 * 1000;
+/** After this long, add an operator hint but never kill an update: it may be
+ *  waiting for a real request to drain during the API restart. */
+const UPDATE_LONG_RUNNING_WARNING_MS = 20 * 60 * 1000;
 
 let cachedHelper: { bin: string; viaSudo: boolean } | null = null;
 const jobs = new Map<string, UpdateJob>();
@@ -88,6 +92,40 @@ function runCapture(file: string, args: string[], timeoutMs = 30_000): Promise<{
       const code = error && typeof (error as { code?: unknown }).code === 'number' ? (error as { code: number }).code : error ? 1 : 0;
       resolve({ code, stdout: stdout ?? '', stderr: stderr ?? '' });
     });
+  });
+}
+
+/** Run the exact sudoers command while sending its reviewed SHA through stdin,
+ *  not as an argument (the grant stays argument-exact and permits no --ref). */
+function runCaptureInput(
+  file: string,
+  args: string[],
+  input: string,
+  timeoutMs = 60_000,
+): Promise<{ code: number; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(file, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const timer = setTimeout(() => { child.kill('SIGTERM'); }, timeoutMs);
+    timer.unref();
+    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => { stdout = (stdout + chunk).slice(-4 * 1024 * 1024); });
+    child.stderr?.setEncoding('utf8').on('data', (chunk: string) => { stderr = (stderr + chunk).slice(-4 * 1024 * 1024); });
+    child.on('error', (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ code: 1, stdout, stderr: `${stderr}${error.message}` });
+    });
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ code: code ?? 1, stdout, stderr });
+    });
+    child.stdin?.on('error', () => undefined);
+    child.stdin?.end(input);
   });
 }
 
@@ -137,7 +175,7 @@ async function resolveHelper(): Promise<{ bin: string; viaSudo: boolean } | null
 
 export const UPDATE_SUDOERS_LINE =
   (user: string, bin = '/usr/local/bin/pishkan') =>
-    `${user} ALL=(root) NOPASSWD: ${bin} check-update --json, ${bin} update --json`;
+    `${user} ALL=(root) NOPASSWD: ${bin} check-update --json, ${bin} update --json, ${bin} schedule-update --json`;
 
 /** The file the installer writes. Shipped as text so a future agent copies the
  *  same thing instead of improvising a broader grant. */
@@ -145,8 +183,9 @@ export const UPDATE_SUDOERS_CONTENT = (user = 'pishkan') => [
   '# Pishkan — allow the API to update the server from the repository, and nothing else.',
   '#',
   '# The argument lists are spelled out on purpose: with `update` and no `--ref`,',
-  '# the panel can only move the install to the tip of the configured branch, and',
-  '# with no way to pass `--no-backup`, a backup stays mandatory. Do not widen this',
+  '# the panel can only move the install to the tip of the configured branch. The',
+  '# schedule command reads a reviewed full SHA from stdin and revalidates the tip.',
+  '# With no way to pass `--no-backup`, a backup stays mandatory. Do not widen this',
   '# line. If it ever needs to change, change scripts/lib/update-sudoers.sh and',
   '# the check in tools/check_deploy.sh together with it.',
   UPDATE_SUDOERS_LINE(user),
@@ -213,12 +252,52 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
   return check;
 }
 
+function safeUpdateJobId(id: string) {
+  if (!isUpdateJobId(id)) throw new Error('Invalid update job ID.');
+  return id;
+}
+
+function immediateJobFile(id: string) {
+  return path.join(jobDir(), `${safeUpdateJobId(id)}.json`);
+}
+
+function scheduledJobFile(id: string) {
+  return path.join(scheduledJobDir(), `${safeUpdateJobId(id)}.json`);
+}
+
 function jobFile(id: string) {
-  return path.join(jobDir(), `${id}.json`);
+  const scheduled = scheduledJobFile(id);
+  return fs.existsSync(scheduled) ? scheduled : immediateJobFile(id);
 }
 
 function logFile(id: string) {
-  return path.join(jobDir(), `${id}.log`);
+  const scheduled = scheduledJobFile(id);
+  return path.join(fs.existsSync(scheduled) ? scheduledJobDir() : jobDir(), `${id}.log`);
+}
+
+function scheduledStateFile(id: string) {
+  return path.join(scheduledJobDir(), `${safeUpdateJobId(id)}.state`);
+}
+
+function refreshScheduledJob(job: UpdateJob): UpdateJob {
+  if (!job.scheduledAt) return job;
+  const state = safeRead(scheduledStateFile(job.id)).trim();
+  if (!['running', 'completed', 'failed', 'interrupted', 'cancelled'].includes(state)) {
+    return { ...job, status: 'scheduled', lines: readLog(job.id) };
+  }
+  let finishedAt = job.finishedAt;
+  if (['completed', 'failed', 'interrupted', 'cancelled'].includes(state)) {
+    try { finishedAt = fs.statSync(scheduledStateFile(job.id)).mtime.toISOString(); } catch { /* optional */ }
+  }
+  const refreshed: UpdateJob = {
+    ...job,
+    status: state as UpdateJob['status'],
+    finishedAt,
+    exitCode: state === 'completed' ? 0 : state === 'failed' ? 1 : job.exitCode,
+    lines: readLog(job.id),
+  };
+  jobs.set(job.id, refreshed);
+  return refreshed;
 }
 
 /**
@@ -230,11 +309,16 @@ function logFile(id: string) {
  * live release means the swap happened.
  */
 async function settleAgainstInstall(job: UpdateJob): Promise<UpdateJob> {
-  if (job.status !== 'running') return job;
+  // Scheduled jobs are managed by a systemd timer and persist their own state;
+  // the API process PID is not their owner and must not infer failure mid-run.
+  if (job.scheduledAt || job.status !== 'running') return job;
   const alive = (() => {
-    const pid = Number(job.actor.match(/^pid:(\d+)/)?.[1] ?? 0);
+    const pid = Number(job.actor.match(/(?:^|\s)pid:(\d+)/)?.[1] ?? 0);
     if (!pid) return false;
-    try { process.kill(pid, 0); return true; } catch { return false; }
+    try { process.kill(pid, 0); return true; } catch (error) {
+      // The updater runs as root; EPERM still proves that the PID exists.
+      return (error as NodeJS.ErrnoException).code === 'EPERM';
+    }
   })();
   if (alive) return job;
 
@@ -260,25 +344,34 @@ async function settleAgainstInstall(job: UpdateJob): Promise<UpdateJob> {
 function persistJob(job: UpdateJob) {
   try {
     fs.mkdirSync(jobDir(), { recursive: true });
-    fs.writeFileSync(jobFile(job.id), JSON.stringify({ ...job, lines: undefined }, null, 2));
+    fs.writeFileSync(immediateJobFile(job.id), JSON.stringify({ ...job, lines: undefined }, null, 2));
   } catch { /* the log file is the record of truth; the JSON is a convenience */ }
 }
 
 export function runningJob(): UpdateJob | null {
-  for (const job of jobs.values()) if (job.status === 'running') return job;
-  try {
-    for (const entry of fs.readdirSync(jobDir())) {
+  for (const job of jobs.values()) {
+    const refreshed = refreshScheduledJob(job);
+    if (refreshed.status === 'running' || refreshed.status === 'scheduled') return refreshed;
+  }
+  for (const directory of [scheduledJobDir(), jobDir()]) {
+    let entries: string[];
+    try { entries = fs.readdirSync(directory); } catch { continue; }
+    for (const entry of entries) {
       if (!entry.endsWith('.json')) continue;
       const id = entry.slice(0, -5);
-      if (jobs.has(id)) continue;
-      const raw = parseJson(fs.readFileSync(jobFile(id), 'utf8') ?? '');
-      if (raw && raw.status === 'running') {
-        const revived: UpdateJob = { ...(raw as unknown as UpdateJob), lines: readLog(id) };
+      if (!isUpdateJobId(id)) continue;
+      let raw: Record<string, unknown> | null;
+      try { raw = parseJson(fs.readFileSync(path.join(directory, entry), 'utf8')); } catch { continue; }
+      if (!raw || raw.id !== id) continue;
+      let revived: UpdateJob = { ...(raw as unknown as UpdateJob), lines: readLog(id) };
+      revived = refreshScheduledJob(revived);
+      if (revived.status === 'running' || revived.status === 'scheduled') {
         jobs.set(id, revived);
+        return revived;
       }
+      jobs.set(id, revived);
     }
-  } catch { /* no job dir yet */ }
-  for (const job of jobs.values()) if (job.status === 'running') return job;
+  }
   return null;
 }
 
@@ -296,17 +389,22 @@ function readLog(id: string): string[] {
  * two concurrent updates race on the same `current` symlink and lose.
  */
 export async function startUpdate(actorName: string): Promise<UpdateJob> {
-  const existing = runningJob();
-  if (existing) return existing;
+  const candidate = runningJob();
+  const existing = candidate ? await settleAgainstInstall(candidate) : null;
+  if (existing?.status === 'scheduled') {
+    throw conflict('یک به‌روزرسانی برای حدود یک ساعت دیگر زمان‌بندی شده است؛ پیش از آن عملیات دیگری آغاز نکنید.');
+  }
+  if (existing?.status === 'running') return existing;
 
   const check = await checkForUpdate();
   if (check.mode !== 'privileged') {
     throw conflict('به‌روزرسانی از پنل روی این سرور فعال نیست. یک‌بار با root مجوز آن را اضافه کنید یا `sudo pishkan update` را اجرا کنید.');
   }
+  if (check.target?.pinnedCommit) {
+    throw conflict('این نصب به PISHKAN_COMMIT قفل شده است؛ برای به‌روزرسانی از پنل، ابتدا این قفل را از فایل تنظیمات بردارید.');
+  }
+  if (!check.available) throw conflict('به‌روزرسانی در دسترس نیست؛ نسخهٔ تازه‌ای برای نصب پیدا نشد. وضعیت را دوباره بررسی کنید.');
   if (check.safety && check.safety.backupEnabled === false) {
-    // The script takes a backup before touching anything regardless of this
-    // setting, but an office that switched automatic backups off should see that
-    // its usual safety net is off *before* it swaps code underneath itself.
     throw conflict('پشتیبان‌گیری خودکار در تنظیمات استقرار خاموش است. پیش از به‌روزرسانی آن را روشن کنید (docs/BACKUP-RESTORE.md).');
   }
   const helper = await resolveHelper();
@@ -324,8 +422,8 @@ export async function startUpdate(actorName: string): Promise<UpdateJob> {
     status: 'running',
     startedAt: new Date().toISOString(),
     fromCommit: check.installed?.commit ?? '',
-    // The pid is how `runningJob` tells "still working" from "the service
-    // restarted", so it rides along in the actor field rather than in a new column.
+    // The PID lets a process that restarted under its own update distinguish an
+    // active updater from an interrupted one.
     actor: `${actorName} pid:${child.pid ?? 0}`,
     lines: [],
   };
@@ -333,34 +431,117 @@ export async function startUpdate(actorName: string): Promise<UpdateJob> {
   jobs.set(id, job);
   child.unref();
 
-  const timer = setTimeout(() => {
-    try { child.kill('SIGTERM'); } catch { /* already gone */ }
-    job.status = 'failed';
-    job.finishedAt = new Date().toISOString();
-    job.lines = [...readLog(id), 'مهلت زمانی به‌روزرسانی پایان یافت؛ نسخهٔ فعلی فعال باقی می‌ماند.'];
+  const warningTimer = setTimeout(() => {
+    if (job.status !== 'running') return;
+    job.lines = [...readLog(id), 'به‌روزرسانی بیش از ۲۰ دقیقه ادامه دارد؛ تا تأیید تخلیهٔ درخواست‌ها، فرایند عمداً متوقف نمی‌شود.'];
     persistJob(job);
-  }, UPDATE_TIMEOUT_MS);
+  }, UPDATE_LONG_RUNNING_WARNING_MS);
+  warningTimer.unref();
+  child.on('error', (error) => {
+    clearTimeout(warningTimer);
+    if (job.status !== 'running') return;
+    job.status = 'failed';
+    job.exitCode = 1;
+    job.finishedAt = new Date().toISOString();
+    job.lines = [...readLog(id), `آغاز فرایند updater ناموفق بود: ${error.message}`];
+    persistJob(job);
+  });
   child.on('exit', (code) => {
-    clearTimeout(timer);
+    clearTimeout(warningTimer);
     if (job.status !== 'running') return;
     job.status = code === 0 ? 'completed' : 'failed';
     job.exitCode = code;
     job.finishedAt = new Date().toISOString();
+    job.lines = readLog(id);
+    persistJob(job);
     void settleAgainstInstall(job).catch(() => undefined);
   });
   return job;
 }
 
+/** Schedule the exact full SHA that the panel just showed for approval. The
+ *  sudoers command itself takes no variable arguments; the hash travels on stdin
+ *  and the root CLI rejects it if the configured branch tip has moved. */
+export async function scheduleUpdate(actorName: string): Promise<UpdateJob> {
+  const candidate = runningJob();
+  const existing = candidate ? await settleAgainstInstall(candidate) : null;
+  if (existing?.status === 'running' || existing?.status === 'scheduled') {
+    throw conflict('در حال حاضر یک به‌روزرسانی فوری یا زمان‌بندی‌شده وجود دارد.');
+  }
+
+  const check = await checkForUpdate();
+  if (check.mode !== 'privileged') {
+    throw conflict('زمان‌بندی از پنل روی این سرور فعال نیست؛ مجوز `schedule-update --json` را با `sudo pishkan provision` نصب کنید.');
+  }
+  if (check.target?.pinnedCommit) {
+    throw conflict('این نصب به PISHKAN_COMMIT قفل شده است؛ برای زمان‌بندی از پنل، ابتدا این قفل را از فایل تنظیمات بردارید.');
+  }
+  if (!check.available) throw conflict('نسخهٔ تازه‌ای برای زمان‌بندی پیدا نشد؛ وضعیت را دوباره بررسی کنید.');
+  if (check.safety && check.safety.backupEnabled === false) {
+    throw conflict('پشتیبان‌گیری خودکار در تنظیمات استقرار خاموش است. پیش از به‌روزرسانی آن را روشن کنید (docs/BACKUP-RESTORE.md).');
+  }
+  const approvedCommit = check.target?.commit ?? '';
+  if (!/^[a-f0-9]{40}$/i.test(approvedCommit)) {
+    throw conflict('commit کامل و تأییدشده برای زمان‌بندی در دسترس نیست؛ وضعیت را دوباره بررسی کنید.');
+  }
+  const helper = await resolveHelper();
+  if (!helper || !helper.viaSudo) throw conflict('مجوز root برای زمان‌بندی به‌روزرسانی در دسترس نیست.');
+
+  fs.mkdirSync(jobDir(), { recursive: true });
+  const result = await runCaptureInput(
+    'sudo', ['-n', helper.bin, 'schedule-update', '--json'], `${approvedCommit}\n`,
+  );
+  const payload = parseJson(result.stdout);
+  if (result.code !== 0 || payload?.ok !== true) {
+    const error = payload?.error === 'stale_commit'
+      ? 'شاخه پس از بررسی پنل تغییر کرده است؛ وضعیت را تازه کنید و commit جدید را دوباره تأیید کنید.'
+      : payload?.error === 'pinned_install'
+        ? 'این نصب به PISHKAN_COMMIT قفل شده است؛ برای زمان‌بندی از پنل، ابتدا این قفل را از فایل تنظیمات بردارید.'
+        : stripAnsi(result.stderr || result.stdout).trim().slice(0, 300)
+        || 'زمان‌بندی به‌روزرسانی در سرور ممکن نشد.';
+    throw conflict(error);
+  }
+  const id = typeof payload.id === 'string' ? payload.id : '';
+  const targetCommit = typeof payload.commit === 'string' ? payload.commit : '';
+  const scheduledAt = typeof payload.scheduledAt === 'string' ? payload.scheduledAt : '';
+  if (!/^update-[0-9]{14}-[a-f0-9]{8}$/i.test(id)
+      || targetCommit.toLowerCase() !== approvedCommit.toLowerCase()
+      || Number.isNaN(Date.parse(scheduledAt))) {
+    throw conflict('سرور زمان‌بندی را با پاسخ قابل‌تأیید ثبت نکرد؛ بررسی وضعیت زمان‌بندی لازم است.');
+  }
+  const job = runningJobById(id);
+  if (!job || job.status !== 'scheduled') {
+    throw conflict('timer ساخته شد اما گزارش job زمان‌بندی در دسترس نیست؛ وضعیت systemd را بررسی کنید.');
+  }
+  const scheduled: UpdateJob = {
+    ...job,
+    actor: actorName,
+    targetCommit,
+    scheduledAt,
+    lines: readLog(id),
+  };
+  jobs.set(id, scheduled);
+  return scheduled;
+}
+
 export async function getUpdateJob(id: string): Promise<UpdateJob | null> {
+  if (!isUpdateJobId(id)) return null;
   const known = jobs.get(id) ?? runningJobById(id);
   if (!known) return null;
-  return settleAgainstInstall(known);
+  return settleAgainstInstall(refreshScheduledJob(known));
+}
+
+export async function getActiveUpdateJob(): Promise<UpdateJob | null> {
+  const active = runningJob();
+  return active ? settleAgainstInstall(active) : null;
 }
 
 function runningJobById(id: string): UpdateJob | null {
+  if (!isUpdateJobId(id)) return null;
   const raw = parseJson(safeRead(jobFile(id)));
-  if (!raw) return null;
-  const job: UpdateJob = { ...(raw as unknown as UpdateJob), lines: readLog(id) };
+  if (!raw || raw.id !== id) return null;
+  let job: UpdateJob = { ...(raw as unknown as UpdateJob), lines: readLog(id) };
+  job = refreshScheduledJob(job);
   jobs.set(id, job);
   return job;
 }
@@ -374,6 +555,8 @@ export function updateJobDto(job: UpdateJob) {
     id: job.id,
     status: job.status,
     startedAt: job.startedAt,
+    scheduledAt: job.scheduledAt ?? null,
+    targetCommit: job.targetCommit ?? null,
     finishedAt: job.finishedAt ?? null,
     exitCode: job.exitCode ?? null,
     lines: job.lines.slice(-200),
