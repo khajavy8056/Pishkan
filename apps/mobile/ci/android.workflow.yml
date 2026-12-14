@@ -136,12 +136,28 @@ jobs:
 
       - name: Inspect published Android APK signing certificate (diagnostic)
         if: ${{ github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          official_apk="$RUNNER_TEMP/published-android-v1.0.1252.apk"
-          curl --fail --silent --show-error --location \
-            'https://github.com/khajavy8056/Pishkan/releases/download/android-v1.0.1252/app-arm64-v8a-release.apk' \
-            --output "$official_apk"
+          download_dir="$RUNNER_TEMP/pishkan-official-release"
+          download_log="$RUNNER_TEMP/pishkan-official-release-download.log"
+          mkdir -p "$download_dir"
+          echo '::notice::Official APK audit: downloading android-v1.0.1252 from GitHub Releases.'
+          if ! gh release download android-v1.0.1252 \
+            --repo khajavy8056/Pishkan \
+            --pattern 'app-arm64-v8a-release.apk' \
+            --dir "$download_dir" >"$download_log" 2>&1; then
+            download_error="$(sed -E 's#https://[^[:space:]\"]+#<download-url>#g' "$download_log" | head -c 500)"
+            download_error="${download_error//%/%25}"
+            download_error="${download_error//$'\r'/%0D}"
+            download_error="${download_error//$'\n'/%0A}"
+            echo "::error title=Official Android APK download audit failed::GitHub CLI download failed: $download_error"
+            exit 1
+          fi
+          official_apk="$download_dir/app-arm64-v8a-release.apk"
+          [[ -s "$official_apk" ]] || { echo '::error::GitHub Release download produced no APK file.'; exit 1; }
+          echo "::notice::Official APK audit downloaded $(stat -c '%s' "$official_apk") bytes."
 
           apksigner="$(command -v apksigner || true)"
           if [[ -z "$apksigner" && -n "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}" ]]; then
@@ -149,7 +165,14 @@ jobs:
             apksigner="$(find "$sdk_root/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
           fi
           [[ -n "$apksigner" ]] || { echo '::error::Android apksigner was not found for the published APK audit.'; exit 1; }
-          verify_output="$("$apksigner" verify --verbose --print-certs --min-sdk-version 21 "$official_apk" 2>&1)"
+          if ! verify_output="$("$apksigner" verify --verbose --print-certs --min-sdk-version 21 "$official_apk" 2>&1)"; then
+            verify_error="$(sed -n '/^ERROR:/p' <<<"$verify_output" | head -c 500)"
+            verify_error="${verify_error//%/%25}"
+            verify_error="${verify_error//$'\r'/%0D}"
+            verify_error="${verify_error//$'\n'/%0A}"
+            echo "::error title=Published Android APK verification failed::$verify_error"
+            exit 1
+          fi
           mapfile -t fingerprints < <(
             sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*//p' <<<"$verify_output" \
               | tr -d ':' \
