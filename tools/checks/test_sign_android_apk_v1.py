@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the Android post-sign helper with a harmless fake apksigner."""
+"""Exercise the Android post-sign helper with harmless fake signing tools."""
 from __future__ import annotations
 
 import os
@@ -29,7 +29,8 @@ case "$command" in
       if [[ "${FAKE_CERT_FORMAT:-modern}" == 'legacy' ]]; then
         printf 'Signer #1 certificate SHA-256 digest: %s\n' "$fingerprint"
       else
-        printf 'V2 Signer: certificate SHA-256 digest: %s\n' "$fingerprint"
+        [[ "$v1" != true ]] || printf 'Signer #1 certificate SHA-256 digest: %s\n' "$fingerprint"
+        [[ "$v2" != true ]] || printf 'V2 Signer: certificate SHA-256 digest: %s\n' "$fingerprint"
       fi
     fi
     ;;
@@ -45,7 +46,7 @@ case "$command" in
         --verbose)
           shift
           ;;
-        --ks|--ks-type|--ks-pass|--key-pass|--ks-key-alias|--min-sdk-version|--v1-signing-enabled|--v2-signing-enabled|--v3-signing-enabled)
+        --ks|--ks-type|--ks-pass|--key-pass|--ks-key-alias|--min-sdk-version|--v1-signing-enabled|--v2-signing-enabled|--v3-signing-enabled|--append-signature)
           shift 2
           ;;
         *)
@@ -60,14 +61,48 @@ case "$command" in
       exit 17
     fi
     cp "$input" "$output"
-    sed -i '/^v1=/d; /^v2=/d; /^fingerprint=/d' "$output"
-    printf 'v1=true\nv2=true\nfingerprint=%s\n' "${FAKE_CERT_SHA256:?}" >> "$output"
+    sed -i '/^v2=/d; /^fingerprint=/d' "$output"
+    printf 'v2=true\nfingerprint=%s\n' "${FAKE_CERT_SHA256:?}" >> "$output"
+    echo 'Signed'
     ;;
   *)
     echo "unexpected fake apksigner command: $command" >&2
     exit 2
     ;;
 esac
+'''
+
+FAKE_JARSIGNER = r'''#!/usr/bin/env bash
+set -euo pipefail
+output=''
+input=''
+while (($#)); do
+  case "$1" in
+    -signedjar)
+      output="$2"
+      shift 2
+      ;;
+    -keystore|-storetype|-storepass:env|-keypass:env|-digestalg|-sigalg)
+      shift 2
+      ;;
+    *)
+      if [[ -z "$input" ]]; then input="$1"; fi
+      shift
+      ;;
+  esac
+done
+cp "$input" "$output"
+sed -i '/^v1=/d; /^v2=/d; /^fingerprint=/d' "$output"
+printf 'v1=true\nv2=false\nfingerprint=%s\n' "${FAKE_CERT_SHA256:?}" >> "$output"
+echo 'jar signed'
+'''
+
+FAKE_ZIPALIGN = r'''#!/usr/bin/env bash
+set -euo pipefail
+args=("$@")
+input_index=$((${#args[@]} - 2))
+cp "${args[$input_index]}" "${args[$((input_index + 1))]}"
+echo 'aligned'
 '''
 
 
@@ -77,9 +112,14 @@ class AndroidApkSigningScriptTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.bin_dir = self.root / "bin"
         self.bin_dir.mkdir()
-        fake = self.bin_dir / "apksigner"
-        fake.write_text(FAKE_APKSIGNER, encoding="utf-8")
-        fake.chmod(0o755)
+        for name, contents in (
+            ("apksigner", FAKE_APKSIGNER),
+            ("jarsigner", FAKE_JARSIGNER),
+            ("zipalign", FAKE_ZIPALIGN),
+        ):
+            fake = self.bin_dir / name
+            fake.write_text(contents, encoding="utf-8")
+            fake.chmod(0o755)
         self.apk = self.root / "app-release.apk"
         self.keystore = self.root / "release.p12"
         self.keystore.write_bytes(b"test-only placeholder")
@@ -110,14 +150,15 @@ class AndroidApkSigningScriptTests(unittest.TestCase):
             env=self.env,
         )
 
-    def test_adds_v1_to_v2_only_apk_and_keeps_both_schemes(self) -> None:
+    def test_adds_v1_then_preserves_it_while_adding_v2(self) -> None:
         self.apk.write_text("payload\nv1=false\nv2=true\nfingerprint=" + PINNED_CERT + "\n", encoding="ascii")
 
         result = self.run_script()
 
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        self.assertIn("v1=true", self.apk.read_text(encoding="ascii"))
-        self.assertIn("v2=true", self.apk.read_text(encoding="ascii"))
+        signed = self.apk.read_text(encoding="ascii")
+        self.assertIn("v1=true", signed)
+        self.assertIn("v2=true", signed)
         self.assertTrue(self.sign_marker.exists())
         self.assertIn("pinned official certificate", result.stdout)
 
@@ -145,6 +186,7 @@ class AndroidApkSigningScriptTests(unittest.TestCase):
         self.assertIn("::error title=Release APK signer is not the pinned official key::", result.stdout)
         self.assertIn(PINNED_CERT, result.stdout)
         self.assertIn(OTHER_CERT, result.stdout)
+        self.assertIn("v1=true; v2=true", result.stdout)
 
     def test_redacts_secrets_from_check_run_diagnostics(self) -> None:
         self.apk.write_text("payload\nv1=false\nv2=true\nfingerprint=" + PINNED_CERT + "\n", encoding="ascii")

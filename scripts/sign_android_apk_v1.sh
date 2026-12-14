@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Ensure release APKs have valid v1/v2 signatures from the pinned official key.
-# AGP may emit a v2-only APK even when its signing config asks for v1; the
-# server-side verifier validates the v1 JAR/CMS chain before publication. This
-# post-sign step uses the official keystore and checks the certificate pin.
+# Some Android build-tools versions leave an already-v2-signed APK v2-only even
+# when asked to add v1. Create the JAR (v1) signature with jarsigner, restore APK
+# alignment, then add the APK (v2) signature while preserving the JAR signature.
 set -euo pipefail
 
 if [[ $# -ne 3 ]]; then
@@ -57,10 +57,17 @@ expected_signer="$(tr -d ':[:space:]' < "$pin_file" | tr '[:upper:]' '[:lower:]'
   fail 'Official signing pin invalid' "Expected a 64-character SHA-256 fingerprint in $pin_file."
 
 sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-apksigner="$(command -v apksigner || true)"
-if [[ -z "$apksigner" && -n "$sdk_root" ]]; then
-  apksigner="$(find "$sdk_root/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
-fi
+find_android_tool() {
+  local tool="$1"
+  local path
+  path="$(command -v "$tool" || true)"
+  if [[ -z "$path" && -n "$sdk_root" ]]; then
+    path="$(find "$sdk_root/build-tools" -type f -name "$tool" 2>/dev/null | sort -V | tail -n 1 || true)"
+  fi
+  printf '%s' "$path"
+}
+
+apksigner="$(find_android_tool apksigner)"
 [[ -n "$apksigner" ]] || \
   fail 'Android apksigner not found' "apksigner was not found in PATH or under the Android SDK build-tools directory."
 
@@ -81,7 +88,7 @@ verified_signers() {
     grep -E '^(V[0-9]+([.][0-9]+)? )?Signer( #[0-9]+)?(:)? certificate SHA-256 digest:' <<<"$output" \
       | sed 's/.*digest:[[:space:]]*//' \
       | tr -d ':' \
-      | tr -d '[:space:]' \
+      | sed 's/[[:space:]]//g' \
       | tr '[:upper:]' '[:lower:]' \
       | sort -u || true
   )
@@ -112,16 +119,51 @@ for required_env in ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD ANDROID_KEY_A
     fail 'Android signing secret missing' "$required_env is required to add the official v1/v2 signature."
 done
 
+jarsigner="$(command -v jarsigner || true)"
+if [[ -z "$jarsigner" && -n "${JAVA_HOME:-}" && -x "$JAVA_HOME/bin/jarsigner" ]]; then
+  jarsigner="$JAVA_HOME/bin/jarsigner"
+fi
+[[ -n "$jarsigner" ]] || \
+  fail 'JDK jarsigner not found' 'The JDK jarsigner tool is required to create the v1 JAR signature.'
+zipalign="$(find_android_tool zipalign)"
+[[ -n "$zipalign" ]] || \
+  fail 'Android zipalign not found' 'zipalign was not found in PATH or under the Android SDK build-tools directory.'
+
 tmp_dir=""
 if ! tmp_dir="$(mktemp -d "$(dirname "$apk")/.apksigner.XXXXXX" 2>&1)"; then
   fail 'Could not create signing workspace' "$tmp_dir"
 fi
 trap 'rm -rf -- "$tmp_dir"' EXIT
-signed_apk="$tmp_dir/$(basename "$apk")"
+base_name="$(basename "$apk" .apk)"
+jar_signed_apk="$tmp_dir/$base_name.v1.apk"
+aligned_apk="$tmp_dir/$base_name.aligned.apk"
+signed_apk="$tmp_dir/$base_name.signed.apk"
 
 echo "Adding official v1/v2 signature to $(basename "$apk")."
-sign_output=""
-if ! sign_output="$("$apksigner" sign \
+jar_sign_output=""
+if ! jar_sign_output="$("$jarsigner" \
+  -keystore "$keystore" \
+  -storetype PKCS12 \
+  -storepass:env ANDROID_KEYSTORE_PASSWORD \
+  -keypass:env ANDROID_KEY_PASSWORD \
+  -digestalg SHA-256 \
+  -sigalg SHA256withRSA \
+  -signedjar "$jar_signed_apk" \
+  "$apk" "$ANDROID_KEY_ALIAS" 2>&1)"; then
+  fail 'jarsigner could not add the v1 signature' "JAR signing $(basename "$apk") failed: $jar_sign_output"
+fi
+[[ -s "$jar_signed_apk" ]] || \
+  fail 'jarsigner produced no output' "jarsigner did not create a v1-signed APK for $(basename "$apk")."
+
+zipalign_output=""
+if ! zipalign_output="$("$zipalign" -f -P 16 4 "$jar_signed_apk" "$aligned_apk" 2>&1)"; then
+  fail 'zipalign could not prepare signed APK' "Alignment of $(basename "$apk") failed: $zipalign_output"
+fi
+[[ -s "$aligned_apk" ]] || \
+  fail 'zipalign produced no output' "zipalign did not create an aligned APK for $(basename "$apk")."
+
+apksigner_output=""
+if ! apksigner_output="$("$apksigner" sign \
   --verbose \
   --ks "$keystore" \
   --ks-type PKCS12 \
@@ -129,15 +171,16 @@ if ! sign_output="$("$apksigner" sign \
   --key-pass env:ANDROID_KEY_PASSWORD \
   --ks-key-alias "$ANDROID_KEY_ALIAS" \
   --min-sdk-version 21 \
-  --v1-signing-enabled true \
+  --v1-signing-enabled false \
   --v2-signing-enabled true \
   --v3-signing-enabled false \
+  --append-signature true \
   --out "$signed_apk" \
-  "$apk" 2>&1)"; then
-  fail 'apksigner could not sign release APK' "Signing $(basename "$apk") failed: $sign_output"
+  "$aligned_apk" 2>&1)"; then
+  fail 'apksigner could not add the v2 signature' "APK signing $(basename "$apk") failed: $apksigner_output"
 fi
 [[ -s "$signed_apk" ]] || \
-  fail 'apksigner produced no output' "apksigner did not create a signed APK for $(basename "$apk")."
+  fail 'apksigner produced no output' "apksigner did not create a v2-signed APK for $(basename "$apk")."
 
 verify_output="$(verify_apk "$signed_apk" 'after post-sign')"
 has_v1_signature=false
@@ -152,15 +195,15 @@ mapfile -t signer_fingerprints < <(verified_signers "$verify_output")
 
 if [[ "${#signer_fingerprints[@]}" -ne 1 || "${signer_fingerprints[0]}" != "$expected_signer" ]]; then
   fail 'Release APK signer is not the pinned official key' \
-    "Expected signer SHA-256: $expected_signer; observed signer(s): ${signer_fingerprints[*]:-none}; v1=$has_v1_signature; v2=$has_v2_signature; apksigner sign output: ${sign_output:-<empty>}; verification output: $verify_output"
+    "Expected signer SHA-256: $expected_signer; observed signer(s): ${signer_fingerprints[*]:-none}; v1=$has_v1_signature; v2=$has_v2_signature; jarsigner output: ${jar_sign_output:-<empty>}; zipalign output: ${zipalign_output:-<empty>}; apksigner output: ${apksigner_output:-<empty>}; verification output: $verify_output"
 fi
 if [[ "$has_v1_signature" != true ]]; then
   fail 'Release APK is missing v1 JAR signing' \
-    "$(basename "$apk") still lacks a valid v1 JAR signature; apksigner sign output: ${sign_output:-<empty>}; verification output: $verify_output"
+    "$(basename "$apk") still lacks a valid v1 JAR signature; jarsigner output: ${jar_sign_output:-<empty>}; apksigner output: ${apksigner_output:-<empty>}; verification output: $verify_output"
 fi
 if [[ "$has_v2_signature" != true ]]; then
   fail 'Release APK is missing v2 signing' \
-    "$(basename "$apk") lacks a valid v2 signature after signing; apksigner sign output: ${sign_output:-<empty>}; verification output: $verify_output"
+    "$(basename "$apk") lacks a valid v2 signature after signing; apksigner output: ${apksigner_output:-<empty>}; verification output: $verify_output"
 fi
 
 if ! mv -f -- "$signed_apk" "$apk"; then
