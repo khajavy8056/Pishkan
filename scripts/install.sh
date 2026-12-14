@@ -427,6 +427,14 @@ EOF
   chmod 0640 "$ENV_FILE"
   ok "Configuration file created: ${ENV_FILE}"
 fi
+# Persist the immutable ref used by this installer. Otherwise the first CLI or
+# panel check after installation would forget that the deployment was pinned.
+# An omitted value never clears a pin that is already in the environment file.
+if [ -n "$PISHKAN_COMMIT" ]; then
+  is_full_commit "$PISHKAN_COMMIT" || die 'PISHKAN_COMMIT must be a full 40-character commit SHA.'
+  set_env_value PISHKAN_COMMIT "$PISHKAN_COMMIT"
+  ok "PISHKAN_COMMIT lock persisted in ${ENV_FILE}."
+fi
 if is_full_commit "$RELEASE_COMMIT" && [ -n "$ENV_FILE" ] && [ -z "$(read_env_value PISHKAN_RELEASE_REF)" ]; then
   set_env_value PISHKAN_RELEASE_REF "$RELEASE_COMMIT"
 fi

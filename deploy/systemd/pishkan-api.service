@@ -15,10 +15,13 @@ Group=pishkan
 WorkingDirectory=/opt/pishkan/current/apps/api
 EnvironmentFile=/etc/pishkan/pishkan.env
 Environment=NODE_ENV=production
+Environment=PISHKAN_CONFIG_DIR=/etc/pishkan
 ExecStart=/usr/bin/node dist/index.js
 Restart=always
 RestartSec=5
-TimeoutStopSec=30
+# The API exits only after its in-flight HTTP requests drain. Never let systemd
+# SIGKILL a customer request because a finite stop deadline expired.
+TimeoutStopSec=infinity
 KillSignal=SIGTERM
 StandardOutput=journal
 StandardError=journal

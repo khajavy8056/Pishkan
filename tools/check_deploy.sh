@@ -757,10 +757,10 @@ update_grant() { update_sudoers_content pishkan | grep -v '^#'; }
 
 # The whole rule, compared as a string — the same literal the API's advice prints
 # (apps/api/tests/system-update.test.ts pins it from the other side).
-grant_is_the_two_allowed_commands() {
-  [ "$(update_grant)" = "pishkan ALL=(root) NOPASSWD: /usr/local/bin/pishkan check-update --json, /usr/local/bin/pishkan update --json" ]
+grant_is_the_three_allowed_commands() {
+  [ "$(update_grant)" = "pishkan ALL=(root) NOPASSWD: /usr/local/bin/pishkan check-update --json, /usr/local/bin/pishkan update --json, /usr/local/bin/pishkan schedule-update --json" ]
 }
-check "sudoers grant is exactly the two allowed commands" grant_is_the_two_allowed_commands
+check "sudoers grant is exactly the three argument-fixed commands" grant_is_the_three_allowed_commands
 
 grant_is_one_rule() { [ "$(update_grant | grep -c .)" -eq 1 ]; }
 check "sudoers grant is exactly one rule" grant_is_one_rule
@@ -768,10 +768,9 @@ check "sudoers grant is exactly one rule" grant_is_one_rule
 grant_stays_narrow() {
   local args
   args="$(update_grant | sed 's/.*NOPASSWD: //')"
-  # Exactly two command specs, and neither of the two flags the CLI does support
-  # but that must stay unreachable from a browser. `/bin/` inside the *path* is
-  # fine — that is the binary being granted — so the patterns read arguments.
-  [ "$(tr ',' '\n' <<<"$args" | grep -c .)" -eq 2 ] && ! grep -qE '\*|--no-backup|--ref' <<<"$args"
+  # Exactly three command specs. No wildcard, arbitrary --ref, or backup bypass
+  # may be reachable from a browser.
+  [ "$(tr ',' '\n' <<<"$args" | grep -c .)" -eq 3 ] && ! grep -qE '\*|--no-backup|--ref' <<<"$args"
 }
 check "sudoers grant forbids --ref, --no-backup and wildcards" grant_stays_narrow
 
@@ -869,6 +868,94 @@ update_refreshes_reported_version() {
   grep -q 'set_env_value APP_VERSION' <<<"$update_body"
 }
 check "update refreshes APP_VERSION of the live release" update_refreshes_reported_version
+
+update_policy_is_explicit_and_valid() {
+  python3 - "$REPO_ROOT/deploy/update-policy.json" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding='utf-8') as source:
+    policy = json.load(source)
+if not isinstance(policy, dict) or set(policy) != {'mode', 'reason'}:
+    raise SystemExit(1)
+if policy['mode'] not in ('online', 'maintenance-required'):
+    raise SystemExit(1)
+if not isinstance(policy['reason'], str) or not policy['reason'].strip():
+    raise SystemExit(1)
+PY
+}
+check "every release has an explicit, valid online/maintenance policy and reason" update_policy_is_explicit_and_valid
+
+update_fails_closed_on_missing_policy() {
+  grep -q 'read_release_update_policy' "$REPO_ROOT/scripts/pishkan" \
+    && grep -q 'conservatively requiring maintenance' "$REPO_ROOT/scripts/pishkan"
+}
+check "missing or malformed update policy defaults to maintenance-required" update_fails_closed_on_missing_policy
+
+builds_and_preflight_precede_maintenance() {
+  local build pf gate
+  build="$(grep -n 'npm run build --workspace apps/web' <<<"$UPDATE_BODY" | head -1 | cut -d: -f1)"
+  pf="$(grep -n 'nginx-preflight --from' <<<"$UPDATE_BODY" | head -1 | cut -d: -f1)"
+  gate="$(grep -n 'PISHKAN_NONINTERACTIVE=1 cmd_maintenance on' <<<"$UPDATE_BODY" | head -1 | cut -d: -f1)"
+  [ -n "$build" ] && [ -n "$pf" ] && [ -n "$gate" ] \
+    && [ "$build" -lt "$gate" ] && [ "$pf" -lt "$gate" ]
+}
+check "build and nginx preflight run before maintenance can start" builds_and_preflight_precede_maintenance
+
+online_updates_do_not_arm_gate() {
+  grep -q 'if \[ "$update_mode" = "maintenance-required" \]; then' <<<"$UPDATE_BODY" \
+    && grep -q 'No maintenance gate: this verified release explicitly declares online-safe activation' <<<"$UPDATE_BODY"
+}
+check "online policy leaves the maintenance gate off" online_updates_do_not_arm_gate
+
+scheduled_update_is_exact_and_pinned() {
+  grep -q 'schedule-update) cmd_schedule_update' "$REPO_ROOT/scripts/pishkan" \
+    && grep -q 'resolve_remote_branch_commit "$REPO_BRANCH"' <<<"$(awk '/^cmd_schedule_update\(\)/,/^}/' "$REPO_ROOT/scripts/pishkan")" \
+    && grep -q 'update --ref "$commit" --json' "$REPO_ROOT/scripts/pishkan"
+}
+check "scheduled update revalidates and later uses the approved full SHA" scheduled_update_is_exact_and_pinned
+
+scheduled_control_is_outside_api_writable_state() {
+  local cli="$REPO_ROOT/scripts/pishkan" api="$REPO_ROOT/apps/api/src/modules/system/update.ts"
+  grep -Fq 'update_jobs_dir() { printf '\''%s/update-jobs'\'' "$CONFIG_DIR"; }' "$cli" \
+    && grep -Fq 'update_schedule_manifest() { printf '\''%s/update-schedule.json'\'' "$CONFIG_DIR"; }' "$cli" \
+    && grep -Fq 'install -d -o root -g "$APP_GROUP" -m 0750 "$BACKUP_DIR" "$CONFIG_DIR"' "$REPO_ROOT/scripts/install.sh" \
+    && grep -Fq 'exec 9>"${CONFIG_DIR}/update.lock"' "$cli" \
+    && ! grep -Fq 'exec 9>"${STATE_DIR}/update.lock"' "$cli" \
+    && grep -Fq 'chown root:"$APP_GROUP" "$jobs_dir"' "$cli" \
+    && grep -Fq 'chmod 2750 "$jobs_dir"' "$cli" \
+    && grep -Fq "const scheduledJobDir = () => path.join(process.env.PISHKAN_CONFIG_DIR || '/etc/pishkan', 'update-jobs')" "$api" \
+    && grep -Fq 'Environment=PISHKAN_CONFIG_DIR=/etc/pishkan' "$REPO_ROOT/deploy/systemd/pishkan-api.service"
+}
+check "scheduled-update authority is root-owned; API only reads its reports" scheduled_control_is_outside_api_writable_state
+
+panel_update_respects_the_installer_pin() {
+  local cli="$REPO_ROOT/scripts/pishkan" installer="$REPO_ROOT/scripts/install.sh" web="$REPO_ROOT/apps/web/src/pages/admin/SystemUpdate.tsx"
+  grep -Fq '[ -z "$pinned" ] && is_full_commit "$remote"' "$cli" \
+    && grep -Fq 'pishkan_commit_pin()' "$REPO_ROOT/scripts/lib/common.sh" \
+    && grep -Fq 'set_env_value PISHKAN_COMMIT "$PISHKAN_COMMIT"' "$installer" \
+    && grep -Fq 'The admin-panel update was refused because this installation is pinned.' "$cli" \
+    && grep -Fq 'PISHKAN_SCHEDULED_RUN:-0' "$cli" \
+    && grep -Fq 'exit 75' "$cli" \
+    && grep -Fq '[ "$rc" -eq 75 ]' "$cli" \
+    && grep -Fq 'error":"pinned_install' "$cli" \
+    && grep -Fq 'if (check.target?.pinnedCommit)' "$REPO_ROOT/apps/api/src/modules/system/update.ts" \
+    && grep -Fq 'canApply && !pinned' "$web"
+}
+check "installer, CLI, timer and panel all enforce the PISHKAN_COMMIT pin" panel_update_respects_the_installer_pin
+
+commit_pin_prefers_the_persisted_release_lock() (
+  local temporary file_pin process_pin value
+  temporary="$(mktemp)" || return 1
+  trap 'rm -f "$temporary"' EXIT
+  file_pin=0123456789012345678901234567890123456789
+  process_pin=fedcba9876543210fedcba9876543210fedcba98
+  printf 'PISHKAN_COMMIT=%s\n' "$file_pin" >"$temporary"
+  value="$(ENV_FILE="$temporary" PISHKAN_COMMIT="$process_pin" bash -c '. "$1"; pishkan_commit_pin' _ "$REPO_ROOT/scripts/lib/common.sh")" \
+    && [ "$value" = "$file_pin" ] \
+    && : >"$temporary" \
+    && value="$(ENV_FILE="$temporary" PISHKAN_COMMIT="$process_pin" bash -c '. "$1"; pishkan_commit_pin' _ "$REPO_ROOT/scripts/lib/common.sh")" \
+    && [ "$value" = "$process_pin" ]
+)
+check "persisted PISHKAN_COMMIT wins over process environment" commit_pin_prefers_the_persisted_release_lock
 
 # One version for the whole system is what the update UI compares; the tool that
 # enforces it is part of the deploy contract, not an optional extra.
@@ -1055,6 +1142,16 @@ webmail_is_https_and_loopback_only() {
     && grep -q 'install -m 0755 "${CURRENT_LINK}/scripts/mail/pishkan-mail" /usr/local/bin/pishkan-mail' "$PISHKA_CLI"
 }
 check "organizational webmail has a TLS vhost, loopback-only Roundcube and update delivery" webmail_is_https_and_loopback_only
+
+api_shutdown_waits_for_drain() {
+  local server="$REPO_ROOT/apps/api/src/index.ts"
+  grep -q '^TimeoutStopSec=infinity' "$REPO_ROOT/deploy/systemd/pishkan-api.service" \
+    && grep -q 'closeServerAfterDrain(server, requestDrain)' "$server" \
+    && grep -q 'trackActiveRequests(server)' "$server" \
+    && ! grep -q 'server.closeAllConnections' "$server" \
+    && ! grep -q 'setTimeout(() => process.exit(1), 10_000)' "$server"
+}
+check "API restart waits for tracked requests with no forced termination deadline" api_shutdown_waits_for_drain
 
 mail_helper_is_restricted_and_delivered() {
   local socket="$REPO_ROOT/deploy/systemd/pishkan-mail-helper.socket"

@@ -20,6 +20,7 @@ import { startCampaignWorker, stopCampaignWorker } from './modules/sms/campaigns
 import { startBroadcastQueueWorker, stopBroadcastQueueWorker } from './modules/notifications/broadcast-queue.js';
 import { logEvent, setMinimumLevel, pruneLogsToPolicy } from './modules/logging/service.js';
 import { getString } from './modules/settings/service.js';
+import { closeServerAfterDrain, trackActiveRequests } from './lib/http-drain.js';
 
 function registerProcessHandlers() {
   process.on('unhandledRejection', (reason) => {
@@ -204,6 +205,7 @@ async function bootstrap() {
       details: { stage: 'boot', host: listenHost, port: env.port, version: env.version },
     }).catch(() => undefined);
   });
+  const requestDrain = trackActiveRequests(server);
   server.on('error', (error) => {
     // e.g. EADDRINUSE from a leftover process: land a clear line in the error
     // log (which the Windows manager now surfaces) instead of a bare stack.
@@ -236,16 +238,24 @@ async function bootstrap() {
       message: `Service is shutting down (${signal}).`,
       details: { stage: 'shutdown', signal, exitCode },
     }).catch(() => undefined);
-    // Open notification streams would otherwise hold `server.close()` open until the
-    // forced-exit timer; ending them lets a restart finish in milliseconds and
-    // tells each client to reconnect to the new process.
+    // Notification streams are durable/replayable; end them politely so clients
+    // reconnect to the new process and the HTTP request count can reach zero.
     void import('./modules/notifications/delivery.js').then(({ liveHub }) => liveHub.closeAll()).catch(() => undefined);
-    console.log(`[shutdown] received ${signal}`);
-    server.close(() => {
-      void closeDb().catch(() => undefined).finally(() => process.exit(exitCode));
+    console.log(`[shutdown] received ${signal}; waiting for ${requestDrain.count} active HTTP request(s)`);
+    // Stop accepting new connections, then wait for every in-flight response.
+    // There is deliberately no forced-exit timer or closeAllConnections fallback:
+    // if the drain cannot be confirmed, systemd must not kill a customer's request.
+    void closeServerAfterDrain(server, requestDrain).then(() => {
+      console.log('[shutdown] active HTTP requests drained; closing the database');
+      return closeDb().catch(() => undefined).finally(() => process.exit(exitCode));
+    }).catch((error) => {
+      console.error(`[shutdown] could not confirm a safe HTTP drain; process remains alive: ${safeErrorText(error)}`);
+      void logEvent({
+        level: 'EMERGENCY', category: 'server', action: 'server.shutdown.drain_failed', result: 'failure',
+        message: 'The HTTP server did not confirm a safe drain; the process was not force-terminated.',
+        errorCode: 'http_drain_unconfirmed', details: { stage: 'shutdown', signal, error: safeErrorText(error, 800) },
+      }).catch(() => undefined);
     });
-    if (exitCode !== 0) server.closeAllConnections?.();
-    setTimeout(() => process.exit(1), 10_000).unref();
   };
 
   // Strict mode only: PowerShell/Windows Firewall inspection remains in the

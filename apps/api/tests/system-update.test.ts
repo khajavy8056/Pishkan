@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { adminSession, app, createStaff } from './helpers.js';
-import { UPDATE_SUDOERS_CONTENT, UPDATE_SUDOERS_LINE, checkForUpdate } from '../src/modules/system/update.js';
+import { UPDATE_SUDOERS_CONTENT, UPDATE_SUDOERS_LINE, checkForUpdate, getUpdateJob } from '../src/modules/system/update.js';
 
 /**
  * The panel's update button, and the grant that makes it safe.
@@ -11,7 +11,7 @@ import { UPDATE_SUDOERS_CONTENT, UPDATE_SUDOERS_LINE, checkForUpdate } from '../
  * proved on any machine — and what would silently rot otherwise — is:
  *  1. the routes answer with the *truth about this box*, and never invent an
  *     "up to date" when the updater is not even installed;
- *  2. the privilege the panel gets is exactly two enumerated commands, and stays
+ *  2. the privilege the panel gets is exactly three enumerated commands, and stays
  *     the same text in TypeScript advice and in the bash generator the installer
  *     runs (two copies of a security rule is how one of them gets widened);
  *  3. permission boundaries: reading the version is `system.view`, replacing the
@@ -23,6 +23,8 @@ describe('system update endpoints', () => {
     const admin = await adminSession();
     const res = await request(server).get('/api/system/update/check').set('cookie', admin.cookie).expect(200);
     const check = res.body.data;
+    const active = await request(server).get('/api/system/update/active').set('cookie', admin.cookie).expect(200);
+    expect(active.body).toHaveProperty('data');
 
     // On a checkout, `is_installed` is false, so the only honest answer is that
     // there is no update path here. A `mode` of 'privileged' would mean the panel
@@ -58,13 +60,20 @@ describe('system update endpoints', () => {
     // and crucially the *read* is refused too, because the commit hash of a
     // production server is not something every role should see.
     await request(server).get('/api/system/update/check').set('cookie', clerk.cookie).expect(403);
+    await request(server).get('/api/system/update/active').set('cookie', clerk.cookie).expect(403);
     await request(server).post('/api/system/update/start').set('cookie', clerk.cookie).send({}).expect(403);
+    await request(server).post('/api/system/update/schedule').set('cookie', clerk.cookie).send({}).expect(403);
+    await request(server).post('/api/system/update/schedule').send({}).expect(401);
     await request(server).get('/api/system/update/check').expect(401);
   });
 
-  it('grants exactly two commands, in both places the rule is written', () => {
+  it('rejects malformed job IDs before resolving report paths', async () => {
+    await expect(getUpdateJob('../../etc/passwd')).resolves.toBeNull();
+  });
+
+  it('grants exactly three argument-fixed commands, in both places the rule is written', () => {
     const line = UPDATE_SUDOERS_LINE('pishkan');
-    expect(line).toBe('pishkan ALL=(root) NOPASSWD: /usr/local/bin/pishkan check-update --json, /usr/local/bin/pishkan update --json');
+    expect(line).toBe('pishkan ALL=(root) NOPASSWD: /usr/local/bin/pishkan check-update --json, /usr/local/bin/pishkan update --json, /usr/local/bin/pishkan schedule-update --json');
     // The two things a wider grant would allow, and that make this feature unsafe.
     expect(line).not.toMatch(/--ref|--no-backup|!|\*|bash|sudo/i);
     expect(UPDATE_SUDOERS_CONTENT().split('\n').filter((row) => row && !row.startsWith('#'))).toHaveLength(1);
