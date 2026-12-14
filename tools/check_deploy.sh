@@ -1202,6 +1202,7 @@ android_release_workflow_contract() {
     && grep -q 'Verified using v1 scheme (JAR signing): true' "$workflow" \
     && grep -q 'v1SigningEnabled true' "$REPO_ROOT/apps/mobile/android/app/build.gradle" \
     && grep -q 'pishkan-android-server.zip' "$workflow" \
+    && grep -q 'GITHUB_WORKSPACE/apps/mobile/pubspec.yaml' "$workflow" \
     && grep -q -- '--clobber' "$workflow"
 }
 check "the Android workflow publishes only a checked, replaceable server APK bundle" android_release_workflow_contract
