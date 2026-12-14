@@ -1198,7 +1198,7 @@ android_release_workflow_contract() {
     && grep -q -- '--v3-signing-enabled false' "$v1_signer" \
     && grep -q 'certificate SHA-256 digest:' "$v1_signer" \
     && grep -q 'pinned official key' "$v1_signer" \
-    && grep -q 'verify --verbose --print-certs' "$workflow" \
+    && grep -q 'verify --verbose --print-certs --min-sdk-version 21' "$workflow" \
     && grep -q 'Verified using v1 scheme (JAR signing): true' "$workflow" \
     && grep -q 'v1SigningEnabled true' "$REPO_ROOT/apps/mobile/android/app/build.gradle" \
     && grep -q 'pishkan-android-server.zip' "$workflow" \

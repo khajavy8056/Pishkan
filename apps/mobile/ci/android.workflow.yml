@@ -184,7 +184,10 @@ jobs:
             apksigner="$(find "$sdk_root/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
           fi
           [ -n "$apksigner" ] || { echo '::error::Android apksigner was not found.'; exit 1; }
-          signer_output="$("$apksigner" verify --verbose --print-certs "$apk" 2>&1)" || {
+          # Match the post-sign helper's API 21 verification so apksigner
+          # exercises the legacy JAR scheme even when the manifest's minSdk
+          # would otherwise make it report only the newer APK schemes.
+          signer_output="$("$apksigner" verify --verbose --print-certs --min-sdk-version 21 "$apk" 2>&1)" || {
             echo '::error::apksigner rejected the APK.'
             printf '%s\n' "$signer_output"
             exit 1
