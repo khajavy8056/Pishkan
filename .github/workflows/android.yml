@@ -134,6 +134,31 @@ jobs:
             --dart-define=APP_ENV="$APP_ENV" \
             --dart-define=API_BASE_URL="$API_BASE_URL"
 
+      - name: Inspect published Android APK signing certificate (diagnostic)
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          set -euo pipefail
+          official_apk="$RUNNER_TEMP/published-android-v1.0.1252.apk"
+          curl --fail --silent --show-error --location \
+            'https://github.com/khajavy8056/Pishkan/releases/download/android-v1.0.1252/app-arm64-v8a-release.apk' \
+            --output "$official_apk"
+
+          apksigner="$(command -v apksigner || true)"
+          if [[ -z "$apksigner" && -n "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}" ]]; then
+            sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+            apksigner="$(find "$sdk_root/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          [[ -n "$apksigner" ]] || { echo '::error::Android apksigner was not found for the published APK audit.'; exit 1; }
+          verify_output="$("$apksigner" verify --verbose --print-certs --min-sdk-version 21 "$official_apk" 2>&1)"
+          mapfile -t fingerprints < <(
+            sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*//p' <<<"$verify_output" \
+              | tr -d ':' \
+              | tr '[:upper:]' '[:lower:]' \
+              | sort -u
+          )
+          [[ "${#fingerprints[@]}" -gt 0 ]] || { echo '::error::No signer certificate found in the published official APK.'; exit 1; }
+          echo "::notice::Published android-v1.0.1252 APK signer SHA-256: ${fingerprints[*]}"
+
       - name: Ensure pinned v1/v2 signature on release APKs
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
