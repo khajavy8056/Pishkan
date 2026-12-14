@@ -165,12 +165,16 @@ jobs:
             apksigner="$(find "$sdk_root/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
           fi
           [[ -n "$apksigner" ]] || { echo '::error::Android apksigner was not found for the published APK audit.'; exit 1; }
-          if ! verify_output="$("$apksigner" verify --verbose --print-certs --min-sdk-version 21 "$official_apk" 2>&1)"; then
+          if ! verify_output="$("$apksigner" verify --verbose --print-certs --min-sdk-version 24 "$official_apk" 2>&1)"; then
             verify_error="$(sed -n '/^ERROR:/p' <<<"$verify_output" | head -c 500)"
             verify_error="${verify_error//%/%25}"
             verify_error="${verify_error//$'\r'/%0D}"
             verify_error="${verify_error//$'\n'/%0A}"
             echo "::error title=Published Android APK verification failed::$verify_error"
+            exit 1
+          fi
+          if ! grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true' <<<"$verify_output"; then
+            echo '::error::The published reference APK does not have a verifiable v2 signature.'
             exit 1
           fi
           mapfile -t fingerprints < <(
