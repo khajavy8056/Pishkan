@@ -30,7 +30,8 @@ export default defineConfig({
       workbox: {
         importScripts: ['/push-sw.js'],
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//],
+        // APK downloads are navigations too; never replace their binary response with the SPA shell.
+        navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//, /^\/downloads\//],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         // Nginx serves this only through an internal error redirect (external
         // requests return 404). Precaching it makes Workbox installation fail.

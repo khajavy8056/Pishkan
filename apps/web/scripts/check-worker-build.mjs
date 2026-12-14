@@ -7,4 +7,7 @@ if (/url\s*:\s*["'](?:\/)?maintenance\.html["']/.test(worker)) {
 if (!worker.includes('push-sw.js') || !worker.includes('index.html')) {
   throw new Error('Generated service worker is missing its push handler or shell');
 }
-console.log('Worker precache: internal maintenance page excluded; push handler present.');
+if (!worker.includes('/^\\/downloads\\//')) {
+  throw new Error('Generated service worker may replace APK downloads with the SPA shell');
+}
+console.log('Worker precache: maintenance page excluded; APK downloads bypass SPA fallback; push handler present.');

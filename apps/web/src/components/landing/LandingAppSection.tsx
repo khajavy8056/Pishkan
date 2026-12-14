@@ -181,12 +181,14 @@ function InstallButton({
   hint,
   href,
   tone,
+  download = false,
 }: {
   icon: ReactNode;
   title: string;
   hint: string;
   href?: string;
   tone: 'slate' | 'bazaar' | 'myket';
+  download?: boolean;
 }) {
   const soon = !href;
   const content = (
@@ -215,8 +217,9 @@ function InstallButton({
   return (
     <a
       href={href}
-      target="_blank"
-      rel="noreferrer"
+      download={download ? '' : undefined}
+      target={download ? undefined : '_blank'}
+      rel={download ? undefined : 'noreferrer'}
       className={`install-card install-card-${tone}`}
     >
       {content}
@@ -327,6 +330,7 @@ export function LandingAppSection() {
                 <InstallButton
                   tone="slate"
                   href={directUrl || undefined}
+                  download
                   icon={<Download className="size-4" />}
                   title="دانلود مستقیم"
                   hint="APK مستقیم"

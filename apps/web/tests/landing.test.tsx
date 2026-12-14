@@ -231,6 +231,8 @@ describe('landing page', () => {
     expect(cards.length).toBe(3);
     const direct = container.querySelector('a.install-card[href="/downloads/pishkan-android-latest.apk"]');
     expect(direct).toBeTruthy();
+    expect(direct?.hasAttribute('download')).toBe(true);
+    expect(direct?.getAttribute('target')).toBeNull();
     expect(direct?.textContent).toContain('دانلود مستقیم');
     const storeSoon = container.querySelectorAll('span.install-card');
     expect(storeSoon.length).toBe(2);
@@ -257,18 +259,21 @@ describe('landing page', () => {
   it('keeps shared AppStoreButtons working across direct, Bazaar and Myket routes', async () => {
     const { container, rerender } = render(
       <AppStoreButtons
-        links={{ direct: 'https://example.ir/app.apk', bazaar: 'https://cafebazaar.ir/app/x', myket: '' }}
+        links={{ direct: '/downloads/pishkan-android-latest.apk', bazaar: 'https://cafebazaar.ir/app/x', myket: '' }}
       />,
     );
     const anchors = container.querySelectorAll('a.app-store-btn');
     expect(anchors.length).toBe(2);
-    expect(anchors[0].getAttribute('href')).toBe('https://example.ir/app.apk');
+    expect(anchors[0].getAttribute('href')).toBe('/downloads/pishkan-android-latest.apk');
+    expect(anchors[0].hasAttribute('download')).toBe(true);
+    expect(anchors[0].getAttribute('target')).toBeNull();
     expect(anchors[1].getAttribute('href')).toBe('https://cafebazaar.ir/app/x');
+    expect(anchors[1].getAttribute('target')).toBe('_blank');
     const soon = container.querySelectorAll('span.app-store-btn');
     expect(soon.length).toBe(1);
     expect(soon[0].textContent).toContain('مایکت');
 
-    rerender(<AppStoreButtons links={{ direct: 'https://example.ir/app.apk', showComingSoon: false }} />);
+    rerender(<AppStoreButtons links={{ direct: '/downloads/pishkan-android-latest.apk', showComingSoon: false }} />);
     expect(container.querySelectorAll('.app-store-btn').length).toBe(1);
   });
 
