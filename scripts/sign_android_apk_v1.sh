@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Ensure release APKs have valid v1/v2 signatures from the pinned official key.
 # Some Android build-tools versions leave an already-v2-signed APK v2-only even
-# when asked to add v1. Create the JAR (v1) signature with jarsigner, restore APK
-# alignment, then add the APK (v2) signature while preserving the JAR signature.
+# when asked to add v1. Remove stale JAR metadata, create a fresh v1 signature
+# with jarsigner, restore APK alignment, then add the APK (v2) signature.
 set -Eeuo pipefail
 
 if [[ $# -ne 3 ]]; then
@@ -131,6 +131,13 @@ fi
 zipalign="$(find_android_tool zipalign)"
 [[ -n "$zipalign" ]] || \
   fail 'Android zipalign not found' 'zipalign was not found in PATH or under the Android SDK build-tools directory.'
+python3_bin="$(command -v python3 || true)"
+[[ -n "$python3_bin" ]] || \
+  fail 'Python 3 not found' 'Python 3 is required to clear stale JAR-signature entries before signing.'
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+stripper="$script_dir/strip_android_apk_v1.py"
+[[ -s "$stripper" ]] || \
+  fail 'APK signature preparation helper missing' "APK v1 signature cleaner was not found: $stripper"
 
 tmp_dir=""
 if ! tmp_dir="$(mktemp -d "$(dirname "$apk")/.apksigner.XXXXXX" 2>&1)"; then
@@ -138,11 +145,18 @@ if ! tmp_dir="$(mktemp -d "$(dirname "$apk")/.apksigner.XXXXXX" 2>&1)"; then
 fi
 trap 'rm -rf -- "$tmp_dir"' EXIT
 base_name="$(basename "$apk" .apk)"
+stripped_apk="$tmp_dir/$base_name.stripped.apk"
 jar_signed_apk="$tmp_dir/$base_name.v1.apk"
 aligned_apk="$tmp_dir/$base_name.aligned.apk"
 signed_apk="$tmp_dir/$base_name.signed.apk"
 
 echo "Adding official v1/v2 signature to $(basename "$apk")."
+strip_output=""
+if ! strip_output="$("$python3_bin" "$stripper" "$apk" "$stripped_apk" 2>&1)"; then
+  fail 'Could not clear stale APK JAR signatures' "Preparing $(basename "$apk") for v1 signing failed: $strip_output"
+fi
+[[ -s "$stripped_apk" ]] || \
+  fail 'APK signature preparation produced no output' "The signature cleaner did not create a prepared APK for $(basename "$apk")."
 jar_sign_output=""
 if ! jar_sign_output="$("$jarsigner" \
   -keystore "$keystore" \
@@ -152,7 +166,7 @@ if ! jar_sign_output="$("$jarsigner" \
   -digestalg SHA-256 \
   -sigalg SHA256withRSA \
   -signedjar "$jar_signed_apk" \
-  "$apk" "$ANDROID_KEY_ALIAS" 2>&1)"; then
+  "$stripped_apk" "$ANDROID_KEY_ALIAS" 2>&1)"; then
   fail 'jarsigner could not add the v1 signature' "JAR signing $(basename "$apk") failed: $jar_sign_output"
 fi
 [[ -s "$jar_signed_apk" ]] || \

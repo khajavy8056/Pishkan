@@ -65,6 +65,7 @@ check "PostgreSQL connection parsing and secret handling" python3 "$REPO_ROOT/to
 check "Read-only site diagnostic snapshot" python3 "$REPO_ROOT/tools/checks/test_site_diagnostics.py"
 check "official Android APK version, signature and atomic-publish checks" python3 "$REPO_ROOT/tools/checks/test_sync_android_release.py"
 check "Android release APK v1/v2 post-signing and certificate pin" python3 "$REPO_ROOT/tools/checks/test_sign_android_apk_v1.py"
+check "Android release APK clears stale JAR-signature metadata safely" python3 "$REPO_ROOT/tools/checks/test_strip_android_apk_v1.py"
 
 section "config: parsing"
 # ---------------------------------------------------------------------------
@@ -1185,6 +1186,7 @@ android_release_workflow_contract() {
     && grep -q 'type: boolean' "$workflow" \
     && grep -q 'sign_android_apk_v1.sh' "$workflow" \
     && grep -q 'android/release-signing-cert.sha256' "$workflow" \
+    && grep -q 'strip_android_apk_v1.py' "$v1_signer" \
     && grep -q 'jarsigner' "$v1_signer" \
     && grep -q -- '-signedjar' "$v1_signer" \
     && grep -q -- '--min-sdk-version 21' "$v1_signer" \

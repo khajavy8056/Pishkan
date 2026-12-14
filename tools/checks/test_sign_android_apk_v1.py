@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -105,6 +106,15 @@ cp "${args[$input_index]}" "${args[$((input_index + 1))]}"
 echo 'aligned'
 '''
 
+FAKE_PYTHON3 = r'''#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1##*/}" == 'strip_android_apk_v1.py' ]]; then
+  cp "$2" "$3"
+else
+  exec "${REAL_PYTHON:?}" "$@"
+fi
+'''
+
 
 class AndroidApkSigningScriptTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -116,6 +126,7 @@ class AndroidApkSigningScriptTests(unittest.TestCase):
             ("apksigner", FAKE_APKSIGNER),
             ("jarsigner", FAKE_JARSIGNER),
             ("zipalign", FAKE_ZIPALIGN),
+            ("python3", FAKE_PYTHON3),
         ):
             fake = self.bin_dir / name
             fake.write_text(contents, encoding="utf-8")
@@ -133,6 +144,7 @@ class AndroidApkSigningScriptTests(unittest.TestCase):
                 "ANDROID_KEYSTORE_PASSWORD": "test-store-password",
                 "ANDROID_KEY_PASSWORD": "test-key-password",
                 "ANDROID_KEY_ALIAS": "test-alias",
+                "REAL_PYTHON": sys.executable,
                 "FAKE_CERT_SHA256": PINNED_CERT,
                 "SIGN_MARKER": str(self.sign_marker),
             }
