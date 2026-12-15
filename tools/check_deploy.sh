@@ -1185,6 +1185,20 @@ nginx_spa_shell_no_store() {
 }
 check "the SPA HTML shell is served no-store so cached browsers cannot skip the gate" nginx_spa_shell_no_store
 
+# The server-side meta injection (title, description, canonical, JSON-LD) only
+# runs in the API; nginx's static `try_files … /index.html` served the raw
+# shell to every crawler. Non-file SPA routes are handed to the API through a
+# named location that repeats the static headers and no-store cache rule.
+nginx_spa_routes_hit_the_api() {
+  sed -n '/^    location \/ {/,/^    }/p' "$NGINX_TPL" | grep -q 'try_files \$uri \$uri/ @spa' \
+    && sed -n '/^    location @spa {/,/^    }/p' "$NGINX_TPL" | grep -q 'pishkan-static-security.conf' \
+    && sed -n '/^    location @spa {/,/^    }/p' "$NGINX_TPL" | grep -q 'Cache-Control "no-store"' \
+    && sed -n '/^    location @spa {/,/^    }/p' "$NGINX_TPL" | grep -q 'proxy_pass http://pishkan_api;' \
+    && sed -n '/^    location @spa {/,/^    }/p' "$NGINX_TPL" | grep -q 'pishkan-proxy.conf' \
+    && ! grep -q 'try_files $uri $uri/ /index.html' "$NGINX_TPL"
+}
+check "SPA routes without a static file are proxied to the API for server-side meta injection" nginx_spa_routes_hit_the_api
+
 nginx_holding_page_clears_site_cache() {
   sed -n '/^    location = \/maintenance.html {/,/^    }/p' "$NGINX_TPL" | grep -q 'Clear-Site-Data "cache"'
 }

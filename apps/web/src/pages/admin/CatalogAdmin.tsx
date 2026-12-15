@@ -525,8 +525,17 @@ export function AdminServiceEditor() {
 
   const seo = { ...emptySeo, ...(service.seo ?? {}) };
   const setSeo = (patch: Record<string, any>) => setService((prev: any) => ({ ...prev, seo: { ...emptySeo, ...(prev.seo ?? {}), ...patch } }));
-  const seoKeywordsText = Array.isArray(seo.keywords) ? seo.keywords.join('، ') : String(seo.keywords ?? '');
-  const setSeoKeywords = (value: string) => setSeo({ keywords: value });
+  // The API stores keywords as an array (and drops a raw string on some
+  // paths), so the free-text input keeps its own buffer and splits on comma /
+  // newline while editing — otherwise a single keystroke would round-trip the
+  // whole list through a normalized separator and fight the caret.
+  const [seoKeywordsInput, setSeoKeywordsInput] = useState<string | null>(null);
+  useEffect(() => { setSeoKeywordsInput(null); }, [id]);
+  const seoKeywordsText = seoKeywordsInput ?? (Array.isArray(seo.keywords) ? seo.keywords.join('، ') : String(seo.keywords ?? ''));
+  const setSeoKeywords = (value: string) => {
+    setSeoKeywordsInput(value);
+    setSeo({ keywords: value.split(/[،,\n]/).map((k) => k.trim()).filter(Boolean).slice(0, 30) });
+  };
   const addFaq = () => setSeo({ faq: [...(seo.faq ?? []), { question: '', answer: '' }] });
   const updateFaq = (index: number, patch: { question?: string; answer?: string }) =>
     setSeo({ faq: (seo.faq ?? []).map((f: any, i: number) => (i === index ? { ...f, ...patch } : f)) });

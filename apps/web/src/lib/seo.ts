@@ -19,6 +19,7 @@ export interface SeoInput {
   ogTitle?: string;
   ogDescription?: string;
   siteName?: string;
+  twitterCard?: 'summary' | 'summary_large_image';
   jsonLd?: Record<string, unknown> | null;
 }
 
@@ -82,7 +83,7 @@ export function useSeo(input: SeoInput | null) {
     managedMeta('meta[property="og:site_name"]', { property: 'og:site_name' }, seo.siteName);
     managedMeta('meta[property="og:url"]', { property: 'og:url' }, canonical);
     managedMeta('meta[property="og:image"]', { property: 'og:image' }, image);
-    managedMeta('meta[name="twitter:card"]', { name: 'twitter:card' }, image ? 'summary_large_image' : 'summary');
+    managedMeta('meta[name="twitter:card"]', { name: 'twitter:card' }, seo.twitterCard || (image ? 'summary_large_image' : 'summary'));
     managedMeta('meta[name="twitter:title"]', { name: 'twitter:title' }, ogTitle);
     managedMeta('meta[name="twitter:description"]', { name: 'twitter:description' }, ogDescription);
     managedMeta('meta[name="twitter:image"]', { name: 'twitter:image' }, image);
@@ -98,13 +99,29 @@ export function useSeo(input: SeoInput | null) {
     }
     canonicalEl.setAttribute('href', canonical);
 
+    // Server-rendered pages ship their own JSON-LD graph in the shell, built
+    // from the same live settings the SPA reads. Mounting a second copy would
+    // duplicate every entity for crawlers, so identical payloads reuse the
+    // server block as-is and a different one is swapped out while this page
+    // is mounted, then restored on unmount.
+    const previousJsonLd: { node: Node; nextSibling: Node | null }[] = [];
     let jsonLdEl: HTMLScriptElement | null = null;
     if (seo.jsonLd) {
-      jsonLdEl = document.createElement('script');
-      jsonLdEl.type = 'application/ld+json';
-      jsonLdEl.dataset.seoManaged = '1';
-      jsonLdEl.textContent = JSON.stringify(seo.jsonLd);
-      document.head.appendChild(jsonLdEl);
+      const payload = JSON.stringify(seo.jsonLd);
+      const existing = Array.from(document.head.querySelectorAll('script[type="application/ld+json"]')) as HTMLScriptElement[];
+      const identical = existing.some((el) => (el.textContent ?? '').trim() === payload);
+      if (!identical) {
+        for (const el of existing) {
+          if (el.dataset.seoManaged) continue;
+          previousJsonLd.push({ node: el, nextSibling: el.nextSibling });
+          el.remove();
+        }
+        jsonLdEl = document.createElement('script');
+        jsonLdEl.type = 'application/ld+json';
+        jsonLdEl.dataset.seoManaged = '1';
+        jsonLdEl.textContent = payload;
+        document.head.appendChild(jsonLdEl);
+      }
     }
 
     return () => {
@@ -115,6 +132,10 @@ export function useSeo(input: SeoInput | null) {
         else if (previousCanonical !== null) canonicalEl.setAttribute('href', previousCanonical);
       }
       jsonLdEl?.remove();
+      for (const { node, nextSibling } of previousJsonLd) {
+        if (nextSibling && nextSibling.parentNode === document.head) document.head.insertBefore(node, nextSibling);
+        else document.head.appendChild(node);
+      }
     };
   }, [serialized]);
 }

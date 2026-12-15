@@ -95,9 +95,15 @@ async function bootstrap() {
     console.warn('[boot] profile name backfill skipped:', safeErrorText(error));
   });
 
-  const { backfillServiceDocumentTypes } = await import('./modules/catalog/service.js');
+  const { backfillServiceDocumentTypes, backfillServiceSeo } = await import('./modules/catalog/service.js');
   await backfillServiceDocumentTypes((m) => console.log(`[boot] ${m}`)).catch((error) => {
     console.error(`[boot] document type backfill failed: ${safeErrorText(error)}`);
+  });
+  // Rows seeded before the authored SEO blocks (catalog/seo/) existed carry an
+  // empty or legacy inline block; this copies the authored metadata in once,
+  // leaving anything the office already edited untouched.
+  await backfillServiceSeo((m) => console.log(`[boot] ${m}`)).catch((error) => {
+    console.error(`[boot] service SEO backfill failed: ${safeErrorText(error)}`);
   });
   setMinimumLevel(await getString('monitoring.log_level').catch(() => 'INFO'));
 

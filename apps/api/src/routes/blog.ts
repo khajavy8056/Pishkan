@@ -264,15 +264,17 @@ blogSeoRouter.get('/sitemap.xml', asyncRoute(async (req, res) => {
   const staticPaths = ['/', '/services', '/blog', '/assistant', '/download', '/login', '/register', '/legal'];
   const posts = await sitemapPosts();
   // Published, non-custom services are public catalogue pages and belong in
-  // the sitemap; private customer/staff/admin areas never do.
+  // the sitemap; private customer/staff/admin areas never do. The category
+  // URL parameter takes the category slug (the same value the catalogue page
+  // filters by), which lives on `service_categories`, not on the service row.
   const { q } = await import('../db/index.js');
-  const services = await q<{ slug: string; updated_at: string; category?: string | null; seo_json?: string | null }>(
-    "SELECT slug, updated_at, category, seo_json FROM services WHERE is_published = 1 AND is_custom = 0 ORDER BY updated_at DESC LIMIT 1000",
-  ).catch(async () =>
-    q<{ slug: string; updated_at: string; category?: string | null; seo_json?: string | null }>(
-      "SELECT slug, updated_at, category FROM services WHERE is_published = 1 AND is_custom = 0 ORDER BY updated_at DESC LIMIT 1000",
-    ).catch(() => [] as { slug: string; updated_at: string; category?: string | null; seo_json?: string | null }[]),
-  );
+  const services = await q<{ slug: string; updated_at: string; category_slug?: string | null; seo_json?: string | null }>(
+    `SELECT s.slug, s.updated_at, c.slug AS category_slug, s.seo_json
+       FROM services s
+       LEFT JOIN service_categories c ON c.id = s.category_id
+      WHERE s.is_published = 1 AND s.is_custom = 0 AND s.archived_at IS NULL
+      ORDER BY s.updated_at DESC LIMIT 1000`,
+  ).catch(() => [] as { slug: string; updated_at: string; category_slug?: string | null; seo_json?: string | null }[]);
   const indexableServices = services.filter((s) => {
     try {
       const seo = s.seo_json ? JSON.parse(String(s.seo_json)) : {};
@@ -280,7 +282,7 @@ blogSeoRouter.get('/sitemap.xml', asyncRoute(async (req, res) => {
     } catch { /* ignore malformed seo_json */ }
     return true;
   });
-  const serviceCategories = [...new Set(indexableServices.map((s) => String(s.category || '').trim()).filter(Boolean))];
+  const serviceCategories = [...new Set(indexableServices.map((s) => String(s.category_slug || '').trim()).filter(Boolean))];
   const blogCategories = await q<{ slug: string; updated_at?: string | null }>(
     "SELECT slug, updated_at FROM blog_categories ORDER BY sort_order ASC, title ASC LIMIT 200",
   ).catch(() => [] as { slug: string; updated_at?: string | null }[]);

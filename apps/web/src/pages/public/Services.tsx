@@ -55,11 +55,15 @@ export function ServicesPage() {
   const listDescription = categoryTitle
     ? `مشاهده و ثبت آنلاین خدمات ${categoryTitle} در ${brand.name}؛ بررسی مدارک، زمان انجام و هزینه تقریبی هر خدمت.`
     : ((site?.settings['services.catalog_notice'] as string | undefined) || `فهرست خدمات ${brand.name} را ببینید، شرایط و مدارک هر خدمت را بررسی کنید و درخواست خود را آنلاین ثبت کنید.`);
+  // A service marked noindex (admin SEO tab) must not be advertised in the
+  // catalogue's structured data; the visible list still shows it so customers
+  // can keep requesting it.
+  const indexableServices = services.filter((s) => s.seo?.robotsIndex !== false);
   const listKeywords = [
     'خدمات آنلاین',
     brand.name,
     categoryTitle || '',
-    ...services.slice(0, 8).map((s) => s.title).filter(Boolean),
+    ...indexableServices.slice(0, 8).map((s) => s.title).filter(Boolean),
   ].filter(Boolean).join(', ');
 
   useSeo({
@@ -93,11 +97,11 @@ export function ServicesPage() {
             ...(categoryTitle ? [{ '@type': 'ListItem', position: 3, name: categoryTitle, item: listCanonicalAbs }] : []),
           ],
         },
-        ...(services.length > 0
+        ...(indexableServices.length > 0
           ? [{
               '@type': 'ItemList',
               name: categoryTitle ? `خدمات ${categoryTitle}` : 'فهرست خدمات',
-              itemListElement: services.slice(0, 50).map((s, i) => ({
+              itemListElement: indexableServices.slice(0, 50).map((s, i) => ({
                 '@type': 'ListItem',
                 position: i + 1,
                 url: baseOrigin ? `${baseOrigin}/services/${encodeURIComponent(s.slug)}` : `/services/${encodeURIComponent(s.slug)}`,
@@ -648,6 +652,7 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
     ogTitle,
     ogDescription,
     siteName: brand.name,
+    twitterCard: seo?.twitterCard || (serviceImage ? 'summary_large_image' : 'summary'),
     jsonLd: !inApp && service
       ? {
           '@context': 'https://schema.org',
