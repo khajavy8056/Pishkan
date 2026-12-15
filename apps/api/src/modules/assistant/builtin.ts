@@ -30,6 +30,8 @@ import {
 import type {
   AssistantAction, AssistantCard, AssistantDraft, AssistantReply, AssistantServiceCard, AssistantIntent,
 } from './types.js';
+import type { AssistantMemory } from './memory.js';
+import type { AssistantFocus } from './types.js';
 
 const GREETINGS = ['سلام', 'درود', 'وقت بخیر', 'صبح بخیر', 'عصر بخیر', 'شب بخیر', 'hello', 'hi', 'سلام علیکم'];
 const HUMAN_WORDS = ['کارشناس', 'اپراتور', 'انسانی', 'پشتیبان انسانی', 'تماس بگیر', 'شماره تماس', 'با دفتر صحبت'];
@@ -40,7 +42,7 @@ const WALLET_WORDS = ['کیف پول', 'موجودی', 'شارژ'];
 const PROFILE_WORDS = ['پروفایل', 'مدارکم', 'مدرک رد', 'رد شده', 'ردشده', 'ناقص', 'کد ملی', 'اطلاعات حساب'];
 const TICKET_WORDS = ['تیکت', 'پشتیبانی', 'گفتگو با دفتر', 'شکایت'];
 const FEE_WORDS = ['هزینه', 'قیمت', 'تعرفه', 'چقدر', 'مبلغ', 'قیمتش'];
-const DOC_WORDS = ['مدرک', 'مدارک', 'چه چیز لازم', 'چه مدارکی', 'چی لازم', 'نیاز دارم', 'چی می‌خواد', 'چی میخواد'];
+const DOC_WORDS = ['مدرک', 'مدارک', 'چه چیز لازم', 'چه مدارکی', 'چی لازم', 'نیاز دارم', 'چی می‌خواد', 'چی میخواد', 'مدارکش', 'مدرکش', 'مدارکش چیه', 'چه مدارکی لازم دارد'];
 const DURATION_WORDS = ['چقدر طول', 'چند روز', 'چند وقت', 'زمان انجام', 'چقدر زمان', 'مدت'];
 const URGENT_WORDS = ['فوری', 'سریع', 'همین امروز', 'فردا'];
 const COMPARE_WORDS = ['مقایسه', 'تفاوت', 'کدوم بهتر', 'کدام بهتر', 'فرقش', 'فرق'];
@@ -129,6 +131,8 @@ export interface BuiltinInput {
   draftService: ServiceDTO | null;
   accountAccess: boolean;
   requestSubmission: boolean;
+  memory?: AssistantMemory | null;
+  context?: { serviceSlug?: string; serviceTitle?: string; hint?: string };
 }
 
 interface BuiltinResult {
@@ -178,6 +182,66 @@ function topMatch(catalog: AssistantCatalog, message: string): AssistantServiceC
   const coverage = terms.length ? covered.length / terms.length : 0;
   const distinctive = covered.some((term) => term.length >= 4 && titleTokens.has(term));
   return coverage >= 0.5 || (distinctive && coverage >= 0.25) ? best.service : null;
+}
+
+/** Words that point back at something already discussed («این خدمت», «همین»…). */
+const ANAPHORA_WORDS = [
+  'این خدمت', 'این یکی', 'همین خدمت', 'همین یکی', 'همین', 'این', 'اون', 'آن', 'خدمت بالا',
+  'همون', 'همان', 'مورد بالا',
+];
+/** Words meaning "what was said before". */
+const RECAP_WORDS = ['قبلا چی گفتم', 'قبلاً چی گفتم', 'چی گفتم', 'یادت هست', 'یادته', 'حافظه', 'گفتگوی قبلی', 'قبل چه گفتم', 'خلاصه بگو'];
+
+function isAnaphoric(message: string): boolean {
+  const text = n(message);
+  if (QUESTION_MARK.test(message) && text.length < 28) {
+    // Short pronoun questions: «هزینه‌اش چقدر است؟» / «مدارکش چیه؟» / «چقدر زمان می‌بره؟»
+    return true;
+  }
+  if (includesAny(text, ANAPHORA_WORDS)) return true;
+  // Pronoun suffix on fee/document/duration words: «هزینه‌اش»، «مدارکش»، «قیمتش».
+  // (ZWNJ is normalised to a space by `n()`, so «هزینه‌اش» arrives as «هزینه اش».)
+  const pronounWords = ['هزینه', 'قیمت', 'مدارک', 'مدرک', 'زمان', 'مدت', 'شرایط', 'مراحل'];
+  return pronounWords.some((word) => new RegExp(`${word}\\s?(اش|ش|شان|شون|شو)\\b`).test(text));
+}
+
+/** Resolve "this service / that one" to the service the conversation is about. */
+function focusedService(input: BuiltinInput): AssistantServiceCard | null {
+  const { catalog, memory, context, draftService } = input;
+  if (draftService) {
+    const card = catalog.services.find((service) => service.slug === draftService.slug);
+    if (card) return card;
+  }
+  const fromContext = context?.serviceSlug
+    ? catalog.services.find((service) => service.slug === context.serviceSlug)
+    : undefined;
+  if (fromContext) return fromContext;
+  for (const slug of memory?.recentServiceSlugs ?? []) {
+    const card = catalog.services.find((service) => service.slug === slug);
+    if (card) return card;
+  }
+  // The last service the customer named in an earlier message.
+  const fromHistory = serviceFromHistory(input);
+  if (fromHistory) return fromHistory;
+  // The last service the assistant actually rendered in this transcript.
+  for (let index = input.history.length - 1; index >= 0; index -= 1) {
+    const content = input.history[index].content;
+    for (const service of catalog.services) {
+      if (content.includes(service.title)) return service;
+    }
+  }
+  return null;
+}
+
+/** Find the service named in the earlier turns when the message itself has none. */
+function serviceFromHistory(input: BuiltinInput): AssistantServiceCard | null {
+  for (let index = input.history.length - 1; index >= 0; index -= 1) {
+    const entry = input.history[index];
+    if (entry.role !== 'user') continue;
+    const found = topMatch(input.catalog, entry.content);
+    if (found) return found;
+  }
+  return null;
 }
 
 function matchesFor(catalog: AssistantCatalog, message: string, limit = 4): AssistantServiceCard[] {
@@ -376,25 +440,49 @@ export async function builtinRespond(input: BuiltinInput): Promise<BuiltinResult
   let draftService = input.draftService;
   const draft = () => (draftState && draftService ? draftPublic(draftState, draftService) : null);
 
-  const finish = (partial: Partial<AssistantReply> = {}): BuiltinResult => ({
-    reply: baseReply({
-      ...(partial as AssistantReply),
-      reply: (partial as AssistantReply).reply || reply,
-      authenticated: Boolean(input.customerId),
-      usedPersonalContext,
-      ...(cards.length ? { cards } : {}),
-      ...(suggestions.length ? { suggestions } : {}),
-      ...(actions.length ? { actions } : {}),
-      ...(followUps.length ? { followUpQuestions: followUps } : {}),
-      ...(sources.length ? { sources } : {}),
-      intent,
-      handoffSuggested: handoff,
-      draft: draft(),
-      ...partial,
-    } as AssistantReply),
-    draftState,
-    draftService,
-  });
+  const focusOf = (): AssistantFocus | null => {
+    if (draftService) return { serviceSlug: draftService.slug, serviceTitle: draftService.title };
+    const serviceCard = cards.find((card): card is Extract<AssistantCard, { type: 'service' }> => card.type === 'service');
+    if (serviceCard) return { serviceSlug: serviceCard.service.slug, serviceTitle: serviceCard.service.title };
+    if (suggestions.length) return { serviceSlug: suggestions[0].slug, serviceTitle: suggestions[0].title };
+    if (input.context?.serviceSlug) {
+      const known = input.catalog.services.find((service) => service.slug === input.context!.serviceSlug);
+      return known
+        ? { serviceSlug: known.slug, serviceTitle: known.title }
+        : { serviceSlug: input.context.serviceSlug, serviceTitle: input.context.serviceTitle ?? '' };
+    }
+    return null;
+  };
+
+  const finish = (partial: Partial<AssistantReply> = {}): BuiltinResult => {
+    // Action buttons that are chat shortcuts (`send`) inherit the focus of the
+    // answer that showed them, so tapping one keeps the service in view even
+    // on clients that do not send `context` back.
+    const focus = partial.focus !== undefined ? partial.focus : focusOf();
+    const annotatedActions = partial.actions ?? actions.map((item) => (
+      item.kind === 'send' && focus?.serviceSlug ? { ...item, serviceSlug: focus.serviceSlug } : item
+    ));
+    return {
+      reply: baseReply({
+        ...(partial as AssistantReply),
+        reply: (partial as AssistantReply).reply || reply,
+        authenticated: Boolean(input.customerId),
+        usedPersonalContext,
+        ...(cards.length ? { cards } : {}),
+        ...(suggestions.length ? { suggestions } : {}),
+        ...(annotatedActions.length ? { actions: annotatedActions } : {}),
+        ...(followUps.length ? { followUpQuestions: followUps } : {}),
+        ...(sources.length ? { sources } : {}),
+        intent,
+        handoffSuggested: handoff,
+        draft: draft(),
+        focus,
+        ...partial,
+      } as AssistantReply),
+      draftState,
+      draftService,
+    };
+  };
 
   /* ------------------------------ active draft ----------------------------- */
   if (draftState && draftService && input.customerId) {
@@ -691,7 +779,7 @@ export async function builtinRespond(input: BuiltinInput): Promise<BuiltinResult
   if (wantsStart) {
     intent = 'start_request';
     if (!input.customerId) {
-      const found = topMatch(input.catalog, message);
+      const found = topMatch(input.catalog, message) ?? focusedService(input);
       if (found) {
         suggestions.push(found);
         cards.push({ type: 'service', service: found });
@@ -706,11 +794,14 @@ export async function builtinRespond(input: BuiltinInput): Promise<BuiltinResult
     }
     if (!input.requestSubmission) {
       reply = 'ثبت درخواست از طریق دستیار در تنظیمات سامانه غیرفعال است. می‌توانید از صفحهٔ خدمت، فرم را پر کنید.';
-      const found = topMatch(input.catalog, message);
+      const found = topMatch(input.catalog, message) ?? focusedService(input);
       if (found) actions.push(action('link', 'open-service', `صفحهٔ ${found.title}`, `/app/services/${found.slug}`));
       return finish();
     }
-    const found = topMatch(input.catalog, message);
+    // A follow-up button like «برای من ثبت کن» names no service: resolve it to
+    // the service the conversation is about (tapped-button context, active
+    // draft, recent memory, or the last service in the transcript).
+    const found = topMatch(input.catalog, message) ?? focusedService(input);
     if (!found) {
       reply = 'کدام خدمت را می‌خواهید ثبت کنید؟ عنوان خدمت را بنویسید؛ مثلاً «تعویض پلاک» یا «درخواست خلافی». اگر عنوان دقیق را نمی‌دانید، موضوع را بگویید تا از کاتالوگ پیدا کنم.';
       followUps.push('چه خدماتی دارید؟');
@@ -750,11 +841,41 @@ export async function builtinRespond(input: BuiltinInput): Promise<BuiltinResult
     return finish();
   }
 
+  /* --------------------------------- recap --------------------------------- */
+  if (includesAny(text, RECAP_WORDS)) {
+    const fromMemory = input.memory?.recentUserMessages?.slice(-4) ?? [];
+    const fromHistory = input.history.filter((entry) => entry.role === 'user').map((entry) => entry.content).slice(-4);
+    const said = (fromMemory.length ? fromMemory : fromHistory).map((line) => line.slice(0, 120));
+    if (said.length) {
+      intent = 'smalltalk';
+      const about = (input.memory?.recentServiceSlugs ?? [])
+        .map((slug) => input.catalog.services.find((service) => service.slug === slug))
+        .filter(Boolean) as AssistantServiceCard[];
+      const fallback = about.length ? [] : (focusedService(input) ? [focusedService(input)!] : []);
+      const services = about.length ? about : fallback;
+      reply = 'این‌ها را در این گفتگو گفتید:\n'
+        + said.map((line) => `• ${line}`).join('\n')
+        + (services.length ? `\n\nو دربارهٔ ${services.map((service) => `«${service.title}»`).join('، ')} صحبت کردیم. هر وقت بخواهید از همان‌جا ادامه می‌دهیم.` : '');
+      if (services[0]) {
+        suggestions.push(services[0]);
+        cards.push({ type: 'service', service: services[0] });
+        followUps.push('هزینه‌اش چقدر است؟', 'برای من ثبت کن');
+      }
+      return finish();
+    }
+  }
+
   /* -------------------------------- service Q ------------------------------ */
-  const match = topMatch(input.catalog, message);
+  const explicitMatch = topMatch(input.catalog, message);
   const asksFee = includesAny(text, FEE_WORDS);
   const asksDocs = includesAny(text, DOC_WORDS);
   const asksDuration = includesAny(text, DURATION_WORDS) || includesAny(text, URGENT_WORDS);
+  // A follow-up like «هزینه‌اش چقدر است؟» or «مدارکش چیه؟» names no service: use
+  // the one the conversation is about. A general question with no matching
+  // service still goes to the "which service?" / unknown paths below.
+  const anaphoric = isAnaphoric(message) || input.context?.serviceSlug !== undefined;
+  const focused = anaphoric || (asksFee || asksDocs || asksDuration) ? focusedService(input) : null;
+  const match = explicitMatch ?? focused;
 
   if (match) {
     suggestions.push(match);
@@ -810,6 +931,25 @@ export async function builtinRespond(input: BuiltinInput): Promise<BuiltinResult
     }
     reply = 'برای پاسخ دقیق باید بدانم کدام خدمت را می‌خواهید. عنوان خدمت را بنویسید؛ مثلاً «تعویض پلاک» یا «سابقه بیمه».';
     followUps.push('چه خدماتی دارید؟');
+    return finish();
+  }
+
+  /* --------------------------- follow-up w/o words ------------------------- */
+  // A short reply that matched no keyword but the conversation is clearly about
+  // one service and it is a question («...؟»): answer about that service rather
+  // than declaring the topic unknown. Keeps the conversation flowing.
+  const focusForFollowUp = focusedService(input);
+  if (focusForFollowUp && QUESTION_MARK.test(message) && text.length <= 80) {
+    const matchFocus = focusForFollowUp;
+    suggestions.push(matchFocus);
+    cards.push({ type: 'service', service: matchFocus });
+    sources.push(matchFocus.title);
+    intent = 'service_details';
+    reply = serviceSummaryText(matchFocus);
+    const detailFocus = input.catalog.details.get(matchFocus.slug);
+    if (detailFocus?.contactNotice) reply += `\n\n${detailFocus.contactNotice}`;
+    actions.push(action('link', `open-${matchFocus.slug}`, 'صفحهٔ خدمت', `/app/services/${matchFocus.slug}`));
+    followUps.push('هزینه‌اش چقدر است؟', 'چه مدارکی لازم دارد؟', 'برای من ثبت کن');
     return finish();
   }
 

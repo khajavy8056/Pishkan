@@ -239,6 +239,117 @@ const serviceGlyphNames = <String, String>{
   'ili-book-purchase': 'auto_stories',
   'samah-registration': 'mosque',
   'petroleum-products-request': 'oil_barrel',
+  // ── اداره کار و روابط کار (Book3) ──
+  'worker-complaint': 'report_problem',
+  'labor-award-objection': 'balance',
+  'labor-identity-verification': 'perm_identity',
+  'labor-notice-registration': 'notification_important',
+
+  // ── خدمات آب و فاضلاب (Book3) ──
+  'water-connection-registration': 'plumbing',
+  'water-name-change': 'change_circle',
+  'water-meter-replacement': 'sync',
+  'water-debt-settlement': 'payment',
+  'wastewater-connection-registration': 'water',
+  'water-address-correction': 'edit_location_alt',
+  'water-meter-test': 'troubleshoot',
+  'water-leak-report': 'water_damage',
+  'water-meter-splitting': 'splitscreen',
+  'water-records-inquiry': 'data_usage',
+  'water-mobile-registration': 'sms',
+  'water-meter-reading': 'sensors',
+  'water-bill-payment': 'point_of_sale',
+  'water-connection-collection': 'delete_sweep',
+  'water-details-change': 'edit',
+  'water-meter-relocation': 'pin_drop',
+  'water-bill-duplicate': 'file_copy',
+  'water-bill-receive': 'download',
+
+  // ── سامانه ستاد (Book3) ──
+  'setad-token-purchase': 'token',
+  'setad-documents-download': 'folder_open',
+  'setad-bid-participation': 'shopping_cart',
+
+  // ── خدمات شهرداری (Book3) ──
+  'municipal-fees-payment': 'money',
+  'municipal-permit-renewal': 'event_repeat',
+  'municipal-permit-request': 'roofing',
+
+  // ── سامانه ایثار (Book3) ──
+  'isaar-relative-request': 'diversity_1',
+  'isaar-card-request': 'loyalty',
+  'isaar-sheba-registration': 'account_box',
+  'isaar-livelihood-aid': 'monetization_on',
+  'isaar-tek-loan-request': 'atm',
+
+  // ── خدمات میراث فرهنگی (Book3) ──
+  'heritage-approval-request': 'task_alt',
+  'heritage-feasibility-study': 'insert_chart',
+  'heritage-license-request': 'task',
+  'heritage-license-amendment': 'edit_attributes',
+  'heritage-license-changes': 'swap_horizontal_circle',
+  'heritage-license-renewal': 'calendar_today',
+
+  // ── خدمات گاز (Book3) ──
+  'gas-bill-records': 'work_history',
+  'gas-payment-list': 'list',
+  'gas-reading-settlement': 'gas_meter',
+  'gas-name-change': 'mode_edit',
+  'gas-phone-correction': 'contact_phone',
+  'gas-bill-amount-correction': 'tune',
+  'gas-meter-test': 'timer',
+  'gas-bill-dispute': 'feedback',
+  'gas-address-postal-correction': 'add_location',
+  'gas-disconnection-request': 'power_off',
+  'gas-consumption-type-change': 'category',
+  'gas-regulator-relocation': 'local_fire_department',
+  'gas-reconnection': 'power_settings_new',
+  'gas-bill-calculation-details': 'pie_chart',
+  'gas-meter-replacement': 'published_with_changes',
+  'gas-equipment-collection': 'delete_forever',
+  'gas-capacity-piping-change': 'schema',
+  'gas-meter-splitting': 'vertical_split',
+
+  // ── خدمات برق (Book3) ──
+  'electricity-meter-details-correction': 'electric_meter',
+  'electricity-owner-tenant-settlement': 'people',
+  'electricity-connection-activation': 'electrical_services',
+  'electricity-reissuance': 'replay',
+  'electricity-permanent-collection': 'remove_circle',
+  'electricity-consumption-records': 'show_chart',
+  'electricity-payment-records': 'table_chart',
+  'electricity-tariff-change': 'toggle_on',
+  'electricity-self-declaration': 'checklist_rtl',
+  'electricity-midterm-bill': 'event',
+  'electricity-connection-establishment': 'power',
+  'electricity-meter-request': 'electric_bolt',
+  'electricity-connection-splitting': 'fork_left',
+  'electricity-connection-merging': 'merge',
+  'electricity-temporary-to-permanent': 'repeat',
+  'electricity-ownership-change': 'person_add_alt_1',
+  'electricity-meter-test-replacement': 'cached',
+  'electricity-temporary-collection': 'block',
+  'electricity-connection-service-correction': 'build',
+  'electricity-permanent-connection-collection': 'power_input',
+  'electricity-reinstallation': 'settings_backup_restore',
+  'electricity-temporary-disconnection': 'toggle_off',
+  'electricity-reconnection': 'bolt',
+  'electricity-subscriber-info-correction': 'account_circle',
+  'electricity-connection-invoice': 'picture_as_pdf',
+
+  // ── خدمات خودرو و پلاک (Book3) ──
+  'car-inspection-certificate': 'offline_pin',
+  'driving-license-validation': 'person_pin',
+  'odd-plates-list-certificate': 'tag',
+  'vehicle-card-document-followup': 'document_scanner',
+  'driving-license-penalty-points-inquiry': 'warning',
+  'driving-license-status-inquiry': 'info',
+
+  // ── مالیات و مجوز (Book3) ──
+  'tax-consultant-registration': 'admin_panel_settings',
+  'tax-debt-inquiry': 'search',
+  'business-license-amendment': 'mode_edit_outline',
+
 };
 
 /// The exclusive glyph for a bundled service, or null when this build has never
@@ -260,10 +371,18 @@ IconData? _glyphByName(String name) {
       return Icons.account_balance_rounded;
     case 'account_balance_wallet':
       return Icons.account_balance_wallet_rounded;
+    case 'account_box':
+      return Icons.account_box_rounded;
+    case 'account_circle':
+      return Icons.account_circle_rounded;
     case 'add_card':
       return Icons.add_card_rounded;
+    case 'add_location':
+      return Icons.add_location_rounded;
     case 'add_location_alt':
       return Icons.add_location_alt_rounded;
+    case 'admin_panel_settings':
+      return Icons.admin_panel_settings_rounded;
     case 'airport_shuttle':
       return Icons.airport_shuttle_rounded;
     case 'analytics':
@@ -284,6 +403,8 @@ IconData? _glyphByName(String name) {
       return Icons.assignment_late_rounded;
     case 'assignment_turned_in':
       return Icons.assignment_turned_in_rounded;
+    case 'atm':
+      return Icons.atm_rounded;
     case 'attach_money':
       return Icons.attach_money_rounded;
     case 'auto_stories':
@@ -292,22 +413,34 @@ IconData? _glyphByName(String name) {
       return Icons.autorenew_rounded;
     case 'badge':
       return Icons.badge_rounded;
+    case 'balance':
+      return Icons.balance_rounded;
     case 'bar_chart':
       return Icons.bar_chart_rounded;
     case 'biotech':
       return Icons.biotech_rounded;
+    case 'block':
+      return Icons.block_rounded;
+    case 'bolt':
+      return Icons.bolt_rounded;
     case 'book':
       return Icons.book_rounded;
+    case 'build':
+      return Icons.build_rounded;
     case 'build_circle':
       return Icons.build_circle_rounded;
     case 'business':
       return Icons.business_rounded;
     case 'business_center':
       return Icons.business_center_rounded;
+    case 'cached':
+      return Icons.cached_rounded;
     case 'calculate':
       return Icons.calculate_rounded;
     case 'calendar_month':
       return Icons.calendar_month_rounded;
+    case 'calendar_today':
+      return Icons.calendar_today_rounded;
     case 'call_split':
       return Icons.call_split_rounded;
     case 'car_crash':
@@ -320,12 +453,18 @@ IconData? _glyphByName(String name) {
       return Icons.card_membership_rounded;
     case 'cast_for_education':
       return Icons.cast_for_education_rounded;
+    case 'category':
+      return Icons.category_rounded;
     case 'celebration':
       return Icons.celebration_rounded;
+    case 'change_circle':
+      return Icons.change_circle_rounded;
     case 'check_circle':
       return Icons.check_circle_rounded;
     case 'checklist':
       return Icons.checklist_rounded;
+    case 'checklist_rtl':
+      return Icons.checklist_rtl_rounded;
     case 'child_care':
       return Icons.child_care_rounded;
     case 'child_friendly':
@@ -344,6 +483,8 @@ IconData? _glyphByName(String name) {
       return Icons.construction_rounded;
     case 'contact_page':
       return Icons.contact_page_rounded;
+    case 'contact_phone':
+      return Icons.contact_phone_rounded;
     case 'cottage':
       return Icons.cottage_rounded;
     case 'credit_card':
@@ -352,8 +493,14 @@ IconData? _glyphByName(String name) {
       return Icons.credit_score_rounded;
     case 'currency_exchange':
       return Icons.currency_exchange_rounded;
+    case 'data_usage':
+      return Icons.data_usage_rounded;
     case 'date_range':
       return Icons.date_range_rounded;
+    case 'delete_forever':
+      return Icons.delete_forever_rounded;
+    case 'delete_sweep':
+      return Icons.delete_sweep_rounded;
     case 'description':
       return Icons.description_rounded;
     case 'diamond':
@@ -364,30 +511,56 @@ IconData? _glyphByName(String name) {
       return Icons.directions_car_rounded;
     case 'directions_car_filled':
       return Icons.directions_car_filled_rounded;
+    case 'diversity_1':
+      return Icons.diversity_1_rounded;
     case 'diversity_3':
       return Icons.diversity_3_rounded;
     case 'do_not_disturb':
       return Icons.do_not_disturb_rounded;
+    case 'document_scanner':
+      return Icons.document_scanner_rounded;
+    case 'download':
+      return Icons.download_rounded;
     case 'drive_file_rename_outline':
       return Icons.drive_file_rename_outline_rounded;
+    case 'edit':
+      return Icons.edit_rounded;
+    case 'edit_attributes':
+      return Icons.edit_attributes_rounded;
     case 'edit_location':
       return Icons.edit_location_rounded;
+    case 'edit_location_alt':
+      return Icons.edit_location_alt_rounded;
     case 'edit_note':
       return Icons.edit_note_rounded;
+    case 'electric_bolt':
+      return Icons.electric_bolt_rounded;
+    case 'electric_meter':
+      return Icons.electric_meter_rounded;
+    case 'electrical_services':
+      return Icons.electrical_services_rounded;
     case 'emoji_events':
       return Icons.emoji_events_rounded;
     case 'engineering':
       return Icons.engineering_rounded;
+    case 'event':
+      return Icons.event_rounded;
     case 'event_available':
       return Icons.event_available_rounded;
     case 'event_note':
       return Icons.event_note_rounded;
+    case 'event_repeat':
+      return Icons.event_repeat_rounded;
     case 'fact_check':
       return Icons.fact_check_rounded;
     case 'family_restroom':
       return Icons.family_restroom_rounded;
     case 'favorite':
       return Icons.favorite_rounded;
+    case 'feedback':
+      return Icons.feedback_rounded;
+    case 'file_copy':
+      return Icons.file_copy_rounded;
     case 'fingerprint':
       return Icons.fingerprint_rounded;
     case 'fitness_center':
@@ -398,6 +571,10 @@ IconData? _glyphByName(String name) {
       return Icons.flight_rounded;
     case 'flight_takeoff':
       return Icons.flight_takeoff_rounded;
+    case 'folder_open':
+      return Icons.folder_open_rounded;
+    case 'fork_left':
+      return Icons.fork_left_rounded;
     case 'format_list_bulleted':
       return Icons.format_list_bulleted_rounded;
     case 'format_list_numbered':
@@ -408,6 +585,8 @@ IconData? _glyphByName(String name) {
       return Icons.foundation_rounded;
     case 'functions':
       return Icons.functions_rounded;
+    case 'gas_meter':
+      return Icons.gas_meter_rounded;
     case 'gavel':
       return Icons.gavel_rounded;
     case 'grading':
@@ -444,6 +623,10 @@ IconData? _glyphByName(String name) {
       return Icons.image_rounded;
     case 'import_contacts':
       return Icons.import_contacts_rounded;
+    case 'info':
+      return Icons.info_rounded;
+    case 'insert_chart':
+      return Icons.insert_chart_rounded;
     case 'insights':
       return Icons.insights_rounded;
     case 'key':
@@ -452,10 +635,14 @@ IconData? _glyphByName(String name) {
       return Icons.landscape_rounded;
     case 'library_books':
       return Icons.library_books_rounded;
+    case 'list':
+      return Icons.list_rounded;
     case 'list_alt':
       return Icons.list_alt_rounded;
     case 'local_atm':
       return Icons.local_atm_rounded;
+    case 'local_fire_department':
+      return Icons.local_fire_department_rounded;
     case 'local_gas_station':
       return Icons.local_gas_station_rounded;
     case 'local_hospital':
@@ -474,6 +661,8 @@ IconData? _glyphByName(String name) {
       return Icons.location_on_rounded;
     case 'lock_reset':
       return Icons.lock_reset_rounded;
+    case 'loyalty':
+      return Icons.loyalty_rounded;
     case 'luggage':
       return Icons.luggage_rounded;
     case 'manage_accounts':
@@ -488,10 +677,20 @@ IconData? _glyphByName(String name) {
       return Icons.medical_services_rounded;
     case 'menu_book':
       return Icons.menu_book_rounded;
+    case 'merge':
+      return Icons.merge_rounded;
     case 'military_tech':
       return Icons.military_tech_rounded;
     case 'minor_crash':
       return Icons.minor_crash_rounded;
+    case 'mode_edit':
+      return Icons.mode_edit_rounded;
+    case 'mode_edit_outline':
+      return Icons.mode_edit_outline_rounded;
+    case 'monetization_on':
+      return Icons.monetization_on_rounded;
+    case 'money':
+      return Icons.money_rounded;
     case 'money_off':
       return Icons.money_off_rounded;
     case 'monitor_heart':
@@ -504,30 +703,62 @@ IconData? _glyphByName(String name) {
       return Icons.note_add_rounded;
     case 'note_alt':
       return Icons.note_alt_rounded;
+    case 'notification_important':
+      return Icons.notification_important_rounded;
     case 'notifications_active':
       return Icons.notifications_active_rounded;
     case 'numbers':
       return Icons.numbers_rounded;
+    case 'offline_pin':
+      return Icons.offline_pin_rounded;
     case 'oil_barrel':
       return Icons.oil_barrel_rounded;
     case 'paid':
       return Icons.paid_rounded;
+    case 'payment':
+      return Icons.payment_rounded;
     case 'payments':
       return Icons.payments_rounded;
+    case 'people':
+      return Icons.people_rounded;
+    case 'perm_identity':
+      return Icons.perm_identity_rounded;
     case 'person_add':
       return Icons.person_add_rounded;
     case 'person_add_alt':
       return Icons.person_add_alt_rounded;
+    case 'person_add_alt_1':
+      return Icons.person_add_alt_1_rounded;
+    case 'person_pin':
+      return Icons.person_pin_rounded;
     case 'person_search':
       return Icons.person_search_rounded;
+    case 'picture_as_pdf':
+      return Icons.picture_as_pdf_rounded;
+    case 'pie_chart':
+      return Icons.pie_chart_rounded;
     case 'pin':
       return Icons.pin_rounded;
+    case 'pin_drop':
+      return Icons.pin_drop_rounded;
     case 'plagiarism':
       return Icons.plagiarism_rounded;
     case 'playlist_add_check':
       return Icons.playlist_add_check_rounded;
+    case 'plumbing':
+      return Icons.plumbing_rounded;
+    case 'point_of_sale':
+      return Icons.point_of_sale_rounded;
     case 'post_add':
       return Icons.post_add_rounded;
+    case 'power':
+      return Icons.power_rounded;
+    case 'power_input':
+      return Icons.power_input_rounded;
+    case 'power_off':
+      return Icons.power_off_rounded;
+    case 'power_settings_new':
+      return Icons.power_settings_new_rounded;
     case 'pregnant_woman':
       return Icons.pregnant_woman_rounded;
     case 'price_change':
@@ -542,6 +773,8 @@ IconData? _glyphByName(String name) {
       return Icons.psychology_alt_rounded;
     case 'public':
       return Icons.public_rounded;
+    case 'published_with_changes':
+      return Icons.published_with_changes_rounded;
     case 'qr_code_2':
       return Icons.qr_code_2_rounded;
     case 'query_stats':
@@ -556,32 +789,58 @@ IconData? _glyphByName(String name) {
       return Icons.receipt_long_rounded;
     case 'redeem':
       return Icons.redeem_rounded;
+    case 'remove_circle':
+      return Icons.remove_circle_rounded;
+    case 'repeat':
+      return Icons.repeat_rounded;
+    case 'replay':
+      return Icons.replay_rounded;
+    case 'report_problem':
+      return Icons.report_problem_rounded;
     case 'request_page':
       return Icons.request_page_rounded;
     case 'request_quote':
       return Icons.request_quote_rounded;
     case 'restart_alt':
       return Icons.restart_alt_rounded;
+    case 'roofing':
+      return Icons.roofing_rounded;
     case 'rule':
       return Icons.rule_rounded;
     case 'savings':
       return Icons.savings_rounded;
     case 'schedule':
       return Icons.schedule_rounded;
+    case 'schema':
+      return Icons.schema_rounded;
     case 'school':
       return Icons.school_rounded;
     case 'science':
       return Icons.science_rounded;
+    case 'search':
+      return Icons.search_rounded;
     case 'sell':
       return Icons.sell_rounded;
+    case 'sensors':
+      return Icons.sensors_rounded;
+    case 'settings_backup_restore':
+      return Icons.settings_backup_restore_rounded;
     case 'shield':
       return Icons.shield_rounded;
     case 'shopping_basket':
       return Icons.shopping_basket_rounded;
+    case 'shopping_cart':
+      return Icons.shopping_cart_rounded;
     case 'shopping_cart_checkout':
       return Icons.shopping_cart_checkout_rounded;
+    case 'show_chart':
+      return Icons.show_chart_rounded;
+    case 'sms':
+      return Icons.sms_rounded;
     case 'speed':
       return Icons.speed_rounded;
+    case 'splitscreen':
+      return Icons.splitscreen_rounded;
     case 'sports_soccer':
       return Icons.sports_soccer_rounded;
     case 'star':
@@ -600,16 +859,36 @@ IconData? _glyphByName(String name) {
       return Icons.support_agent_rounded;
     case 'swap_horiz':
       return Icons.swap_horiz_rounded;
+    case 'swap_horizontal_circle':
+      return Icons.swap_horizontal_circle_rounded;
     case 'swap_vert':
       return Icons.swap_vert_rounded;
     case 'switch_account':
       return Icons.switch_account_rounded;
+    case 'sync':
+      return Icons.sync_rounded;
     case 'sync_alt':
       return Icons.sync_alt_rounded;
     case 'sync_problem':
       return Icons.sync_problem_rounded;
+    case 'table_chart':
+      return Icons.table_chart_rounded;
+    case 'tag':
+      return Icons.tag_rounded;
+    case 'task':
+      return Icons.task_rounded;
+    case 'task_alt':
+      return Icons.task_alt_rounded;
+    case 'timer':
+      return Icons.timer_rounded;
     case 'tire_repair':
       return Icons.tire_repair_rounded;
+    case 'toggle_off':
+      return Icons.toggle_off_rounded;
+    case 'toggle_on':
+      return Icons.toggle_on_rounded;
+    case 'token':
+      return Icons.token_rounded;
     case 'toll':
       return Icons.toll_rounded;
     case 'traffic':
@@ -622,6 +901,10 @@ IconData? _glyphByName(String name) {
       return Icons.trending_flat_rounded;
     case 'trending_up':
       return Icons.trending_up_rounded;
+    case 'troubleshoot':
+      return Icons.troubleshoot_rounded;
+    case 'tune':
+      return Icons.tune_rounded;
     case 'two_wheeler':
       return Icons.two_wheeler_rounded;
     case 'update':
@@ -632,12 +915,22 @@ IconData? _glyphByName(String name) {
       return Icons.verified_rounded;
     case 'verified_user':
       return Icons.verified_user_rounded;
+    case 'vertical_split':
+      return Icons.vertical_split_rounded;
     case 'volunteer_activism':
       return Icons.volunteer_activism_rounded;
     case 'wallet':
       return Icons.wallet_rounded;
+    case 'warning':
+      return Icons.warning_rounded;
+    case 'water':
+      return Icons.water_rounded;
+    case 'water_damage':
+      return Icons.water_damage_rounded;
     case 'work':
       return Icons.work_rounded;
+    case 'work_history':
+      return Icons.work_history_rounded;
     case 'work_off':
       return Icons.work_off_rounded;
     case 'workspace_premium':

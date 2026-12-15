@@ -16,7 +16,7 @@ import { useAuth, homeFor } from '../../lib/auth';
 import { useBrand } from '../../lib/brand';
 import { useSeo } from '../../lib/seo';
 import { api, ApiFailure } from '../../lib/api';
-import { faNum, rial, STATUS_LABELS } from '../../lib/format';
+import { faNum, rial, servicePrice, STATUS_LABELS } from '../../lib/format';
 import { Button, EmptyState, ErrorState, Field, Input, Loading, Modal, Select, Textarea, useToast } from '../../components/ui';
 import { JalaliDateField } from '../../components/JalaliDateField';
 
@@ -229,7 +229,7 @@ export function ServicesPage() {
               <p className="mt-1.5 line-clamp-2 text-xs leading-6 text-navy-500">{service.summary}</p>
               <div className="mt-4 flex items-center justify-between border-t border-navy-900/5 pt-3 text-xs">
                 <span className="flex items-center gap-1 text-navy-500"><Clock className="size-3.5" /> {formatDuration(service.estimatedMinutes, service.estimatedDays)}</span>
-                <span className="font-semibold text-navy-900">{rial(service.finalFee)}</span>
+                <span className="font-semibold text-navy-900">{servicePrice(service.finalFee)}</span>
               </div>
             </Link>
           ))}
@@ -832,7 +832,7 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
               <div className="mt-5 grid gap-3 sm:grid-cols-3">
                 <div className="rounded-xl bg-surface-3 p-4">
                   <p className="text-[11px] text-navy-500">هزینه تقریبی</p>
-                  <p className="mt-1 font-bold text-navy-900">{rial(service.finalFee)}</p>
+                  <p className="mt-1 font-bold text-navy-900">{servicePrice(service.finalFee)}</p>
                   {service.discountPercent > 0 && <p className="text-[11px] text-emerald-700">{faNum(service.discountPercent)}٪ تخفیف</p>}
                 </div>
                 <div className="rounded-xl bg-surface-3 p-4">
@@ -943,7 +943,7 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
                 </h2>
 
                 <div className="mt-4 space-y-2 rounded-xl bg-surface-3 p-4 text-xs text-navy-600">
-                  <div className="flex items-center justify-between"><span>هزینهٔ تقریبی خدمت</span><span className="font-bold text-navy-900">{rial(service.finalFee)}</span></div>
+                  <div className="flex items-center justify-between"><span>هزینهٔ تقریبی خدمت</span><span className="font-bold text-navy-900">{servicePrice(service.finalFee)}</span></div>
                   <div className="flex items-center justify-between"><span>زمان تخمینی انجام</span><span>{formatDuration(service.estimatedMinutes, service.estimatedDays)}</span></div>
                   <div className="flex items-center justify-between"><span>وضعیت پذیرش</span><span className={service.acceptingRequests ? 'font-bold text-emerald-700' : 'font-bold text-amber-700'}>{service.acceptingRequests ? 'فعال' : 'موقتاً غیرفعال'}</span></div>
                 </div>
@@ -1069,7 +1069,7 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
               )}
 
               {service.urgentEnabled && <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm"><input type="checkbox" checked={priority==='high'} onChange={e=>setPriority(e.target.checked?'high':'normal')} className="mt-1 size-4 accent-amber-600" /><span><b>انجام فوری</b><small className="mt-1 block leading-6">افزایش {faNum(service.urgentPercent ?? 0)}٪ مبلغ پایه · زمان {formatDuration(service.urgentMinutes, service.urgentDays)} · ظرفیت محدود</small></span></label>}
-              {quote && <div aria-live="polite" data-tour="request-price" className="mt-4 space-y-2 rounded-xl bg-surface-3 p-4 text-xs text-navy-600"><div className="flex justify-between"><span>زمان تخمینی خدمت</span><span>{formatDuration(quote.estimatedMinutes, quote.estimatedDays)}</span></div><div className="flex justify-between"><span>هزینه پایه</span><span>{rial(quote.baseFee)}</span></div><div className="flex justify-between"><span>هزینه فوری</span><span>{rial(quote.urgentFee)}</span></div><div className="flex justify-between"><span>تخفیف خدمت</span><span>{rial(quote.discount ?? 0)}</span></div>{(quote.codeDiscount ?? 0) > 0 && <div className="flex justify-between font-bold text-emerald-700"><span>تخفیف کد {appliedCode}</span><span>{rial(quote.codeDiscount)}-</span></div>}<div className="flex justify-between"><span>مالیات بر ارزش افزوده</span><span>{rial(quote.tax)}</span></div><div className="flex justify-between border-t border-navy-200 pt-3 text-sm font-bold text-navy-900"><span>جمع قابل پرداخت</span><span>{rial(quote.total)}</span></div>{priority==='high'&&!quote.urgentAvailable&&<p className="text-rose-700">ظرفیت فوری تکمیل است؛ حالت عادی را انتخاب کنید.</p>}</div>}
+              {quote && <div aria-live="polite" data-tour="request-price" className="mt-4 space-y-2 rounded-xl bg-surface-3 p-4 text-xs text-navy-600"><div className="flex justify-between"><span>زمان تخمینی خدمت</span><span>{formatDuration(quote.estimatedMinutes, quote.estimatedDays)}</span></div><div className="flex justify-between"><span>هزینه پایه</span><span>{servicePrice(quote.baseFee)}</span></div><div className="flex justify-between"><span>هزینه فوری</span><span>{rial(quote.urgentFee)}</span></div><div className="flex justify-between"><span>تخفیف خدمت</span><span>{rial(quote.discount ?? 0)}</span></div>{(quote.codeDiscount ?? 0) > 0 && <div className="flex justify-between font-bold text-emerald-700"><span>تخفیف کد {appliedCode}</span><span>{rial(quote.codeDiscount)}-</span></div>}<div className="flex justify-between"><span>مالیات بر ارزش افزوده</span><span>{rial(quote.tax)}</span></div><div className="flex justify-between border-t border-navy-200 pt-3 text-sm font-bold text-navy-900"><span>جمع قابل پرداخت</span><span>{servicePrice(quote.total)}</span></div>{priority==='high'&&!quote.urgentAvailable&&<p className="text-rose-700">ظرفیت فوری تکمیل است؛ حالت عادی را انتخاب کنید.</p>}</div>}
               {quoteError && <p role="alert" className="mt-4 text-sm text-rose-700">{quoteError} <Link className="underline" to="/app/profile">تکمیل پروفایل</Link></p>}
               {user?.kind === 'customer' && (
                 <div className="mt-4 rounded-xl border border-dashed border-navy-200 p-3">
@@ -1120,7 +1120,7 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
 
               <div className="mt-5 flex items-center justify-between rounded-xl bg-surface-3 px-4 py-3">
                 <span className="text-xs text-navy-600">مبلغ قابل پرداخت</span>
-                <span className="font-bold text-navy-900">{rial(quote ? quote.total : service.finalFee)}</span>
+                <span className="font-bold text-navy-900">{servicePrice(quote ? quote.total : service.finalFee)}</span>
               </div>
               {service.hasExternalCosts && (
                 <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-5 text-sky-900">

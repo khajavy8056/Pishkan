@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ChevronLeft, ChevronRight, Clock, Sparkles, TrendingUp } from 'lucide-react';
 import { formatDuration, useSite, type Category, type Service } from '../../lib/site';
-import { faNum, rial } from '../../lib/format';
+import { faNum, rial, servicePrice } from '../../lib/format';
 import { useHoverTilt, useReveal } from '../landing-motion';
 import { resolveGradient } from './LandingIcons';
 
@@ -255,7 +255,7 @@ function ServiceCard({
             {formatDuration(service.estimatedMinutes, service.estimatedDays)}
           </span>
           <span className="font-black text-[#b45309] dark:text-gold">
-            {rial(service.finalFee)}
+            {servicePrice(service.finalFee)}
           </span>
         </div>
       </div>

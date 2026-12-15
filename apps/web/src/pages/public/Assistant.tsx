@@ -8,7 +8,7 @@ import clsx from 'clsx';
 import { PublicLayout } from '../../components/public-layout';
 import { Badge, Button, useToast } from '../../components/ui';
 import { api, ApiFailure } from '../../lib/api';
-import { faDateTime, faNum, rial } from '../../lib/format';
+import { faDateTime, faNum, rial, servicePrice } from '../../lib/format';
 import { formatDuration, useSite } from '../../lib/site';
 import { useAuth } from '../../lib/auth';
 import { useSeo } from '../../lib/seo';
@@ -70,7 +70,7 @@ function ServiceCardView({ service, onRequest }: { service: AssistantServiceCard
           : <Badge tone="warning">موقتاً بسته</Badge>}
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-navy-500">
-        <span className="inline-flex items-center gap-1"><CircleDollarSign className="size-3" />{rial(service.finalFee)}</span>
+        <span className="inline-flex items-center gap-1"><CircleDollarSign className="size-3" />{servicePrice(service.finalFee)}</span>
         <span className="inline-flex items-center gap-1"><Clock3 className="size-3" />زمان تخمینی: {formatDuration(service.estimatedMinutes, service.estimatedDays)}</span>
         {service.categoryTitle && <span>{service.categoryTitle}</span>}
         {service.urgentEnabled && <Badge tone="info">فوری {faNum(service.urgentPercent ?? 0)}٪</Badge>}
@@ -263,7 +263,7 @@ function CatalogCardView({ catalog, onAction }: { catalog: AssistantCatalogCard;
               <Link to={`/services/${service.slug}`} className="min-w-0 truncate font-medium text-navy-800 hover:text-accent">
                 {service.title}
               </Link>
-              <span className="shrink-0 text-[10px] text-navy-500">{rial(service.finalFee)}</span>
+              <span className="shrink-0 text-[10px] text-navy-500">{servicePrice(service.finalFee)}</span>
             </div>
           ))}
         </div>
@@ -554,6 +554,21 @@ const QUICK_ACTIONS = [
   { label: 'مدارک لازم', message: 'برای ثبت درخواست چه مدارکی لازم است؟' },
 ];
 
+/** A stable per-browser conversation key so the server can keep short memory
+ *  across reloads. Best-effort: private mode without storage still works. */
+function conversationStorageKey(): string {
+  const key = 'pishkan.assistant.conversation';
+  try {
+    const existing = window.localStorage.getItem(key);
+    if (existing) return existing;
+    const fresh = `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    window.localStorage.setItem(key, fresh);
+    return fresh;
+  } catch {
+    return '';
+  }
+}
+
 export function AssistantPage() {
   const { site, setting } = useSite();
   const brand = useBrand();
@@ -581,6 +596,8 @@ export function AssistantPage() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const idRef = useRef(0);
   const resumedRef = useRef(false);
+  /** The service the last answer was about — attached to every follow-up. */
+  const lastFocusRef = useRef<{ serviceSlug: string; serviceTitle: string } | null>(null);
 
   const nextId = useCallback(() => `m${++idRef.current}`, []);
   const enabled = info ? info.enabled : (site?.assistant.enabled ?? true);
@@ -641,7 +658,10 @@ export function AssistantPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params, info, user, draft]);
 
-  const send = useCallback(async (text: string) => {
+  const send = useCallback(async (
+    text: string,
+    hiddenContext?: { serviceSlug?: string; serviceTitle?: string } | null,
+  ) => {
     const content = text.trim();
     if (!content || loading) return;
     setInput('');
@@ -650,11 +670,18 @@ export function AssistantPage() {
     try {
       const history = messages
         .filter((m) => m.role === 'user' || m.role === 'assistant')
-        .slice(-8)
+        .slice(-12)
         .map((m) => ({ role: m.role, content: m.content }));
-      const res = await api.post<{ data: AssistantReply }>('/api/assistant/chat', { message: content, history });
+      const context = hiddenContext?.serviceSlug ? hiddenContext : (lastFocusRef.current ?? undefined);
+      const res = await api.post<{ data: AssistantReply }>('/api/assistant/chat', {
+        message: content,
+        history,
+        conversationId: conversationStorageKey() || undefined,
+        context,
+      });
       pushAssistant(res.data.reply || '…', res.data);
       if (res.data.draft) setDraft(res.data.draft);
+      lastFocusRef.current = res.data.focus ?? null;
     } catch (err) {
       setMessages((prev) => [...prev, {
         id: nextId(), role: 'assistant', error: true,
@@ -667,8 +694,12 @@ export function AssistantPage() {
 
   const runAction = useCallback(async (action: AssistantAction) => {
     switch (action.kind) {
-      case 'send':
-        return send(action.message ?? action.label);
+      case 'send': {
+        const focus = action.serviceSlug
+          ? { serviceSlug: action.serviceSlug }
+          : lastFocusRef.current;
+        return send(action.message ?? action.label, focus);
+      }
       case 'link': {
         const target = action.route ?? action.href;
         if (!target) return;
@@ -837,7 +868,7 @@ export function AssistantPage() {
                   {message.reply?.followUpQuestions?.length ? (
                     <div className="mt-2 flex flex-wrap gap-1.5 border-t border-line pt-2">
                       {message.reply.followUpQuestions.map((question) => (
-                        <button key={question} type="button" onClick={() => send(question)}
+                        <button key={question} type="button" onClick={() => send(question, message.reply?.focus ?? null)}
                           className="rounded-full bg-surface px-2.5 py-1 text-[10px] text-navy-600 ring-1 ring-line hover:bg-brand-50">
                           {question}
                         </button>

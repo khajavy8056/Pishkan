@@ -51,6 +51,8 @@ class _AssistantMessage {
     this.handoff = false,
     this.failed = false,
     this.draft,
+    this.focusSlug = '',
+    this.focusTitle = '',
   });
 
   final String role; // 'user' | 'assistant'
@@ -62,6 +64,12 @@ class _AssistantMessage {
   final bool handoff;
   final bool failed;
   final AssistantDraft? draft;
+
+  /// The service this answer was about. Sent back as hidden `context` when a
+  /// chip or quick action of this bubble is tapped, so «برای من ثبت کن» or
+  /// «هزینه‌اش چقدر است؟» keeps meaning this service.
+  final String focusSlug;
+  final String focusTitle;
 }
 
 class _AssistantScreenState extends State<AssistantScreen> {
@@ -74,10 +82,18 @@ class _AssistantScreenState extends State<AssistantScreen> {
   bool _sending = false;
   bool _busy = false;
   bool _loadingInfo = true;
+  String _conversationId = '';
+
+  /// The service the last assistant answer was about.
+  String _focusSlug = '';
+  String _focusTitle = '';
 
   @override
   void initState() {
     super.initState();
+    assistantConversationId().then((value) {
+      if (mounted && value.isNotEmpty) _conversationId = value;
+    });
     _loadInfo();
   }
 
@@ -125,7 +141,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     }
   }
 
-  Future<void> _send([String? preset]) async {
+  Future<void> _send([String? preset, String? contextSlug, String? contextTitle]) async {
     final text = (preset ?? _input.text).trim();
     if (text.isEmpty || _sending) return;
     setState(() {
@@ -134,14 +150,29 @@ class _AssistantScreenState extends State<AssistantScreen> {
       _input.clear();
     });
     _scrollToEnd();
-    await _consume(() => askAssistant(text, history: _history()));
+    // The tapped chip's own service wins; otherwise the service the last
+    // answer was about; otherwise whatever the server remembers for this
+    // conversation. The server also keeps its own memory, so this is redundant
+    // on purpose — two independent ways for the context to survive.
+    final slug = (contextSlug ?? '').isNotEmpty ? contextSlug! : _focusSlug;
+    final title = (contextSlug ?? '').isNotEmpty ? (contextTitle ?? '') : _focusTitle;
+    final context = slug.isEmpty ? null : <String, dynamic>{
+      'serviceSlug': slug,
+      if (title.isNotEmpty) 'serviceTitle': title,
+    };
+    await _consume(() => askAssistant(
+      text,
+      history: _history(),
+      context: context,
+      conversationId: _conversationId,
+    ));
   }
 
   List<Map<String, dynamic>> _history() => _messages
       .where((message) => !message.failed)
       .toList()
       .reversed
-      .take(8)
+      .take(12)
       .toList()
       .reversed
       .map((message) => {'role': message.role, 'content': message.text})
@@ -155,6 +186,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
       if (!mounted) return;
       final draftJson = reply['draft'];
       final draft = draftJson is Map ? AssistantDraft.fromJson(asMap(draftJson)) : null;
+      final focus = reply['focus'] is Map ? asMap(reply['focus']) : const <String, dynamic>{};
+      final focusSlug = asStr(focus['serviceSlug']);
+      final focusTitle = asStr(focus['serviceTitle']);
       setState(() {
         _messages.add(_AssistantMessage(
           role: 'assistant',
@@ -165,10 +199,20 @@ class _AssistantScreenState extends State<AssistantScreen> {
           cards: asMapList(reply['cards']).map(AssistantCard.fromJson).toList(),
           handoff: asBool(reply['handoffSuggested']),
           draft: draft,
+          focusSlug: focusSlug,
+          focusTitle: focusTitle,
         ));
+        if (focusSlug.isNotEmpty) {
+          _focusSlug = focusSlug;
+          _focusTitle = focusTitle;
+        }
         if (draft != null) {
           _draft = draft;
           _restoredDraft = false;
+          if (_focusSlug.isEmpty && draft.serviceSlug.isNotEmpty) {
+            _focusSlug = draft.serviceSlug;
+            _focusTitle = draft.serviceTitle;
+          }
         }
         _sending = false;
       });
@@ -200,7 +244,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
   Future<void> _runAction(AssistantAction action) async {
     switch (action.kind) {
       case 'send':
-        return _send(action.message.isNotEmpty ? action.message : action.label);
+        return _send(
+          action.message.isNotEmpty ? action.message : action.label,
+          action.serviceSlug.isNotEmpty ? action.serviceSlug : _focusSlug,
+          action.serviceSlug.isNotEmpty ? '' : _focusTitle,
+        );
       case 'login':
       case 'register':
         _openLogin();
@@ -275,6 +323,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
       setState(() {
         _draft = draft;
         _restoredDraft = false;
+        _focusSlug = slug;
+        _focusTitle = draft.serviceTitle;
         _messages.add(_AssistantMessage(
           role: 'assistant',
           text: 'بیایید درخواست «${draft.serviceTitle}» را با هم کامل کنیم. فیلدها را پر کنید، مدارک را بارگذاری کنید و سپس پیش‌نمایش را ببینید.',
@@ -451,11 +501,16 @@ class _AssistantScreenState extends State<AssistantScreen> {
                       itemCount: _messages.length + (_sending ? 1 : 0),
                       itemBuilder: (context, index) {
                         if (index >= _messages.length) return const _TypingBubble();
+                        final bubble = _messages[index];
                         return _Bubble(
-                          message: _messages[index],
+                          message: bubble,
                           onServiceTap: _openService,
                           onStartRequest: _canSubmit ? _startService : null,
-                          onQuestionTap: (question) => _send(question),
+                          onQuestionTap: (question) => _send(
+                            question,
+                            bubble.focusSlug.isNotEmpty ? bubble.focusSlug : null,
+                            bubble.focusTitle.isNotEmpty ? bubble.focusTitle : null,
+                          ),
                           onActionTap: _runAction,
                           onOpenCatalog: _openServicesTab,
                         );
@@ -734,7 +789,7 @@ class _ServiceTile extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Row(children: [
-              Text(_money(asNum(service['finalFee']).toDouble()), style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: context.inkMuted)),
+              Text(_servicePrice(asNum(service['finalFee']).toDouble()), style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: context.inkMuted)),
               const SizedBox(width: 8),
               Text(asStr(service['categoryTitle']), style: TextStyle(fontSize: 10.5, color: context.inkMuted)),
               const Spacer(),
@@ -755,6 +810,11 @@ class _ServiceTile extends StatelessWidget {
     );
   }
 }
+
+
+/// A service fee: zero means the office quotes it after seeing documents
+/// («توافقی»), which is different from a zero balance on a wallet or invoice.
+String _servicePrice(double rial) => rial.round() <= 0 ? 'توافقی' : _money(rial);
 
 String _money(double rial) {
   final value = rial.round();
@@ -1020,7 +1080,7 @@ class _CatalogCard extends StatelessWidget {
           padding: const EdgeInsets.only(top: 3),
           child: Row(children: [
             Expanded(child: Text(asStr(service['title']), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: context.ink))),
-            Text(_money(asNum(service['finalFee']).toDouble()), style: TextStyle(fontSize: 10, color: context.inkMuted)),
+            Text(_servicePrice(asNum(service['finalFee']).toDouble()), style: TextStyle(fontSize: 10, color: context.inkMuted)),
           ]),
         ),
       Padding(

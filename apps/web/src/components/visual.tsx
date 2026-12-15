@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
-  Backpack, BadgeCheck, BookOpen, Building2, Calculator, CarFront, Cpu, GraduationCap,
-  HandCoins, Headset, HeartHandshake, House, Landmark, LayoutGrid, MessagesSquare, Scale,
-  Shield, ShieldCheck, ShieldPlus, Store, Zap,
+  Backpack, BadgeCheck, BookOpen, Building, Building2, Calculator, CarFront, Castle, Cpu, Droplets,
+  Flame, GraduationCap, HandCoins, HardHat, Headset, HeartHandshake, House, Landmark, LayoutGrid,
+  Medal, MessagesSquare, Scale, ScrollText, Shield, ShieldCheck, ShieldPlus, Store, Zap,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { BrandMark, useBrand } from '../lib/brand';
@@ -82,6 +82,13 @@ const CATEGORY_ICONS: Record<string, typeof LayoutGrid> = {
   'heart-handshake': HeartHandshake,
   cpu: Cpu,
   'badge-check': BadgeCheck,
+  'hard-hat': HardHat,
+  droplets: Droplets,
+  flame: Flame,
+  'scroll-text': ScrollText,
+  building: Building,
+  medal: Medal,
+  castle: Castle,
 };
 
 /** Maps the catalogue's image URLs or Lucide icon names to crisp visuals (never emojis). */

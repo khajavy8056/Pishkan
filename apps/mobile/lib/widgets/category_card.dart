@@ -25,6 +25,15 @@ const categoryArtAssets = <String, String>{
   'school-services': 'assets/category_art/school-services.webp',
   'consulting': 'assets/category_art/consulting.webp',
   'other-services': 'assets/category_art/other-services.webp',
+  'labor-office': 'assets/category_art/labor-office.webp',
+  'water-services': 'assets/category_art/water-services.webp',
+  'gas-services': 'assets/category_art/gas-services.webp',
+  'electricity-services': 'assets/category_art/electricity-services.webp',
+  'setad-services': 'assets/category_art/setad-services.webp',
+  'municipal-services': 'assets/category_art/municipal-services.webp',
+  'isaar-services': 'assets/category_art/isaar-services.webp',
+  'heritage-services': 'assets/category_art/heritage-services.webp',
+  'certificates': 'assets/category_art/certificates.webp',
 };
 
 String categoryRemoteImage(ServiceCategory category) {

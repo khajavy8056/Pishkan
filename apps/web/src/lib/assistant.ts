@@ -59,6 +59,20 @@ export interface AssistantAction {
   draftId?: string;
   requirementKey?: string;
   href?: string;
+  /** Service this shortcut belongs to; echoed back as hidden context on tap. */
+  serviceSlug?: string;
+}
+
+/** The service an answer is about; sent back as hidden context on chip taps. */
+export interface AssistantFocus {
+  serviceSlug: string;
+  serviceTitle: string;
+}
+
+/** Hidden context accompanying a chat message (never shown as user text). */
+export interface AssistantChatContext {
+  serviceSlug?: string;
+  serviceTitle?: string;
 }
 
 export interface AssistantInvoiceCard {
@@ -245,6 +259,8 @@ export interface AssistantReply {
   actions: AssistantAction[];
   cards: AssistantCard[];
   draft: AssistantDraft | null;
+  /** Service this answer is about; attached as hidden context to chip taps. */
+  focus?: AssistantFocus | null;
   intent: AssistantIntent;
   sources: string[];
   provider: 'builtin' | 'llm';

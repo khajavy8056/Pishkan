@@ -9,9 +9,9 @@ describe('service catalogue', () => {
   it('exposes the default services in their categories', async () => {
     const server = await app();
     const categories = await request(server).get('/api/public/categories');
-    expect(categories.body.data).toHaveLength(15);
+    expect(categories.body.data).toHaveLength(24);
     const services = await request(server).get('/api/public/services?pageSize=100');
-    expect(services.body.meta.total).toBe(193);
+    expect(services.body.meta.total).toBe(284);
   });
 
   it('serves distinct individual default art and preserves admin custom artwork', async () => {

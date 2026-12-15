@@ -35,7 +35,16 @@ const EXTRA_ICONS = [
 ];
 
 function readSeededIcons() {
-  const seed = fs.readFileSync(path.join(root, 'apps/api/src/modules/catalog/seed-data.ts'), 'utf8');
+  const seedDir = path.join(root, 'apps/api/src/modules/catalog');
+  const seed = [
+    path.join(seedDir, 'seed-data.ts'),
+    ...fs
+      .readdirSync(path.join(seedDir, 'seed-new'))
+      .filter((name) => name.endsWith('.ts') && name !== 'index.ts')
+      .map((name) => path.join(seedDir, 'seed-new', name)),
+  ]
+    .map((file) => fs.readFileSync(file, 'utf8'))
+    .join('\n');
   const icons = new Set();
   for (const match of seed.matchAll(/icon:\s*'([^']+)'/g)) {
     icons.add(match[1]);

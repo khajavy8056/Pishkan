@@ -118,4 +118,49 @@ describe('migration registry', () => {
       db.close();
     }
   });
+
+  it('advances only the previous Android release default to 1.0.1256 and preserves an office override', () => {
+    const sql = fs.readFileSync(path.resolve(__dirname, '../migrations/076_android_release_1256.sql'), 'utf8');
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)');
+      const insert = db.prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)');
+      insert.run('app.latest_version', '1.0.1254', 'previous-default');
+      db.exec(sql);
+      expect(db.prepare('SELECT value FROM settings WHERE key = ?').get('app.latest_version')?.value).toBe('1.0.1256');
+
+      db.prepare('UPDATE settings SET value = ? WHERE key = ?').run('1.0.1200', 'app.latest_version');
+      db.exec(sql);
+      expect(db.prepare('SELECT value FROM settings WHERE key = ?').get('app.latest_version')?.value).toBe('1.0.1200');
+    } finally {
+      db.close();
+    }
+  });
+
+  it('aligns only the nine Book3 fees that still hold the previous sample default', () => {
+    const sql = fs.readFileSync(path.resolve(__dirname, '../migrations/075_book3_fee_alignment.sql'), 'utf8');
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec('CREATE TABLE services (slug TEXT PRIMARY KEY, base_fee INTEGER NOT NULL, updated_at TEXT NOT NULL)');
+      const insert = db.prepare('INSERT INTO services (slug, base_fee, updated_at) VALUES (?, ?, ?)');
+      insert.run('business-license-issue', 1500000, 'seeded');
+      insert.run('vehicle-transfer-tax', 250000, 'seeded');
+      insert.run('plate-history-inquiry', 200000, 'seeded');
+      insert.run('traffic-fines-payment', 150000, 'seeded');
+      insert.run('unemployment-insurance', 500000, 'custom');
+      db.exec(sql);
+      const fee = (slug: string) => db.prepare('SELECT base_fee FROM services WHERE slug = ?').get(slug)?.base_fee;
+      expect(fee('business-license-issue')).toBe(2500000);
+      expect(fee('vehicle-transfer-tax')).toBe(4200000);
+      expect(fee('plate-history-inquiry')).toBe(1396000);
+      expect(fee('traffic-fines-payment')).toBe(698000);
+      // An office that priced unemployment-insurance itself keeps its number.
+      expect(fee('unemployment-insurance')).toBe(500000);
+      // A second run is a no-op on the already-updated rows.
+      db.exec(sql);
+      expect(fee('business-license-issue')).toBe(2500000);
+    } finally {
+      db.close();
+    }
+  });
 });

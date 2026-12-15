@@ -39,6 +39,14 @@ class ServiceArtwork {
 /// Ordered from specific to broad so e.g. fuel-card is never treated as a car
 /// just because its slug contains "car". All glyphs are vector Material icons.
 const _rules = <(List<String>, IconData, Color)>[
+  (['آب و فاضلاب', 'آبفا', 'انشعاب آب', 'فاضلاب', 'کنتور آب', 'قبض آب', 'مشترک آب', 'water', 'wastewater'], Icons.water_drop_rounded, Color(0xFF0284C7)),
+  (['گاز', 'gas'], Icons.local_fire_department_rounded, Color(0xFFDC2626)),
+  (['برق', 'electricity', 'electrical'], Icons.electric_meter_rounded, Color(0xFFCA8A04)),
+  (['اداره کار', 'روابط کار', 'هیئت تشخیص', 'شکایت کارگر', 'labor'], Icons.gavel_rounded, Color(0xFFB91C1C)),
+  (['شهرداری', 'پروانه ساختمان', 'پروانه ساختمانی', 'municipal'], Icons.location_city_rounded, Color(0xFF65A30D)),
+  (['ایثار', 'منسوبین', 'isaar'], Icons.volunteer_activism_rounded, Color(0xFF7E22CE)),
+  (['میراث فرهنگی', 'گردشگری', 'heritage'], Icons.castle_rounded, Color(0xFF92400E)),
+  (['سامانه ستاد', 'مناقصه', 'مزایده', 'تدارکات', 'setad'], Icons.shopping_cart_checkout_rounded, Color(0xFF4F46E5)),
   (['کارت سوخت', 'سوخت', 'بنزین', 'fuel'], Icons.local_gas_station_rounded, Color(0xFFEA580C)),
   (['کارت ملی', 'شناسنامه', 'احوال', 'identity', 'national-card'], Icons.badge_rounded, Color(0xFF4F46E5)),
   (['گذرنامه', 'پاسپورت', 'passport'], Icons.flight_takeoff_rounded, Color(0xFF0F766E)),
@@ -79,6 +87,15 @@ const categoryBaseColors = <String, Color>{
   'school-services': Color(0xFFDB2777),
   'consulting': Color(0xFF4D7C0F),
   'other-services': Color(0xFF475569),
+  'labor-office': Color(0xFFB91C1C),
+  'water-services': Color(0xFF0284C7),
+  'gas-services': Color(0xFFDC2626),
+  'electricity-services': Color(0xFFCA8A04),
+  'setad-services': Color(0xFF4F46E5),
+  'municipal-services': Color(0xFF65A30D),
+  'isaar-services': Color(0xFF7E22CE),
+  'heritage-services': Color(0xFF92400E),
+  'certificates': Color(0xFF0D9488),
 };
 
 ServiceArtwork artworkFor({String explicitIcon = '', String title = '', String slug = '', String categoryTitle = '', String categorySlug = ''}) {

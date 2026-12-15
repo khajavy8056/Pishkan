@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/api.dart';
 import '../core/cache.dart';
@@ -226,14 +227,34 @@ Future<Map<String, dynamic>> askAssistant(
   List<Map<String, dynamic>> history = const [],
   String action = 'message',
   String draftId = '',
+  Map<String, dynamic>? context,
+  String conversationId = '',
 }) async {
   final data = await api.postData('/api/assistant/chat', body: {
     'message': message,
-    'history': history.take(8).toList(),
+    'history': history.take(12).toList(),
     'action': action,
     if (draftId.isNotEmpty) 'draftId': draftId,
+    if (conversationId.isNotEmpty) 'conversationId': conversationId,
+    if (context != null && context.isNotEmpty) 'context': context,
   });
   return asMap(data);
+}
+
+/// The conversation key kept in preferences so the server remembers the last
+/// service discussed even after the app restarts. Best-effort: a missing
+/// preferences store simply means no cross-session memory.
+Future<String> assistantConversationId() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final existing = prefs.getString('pishkan.assistant.conversation') ?? '';
+    if (existing.isNotEmpty) return existing;
+    final fresh = 'android-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+    await prefs.setString('pishkan.assistant.conversation', fresh);
+    return fresh;
+  } catch (_) {
+    return '';
+  }
 }
 
 /* ---------------------------- assistant draft ----------------------------- */

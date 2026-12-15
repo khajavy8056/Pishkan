@@ -15,6 +15,8 @@
  */
 import { getBool, getNumber, getSecret, getString } from '../settings/service.js';
 import { compactService } from './catalog.js';
+import { memoryPromptBlock } from './memory.js';
+import type { AssistantFocus } from './types.js';
 import { publicDraft } from './drafts.js';
 import { executeTool, toolDefinitions, type AssistantContext } from './tools.js';
 import type {
@@ -33,6 +35,8 @@ export interface LlmInput {
   ctx: AssistantContext;
   customerName?: string;
   disclaimer: string;
+  /** Hidden context from a tapped button (the service the button belonged to). */
+  context?: { serviceSlug?: string; serviceTitle?: string; hint?: string };
 }
 
 function parseJsonReply(content: string): any | null {
@@ -80,6 +84,7 @@ function dedupeCards(cards: AssistantCard[]): AssistantCard[] {
 
 function buildSystemPrompt(input: LlmInput, catalogOnly: boolean): string {
   const { ctx } = input;
+  const memoryBlock = memoryPromptBlock(ctx.memory ?? null);
   const categories = ctx.catalog.categories.map((category) => `- ${category.slug}: ${category.title} (${category.serviceCount})`).join('\n');
   const recent = ctx.catalog.services.slice(0, 30).map((service) => `- ${service.slug}: ${service.title}`).join('\n');
   const draft = ctx.draftState && ctx.draftService ? publicDraft(ctx.draftState, ctx.draftService) : null;
@@ -108,8 +113,13 @@ function buildSystemPrompt(input: LlmInput, catalogOnly: boolean): string {
       stage: draft.stage, serviceTitle: draft.serviceTitle, missingFields: draft.missingFields,
       missingDocuments: draft.missingDocuments, fields: draft.fields.map((field) => ({ key: field.key, label: field.label, value: field.value })),
     })}` : 'There is no active request draft.',
+    memoryBlock,
+    input.context?.serviceSlug
+      ? `The customer tapped a button or chip under an answer about service "${input.context.serviceTitle ?? ''}" (slug: ${input.context.serviceSlug}). Unless they clearly name another service, interpret their message ("how much is it?", "what documents?", "register it for me", "its page") as being about this service.`
+      : '',
+    memoryBlock ? 'Use the conversation memory: resolve pronouns and ellipsis («این خدمت», «همان», «مدارکش») to the service and the topic the chat was just about. Never ask again for something the customer already told you.' : '',
     `assistant.catalog_only=${catalogOnly}`,
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 /** Merge the model's JSON with the authoritative server state. */
@@ -169,6 +179,17 @@ function finalizeReply(input: LlmInput, content: string): AssistantReply | null 
     if (card.type === 'ticket' && card.ticket.action) actions.push(card.ticket.action);
   }
 
+  // The service this answer is about: active draft, first card, or the tapped
+  // button's service. The LLM's own `suggestions` are slugs — resolve to title.
+  let focus: AssistantFocus | null = null;
+  if (draft) focus = { serviceSlug: draft.serviceSlug, serviceTitle: draft.serviceTitle };
+  else {
+    const card = ctx.cards.find((item): item is Extract<AssistantCard, { type: 'service' }> => item.type === 'service');
+    if (card) focus = { serviceSlug: card.service.slug, serviceTitle: card.service.title };
+    else if (suggestions.length) focus = { serviceSlug: suggestions[0].slug, serviceTitle: suggestions[0].title };
+    else if (input.context?.serviceSlug) focus = { serviceSlug: input.context.serviceSlug, serviceTitle: input.context.serviceTitle ?? '' };
+  }
+
   return {
     reply: text,
     suggestions,
@@ -176,6 +197,7 @@ function finalizeReply(input: LlmInput, content: string): AssistantReply | null 
     actions,
     cards: dedupeCards(ctx.cards),
     draft,
+    focus,
     intent,
     sources: [...new Set([...suggestions.map((service) => service.title), ...ctx.cards.filter((card) => card.type === 'case').map((card) => card.case.trackingCode)])],
     provider: 'llm',
