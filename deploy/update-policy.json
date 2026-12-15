@@ -1,4 +1,4 @@
 {
   "mode": "online",
-  "reason": "This change adds fail-closed update policy checks, honors the explicit PISHKAN_COMMIT pin, stores scheduled-update control metadata root-owned with API-read-only reports, pins timer targets, and gracefully drains API requests. It introduces no incompatible schema migration or offline data conversion; dependency installation, both builds, and nginx validation finish before activation, and migrations remain online-compatible."
+  "reason": "This change ships the authored SEO metadata for the service catalogue (seed plus an idempotent boot backfill that only rewrites untouched/empty blocks), fills empty SEO settings defaults through one additive settings migration (values only; no DDL change), and routes non-file SPA paths through the API in nginx so server-side meta injection applies, alongside a JSON-LD dedupe in the web client. There is no incompatible schema migration or offline data conversion; dependency installation, both builds, and nginx validation finish before activation, and the migration remains online-compatible."
 }

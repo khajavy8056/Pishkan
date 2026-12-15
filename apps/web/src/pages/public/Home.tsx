@@ -39,7 +39,7 @@ export function HomePage() {
   const tagline = String(setting('site.tagline') || '').trim();
   const seoTitle = String(setting('seo.meta_title') || '').trim() || (tagline ? `${siteName} | ${tagline}` : siteName);
   const seoDescription = String(setting('seo.meta_description') || '').trim()
-    || String(setting('site.hero_subtitle') || setting('site.description') || '').trim()
+    || String(setting('landing.hero_subtitle') || setting('site.description') || '').trim()
     || `خدمات آنلاین ${siteName}؛ ثبت درخواست، پیگیری پرونده و دریافت خدمات اداری به‌صورت شفاف و سریع.`;
   const seoKeywords = String(setting('seo.meta_keywords') || '').trim() || undefined;
   const canonicalBase = String(setting('seo.canonical_base') || '').trim().replace(/\/+$/, '');
@@ -52,13 +52,41 @@ export function HomePage() {
     try { return new URL(v, siteUrl || window.location.origin).toString(); } catch { return undefined; }
   };
   const ogImage = toAbs(setting('seo.og_image_url')) || toAbs(setting('site.logo_url')) || undefined;
-  const sameAs = parseListSetting<{ title?: string; url?: string }>(setting('footer.socials'), [])
+  const sameAs = parseListSetting<{ title?: string; url?: string }>(setting('site.social_links'), [])
     .map((s) => String(s?.url || '').trim())
     .filter((u) => /^https?:\/\//i.test(u));
-  const phone = String(setting('site.phone') || '').trim();
-  const email = String(setting('site.email') || '').trim();
-  const address = String(setting('site.address') || '').trim();
+  const phone = String(setting('office.phone') || '').trim();
+  const email = String(setting('office.email') || '').trim();
+  const address = String(setting('office.address') || '').trim();
   const logo = toAbs(setting('site.logo_url'));
+  const twitterCardRaw = String(setting('seo.twitter_card') || '').trim();
+  const twitterCard = twitterCardRaw === 'summary' || twitterCardRaw === 'summary_large_image' ? twitterCardRaw : undefined;
+  // An office-maintained Organization JSON-LD overrides the derived node
+  // field by field (matching the server-rendered page); `@context` is dropped
+  // because the node lives inside the page's own `@graph`.
+  const customOrg = (() => {
+    const raw = String(setting('seo.org_json_ld') || '').trim();
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
+    } catch { return null; }
+  })();
+  const organizationId = siteUrl ? `${siteUrl}/#organization` : undefined;
+  const organization: Record<string, unknown> = {
+    '@type': 'Organization',
+    '@id': organizationId,
+    name: siteName,
+    url: siteUrl || undefined,
+    logo: logo ? { '@type': 'ImageObject', url: logo } : undefined,
+    image: ogImage,
+    email: email || undefined,
+    telephone: phone || undefined,
+    address: address ? { '@type': 'PostalAddress', streetAddress: address, addressCountry: 'IR' } : undefined,
+    ...(sameAs.length ? { sameAs } : {}),
+    ...(customOrg ? Object.fromEntries(Object.entries(customOrg).filter(([k]) => k !== '@context')) : {}),
+    ...(organizationId ? { '@id': organizationId } : {}),
+  };
 
   useSeo({
     title: seoTitle,
@@ -68,21 +96,11 @@ export function HomePage() {
     image: ogImage,
     type: 'website',
     siteName,
+    twitterCard: ogImage ? twitterCard : undefined,
     jsonLd: {
       '@context': 'https://schema.org',
       '@graph': [
-        {
-          '@type': 'Organization',
-          '@id': siteUrl ? `${siteUrl}/#organization` : undefined,
-          name: siteName,
-          url: siteUrl || undefined,
-          logo: logo ? { '@type': 'ImageObject', url: logo } : undefined,
-          image: ogImage,
-          email: email || undefined,
-          telephone: phone || undefined,
-          address: address ? { '@type': 'PostalAddress', streetAddress: address, addressCountry: 'IR' } : undefined,
-          ...(sameAs.length ? { sameAs } : {}),
-        },
+        organization,
         {
           '@type': 'WebSite',
           '@id': siteUrl ? `${siteUrl}/#website` : undefined,

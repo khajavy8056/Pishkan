@@ -621,6 +621,69 @@ export async function backfillServiceDocumentTypes(log?: (message: string) => vo
   return changed;
 }
 
+/**
+ * Give already-seeded services the SEO block authored in `catalog/seo/`.
+ *
+ * `seedCatalog` only inserts a row the first time it sees the slug, so
+ * populating the catalogue seed with real SEO metadata fixes new installs and
+ * no existing one. On an existing install every service carried either `{}`
+ * (the old default) or one of the three short inline blocks that used to sit
+ * in seed-data.ts, and no H1/FAQ worth the name. This copies the authored block
+ * into every row whose stored JSON still matches one of those stale defaults.
+ *
+ * Idempotent and non-destructive: a row whose stored metadata differs from the
+ * stale fingerprints was edited in the admin panel and is left alone. The
+ * one-shot marker keeps a deliberate later reset from being undone on the next
+ * boot, and `search_text` is rebuilt here exactly as `updateService` would.
+ */
+const STALE_SEO_FINGERPRINTS = new Set<string>([jsonStringify(normalizeServiceSeo({}))]);
+let normalizedStaleFingerprints = false;
+export async function backfillServiceSeo(log?: (message: string) => void): Promise<number> {
+  const marker = await one<{ value: string }>(
+    "SELECT value FROM settings WHERE key = 'internal.service_seo_v1'",
+  );
+  if (marker) return 0;
+  if (!normalizedStaleFingerprints) {
+    normalizedStaleFingerprints = true;
+    const { SEED_SERVICES } = await import('./seed-data.js');
+    for (const svc of SEED_SERVICES) {
+      if (svc.seo && typeof svc.seo === 'object') STALE_SEO_FINGERPRINTS.add(jsonStringify(normalizeServiceSeo(svc.seo)));
+    }
+  }
+  const { SEED_SERVICE_SEO } = await import('./seo/index.js');
+  const rows = await q<{ id: string; slug: string; title: string; summary: string | null; description: string | null; tags: string; seo_json: string | null }>(
+    'SELECT id, slug, title, summary, description, tags, seo_json FROM services',
+  );
+  let changed = 0;
+  for (const row of rows) {
+    const authored = SEED_SERVICE_SEO[row.slug];
+    if (!authored) continue;
+    const currentRaw = String(row.seo_json ?? '').trim() || '{}';
+    let currentKey: string;
+    try {
+      currentKey = jsonStringify(normalizeServiceSeo(JSON.parse(currentRaw)));
+    } catch {
+      // Unreadable JSON is treated like the empty default and replaced.
+      currentKey = jsonStringify(normalizeServiceSeo({}));
+    }
+    if (!STALE_SEO_FINGERPRINTS.has(currentKey)) continue;
+    const seo = normalizeServiceSeo(authored);
+    const tags = jsonParse<string[]>(row.tags, []);
+    const searchText = normalizePersian([row.title, row.summary ?? '', row.description ?? '', ...tags, seo.metaTitle, seo.h1Title, seo.focusKeyword, ...seo.keywords, seo.aiSummary, ...seo.faq.map((f) => f.question)].filter(Boolean).join(' '));
+    await run('UPDATE services SET seo_json = ?, search_text = ?, updated_at = ? WHERE id = ?', [
+      jsonStringify(seo), searchText, nowIso(), row.id,
+    ]);
+    changed += 1;
+  }
+  await run(
+    `INSERT INTO settings (key, value, group_name, is_secret, updated_at)
+     VALUES ('internal.service_seo_v1', 'true', 'internal', 0, ?)`,
+    [nowIso()],
+  );
+  if (changed) log?.(`filed authored SEO metadata for ${changed} service(s) that predated it`);
+  return changed;
+}
+
 export async function createService(input: ServiceInput, actor: { id: string; name: string; ip?: string }) {
  return tx(async()=>{
   const title = String(input.title ?? '').trim();

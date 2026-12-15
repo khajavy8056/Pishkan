@@ -71,6 +71,36 @@ describe('migration registry', () => {
     }
   });
 
+  it('backfills empty SEO defaults and adds the twitter card key without touching office choices', () => {
+    const sql = fs.readFileSync(path.resolve(__dirname, '../migrations/074_seo_defaults_and_twitter_card.sql'), 'utf8');
+    const db = new DatabaseSync(':memory:');
+    try {
+      // Same shape as the shipped settings table (001_core.sql); the migration
+      // inserts the new twitter_card row with group_name/is_secret like 033.
+      db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, group_name TEXT NOT NULL, is_secret INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)');
+      const insert = db.prepare('INSERT INTO settings (key, value, group_name, updated_at) VALUES (?, ?, ?, ?)');
+      insert.run('seo.meta_title', '', 'seo', 'empty');
+      insert.run('seo.meta_description', '', 'seo', 'empty');
+      insert.run('seo.meta_keywords', '   ', 'seo', 'blank');
+      insert.run('seo.og_image_url', 'https://office.example/og.png', 'seo', 'custom');
+      db.exec(sql);
+      const value = (key: string) => db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value;
+      expect(value('seo.meta_title')).toBe('تک پیشخوان | خدمات اداری و دولتی آنلاین، ثبت درخواست و پیگیری پرونده');
+      expect(value('seo.meta_description')).toContain('دفتر پیشخوان دولت');
+      expect(value('seo.meta_keywords')).toContain('خدمات آنلاین');
+      // An office that picked its own preview image keeps it.
+      expect(value('seo.og_image_url')).toBe('https://office.example/og.png');
+      expect(value('seo.twitter_card')).toBe('summary_large_image');
+
+      // A second run is a no-op: the values no longer match the empty guard.
+      db.prepare('UPDATE settings SET value = ? WHERE key = ?').run('عنوان دلخواه دفتر', 'seo.meta_title');
+      db.exec(sql);
+      expect(value('seo.meta_title')).toBe('عنوان دلخواه دفتر');
+    } finally {
+      db.close();
+    }
+  });
+
   it('advances only the previous Android release default to 1.0.1254 and preserves an office override', () => {
     const sql = fs.readFileSync(path.resolve(__dirname, '../migrations/073_android_release_1254.sql'), 'utf8');
     const db = new DatabaseSync(':memory:');

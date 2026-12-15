@@ -4,6 +4,7 @@ import { id, hashPassword, verifyPassword } from '../../lib/crypto.js';
 import { DEFAULT_ROLES, allPermissions } from '../../lib/permissions.js';
 import { ensureSettingDefaults } from '../settings/service.js';
 import { SEED_CATEGORIES, SEED_SERVICES, SEED_EXPENSE_CATEGORIES } from './seed-data.js';
+import { SEED_SERVICE_SEO } from './seo/index.js';
 import { DEFAULT_SERVICE_ICONS } from './default-icons.js';
 
 export interface SeedOptions {
@@ -63,13 +64,25 @@ export async function seedCatalog(log: (m: string) => void = () => undefined) {
 
   for (const [index, svc] of SEED_SERVICES.entries()) {
     const categoryId = categoryIds.get(svc.category) ?? null;
-    const searchText = await buildSearchText(svc.title, svc.summary, svc.description, svc.tags, svc.seo);
-    const existing = await one<{ id: string }>('SELECT id FROM services WHERE slug = ?', [svc.slug]);
+    // The authored SEO blocks in catalog/seo/ are the single source of truth;
+    // the three inline objects in seed-data.ts are legacy defaults kept only as
+    // a fingerprint for `backfillServiceSeo` to recognise untouched installs.
+    const seo: unknown = SEED_SERVICE_SEO[svc.slug] ?? svc.seo ?? {};
+    const existing = await one<{ id: string; seo_json?: string | null }>('SELECT id, seo_json FROM services WHERE slug = ?', [svc.slug]);
     if (existing) {
-      // Never overwrite admin edits; only refresh search index so new tags are findable.
+      // Never overwrite admin edits; only refresh the search index so new tags
+      // are findable. A row that already carries its own SEO block (authored at
+      // seeding or edited in the admin panel) is indexed from that block, not
+      // from the seed, so custom keywords keep matching after a restart.
+      const storedSeo = jsonParse<Record<string, unknown> | null>(existing.seo_json, null);
+      const indexSeo = storedSeo && typeof storedSeo === 'object' && !Array.isArray(storedSeo) && Object.keys(storedSeo).length > 0
+        ? storedSeo
+        : seo;
+      const searchText = await buildSearchText(svc.title, svc.summary, svc.description, svc.tags, indexSeo);
       await run('UPDATE services SET search_text = ? WHERE id = ?', [searchText, existing.id]);
       continue;
     }
+    const searchText = await buildSearchText(svc.title, svc.summary, svc.description, svc.tags, seo);
     // Services whose real-world flow typically includes a per-person
     // organization fee (insurance premium, tax, duties, fines…) start with
     // the external-costs warning on; managers can toggle it per service.
@@ -87,7 +100,7 @@ export async function seedCatalog(log: (m: string) => void = () => undefined) {
         svc.baseFee, svc.estimatedDays, svc.estimatedDays * 1440, jsonStringify(svc.paymentMethods ?? ['online', 'wallet']),
         jsonStringify(svc.tags), searchText,
         svc.contactNotice ?? 'هزینه و زمان نمایش‌داده‌شده نمونه است و پس از بررسی مدارک تأیید می‌شود.',
-        index, ts, ts, hasExternalCosts, jsonStringify(svc.seo ?? {}),
+        index, ts, ts, hasExternalCosts, jsonStringify(seo),
       ],
     );
     services += 1;
@@ -331,6 +344,10 @@ export async function runSeed(options: SeedOptions = {}) {
   await ensureSettingDefaults();
   await upsertRoles(log);
   await seedCatalog(log);
+  // Same one-shot repair the production boot runs: rows seeded before the
+  // authored SEO blocks existed receive them here too.
+  const { backfillServiceSeo } = await import('./service.js');
+  await backfillServiceSeo(log);
   const adminId = await ensureAdmin(options.admin, log);
   if (options.withDemo) await seedDemo(log);
   return { adminId };

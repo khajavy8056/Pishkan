@@ -411,8 +411,12 @@ export async function createApp(): Promise<Express> {
     const spaTemplate = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
 
     const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    const injectMeta = (html: string, meta: { title?: string; description?: string; keywords?: string; canonical?: string; image?: string; noindex?: boolean; robots?: string; ogTitle?: string; ogDescription?: string; ogType?: 'website' | 'article'; siteName?: string; jsonLd?: unknown }) => {
-      let out = html;
+    const injectMeta = (html: string, meta: { title?: string; description?: string; keywords?: string; canonical?: string; image?: string; noindex?: boolean; robots?: string; ogTitle?: string; ogDescription?: string; ogType?: 'website' | 'article'; siteName?: string; jsonLd?: unknown; twitterCard?: 'summary' | 'summary_large_image' }) => {
+      // The shell ships static fallback social/robots tags so a plain copy of
+      // index.html (dev server, static host) is still complete. Any page this
+      // renderer personalises must not also carry those defaults, or crawlers
+      // would see two og:title / twitter:card values and may take the stale one.
+      let out = html.replace(/^[ \t]*<meta (?:property="og:[^"]+"|name="(?:twitter:[^"]+|robots|keywords)")[^>]*\/>\r?\n/gm, '');
       if (meta.title) out = out.replace(/<title>[^<]*<\/title>/, `<title>${escHtml(meta.title)}</title>`);
       if (meta.description) out = out.replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${escHtml(meta.description)}" />`);
       const extra: string[] = [];
@@ -440,11 +444,12 @@ export async function createApp(): Promise<Express> {
       if (meta.image) {
         const safe = escHtml(meta.image);
         extra.push(`<meta property="og:image" content="${safe}" />`);
-        extra.push('<meta name="twitter:card" content="summary_large_image" />');
         extra.push(`<meta name="twitter:image" content="${safe}" />`);
-      } else {
-        extra.push('<meta name="twitter:card" content="summary" />');
       }
+      // The card type follows the image: a page without one cannot render a
+      // large-image card, but an explicit seo.twitter_card still wins.
+      const cardType = meta.twitterCard || (meta.image ? 'summary_large_image' : 'summary');
+      extra.push(`<meta name="twitter:card" content="${escHtml(cardType)}" />`);
       if (meta.jsonLd) extra.push(`<script type="application/ld+json">${JSON.stringify(meta.jsonLd).replace(/</g, '\\u003c')}</script>`);
       if (extra.length) out = out.replace('</head>', `    ${extra.join('\n    ')}\n  </head>`);
       return out;
@@ -593,6 +598,10 @@ export async function createApp(): Promise<Express> {
               keywords: keywords || undefined,
               canonical,
               image,
+              // Without an image a large-image card is pointless, so fall back
+              // to the automatic behaviour (summary); an explicit choice on a
+              // service that has artwork still wins.
+              twitterCard: image ? (seo.twitterCard === 'summary' ? 'summary' : 'summary_large_image') : undefined,
               jsonLd,
               noindex,
               robots,
@@ -763,7 +772,7 @@ export async function createApp(): Promise<Express> {
           if (!q) {
             try {
               const listed = await listServices({ page: 1, pageSize: 200 });
-              const services = (listed.items || []).filter((s: any) => s && s.isPublished && !s.isCustom && s.status !== 'draft' && !s.seo?.noindex);
+              const services = (listed.items || []).filter((s: any) => s && s.isPublished && !s.isCustom && s.status !== 'draft' && s.seo?.robotsIndex !== false && s.seo?.noindex !== true);
               const filtered = categorySlug
                 ? services.filter((s: any) => String(s.categorySlug || s.category || '').trim() === categorySlug)
                 : services;
@@ -805,7 +814,7 @@ export async function createApp(): Promise<Express> {
           const tagline = (await getString('site.tagline').catch(() => '')).trim();
           const seoTitle = (await getString('seo.meta_title').catch(() => '')).trim() || (tagline ? `${siteName} | ${tagline}` : siteName);
           const seoDescription = (await getString('seo.meta_description').catch(() => '')).trim()
-            || (await getString('site.hero_subtitle').catch(() => '')).trim()
+            || (await getString('landing.hero_subtitle').catch(() => '')).trim()
             || (await getString('site.description').catch(() => '')).trim()
             || `خدمات آنلاین ${siteName}؛ ثبت درخواست، پیگیری پرونده و دریافت خدمات اداری.`;
           const seoKeywords = (await getString('seo.meta_keywords').catch(() => '')).trim();
@@ -819,15 +828,29 @@ export async function createApp(): Promise<Express> {
             return `${base}${s.startsWith('/') ? '' : '/'}${s}`;
           };
           const image = resolve(ogImageSetting) || resolve(logo);
-          const phone = (await getString('site.phone').catch(() => '')).trim();
-          const email = (await getString('site.email').catch(() => '')).trim();
-          const address = (await getString('site.address').catch(() => '')).trim();
+          const phone = (await getString('office.phone').catch(() => '')).trim();
+          const email = (await getString('office.email').catch(() => '')).trim();
+          const address = (await getString('office.address').catch(() => '')).trim();
+          const twitterCardRaw = (await getString('seo.twitter_card').catch(() => '')).trim();
+          const twitterCard = twitterCardRaw === 'summary' || twitterCardRaw === 'summary_large_image' ? twitterCardRaw : undefined;
           const faq = await getJson<any[]>('landing.faq', []).catch(() => [] as any[]);
           const faqItems = Array.isArray(faq) ? faq.filter((f: any) => f && String(f.q || '').trim() && String(f.a || '').trim()).slice(0, 30) : [];
-          const socials = await getJson<any[]>('footer.socials', []).catch(() => [] as any[]);
+          const socials = await getJson<any[]>('site.social_links', []).catch(() => [] as any[]);
           const sameAs = (Array.isArray(socials) ? socials : []).map((s: any) => String(s?.url || '').trim()).filter((u: string) => /^https?:\/\//i.test(u));
+          const generatedOrganization: Record<string, unknown> = { '@type': 'Organization', '@id': `${base}/#organization`, name: siteName, url: base || undefined, logo: image ? { '@type': 'ImageObject', url: image } : undefined, image, email: email || undefined, telephone: phone || undefined, address: address ? { '@type': 'PostalAddress', streetAddress: address, addressCountry: 'IR' } : undefined, ...(sameAs.length ? { sameAs } : {}), contactPoint: phone ? [{ '@type': 'ContactPoint', telephone: phone, contactType: 'customer support', availableLanguage: ['fa'] }] : undefined };
+          // An office that maintains its own Organization JSON-LD (address parts,
+          // opening hours, tax id, …) overrides the generated node field by
+          // field; anything it omits keeps the derived value. `@context` is
+          // stripped because the node is embedded in the page's own `@graph`.
+          const customOrg = await getJson<Record<string, unknown> | null>('seo.org_json_ld', null).catch(() => null);
+          let organization = generatedOrganization;
+          if (customOrg && typeof customOrg === 'object' && !Array.isArray(customOrg)) {
+            const extra = { ...customOrg };
+            delete (extra as Record<string, unknown>)['@context'];
+            organization = { ...generatedOrganization, ...extra, '@id': generatedOrganization['@id'] };
+          }
           const graph: Record<string, unknown>[] = [
-            { '@type': 'Organization', '@id': `${base}/#organization`, name: siteName, url: base || undefined, logo: image ? { '@type': 'ImageObject', url: image } : undefined, image, email: email || undefined, telephone: phone || undefined, address: address ? { '@type': 'PostalAddress', streetAddress: address, addressCountry: 'IR' } : undefined, ...(sameAs.length ? { sameAs } : {}), contactPoint: phone ? [{ '@type': 'ContactPoint', telephone: phone, contactType: 'customer support', availableLanguage: ['fa'] }] : undefined },
+            organization,
             { '@type': 'WebSite', '@id': `${base}/#website`, name: siteName, url: base || undefined, inLanguage: 'fa-IR', publisher: { '@id': `${base}/#organization` }, potentialAction: { '@type': 'SearchAction', target: `${base}/services?q={search_term_string}`, 'query-input': 'required name=search_term_string' } },
             { '@type': 'WebPage', '@id': `${base}/#webpage`, url: `${base}/`, name: seoTitle, description: seoDescription, inLanguage: 'fa-IR', isPartOf: { '@id': `${base}/#website` }, about: { '@id': `${base}/#organization` } },
           ];
@@ -844,6 +867,7 @@ export async function createApp(): Promise<Express> {
             keywords: seoKeywords || undefined,
             canonical: `${base}/`,
             image,
+            twitterCard,
             jsonLd: { '@context': 'https://schema.org', '@graph': graph },
             siteName,
           }));
