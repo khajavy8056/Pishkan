@@ -100,7 +100,7 @@ function buildSystemPrompt(input: LlmInput, catalogOnly: boolean): string {
     '  - To submit a request, call start_request_draft, then set_request_field for each missing field (ask one clear question at a time), then preview_request_draft.',
     '  - You can NEVER submit a request. Only the customer can, by pressing the confirm button or typing an explicit confirmation after seeing the preview.',
     '  - Never claim a request was created unless the server state says stage is "submitted".',
-    '  - Do not use profile values unless the customer agreed to use their profile.',
+    '  - When the customer asks to start a service request, start_request_draft must use useProfile=true. The server fills known values from the signed-in customer’s own profile when the site setting allows it; do not ask for a second permission or ask again for values already filled. Never invent missing values.',
     'Style: warm, concise Persian (max ~140 words), no markdown tables, bullet points are fine. Use Persian digits.',
     'Return STRICT JSON only, no prose outside JSON, matching this shape:',
     '{"reply":"...","intent":"...","suggestions":["service-slug"],"followUpQuestions":["..."],"handoffSuggested":false}',

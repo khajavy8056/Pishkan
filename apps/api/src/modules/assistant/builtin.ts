@@ -52,6 +52,7 @@ const PREVIEW_WORDS = ['پیش‌نمایش', 'پیشنمایش', 'خلاصه د
 const EDIT_WORDS = ['ویرایش', 'تغییر بده', 'اصلاح', 'عوض کن'];
 const PROFILE_FILL_PHRASES = ['از پروفایل پر کن', 'از پروفایل استفاده کن', 'اطلاعات پروفایل', 'پروفایل من', 'پیشنهاد پروفایل'];
 const CANCEL_WORDS = ['انصراف', 'بی‌خیال', 'ولش کن', 'کنسل', 'لغو کن', 'نمی‌خوام'];
+const ACKNOWLEDGEMENT_WORDS = ['ممنون', 'مرسی', 'سپاس', 'باشه', 'اوکی', 'خوبه', 'متشکرم'];
 const CONFIRM_WORDS = ['تأیید می‌کنم', 'تایید می‌کنم', 'تأیید میکنم', 'تایید میکنم', 'ثبت کن', 'ثبتش کن', 'بله تأیید', 'بله تایید', 'قبول', 'اوکی ثبت'];
 const QUESTION_MARK = /؟|\?/;
 const STOPWORDS = new Set([
@@ -345,8 +346,17 @@ async function fillDraftFromMessage(
     filled.push(field.label);
     return { state: next, filled, invalid };
   }
-  // 2) A short answer to the one field we just asked for.
-  if (missing.length === 1 && text.length <= 160 && !startsWithAny(text, [...STATUS_WORDS, ...INVOICE_WORDS, ...LIST_WORDS])) {
+  // 2) A short answer to the next field the assistant just asked for.
+  // `nextQuestion()` always asks for the first missing required field, even
+  // when several remain, so a bare reply must advance that field rather than
+  // requiring the customer to label their answer or press a separate check.
+  // Keep questions, commands, and conversational acknowledgements out of the
+  // form data; explicit "label: value" answers were handled above.
+  const isBareAnswer = text.length <= 160
+    && !QUESTION_MARK.test(message)
+    && !startsWithAny(text, [...STATUS_WORDS, ...INVOICE_WORDS, ...LIST_WORDS, ...GREETINGS, ...CANCEL_WORDS, ...PREVIEW_WORDS, ...EDIT_WORDS, ...START_WORDS, ...ACKNOWLEDGEMENT_WORDS])
+    && detectIntent(message) === 'unknown';
+  if (isBareAnswer) {
     const field = missing[0];
     if (field.type === 'file') return null;
     const value = normalizeFieldValue(service, field.key, message.trim());
@@ -809,20 +819,22 @@ export async function builtinRespond(input: BuiltinInput): Promise<BuiltinResult
     }
     suggestions.push(found);
     cards.push({ type: 'service', service: found });
-    const started = await startDraft(input.customerId, found.slug, { useProfile: false });
+    // Profile autofill is governed by the server-side assistant setting; when
+    // enabled, fill known customer facts immediately instead of asking for a
+    // second "use my profile" confirmation.
+    const started = await startDraft(input.customerId, found.slug, { useProfile: true });
     draftState = started.state;
     draftService = started.service;
     const updated = draftPublic(draftState, draftService);
-    reply = `بسیار خوب. پیش‌نویس درخواست «${updated.serviceTitle}» را آماده کردم — هنوز چیزی ثبت نشده و تا تأیید صریح شما ثبت نخواهد شد.\n\n`
+    reply = `بسیار خوب. پیش‌نویس درخواست «${updated.serviceTitle}» را آماده کردم و اطلاعات موجود در پروفایل را خودکار وارد کردم — هنوز چیزی ثبت نشده و ثبت نهایی فقط پس از دیدن پیش‌نمایش و تأیید شما انجام می‌شود.\n\n`
       + `هزینهٔ تقریبی ${updated.pricing ? formatMoney(updated.pricing.total) : 'پس از بررسی'} و زمان تخمینی ${formatDuration(updated.estimatedMinutes)} است.\n\n`
       + (updated.missingFields.length
-        ? `این اطلاعات را از شما می‌خواهم:\n${updated.missingFields.map((label) => `• ${label}`).join('\n')}\n\n${await nextQuestion(updated)}`
-        : 'همهٔ فیلدهای اجباری از پروفایل شما قابل پرشدن است؛ پیش‌نمایش را ببینید.');
+        ? `فقط این اطلاعات در پروفایل نبود و لازم است وارد کنید:\n${updated.missingFields.map((label) => `• ${label}`).join('\n')}\n\n${await nextQuestion(updated)}`
+        : 'اطلاعات لازم از پروفایل پر شده است؛ پیش‌نمایش را ببینید.');
     if (updated.missingDocuments.length) {
       reply += `\n\nمدارکی که باید بارگذاری کنید: ${updated.missingDocuments.join('، ')}`;
     }
-    actions.push(action('send', 'use-profile', 'پرکردن از پروفایل من', undefined, 'از پروفایل پر کن'));
-    followUps.push('از پروفایل پر کن', 'پیش‌نمایش را نشان بده');
+    followUps.push('پیش‌نمایش را نشان بده');
     return finish();
   }
 

@@ -377,7 +377,7 @@ describe('assistant page — structured reply contract', () => {
     expect(screen.queryByText('پیش‌نویس درخواست')).toBeNull();
   });
 
-  it('saves an edited field through the draft PATCH endpoint', async () => {
+  it('auto-saves an edited text field through the draft PATCH endpoint without requiring blur', async () => {
     setAuthUser({ id: 'usr_1', kind: 'customer', roleCode: 'customer', fullName: 'مشتری', permissions: [] });
     stub({
       '/api/assistant/info': () => ok(info({ authenticated: true, draft: collectingDraft })),
@@ -387,11 +387,33 @@ describe('assistant page — structured reply contract', () => {
     renderAssistant();
     const nationalId = await screen.findByLabelText('کد ملی *');
     fireEvent.change(nationalId, { target: { value: '0012345679' } });
-    fireEvent.blur(nationalId);
     await waitFor(() => {
       const patch = calls.find((call) => call.url.includes('/api/assistant/draft') && call.init?.method === 'PATCH');
       expect(patch).toBeTruthy();
       expect(JSON.parse(String(patch!.init?.body))).toEqual({ key: 'national_id', value: '0012345679' });
+    });
+  });
+
+  it('renders confirmation form fields as checkboxes and saves the checked boolean immediately', async () => {
+    setAuthUser({ id: 'usr_1', kind: 'customer', roleCode: 'customer', fullName: 'مشتری', permissions: [] });
+    const draftWithConsent = {
+      ...collectingDraft,
+      fields: [...collectingDraft.fields, {
+        key: 'sms_updates', label: 'دریافت پیامک‌های اطلاع‌رسانی را می‌پذیرم', type: 'checkbox', required: true, value: 'false', fromProfile: false,
+      }],
+    };
+    stub({
+      '/api/assistant/info': () => ok(info({ authenticated: true, draft: draftWithConsent })),
+      '/api/assistant/draft': () => ok({ draft: { ...draftWithConsent, fields: draftWithConsent.fields.map((field) => field.key === 'sms_updates' ? { ...field, value: 'true' } : field) } }),
+    });
+    record();
+    renderAssistant();
+    const consent = await screen.findByRole('checkbox', { name: /دریافت پیامک‌های اطلاع‌رسانی را می‌پذیرم/ });
+    fireEvent.click(consent);
+    await waitFor(() => {
+      const patch = calls.find((call) => call.url.includes('/api/assistant/draft') && call.init?.method === 'PATCH');
+      expect(patch).toBeTruthy();
+      expect(JSON.parse(String(patch!.init?.body))).toEqual({ key: 'sms_updates', value: true });
     });
   });
 

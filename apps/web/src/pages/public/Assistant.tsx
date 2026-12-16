@@ -340,6 +340,18 @@ function SubmittedDraftCard({ draft }: { draft: AssistantDraft }) {
 /*                                 draft panel                                */
 /* -------------------------------------------------------------------------- */
 
+type DraftInputValue = string | boolean;
+
+function draftInputValue(field: AssistantDraftField): DraftInputValue {
+  return field.type === 'checkbox' ? field.value === 'true' : field.value ?? '';
+}
+
+function sameDraftInputValue(field: AssistantDraftField, left: DraftInputValue | undefined, right: DraftInputValue | undefined): boolean {
+  return field.type === 'checkbox'
+    ? (left === true || left === 'true') === (right === true || right === 'true')
+    : String(left ?? '') === String(right ?? '');
+}
+
 function DraftPanel({ draft, onChange, onAction, busy }: {
   draft: AssistantDraft;
   onChange: (draft: AssistantDraft) => void;
@@ -347,26 +359,80 @@ function DraftPanel({ draft, onChange, onAction, busy }: {
   busy: boolean;
 }) {
   const { notify } = useToast();
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(draft.fields.map((f) => [f.key, f.value ?? ''])));
+  const [values, setValues] = useState<Record<string, DraftInputValue>>(() => Object.fromEntries(draft.fields.map((field) => [field.key, draftInputValue(field)])));
   const [savingKey, setSavingKey] = useState('');
   const [uploadingKey, setUploadingKey] = useState('');
+  const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const lastServerValues = useRef<Record<string, DraftInputValue>>(Object.fromEntries(draft.fields.map((field) => [field.key, draftInputValue(field)])));
 
+  // Keep server-filled profile values in sync even when an existing draft is
+  // updated in place. Preserve any local edits that have not yet been saved.
   useEffect(() => {
-    setValues(Object.fromEntries(draft.fields.map((f) => [f.key, f.value ?? ''])));
-  }, [draft.id]);
+    const incoming = Object.fromEntries(draft.fields.map((field) => [field.key, draftInputValue(field)]));
+    setValues((current) => {
+      const next = { ...current };
+      for (const field of draft.fields) {
+        if (sameDraftInputValue(field, current[field.key], lastServerValues.current[field.key])) {
+          next[field.key] = incoming[field.key];
+        }
+      }
+      return next;
+    });
+    lastServerValues.current = incoming;
+  }, [draft.fields]);
 
-  const saveField = async (field: AssistantDraftField) => {
-    const value = values[field.key] ?? '';
-    if (value === (field.value ?? '')) return;
+  const saveField = async (field: AssistantDraftField, inputValue: DraftInputValue = values[field.key] ?? ''): Promise<boolean> => {
+    const value: DraftInputValue = field.type === 'checkbox' ? inputValue === true || inputValue === 'true' : String(inputValue ?? '');
+    const savedValue: DraftInputValue = field.type === 'checkbox' ? field.value === 'true' : field.value ?? '';
+    if (sameDraftInputValue(field, value, savedValue)) return true;
     setSavingKey(field.key);
     try {
       const res = await api.patch<{ data: { draft: AssistantDraft } }>('/api/assistant/draft', { key: field.key, value });
       onChange(res.data.draft);
+      return true;
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'ذخیره فیلد انجام نشد', 'error');
+      return false;
     } finally {
       setSavingKey('');
     }
+  };
+
+  // Text/select/date fields save automatically as the customer types; blur is
+  // also an immediate flush. Checkbox changes save immediately below.
+  useEffect(() => {
+    for (const field of draft.fields) {
+      const existing = saveTimers.current.get(field.key);
+      if (existing) clearTimeout(existing);
+      saveTimers.current.delete(field.key);
+      if (field.type === 'checkbox' || sameDraftInputValue(field, values[field.key], draftInputValue(field))) continue;
+      const value = values[field.key] ?? '';
+      saveTimers.current.set(field.key, setTimeout(() => {
+        saveTimers.current.delete(field.key);
+        void saveField(field, value);
+      }, 450));
+    }
+    return () => {
+      for (const timer of saveTimers.current.values()) clearTimeout(timer);
+      saveTimers.current.clear();
+    };
+  }, [draft.fields, values]);
+
+  const flushField = (field: AssistantDraftField) => {
+    const timer = saveTimers.current.get(field.key);
+    if (timer) clearTimeout(timer);
+    saveTimers.current.delete(field.key);
+    void saveField(field);
+  };
+
+  const preview = async () => {
+    for (const field of draft.fields) {
+      const timer = saveTimers.current.get(field.key);
+      if (timer) clearTimeout(timer);
+      saveTimers.current.delete(field.key);
+      if (!await saveField(field, values[field.key] ?? '')) return;
+    }
+    onAction({ id: 'preview', kind: 'confirm', label: 'پیش‌نمایش و تأیید نهایی' });
   };
 
   const upload = async (doc: AssistantDraftDocument, file: File) => {
@@ -445,30 +511,71 @@ function DraftPanel({ draft, onChange, onAction, busy }: {
             <p className="text-[11px] font-semibold text-navy-800">فیلدهای فرم</p>
             {draft.fields.map((field) => (
               <div key={field.key}>
-                <label className="mb-1 block text-[10px] text-navy-600" htmlFor={`draft-${field.key}`}>
-                  {field.label}{field.required && <span className="text-rose-700"> *</span>}
-                  {field.fromProfile && <span className="mr-1 text-[9px] text-accent">(از پروفایل)</span>}
-                </label>
-                {field.options?.length ? (
-                  <select
-                    id={`draft-${field.key}`}
-                    className="input"
-                    value={values[field.key] ?? ''}
-                    onBlur={() => saveField(field)}
-                    onChange={(e) => setValues((prev) => ({ ...prev, [field.key]: e.target.value }))}
-                  >
-                    <option value="">— انتخاب کنید —</option>
-                    {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
-                  </select>
+                {field.type === 'checkbox' ? (
+                  <label className="flex cursor-pointer items-start gap-2 text-[10px] leading-5 text-navy-700" htmlFor={`draft-${field.key}`}>
+                    <input
+                      id={`draft-${field.key}`}
+                      type="checkbox"
+                      className="mt-1 size-4 shrink-0 accent-brand-700"
+                      checked={values[field.key] === true || values[field.key] === 'true'}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setValues((prev) => ({ ...prev, [field.key]: checked }));
+                        void saveField(field, checked);
+                      }}
+                    />
+                    <span>
+                      {field.label}{field.required && <span className="text-rose-700"> *</span>}
+                      {field.fromProfile && <span className="mr-1 text-[9px] text-accent">(از پروفایل)</span>}
+                    </span>
+                  </label>
                 ) : (
-                  <input
-                    id={`draft-${field.key}`}
-                    className={clsx('input', field.error && 'border-rose-300')}
-                    value={values[field.key] ?? ''}
-                    placeholder={field.placeholder ?? ''}
-                    onChange={(e) => setValues((prev) => ({ ...prev, [field.key]: e.target.value }))}
-                    onBlur={() => saveField(field)}
-                  />
+                  <>
+                    <label className="mb-1 block text-[10px] text-navy-600" htmlFor={`draft-${field.key}`}>
+                      {field.label}{field.required && <span className="text-rose-700"> *</span>}
+                      {field.fromProfile && <span className="mr-1 text-[9px] text-accent">(از پروفایل)</span>}
+                    </label>
+                    {field.type === 'textarea' ? (
+                      <textarea
+                        id={`draft-${field.key}`}
+                        className={clsx('input min-h-24', field.error && 'border-rose-300')}
+                        value={String(values[field.key] ?? '')}
+                        placeholder={field.placeholder ?? ''}
+                        onChange={(e) => setValues((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                        onBlur={() => flushField(field)}
+                      />
+                    ) : field.options?.length ? (
+                      <select
+                        id={`draft-${field.key}`}
+                        className="input"
+                        value={String(values[field.key] ?? '')}
+                        onBlur={() => {
+                          const timer = saveTimers.current.get(field.key);
+                          if (timer) clearTimeout(timer);
+                          saveTimers.current.delete(field.key);
+                          void saveField(field);
+                        }}
+                        onChange={(e) => setValues((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                      >
+                        <option value="">— انتخاب کنید —</option>
+                        {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
+                      </select>
+                    ) : (
+                      <input
+                        id={`draft-${field.key}`}
+                        className={clsx('input', field.error && 'border-rose-300')}
+                        value={String(values[field.key] ?? '')}
+                        placeholder={field.placeholder ?? ''}
+                        onChange={(e) => setValues((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                        onBlur={() => {
+                          const timer = saveTimers.current.get(field.key);
+                          if (timer) clearTimeout(timer);
+                          saveTimers.current.delete(field.key);
+                          void saveField(field);
+                        }}
+                      />
+                    )}
+                  </>
                 )}
                 {field.help && <span className="mt-0.5 block text-[9px] text-navy-400">{field.help}</span>}
                 {field.error && <span className="mt-0.5 block text-[9px] text-rose-700">{field.error}</span>}
@@ -526,7 +633,7 @@ function DraftPanel({ draft, onChange, onAction, busy }: {
           )}
 
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button size="sm" variant="primary" loading={busy} disabled={busy} onClick={() => onAction({ id: 'preview', kind: 'confirm', label: 'پیش‌نمایش و تأیید نهایی' })}>
+            <Button size="sm" variant="primary" loading={busy || Boolean(savingKey)} disabled={busy || Boolean(savingKey)} onClick={() => void preview()}>
               <ShieldCheck className="size-3.5" /> پیش‌نمایش و تأیید نهایی
             </Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => onAction({ id: 'cancel-draft', kind: 'cancel', label: 'انصراف' })}>
