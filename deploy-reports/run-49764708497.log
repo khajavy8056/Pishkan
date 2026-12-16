@@ -1,0 +1,74 @@
+Host key: pinned from the VPS_HOST_KEY secret (strict verification).
+── Preflight ──
+79137125492670162907
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+/dev/mapper/ubuntu--vg-ubuntu--lv   48G   20G   27G  43% /
+pishkan: INSTALLED
+── Uploading deployment script ──
+── Running action: update ──
+SSH user is not root — escalating with sudo -n…
+=== Pishkan remote deploy: action=update ref=ebefe5035f5b branch=main ===
+Started tmux session 'pishkan-deploy' — it survives SSH disconnects.
+┌────────────────────────────────────────────────────────────────┐
+│ Watching the install live from PuTTY (concurrently):            │
+│   tmux attach -r -t pishkan-deploy   ← read-only (safe)         │
+│   tmux attach -t pishkan-deploy      ← watch + interact         │
+│ Detach without stopping the install:  Ctrl-b then d             │
+└────────────────────────────────────────────────────────────────┘
+
+[1mChecking the official Android APK[0m
+Latest official APK 1.0.1257 is not newer than installed 1.0.1257; no download needed.
+
+[1mUpdating Pishkan (ebefe5035f5b76a978c28a54fd542d030288aa3a)[0m
+[0;34m•[0m Update running: Fetch and verify commit ebefe5035f5b
+[0;34m•[0m Update done: Verified commit ebefe5035f5b
+[0;34m•[0m Update policy: online — Adds a service guide field (additive ADD COLUMN 079, guarded urgency UPDATEs, one-shot boot backfill), surfaces it in web, admin, Excel and the Android app, shows zero-fee requests as «بدون پرداخت», hides empty categories, and bumps the Android release default via a guarded UPDATE (080). Online-safe: no incompatible schema change; builds and nginx preflight finish before activation.
+[0;34m•[0m Update running: Install release dependencies
+[0;34m•[0m Update done: Release dependencies installed
+[0;34m•[0m Update running: Build API and web
+[0;34m•[0m Update done: API and web builds succeeded
+[0;34m•[0m Update running: Validate target nginx configuration
+[0;34m•[0m Update done: Target nginx configuration passed preflight
+[0;34m•[0m Update running: Create pre-update backup
+[0;34m•[0m Update done: Pre-update backup completed
+[0;34m•[0m No maintenance gate: this verified release explicitly declares online-safe activation.
+[0;34m•[0m Update running: Run database migrations
+[0;34m•[0m Running migrations…
+[migrate] applying 082_service_expert_slas.sql
+/opt/pishkan/releases/20261216093138/node_modules/pg/lib/client.js:694
+          Error.captureStackTrace(err)
+                ^
+
+error: function max(integer, integer) does not exist
+    at /opt/pishkan/releases/20261216093138/node_modules/pg/lib/client.js:694:17
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async Object.exec (file:///opt/pishkan/releases/20261216093138/apps/api/dist/db/index.js:209:13)
+    at async file:///opt/pishkan/releases/20261216093138/apps/api/dist/db/migrate.js:117:17
+    at async Object.tx (file:///opt/pishkan/releases/20261216093138/apps/api/dist/db/index.js:239:32)
+    at async migrateDatabase (file:///opt/pishkan/releases/20261216093138/apps/api/dist/db/migrate.js:114:9)
+    at async file:///opt/pishkan/releases/20261216093138/apps/api/dist/cli/migrate.js:4:13 {
+  length: 215,
+  severity: 'ERROR',
+  code: '42883',
+  detail: undefined,
+  hint: 'No function matches the given name and argument types. You might need to add explicit type casts.',
+  position: '315',
+  internalPosition: undefined,
+  internalQuery: undefined,
+  where: undefined,
+  schema: undefined,
+  table: undefined,
+  column: undefined,
+  dataType: undefined,
+  constraint: undefined,
+  file: 'parse_func.c',
+  line: '629',
+  routine: 'ParseFuncOrColumn'
+}
+
+Node.js v22.24.0
+[0;34m•[0m Update failed: Run database migrations
+[0;31m✖[0m Migration failed. The current version is kept (no code activation).
+
+=== deploy session finished (exit 1) ===
+── Cleanup ──
