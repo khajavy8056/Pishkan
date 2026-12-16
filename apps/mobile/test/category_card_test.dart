@@ -8,11 +8,13 @@ import 'package:pishkan_app/widgets/category_card.dart';
 
 void main() {
   test('bundled category art is distinct and manager images take precedence', () {
-    expect(categoryArtAssets.length, 15);
+    expect(categoryArtAssets.length, 24);
     expect(categoryArtAssets.keys.toSet(), {
       'insurance-health', 'companies-institutions', 'subsidy-welfare', 'vehicle-services',
       'tax-services', 'judicial-services', 'exams-employment', 'housing-land', 'banking-services',
       'police-services', 'university-students', 'business-licenses', 'school-services', 'consulting', 'other-services',
+      'labor-office', 'water-services', 'gas-services', 'electricity-services', 'setad-services',
+      'municipal-services', 'isaar-services', 'heritage-services', 'certificates',
     });
     expect(categoryArtAssets.values.toSet().length, categoryArtAssets.length);
     final category = ServiceCategory.fromJson({

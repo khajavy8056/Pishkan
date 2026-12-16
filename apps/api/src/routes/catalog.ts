@@ -21,6 +21,10 @@ import type { Request, Response } from 'express';
 import { renderArtworkPng } from '../modules/catalog/artwork-render.js';
 import { deletePreset, formFieldSchema, listPresets, savePreset } from '../modules/catalog/presets.js';
 import { buildServicesWorkbook, applyServicesImport, previewServicesImport } from '../modules/catalog/pricing-excel.js';
+import {
+  applyFullServicesImport, buildFullServicesWorkbook, parseSections, previewFullServicesImport,
+  SECTION_KEYS, SECTION_META,
+} from '../modules/catalog/service-excel.js';
 import multer from 'multer';
 
 export const catalogRouter = Router();
@@ -144,6 +148,53 @@ catalogRouter.post('/admin/services/import', requirePermission('services.edit'),
         ok(res, result);
       } else {
         ok(res, await previewServicesImport(file.buffer));
+      }
+    })().catch(next);
+  });
+});
+
+/* ------------------ admin: اکسل کامل خدمات (همهٔ بخش‌ها) ------------------ */
+// خروجی چندبرگه‌ای با انتخاب بخش‌ها؛ ورودی بخش‌ها را خودکار از سرستون‌ها تشخیص
+// می‌دهد و می‌تواند خدمت تازه بسازد. جزئیات قرارداد در service-excel.ts.
+const fullImportUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 8 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    if (!/\.xlsx$/i.test(file.originalname)) {
+      return cb(badRequest('فقط فایل .xlsx ساخته‌شده توسط خروجی «پیکان» پذیرفته می‌شود.'));
+    }
+    cb(null, true);
+  },
+}).single('file');
+
+/** `GET /api/catalog/admin/services/full-export?sections=base,pricing,…` */
+catalogRouter.get('/admin/services/full-export', requirePermission('services.edit'), asyncRoute(async (req, res) => {
+  const sections = parseSections(req.query.sections);
+  const file = await buildFullServicesWorkbook(sections);
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="pishkan-services-full-${sections.join('-')}-${new Date().toISOString().slice(0, 10)}.xlsx"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(file);
+}));
+
+/** `GET /api/catalog/admin/services/full-export/sections` — فهرست بخش‌های قابل انتخاب */
+catalogRouter.get('/admin/services/full-export/sections', requirePermission('services.edit'), asyncRoute(async (_req, res) => {
+  ok(res, SECTION_KEYS.map((key) => ({ key, ...SECTION_META[key] })));
+}));
+
+/** `POST /api/catalog/admin/services/full-import?mode=dry-run|apply` */
+catalogRouter.post('/admin/services/full-import', requirePermission('services.edit'), (req, res, next) => {
+  fullImportUpload(req, res, (err: any) => {
+    if (err) return next(err);
+    (async () => {
+      const file = (req as any).file as Express.Multer.File | undefined;
+      if (!file) throw badRequest('فایلی انتخاب نشده است.');
+      const apply = String(req.query.mode ?? 'dry-run') === 'apply';
+      if (apply) {
+        const result = await applyFullServicesImport(file.buffer, { id: req.auth!.user.id, name: req.auth!.user.fullName, ip: req.ip });
+        ok(res, result);
+      } else {
+        ok(res, await previewFullServicesImport(file.buffer));
       }
     })().catch(next);
   });

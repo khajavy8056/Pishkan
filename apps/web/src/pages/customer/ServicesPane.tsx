@@ -6,7 +6,7 @@ import { AppShell, PageHeader } from '../../components/shell';
 import { EmptyState, Loading, Select } from '../../components/ui';
 import { api } from '../../lib/api';
 import { formatDuration, useSite } from '../../lib/site';
-import { rial } from '../../lib/format';
+import { servicePrice } from '../../lib/format';
 
 export function CustomerServices() {
   const { site } = useSite();
@@ -59,7 +59,7 @@ export function CustomerServices() {
             <p className="mt-1 line-clamp-2 flex-1 text-xs leading-6 text-navy-500">{service.summary}</p>
             <div className="mt-3 flex items-center justify-between border-t border-navy-900/5 pt-2 text-[11px]">
               <span className="flex items-center gap-1 text-navy-500"><Clock className="size-3.5" /> {formatDuration(service.estimatedMinutes, service.estimatedDays)}</span>
-              <span className="font-semibold text-navy-900">{rial(service.finalFee)}</span>
+              <span className="font-semibold text-navy-900">{servicePrice(service.finalFee)}</span>
             </div>
             {service.hasExternalCosts && (
               <p className="mt-1 text-[10px] text-sky-800">+ احتمال هزینهٔ سازمانی جداگانه در حین انجام</p>

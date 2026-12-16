@@ -19,6 +19,7 @@ import { builtinConfirm, builtinRespond, isConfirmation } from './builtin.js';
 import { llmRespond } from './llm.js';
 import { cancelDraftTool, type AssistantContext } from './tools.js';
 import { toServiceCard } from './catalog.js';
+import { conversationKey, emptyMemory, loadMemory, saveMemory, recordTurn, type AssistantMemory } from './memory.js';
 import { emptyReply, type AssistantDraft, type AssistantInfo, type AssistantReply } from './types.js';
 import type { ServiceDTO } from '../catalog/service.js';
 
@@ -29,6 +30,17 @@ export interface AssistantRequest {
   history?: { role: 'user' | 'assistant'; content: string }[];
   action?: AssistantAction;
   draftId?: string;
+  /** Client-held conversation id (web localStorage / Android prefs). */
+  conversationId?: string;
+  /** Device id the app already keeps; used for guests without a conversationId. */
+  deviceId?: string;
+  /**
+   * Hidden context sent by clients when a follow-up/action button is tapped:
+   * the service the button belonged to and a short description of what the
+   * customer is looking at. It is guidance for the engine, never shown as a
+   * customer message and never trusted as a fact about the catalogue.
+   */
+  context?: { serviceSlug?: string; serviceTitle?: string; hint?: string };
   auth?: AuthContext;
   ip?: string;
 }
@@ -38,6 +50,7 @@ async function buildContext(
   accountAccess: boolean,
   requestSubmission: boolean,
   existingDraft?: DraftState | null,
+  memory: AssistantMemory | null = null,
 ): Promise<{ ctx: AssistantContext; draftService: ServiceDTO | null }> {
   const catalog = await loadAssistantCatalog(customerId);
   let draftState = existingDraft ?? null;
@@ -56,9 +69,16 @@ async function buildContext(
       requestSubmission,
       toolsUsed: [],
       cards: [],
+      memory,
     },
     draftService: service,
   };
+}
+
+function messageForMemory(input: AssistantRequest): string {
+  const action = input.action && input.action !== 'message' ? `[${input.action}] ` : '';
+  const context = input.context?.serviceTitle ? ` (${input.context.serviceTitle})` : '';
+  return `${action}${input.message ?? ''}${context}`.trim() || input.action || 'message';
 }
 
 function withDefaults(reply: AssistantReply, options: { authenticated: boolean; disclaimer: string }): AssistantReply {
@@ -83,7 +103,34 @@ export async function assistantRespond(input: AssistantRequest): Promise<Assista
 
   const accountAccess = authenticated ? await getBool('assistant.account_access') : false;
   const requestSubmission = authenticated ? await getBool('assistant.request_submission') : false;
-  const { ctx, draftService: currentDraftService } = await buildContext(customerId, accountAccess, requestSubmission);
+
+  // Conversation memory: the customer id is the key for signed-in users; a
+  // guest is remembered by the conversation/device id the client sends. A
+  // hidden `context.serviceSlug` (from a tapped button) seeds the focus when
+  // this is the first turn.
+  const memoryId = conversationKey({
+    customerId,
+    conversationId: input.conversationId,
+    deviceId: input.deviceId,
+  });
+  const memory = (await loadMemory(memoryId)) ?? (memoryId ? emptyMemory(memoryId) : null);
+  if (input.context?.serviceSlug && memory) {
+    memory.focusServiceSlug = input.context.serviceSlug;
+    memory.recentServiceSlugs = [input.context.serviceSlug, ...memory.recentServiceSlugs.filter((slug) => slug !== input.context!.serviceSlug)].slice(0, 8);
+  }
+  const { ctx, draftService: currentDraftService } = await buildContext(customerId, accountAccess, requestSubmission, undefined, memory);
+  const persistMemory = async (reply: AssistantReply) => {
+    if (!memory) return;
+    const replySlugs = [
+      ...(input.context?.serviceSlug ? [input.context.serviceSlug] : []),
+      ...(reply.draft?.serviceSlug ? [reply.draft.serviceSlug] : []),
+      ...reply.suggestions.map((service) => service.slug),
+      ...reply.cards.filter((card): card is Extract<typeof card, { type: 'service' }> => card.type === 'service').map((card) => card.service.slug),
+    ].filter(Boolean);
+    recordTurn(memory, { role: 'user', content: messageForMemory(input), services: input.context?.serviceSlug ? [input.context.serviceSlug] : undefined });
+    recordTurn(memory, { role: 'assistant', content: reply.reply, services: replySlugs, intent: reply.intent });
+    await saveMemory(memory);
+  };
 
   /* ------------------------- explicit lifecycle actions --------------------- */
   if (input.action === 'cancel') {
@@ -138,8 +185,12 @@ export async function assistantRespond(input: AssistantRequest): Promise<Assista
       draftService: service,
       accountAccess,
       requestSubmission,
+      memory,
+      context: input.context,
     }, { id: input.auth!.user.id, name: input.auth!.user.fullName, ip: input.ip });
-    return withDefaults(result.reply, { authenticated, disclaimer });
+    const reply = withDefaults(result.reply, { authenticated, disclaimer });
+    await persistMemory(reply);
+    return reply;
   }
 
   if (input.action === 'preview') {
@@ -192,8 +243,11 @@ export async function assistantRespond(input: AssistantRequest): Promise<Assista
       const result = await builtinConfirm({
         message, history: input.history ?? [], customerId, catalog: ctx.catalog,
         draftState: ctx.draftState, draftService: service, accountAccess, requestSubmission,
+        memory, context: input.context,
       }, { id: input.auth!.user.id, name: input.auth!.user.fullName, ip: input.ip });
-      return withDefaults(result.reply, { authenticated, disclaimer });
+      const reply = withDefaults(result.reply, { authenticated, disclaimer });
+      await persistMemory(reply);
+      return reply;
     }
     if (service && ctx.draftState.draft.stage !== 'submitted') {
       return emptyReply({
@@ -212,8 +266,13 @@ export async function assistantRespond(input: AssistantRequest): Promise<Assista
     ctx,
     customerName: input.auth?.user.fullName,
     disclaimer,
+    context: input.context,
   }).catch(() => null);
-  if (llm) return withDefaults(llm, { authenticated, disclaimer });
+  if (llm) {
+    const reply = withDefaults(llm, { authenticated, disclaimer });
+    await persistMemory(reply);
+    return reply;
+  }
 
   /* ------------------------------- fallback ------------------------------- */
   const builtin = await builtinRespond({
@@ -226,8 +285,12 @@ export async function assistantRespond(input: AssistantRequest): Promise<Assista
     draftService: currentDraftService,
     accountAccess,
     requestSubmission,
+    memory,
+    context: input.context,
   });
-  return withDefaults(builtin.reply, { authenticated, disclaimer });
+  const reply = withDefaults(builtin.reply, { authenticated, disclaimer });
+  await persistMemory(reply);
+  return reply;
 }
 
 /** Everything the client needs before the first message. */

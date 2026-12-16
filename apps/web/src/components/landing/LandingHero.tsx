@@ -5,7 +5,7 @@ import { api } from '../../lib/api';
 import { useAuth, homeFor } from '../../lib/auth';
 import { useBrand } from '../../lib/brand';
 import { formatDuration, useSite, type Service } from '../../lib/site';
-import { rial } from '../../lib/format';
+import { servicePrice } from '../../lib/format';
 import { HeroSlider } from './HeroSlider';
 
 export function LandingHero() {
@@ -182,7 +182,7 @@ export function LandingHero() {
                             </div>
                           </div>
                           <span className="shrink-0 text-xs font-extrabold text-brand-text">
-                            {rial(svc.finalFee)}
+                            {servicePrice(svc.finalFee)}
                           </span>
                         </Link>
                       </li>

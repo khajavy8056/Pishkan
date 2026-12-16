@@ -537,7 +537,7 @@ export function validateFormSchema(form: unknown): FormField[] {
   });
 }
 
-function validateWorkflow(steps: unknown): WorkflowStep[] {
+export function validateWorkflow(steps: unknown): WorkflowStep[] {
   if (steps === undefined) return [];
   if (!Array.isArray(steps)) throw badRequest('مراحل گردش کار باید آرایه باشند.');
   return steps.map((raw, i) => {
@@ -555,7 +555,7 @@ function validateWorkflow(steps: unknown): WorkflowStep[] {
   });
 }
 
-function validateDocuments(docs: unknown): ServiceDocumentRequirement[] {
+export function validateDocuments(docs: unknown): ServiceDocumentRequirement[] {
   if (docs === undefined) return [];
   if (!Array.isArray(docs)) throw badRequest('فهرست مدارک باید آرایه باشد.');
   const seen = new Set<string>();

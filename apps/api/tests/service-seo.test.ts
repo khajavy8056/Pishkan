@@ -10,7 +10,7 @@ import { q, run, one } from '../src/db/index.js';
  * gives it to installations seeded before it existed.
  *
  * The service detail page, its server-rendered HTML and the sitemap all read
- * this block, so an empty or stale block means every one of the 193 catalogue
+ * this block, so an empty or stale block means every one of the 284 catalogue
  * pages is thin content. These tests pin the three halves: the seed ships it,
  * the backfill repairs untouched legacy rows only once, and the public API
  * returns it.
@@ -29,7 +29,7 @@ describe('service SEO metadata', () => {
 
     // Every authored slug is present and shaped as the schema expects.
     const authored = Object.values(SEED_SERVICE_SEO);
-    expect(authored.length).toBe(193);
+    expect(authored.length).toBe(284);
     for (const seo of authored) {
       expect(String(seo.metaTitle ?? '').length).toBeGreaterThan(10);
       expect(String(seo.metaDescription ?? '').length).toBeGreaterThan(40);

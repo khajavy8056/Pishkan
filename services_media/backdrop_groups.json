@@ -74,13 +74,21 @@
   "gasoline-to-cng-conversion",
   "kavir-tire-purchase",
   "cargo-dynamic-code",
-  "state-tire-purchase"
+  "state-tire-purchase",
+  "car-inspection-certificate",
+  "driving-license-validation",
+  "odd-plates-list-certificate",
+  "vehicle-card-document-followup",
+  "driving-license-penalty-points-inquiry",
+  "driving-license-status-inquiry"
  ],
  "tax-services": [
   "tax-note-article-100",
   "economic-code-registration",
   "business-tax-return",
-  "real-estate-rent-tax-return"
+  "real-estate-rent-tax-return",
+  "tax-consultant-registration",
+  "tax-debt-inquiry"
  ],
  "judicial-services": [
   "sana-registration",
@@ -178,7 +186,8 @@
   "mobasher-card",
   "guild-debt-payment",
   "postal-code-certificate",
-  "petroleum-products-request"
+  "petroleum-products-request",
+  "business-license-amendment"
  ],
  "school-services": [
   "school-textbook-order",
@@ -229,5 +238,103 @@
  "counseling": [
   "masir-counseling-registration",
   "masir-counseling-appointment"
+ ],
+ "labor-office": [
+  "worker-complaint",
+  "labor-award-objection",
+  "labor-identity-verification",
+  "labor-notice-registration"
+ ],
+ "water-services": [
+  "water-connection-registration",
+  "water-name-change",
+  "water-meter-replacement",
+  "water-debt-settlement",
+  "wastewater-connection-registration",
+  "water-address-correction",
+  "water-meter-test",
+  "water-leak-report",
+  "water-meter-splitting",
+  "water-records-inquiry",
+  "water-mobile-registration",
+  "water-meter-reading",
+  "water-bill-payment",
+  "water-connection-collection",
+  "water-details-change",
+  "water-meter-relocation",
+  "water-bill-duplicate",
+  "water-bill-receive"
+ ],
+ "gas-services": [
+  "gas-bill-records",
+  "gas-payment-list",
+  "gas-reading-settlement",
+  "gas-name-change",
+  "gas-phone-correction",
+  "gas-bill-amount-correction",
+  "gas-meter-test",
+  "gas-bill-dispute",
+  "gas-address-postal-correction",
+  "gas-disconnection-request",
+  "gas-consumption-type-change",
+  "gas-regulator-relocation",
+  "gas-reconnection",
+  "gas-bill-calculation-details",
+  "gas-meter-replacement",
+  "gas-equipment-collection",
+  "gas-capacity-piping-change",
+  "gas-meter-splitting"
+ ],
+ "electricity-services": [
+  "electricity-meter-details-correction",
+  "electricity-owner-tenant-settlement",
+  "electricity-connection-activation",
+  "electricity-reissuance",
+  "electricity-permanent-collection",
+  "electricity-consumption-records",
+  "electricity-payment-records",
+  "electricity-tariff-change",
+  "electricity-self-declaration",
+  "electricity-midterm-bill",
+  "electricity-connection-establishment",
+  "electricity-meter-request",
+  "electricity-connection-splitting",
+  "electricity-connection-merging",
+  "electricity-temporary-to-permanent",
+  "electricity-ownership-change",
+  "electricity-meter-test-replacement",
+  "electricity-temporary-collection",
+  "electricity-connection-service-correction",
+  "electricity-permanent-connection-collection",
+  "electricity-reinstallation",
+  "electricity-temporary-disconnection",
+  "electricity-reconnection",
+  "electricity-subscriber-info-correction",
+  "electricity-connection-invoice"
+ ],
+ "setad-services": [
+  "setad-token-purchase",
+  "setad-documents-download",
+  "setad-bid-participation"
+ ],
+ "municipal-services": [
+  "municipal-fees-payment",
+  "municipal-permit-renewal",
+  "municipal-permit-request"
+ ],
+ "isaar-services": [
+  "isaar-relative-request",
+  "isaar-card-request",
+  "isaar-sheba-registration",
+  "isaar-livelihood-aid",
+  "isaar-tek-loan-request"
+ ],
+ "heritage-services": [
+  "heritage-approval-request",
+  "heritage-feasibility-study",
+  "heritage-license-request",
+  "heritage-license-amendment",
+  "heritage-license-changes",
+  "heritage-license-renewal"
  ]
 }

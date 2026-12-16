@@ -130,7 +130,7 @@
   "slug": "subsidy-decile-objection",
   "category": "subsidy-welfare",
   "title": "اعتراض به دهک‌بندی یارانه",
-  "summary": "ثبت اعتراض به دهک و بررسی مجدد وضعیت معیشتی"
+  "summary": "ثبت اعتراض به دهک‌بندی یارانه و بررسی مجدد وضعیت معیشتی خانوار"
  },
  {
   "n": 20,
@@ -172,7 +172,7 @@
   "slug": "subsidy-status-inquiry",
   "category": "subsidy-welfare",
   "title": "اطلاع از وضعیت یارانه و کالابرگ",
-  "summary": "استعلام وضعیت یارانه، دهک و اعتبار کالابرگ"
+  "summary": "استعلام وضعیت یارانه، دهک‌بندی و اعتبار کالابرگ"
  },
  {
   "n": 26,
@@ -410,14 +410,14 @@
   "slug": "subsidy-decile-inquiry",
   "category": "subsidy-welfare",
   "title": "استعلام دهک خانوار",
-  "summary": "استعلام دهک اقتصادی خانوار از سامانه حمایت"
+  "summary": "استعلام دهک‌بندی یارانه و دهک اقتصادی خانوار از سامانه حمایت"
  },
  {
   "n": 60,
   "slug": "subsidy-means-test-request",
   "category": "subsidy-welfare",
   "title": "درخواست بررسی وسع و دهک‌بندی خانوار",
-  "summary": "ثبت درخواست ارزیابی وسع برای خانوارهای تازه‌تشکیل یا فاقد دهک"
+  "summary": "ثبت درخواست ارزیابی وسع و دهک‌بندی یارانه برای خانوارهای تازه‌تشکیل یا فاقد دهک"
  },
  {
   "n": 61,
@@ -1349,5 +1349,642 @@
   "category": "other-services",
   "title": "درخواست فرآورده‌های نفتی صنفی (سدف)",
   "summary": "ثبت درخواست سهمیه سوخت صنوف و صنایع در سامانه سدف"
+ },
+ {
+  "n": 194,
+  "slug": "worker-complaint",
+  "category": "labor-office",
+  "title": "ثبت شکایت کارگر",
+  "summary": "ثبت شکایت کارگر از کارفرما در سامانه جامع روابط کار و پیگیری تا رأی هیئت تشخیص"
+ },
+ {
+  "n": 195,
+  "slug": "labor-award-objection",
+  "category": "labor-office",
+  "title": "اعتراض به رأی صادرشده",
+  "summary": "تنظیم لایحه و ثبت اعتراض به رأی هیئت تشخیص یا حل اختلاف اداره کار در مهلت قانونی"
+ },
+ {
+  "n": 196,
+  "slug": "labor-identity-verification",
+  "category": "labor-office",
+  "title": "احراز هویت حقیقی و حقوقی",
+  "summary": "احراز هویت اشخاص حقیقی و حقوقی در سامانه‌های اداره کار و تأمین اجتماعی"
+ },
+ {
+  "n": 197,
+  "slug": "labor-notice-registration",
+  "category": "labor-office",
+  "title": "ثبت ابلاغیه",
+  "summary": "ثبت و پیگیری ابلاغیه‌های اداره کار در سامانه جامع روابط کار"
+ },
+ {
+  "n": 198,
+  "slug": "water-connection-registration",
+  "category": "water-services",
+  "title": "ثبت‌نام انشعاب آب",
+  "summary": "ثبت درخواست انشعاب جدید آب (مسکونی یا تجاری) و پیگیری تا نصب کنتور"
+ },
+ {
+  "n": 199,
+  "slug": "water-name-change",
+  "category": "water-services",
+  "title": "تغییر نام انشعاب آب",
+  "summary": "انتقال نام اشتراک آب به مالک یا متصرف جدید"
+ },
+ {
+  "n": 200,
+  "slug": "water-meter-replacement",
+  "category": "water-services",
+  "title": "تعویض کنتور آب",
+  "summary": "درخواست تعویض کنتور خراب یا قدیمی آب مشترکین خانگی و غیرخانگی"
+ },
+ {
+  "n": 201,
+  "slug": "water-debt-settlement",
+  "category": "water-services",
+  "title": "تسویه‌حساب بدهی آب",
+  "summary": "استعلام و تسویه بدهی معوق آب و صدور برگه تسویه‌حساب"
+ },
+ {
+  "n": 202,
+  "slug": "wastewater-connection-registration",
+  "category": "water-services",
+  "title": "ثبت‌نام انشعاب فاضلاب",
+  "summary": "ثبت درخواست انشعاب جدید فاضلاب و پیگیری تا نصب و راه‌اندازی"
+ },
+ {
+  "n": 203,
+  "slug": "water-address-correction",
+  "category": "water-services",
+  "title": "اصلاح آدرس اشتراک آب",
+  "summary": "اصلاح نشانی یا کد پستی اشتراک آب در سامانه مشترکین"
+ },
+ {
+  "n": 204,
+  "slug": "water-meter-test",
+  "category": "water-services",
+  "title": "آزمایش کنتور آب",
+  "summary": "درخواست آزمایش صحت کارکرد کنتور آب در آزمایشگاه آبفا"
+ },
+ {
+  "n": 205,
+  "slug": "water-leak-report",
+  "category": "water-services",
+  "title": "اعلام ترکیدگی و نشتی آب",
+  "summary": "اعلام فوری ترکیدگی لوله یا نشتی کنتور به آبفا و پیگیری رفع آن"
+ },
+ {
+  "n": 206,
+  "slug": "water-meter-splitting",
+  "category": "water-services",
+  "title": "تفکیک کنتور آب",
+  "summary": "تفکیک یک کنتور آب به دو یا چند کنتور مستقل"
+ },
+ {
+  "n": 207,
+  "slug": "water-records-inquiry",
+  "category": "water-services",
+  "title": "مشاهده سوابق پرداخت و مصرف آب",
+  "summary": "دریافت سوابق پرداخت، مصرف و گردش حساب اشتراک آب"
+ },
+ {
+  "n": 208,
+  "slug": "water-mobile-registration",
+  "category": "water-services",
+  "title": "ثبت شماره همراه مشترک آب",
+  "summary": "ثبت یا تغییر شماره موبایل مشترک برای دریافت پیامک قبض و اطلاع‌رسانی"
+ },
+ {
+  "n": 209,
+  "slug": "water-meter-reading",
+  "category": "water-services",
+  "title": "اعلام کارکرد کنتور آب",
+  "summary": "اعلام خوداظهاری رقم کنتور آب برای صدور قبض دوره"
+ },
+ {
+  "n": 210,
+  "slug": "water-bill-payment",
+  "category": "water-services",
+  "title": "پرداخت صورت‌حساب آب",
+  "summary": "پرداخت قبوض آب و دریافت رسید پرداخت"
+ },
+ {
+  "n": 211,
+  "slug": "water-connection-collection",
+  "category": "water-services",
+  "title": "جمع‌آوری یا ادغام انشعاب آب",
+  "summary": "درخواست جمع‌آوری یا ادغام انشعاب آب در یک اشتراک"
+ },
+ {
+  "n": 212,
+  "slug": "water-details-change",
+  "category": "water-services",
+  "title": "تغییر مشخصات اشتراک آب",
+  "summary": "اصلاح هم‌زمان مشخصات هویتی، نشانی و اطلاعات تماس اشتراک آب"
+ },
+ {
+  "n": 213,
+  "slug": "water-meter-relocation",
+  "category": "water-services",
+  "title": "تغییر مکان کنتور آب",
+  "summary": "جابه‌جایی کنتور آب به مکان جدید در محدوده ملک"
+ },
+ {
+  "n": 214,
+  "slug": "water-bill-duplicate",
+  "category": "water-services",
+  "title": "قبض المثنی آب",
+  "summary": "صدور قبض المثنی آب برای دوره‌های قبلی"
+ },
+ {
+  "n": 215,
+  "slug": "water-bill-receive",
+  "category": "water-services",
+  "title": "دریافت قبض آب",
+  "summary": "دریافت و ارسال قبض جاری آب بر اساس شماره اشتراک"
+ },
+ {
+  "n": 216,
+  "slug": "setad-token-purchase",
+  "category": "setad-services",
+  "title": "فروش توکن سامانه ستاد",
+  "summary": "ثبت سفارش و تحویل توکن دیجیتال سامانه تدارکات الکترونیکی دولت (ستاد)"
+ },
+ {
+  "n": 217,
+  "slug": "setad-documents-download",
+  "category": "setad-services",
+  "title": "دریافت اسناد سامانه ستاد",
+  "summary": "دریافت اسناد مناقصه و مزایده و بارگذاری آن‌ها برای متقاضی"
+ },
+ {
+  "n": 218,
+  "slug": "setad-bid-participation",
+  "category": "setad-services",
+  "title": "شرکت در مزایده و مناقصه سامانه ستاد",
+  "summary": "ثبت‌نام و ارسال پیشنهاد در مزایده یا مناقصه سامانه تدارکات الکترونیکی دولت"
+ },
+ {
+  "n": 219,
+  "slug": "municipal-fees-payment",
+  "category": "municipal-services",
+  "title": "پرداخت عوارض شهرداری",
+  "summary": "استعلام و پرداخت عوارض نوسازی، پسماند و سایر عوارض شهرداری برای ملک"
+ },
+ {
+  "n": 220,
+  "slug": "municipal-permit-renewal",
+  "category": "municipal-services",
+  "title": "تمدید پروانه ساختمانی",
+  "summary": "درخواست تمدید مهلت پروانه ساختمانی در شهرداری"
+ },
+ {
+  "n": 221,
+  "slug": "municipal-permit-request",
+  "category": "municipal-services",
+  "title": "درخواست پروانه ساختمانی",
+  "summary": "ثبت درخواست صدور پروانه ساختمان و پیگیری مراحل شهرداری"
+ },
+ {
+  "n": 222,
+  "slug": "isaar-relative-request",
+  "category": "isaar-services",
+  "title": "درخواست منسوبین ایثارگر",
+  "summary": "ثبت درخواست منسوبین (همسر و فرزندان) ایثارگران در سامانه ایثار"
+ },
+ {
+  "n": 223,
+  "slug": "isaar-card-request",
+  "category": "isaar-services",
+  "title": "درخواست کارت ایثار",
+  "summary": "ثبت درخواست صدور یا المثنی کارت ایثارگران در سامانه ایثار"
+ },
+ {
+  "n": 224,
+  "slug": "isaar-sheba-registration",
+  "category": "isaar-services",
+  "title": "ثبت شماره شبا در سامانه ایثار",
+  "summary": "ثبت یا اصلاح شماره شبا برای واریز مستمری و کمک‌های ایثارگران"
+ },
+ {
+  "n": 225,
+  "slug": "isaar-livelihood-aid",
+  "category": "isaar-services",
+  "title": "کمک معیشت ایثارگران",
+  "summary": "ثبت درخواست کمک معیشت و بررسی شرایط در سامانه ایثار"
+ },
+ {
+  "n": 226,
+  "slug": "isaar-tek-loan-request",
+  "category": "isaar-services",
+  "title": "درخواست وام سامانه تک",
+  "summary": "ثبت درخواست وام ایثارگران در سامانه تک و پیگیری تا نتیجه"
+ },
+ {
+  "n": 227,
+  "slug": "heritage-approval-request",
+  "category": "heritage-services",
+  "title": "ثبت درخواست موافقت اصولی",
+  "summary": "ثبت درخواست موافقت اصولی تأسیسات گردشگری در سامانه وزارت میراث فرهنگی"
+ },
+ {
+  "n": 228,
+  "slug": "heritage-feasibility-study",
+  "category": "heritage-services",
+  "title": "طرح توجیهی میراث فرهنگی",
+  "summary": "تنظیم طرح توجیهی و مطالعه امکان‌سنجی طرح تأسیسات گردشگری (هزینه توافقی)"
+ },
+ {
+  "n": 229,
+  "slug": "heritage-license-request",
+  "category": "heritage-services",
+  "title": "ثبت درخواست مجوز و پروانه بهره‌برداری",
+  "summary": "ثبت درخواست مجوز و پروانه بهره‌برداری تأسیسات گردشگری"
+ },
+ {
+  "n": 230,
+  "slug": "heritage-license-amendment",
+  "category": "heritage-services",
+  "title": "اصلاح مجوز میراث فرهنگی",
+  "summary": "اصلاح اطلاعات یا شرایط مجوز صادرشده تأسیسات گردشگری"
+ },
+ {
+  "n": 231,
+  "slug": "heritage-license-changes",
+  "category": "heritage-services",
+  "title": "ثبت تغییرات مجوز میراث فرهنگی",
+  "summary": "ثبت تغییرات اساسی مجوز (تغییر مالک، ظرفیت یا فعالیت) در وزارت میراث فرهنگی"
+ },
+ {
+  "n": 232,
+  "slug": "heritage-license-renewal",
+  "category": "heritage-services",
+  "title": "تمدید مجوز میراث فرهنگی",
+  "summary": "تمدید پروانه بهره‌برداری یا مجوز تأسیسات گردشگری پیش از انقضا"
+ },
+ {
+  "n": 233,
+  "slug": "gas-bill-records",
+  "category": "gas-services",
+  "title": "سابقه قبوض و صدور المثنی گاز",
+  "summary": "استعلام سابقه قبوض گاز و صدور قبض المثنی برای دوره‌های قبل"
+ },
+ {
+  "n": 234,
+  "slug": "gas-payment-list",
+  "category": "gas-services",
+  "title": "مشاهده لیست پرداخت‌های گاز",
+  "summary": "مشاهده فهرست پرداخت‌های انجام‌شده گاز در سامانه شرکت گاز"
+ },
+ {
+  "n": 235,
+  "slug": "gas-reading-settlement",
+  "category": "gas-services",
+  "title": "اعلام کارکرد و تسویه‌حساب گاز",
+  "summary": "اعلام رقم کنتور گاز و تسویه‌حساب صورتحساب جاری"
+ },
+ {
+  "n": 236,
+  "slug": "gas-name-change",
+  "category": "gas-services",
+  "title": "تغییر نام اشتراک گاز",
+  "summary": "انتقال اشتراک گاز به نام مالک یا متصرف جدید"
+ },
+ {
+  "n": 237,
+  "slug": "gas-phone-correction",
+  "category": "gas-services",
+  "title": "اصلاح شماره تماس مشترک گاز",
+  "summary": "ثبت یا اصلاح شماره تماس و موبایل مشترک برای اطلاع‌رسانی گاز"
+ },
+ {
+  "n": 238,
+  "slug": "gas-bill-amount-correction",
+  "category": "gas-services",
+  "title": "اصلاح مبلغ قبض گاز",
+  "summary": "درخواست بازبینی و اصلاح مبلغ صورتحساب گاز اشتباه"
+ },
+ {
+  "n": 239,
+  "slug": "gas-meter-test",
+  "category": "gas-services",
+  "title": "تست کنتور گاز",
+  "summary": "درخواست آزمایش صحت کارکرد کنتور گاز در آزمایشگاه شرکت گاز"
+ },
+ {
+  "n": 240,
+  "slug": "gas-bill-dispute",
+  "category": "gas-services",
+  "title": "رفع اشکال قبض گاز",
+  "summary": "ثبت اعتراض به صورتحساب گاز و پیگیری تا رفع اشکال"
+ },
+ {
+  "n": 241,
+  "slug": "gas-address-postal-correction",
+  "category": "gas-services",
+  "title": "اصلاح آدرس و کد پستی گاز",
+  "summary": "اصلاح نشانی و کد پستی اشتراک گاز در سامانه مشترکین"
+ },
+ {
+  "n": 242,
+  "slug": "gas-disconnection-request",
+  "category": "gas-services",
+  "title": "درخواست قطع گاز",
+  "summary": "ثبت درخواست قطع یا جمع‌آوری گاز اشتراک (موقت یا دائم)"
+ },
+ {
+  "n": 243,
+  "slug": "gas-consumption-type-change",
+  "category": "gas-services",
+  "title": "تغییر نوع مصرف مشترک گاز",
+  "summary": "تغییر نوع مصرف گاز (خانگی، تجاری، صنعتی، عمومی) در پرونده مشترک"
+ },
+ {
+  "n": 244,
+  "slug": "gas-regulator-relocation",
+  "category": "gas-services",
+  "title": "جابه‌جایی یا جمع‌آوری علمک گاز",
+  "summary": "درخواست جابه‌جایی، تعویض یا جمع‌آوری علمک گاز"
+ },
+ {
+  "n": 245,
+  "slug": "gas-reconnection",
+  "category": "gas-services",
+  "title": "وصل مجدد جریان گاز",
+  "summary": "ثبت درخواست وصل مجدد گاز پس از قطع یا تعمیر"
+ },
+ {
+  "n": 246,
+  "slug": "gas-bill-calculation-details",
+  "category": "gas-services",
+  "title": "ارائه جزئیات محاسبه صورتحساب گاز",
+  "summary": "دریافت ریز اجزای محاسبه صورتحساب گاز (مصرف، پله، تعرفه و جریمه)"
+ },
+ {
+  "n": 247,
+  "slug": "gas-meter-replacement",
+  "category": "gas-services",
+  "title": "تعویض کنتور گاز",
+  "summary": "درخواست تعویض کنتور خراب، قدیمی یا معیوب گاز"
+ },
+ {
+  "n": 248,
+  "slug": "gas-equipment-collection",
+  "category": "gas-services",
+  "title": "جمع‌آوری تجهیزات گاز",
+  "summary": "درخواست جمع‌آوری تجهیزات و تأسیسات گاز پس از تخلیه یا تخریب"
+ },
+ {
+  "n": 249,
+  "slug": "gas-capacity-piping-change",
+  "category": "gas-services",
+  "title": "تغییر ظرفیت و سیستم لوله‌کشی گاز",
+  "summary": "درخواست افزایش ظرفیت یا تغییر سیستم لوله‌کشی گاز"
+ },
+ {
+  "n": 250,
+  "slug": "gas-meter-splitting",
+  "category": "gas-services",
+  "title": "تفکیک کنتور گاز",
+  "summary": "تفکیک یک کنتور گاز به دو یا چند کنتور مستقل"
+ },
+ {
+  "n": 251,
+  "slug": "electricity-meter-details-correction",
+  "category": "electricity-services",
+  "title": "تصحیح مشخصات کنتور برق",
+  "summary": "اصلاح مشخصات ثبت‌شده کنتور برق (شماره بدنه، ضریب، نوع کنتور)"
+ },
+ {
+  "n": 252,
+  "slug": "electricity-owner-tenant-settlement",
+  "category": "electricity-services",
+  "title": "فرایند تسویه‌حساب مالک و مستأجر برق",
+  "summary": "تسویه‌حساب بدهی و مصرف برق میان مالک و مستأجر هنگام تخلیه"
+ },
+ {
+  "n": 253,
+  "slug": "electricity-connection-activation",
+  "category": "electricity-services",
+  "title": "وصل انشعاب برق",
+  "summary": "ثبت درخواست وصل انشعاب جدید برق و پیگیری تا برقراری جریان"
+ },
+ {
+  "n": 254,
+  "slug": "electricity-reissuance",
+  "category": "electricity-services",
+  "title": "صدور مجدد انشعاب برق",
+  "summary": "صدور مجدد مدارک و شناسنامه انشعاب برق در صورت مفقود شدن"
+ },
+ {
+  "n": 255,
+  "slug": "electricity-permanent-collection",
+  "category": "electricity-services",
+  "title": "جمع‌آوری دائم",
+  "summary": "درخواست جمع‌آوری دائم (برچیدن کامل) انشعاب برق"
+ },
+ {
+  "n": 256,
+  "slug": "electricity-consumption-records",
+  "category": "electricity-services",
+  "title": "ارائه سوابق مصرف برق مشترک",
+  "summary": "استعلام سوابق مصرف دوره‌ای برق مشترک از سامانه شرکت توزیع"
+ },
+ {
+  "n": 257,
+  "slug": "electricity-payment-records",
+  "category": "electricity-services",
+  "title": "ارائه سوابق پرداخت مشترک برق",
+  "summary": "استعلام سوابق پرداخت قبوض برق و دریافت صورت‌ریز پرداخت‌ها"
+ },
+ {
+  "n": 258,
+  "slug": "electricity-tariff-change",
+  "category": "electricity-services",
+  "title": "تغییر تعرفه یا تمدید تعرفه انشعاب برق",
+  "summary": "درخواست تغییر تعرفه (خانگی، تجاری، کشاورزی…) یا تمدید تعرفه انشعاب"
+ },
+ {
+  "n": 259,
+  "slug": "electricity-self-declaration",
+  "category": "electricity-services",
+  "title": "خوداظهاری مصرف برق",
+  "summary": "اعلام خوداظهاری کارکرد کنتور برق در دوره‌های بدون قرائت"
+ },
+ {
+  "n": 260,
+  "slug": "electricity-midterm-bill",
+  "category": "electricity-services",
+  "title": "درخواست قرائت و صدور قبض میان‌دوره‌ای برق",
+  "summary": "درخواست قرائت کنتور و صدور قبض میان‌دوره‌ای برق"
+ },
+ {
+  "n": 261,
+  "slug": "electricity-connection-establishment",
+  "category": "electricity-services",
+  "title": "برقراری انشعاب برق",
+  "summary": "ثبت درخواست برقراری انشعاب برق با ظرفیت مشخص و پیگیری تا اجرا"
+ },
+ {
+  "n": 262,
+  "slug": "electricity-meter-request",
+  "category": "electricity-services",
+  "title": "ثبت درخواست شمارشگر برق",
+  "summary": "ثبت درخواست نصب یا تعویض شمارشگر (کنتور) برق"
+ },
+ {
+  "n": 263,
+  "slug": "electricity-connection-splitting",
+  "category": "electricity-services",
+  "title": "تفکیک انشعاب برق",
+  "summary": "تفکیک یک انشعاب برق به دو یا چند انشعاب مستقل"
+ },
+ {
+  "n": 264,
+  "slug": "electricity-connection-merging",
+  "category": "electricity-services",
+  "title": "ادغام انشعاب برق",
+  "summary": "ادغام دو یا چند انشعاب برق در یک انشعاب واحد"
+ },
+ {
+  "n": 265,
+  "slug": "electricity-temporary-to-permanent",
+  "category": "electricity-services",
+  "title": "تبدیل انشعاب آزاد به دائم برق",
+  "summary": "تبدیل انشعاب موقت (آزاد/ساختمانی) برق به انشعاب دائم"
+ },
+ {
+  "n": 266,
+  "slug": "electricity-ownership-change",
+  "category": "electricity-services",
+  "title": "تغییر مالکیت انشعاب برق",
+  "summary": "انتقال انشعاب برق به نام مالک جدید"
+ },
+ {
+  "n": 267,
+  "slug": "electricity-meter-test-replacement",
+  "category": "electricity-services",
+  "title": "تست و تعویض کنتور برق",
+  "summary": "درخواست هم‌زمان تست صحت کنتور و تعویض آن در صورت معیوب بودن"
+ },
+ {
+  "n": 268,
+  "slug": "electricity-temporary-collection",
+  "category": "electricity-services",
+  "title": "جمع‌آوری موقت انشعاب برق",
+  "summary": "جمع‌آوری موقت انشعاب برق برای تعمیرات یا عدم استفاده"
+ },
+ {
+  "n": 269,
+  "slug": "electricity-connection-service-correction",
+  "category": "electricity-services",
+  "title": "اصلاح سرویس انشعاب برق",
+  "summary": "اصلاح سرویس، کابل یا اتصال معیوب انشعاب برق"
+ },
+ {
+  "n": 270,
+  "slug": "electricity-permanent-connection-collection",
+  "category": "electricity-services",
+  "title": "جمع‌آوری دائم انشعاب برق",
+  "summary": "جمع‌آوری کامل انشعاب برق همراه با تسویه‌حساب و صدور گواهی برچیدن"
+ },
+ {
+  "n": 271,
+  "slug": "electricity-reinstallation",
+  "category": "electricity-services",
+  "title": "نصب مجدد انشعاب برق",
+  "summary": "نصب مجدد کنتور و تجهیزات انشعاب برق پس از جمع‌آوری"
+ },
+ {
+  "n": 272,
+  "slug": "electricity-temporary-disconnection",
+  "category": "electricity-services",
+  "title": "قطع موقت انشعاب برق",
+  "summary": "درخواست قطع موقت جریان برق انشعاب"
+ },
+ {
+  "n": 273,
+  "slug": "electricity-reconnection",
+  "category": "electricity-services",
+  "title": "وصل مجدد انشعاب برق",
+  "summary": "ثبت درخواست وصل مجدد برق پس از قطع یا جمع‌آوری موقت"
+ },
+ {
+  "n": 274,
+  "slug": "electricity-subscriber-info-correction",
+  "category": "electricity-services",
+  "title": "اصلاح اطلاعات مشترک برق",
+  "summary": "اصلاح اطلاعات هویتی، نشانی و تماس مشترک برق"
+ },
+ {
+  "n": 275,
+  "slug": "electricity-connection-invoice",
+  "category": "electricity-services",
+  "title": "فیش انشعاب برق",
+  "summary": "دریافت فیش پرداخت هزینه انشعاب برق و پیگیری تا پرداخت"
+ },
+ {
+  "n": 276,
+  "slug": "car-inspection-certificate",
+  "category": "vehicle-services",
+  "title": "گواهی معاینه فنی خودرو",
+  "summary": "استعلام و دریافت گواهی معاینه فنی خودرو از سامانه یکپارچه معاینه فنی (سیمفا)"
+ },
+ {
+  "n": 277,
+  "slug": "driving-license-validation",
+  "category": "vehicle-services",
+  "title": "گواهی اعتبارسنجی گواهینامه رانندگی",
+  "summary": "استعلام اعتبار و اصالت گواهینامه رانندگی از سامانه سخا"
+ },
+ {
+  "n": 278,
+  "slug": "odd-plates-list-certificate",
+  "category": "vehicle-services",
+  "title": "گواهی لیست پلاک‌های فرد",
+  "summary": "دریافت گواهی فهرست پلاک‌های فعال به نام متقاضی (پلاک‌های فرد/شخصی)"
+ },
+ {
+  "n": 279,
+  "slug": "vehicle-card-document-followup",
+  "category": "vehicle-services",
+  "title": "پیگیری کارت و سند خودرو",
+  "summary": "پیگیری وضعیت صدور کارت خودرو و سند مالکیت (برگ سبز) پس از نقل و انتقال"
+ },
+ {
+  "n": 280,
+  "slug": "driving-license-penalty-points-inquiry",
+  "category": "vehicle-services",
+  "title": "استعلام نمره منفی گواهینامه",
+  "summary": "استعلام نمره منفی و سوابق تخلفات گواهینامه رانندگی از سامانه سخا"
+ },
+ {
+  "n": 281,
+  "slug": "driving-license-status-inquiry",
+  "category": "vehicle-services",
+  "title": "استعلام وضعیت گواهینامه رانندگی",
+  "summary": "استعلام وضعیت اعتبار، توقیف و آماده‌به‌صدور بودن گواهینامه"
+ },
+ {
+  "n": 282,
+  "slug": "tax-consultant-registration",
+  "category": "tax-services",
+  "title": "ثبت‌نام معتمد مالیاتی",
+  "summary": "ثبت‌نام و تشکیل پرونده معتمد مالیاتی (مشاور مالیاتی) در درگاه مالیاتی"
+ },
+ {
+  "n": 283,
+  "slug": "tax-debt-inquiry",
+  "category": "tax-services",
+  "title": "استعلام بدهی مالیاتی",
+  "summary": "استعلام بدهی مالیاتی پرونده/دوره از درگاه ملی خدمات مالیاتی (my.tax.gov.ir)"
+ },
+ {
+  "n": 284,
+  "slug": "business-license-amendment",
+  "category": "business-licenses",
+  "title": "اصلاح مجوز (درگاه ملی مجوزها)",
+  "summary": "اصلاح اطلاعات مجوز صادرشده (نام، نشانی، ظرفیت یا مدیر) در درگاه ملی مجوزها"
  }
 ]

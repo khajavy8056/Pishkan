@@ -10,6 +10,16 @@ export function rial(value: number | null | undefined): string {
   return `${Number(value).toLocaleString('fa-IR')} ریال`;
 }
 
+/**
+ * A catalogue service's price for display. Zero means "توافقی": the office has
+ * not fixed a fee and quotes it after seeing the documents — showing «۰ ریال»
+ * there would read as a free service instead of a negotiable one.
+ */
+export function servicePrice(value: number | null | undefined): string {
+  const amount = Number(value ?? 0);
+  return amount > 0 ? rial(amount) : 'توافقی';
+}
+
 export function toman(value: number | null | undefined): string {
   if (value === null || value === undefined) return '—';
   return `${Math.round(Number(value) / 10).toLocaleString('fa-IR')} تومان`;

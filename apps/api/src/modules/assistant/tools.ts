@@ -23,6 +23,7 @@ import {
 } from './drafts.js';
 import { getBool, getNumber, getString } from '../settings/service.js';
 import type { AssistantCard, AssistantServiceCard } from './types.js';
+import type { AssistantMemory } from './memory.js';
 
 export interface AssistantContext {
   customerId?: string;
@@ -36,6 +37,8 @@ export interface AssistantContext {
   toolsUsed: string[];
   /** Cards accumulated by tools, appended to the final reply. */
   cards: AssistantCard[];
+  /** Conversation memory (recent slugs/messages) for pronoun-style follow-ups. */
+  memory?: AssistantMemory | null;
 }
 
 export interface ToolResult {

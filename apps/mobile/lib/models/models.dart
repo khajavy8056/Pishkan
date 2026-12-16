@@ -494,7 +494,8 @@ class AssistantAction {
         href = _str(json['href']),
         message = _str(json['message']),
         draftId = _str(json['draftId']),
-        requirementKey = _str(json['requirementKey']);
+        requirementKey = _str(json['requirementKey']),
+        serviceSlug = _str(json['serviceSlug']);
 
   final String id;
   final String kind;
@@ -504,6 +505,9 @@ class AssistantAction {
   final String message;
   final String draftId;
   final String requirementKey;
+
+  /// The service this shortcut belongs to; sent back as hidden chat context.
+  final String serviceSlug;
 
   bool get isLink => kind == 'link' || kind == 'login' || kind == 'register' || kind == 'upload';
   String get target => route.isNotEmpty ? route : href;

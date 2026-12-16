@@ -40,6 +40,15 @@ const CATEGORY_HUE: Record<string, number> = {
   'school-services': 330,
   'consulting': 82,
   'other-services': 215,
+  'labor-office': 0,
+  'water-services': 200,
+  'gas-services': 0,
+  'electricity-services': 41,
+  'setad-services': 243,
+  'municipal-services': 85,
+  'isaar-services': 272,
+  'heritage-services': 23,
+  'certificates': 175,
 };
 
 const DEFAULT_HUE = 217;

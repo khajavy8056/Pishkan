@@ -25,6 +25,12 @@ export interface AssistantServiceDocument {
   documentType?: string;
 }
 
+/** The service an answer is about; echoed back as hidden context on taps. */
+export interface AssistantFocus {
+  serviceSlug: string;
+  serviceTitle: string;
+}
+
 export interface AssistantServiceCard {
   id: string;
   slug: string;
@@ -67,6 +73,8 @@ export interface AssistantAction {
   requirementKey?: string;
   /** Server-relative URL for the web client when it differs from `route`. */
   href?: string;
+  /** Service slug this shortcut belongs to (chat shortcuts keep the context). */
+  serviceSlug?: string;
 }
 
 export interface AssistantCaseCard {
@@ -263,6 +271,13 @@ export interface AssistantReply {
   actions: AssistantAction[];
   cards: AssistantCard[];
   draft: AssistantDraft | null;
+  /**
+   * The service this answer is about (additive). Clients attach it as hidden
+   * `context` when a follow-up chip or action button is tapped, so «برای من
+   * ثبت کن» or «هزینه‌اش چقدر است؟» still means this service. Old clients
+   * ignore it; the server also remembers it per conversation.
+   */
+  focus?: AssistantFocus | null;
   intent: AssistantIntent;
   sources: string[];
   provider: 'builtin' | 'llm';

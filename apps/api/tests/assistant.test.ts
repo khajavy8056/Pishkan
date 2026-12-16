@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import sharp from 'sharp';
 import { adminSession, app, newCustomer, type Session } from './helpers.js';
+import { resetRateLimits } from '../src/http/middleware.js';
 import { updateSettings } from '../src/modules/settings/service.js';
 
 let server: Awaited<ReturnType<typeof app>>;
@@ -292,6 +293,45 @@ describe('smart assistant (context-aware, agentic, isolated)', () => {
     expect(after.body.data.length).toBe(before.body.data.length + 1);
   });
 
+  it('remembers the service behind a follow-up chip and never asks "which service?" again', async () => {
+    resetRateLimits();
+    // A guest conversation: first ask about a service, then tap the chip text
+    // «برای من ثبت کن» with the hidden context the client echoes back — the
+    // server must start a draft for THAT service, not ask which one.
+    const first = await request(server).post('/api/assistant/chat')
+      .send({ message: 'هزینه دریافت سوابق بیمه چقدر است؟', conversationId: 'test-conv-1' }).expect(200);
+    expect(first.body.data.focus?.serviceSlug).toBe('insurance-history');
+
+    // The chip text alone, with the focus the reply carried.
+    const guest = await request(server).post('/api/assistant/chat').send({
+      message: 'برای من ثبت کن',
+      conversationId: 'test-conv-1',
+      context: first.body.data.focus,
+    }).expect(200);
+    expect(guest.body.data.reply).not.toMatch(/کدام خدمت/);
+    expect(guest.body.data.reply).toContain('سوابق بیمه');
+    expect(guest.body.data.suggestions.some((service: any) => service.slug === 'insurance-history')).toBe(true);
+
+    // And without even the client context: server memory still knows.
+    const noContext = await request(server).post('/api/assistant/chat')
+      .send({ message: 'چه مدارکی لازم دارد؟', conversationId: 'test-conv-1' }).expect(200);
+    expect(noContext.body.data.reply).toContain('سوابق بیمه');
+    expect(noContext.body.data.reply).not.toMatch(/کدام خدمت/);
+  });
+
+  it('resolves pronoun questions from the memory of the previous turn', async () => {
+    const reply = await request(server).post('/api/assistant/chat')
+      .send({ message: 'هزینه‌اش چقدر است؟', conversationId: 'test-conv-1' }).expect(200);
+    expect(reply.body.data.reply).toContain('سوابق بیمه');
+    expect(reply.body.data.intent).toBe('fee');
+  });
+
+  it('answers "what did I say earlier?" from the conversation memory', async () => {
+    const reply = await request(server).post('/api/assistant/chat')
+      .send({ message: 'قبلاً چی گفتم؟', conversationId: 'test-conv-1' }).expect(200);
+    expect(reply.body.data.reply).toMatch(/سوابق بیمه/);
+  });
+
   it('proposes profile values only when the customer asks for them', async () => {
     const start = await request(server).post('/api/assistant/chat').set('Cookie', customerA.session.cookie)
       .send({ message: 'برای من درخواست دریافت سوابق بیمه ثبت کن' }).expect(200);
@@ -351,6 +391,32 @@ describe('smart assistant (context-aware, agentic, isolated)', () => {
     await request(server).post('/api/assistant/draft').set('Cookie', customerA.session.cookie)
       .send({ serviceSlug: 'insurance-history' }).expect(403);
     await updateSettings({ 'assistant.request_submission': true }, { id: 'system', name: 'assistant-test' }, { confirmCritical: true });
+  });
+
+  it('starts the request for the service a signed-in customer was just asking about', async () => {
+    // 1) Customer asks about a service (no draft yet).
+    const asked = await request(server).post('/api/assistant/chat').set('Cookie', customerB.session.cookie)
+      .send({ message: 'مدارک لازم برای دریافت سوابق بیمه چیست؟', conversationId: 'test-conv-signed' }).expect(200);
+    expect(asked.body.data.focus?.serviceSlug).toBe('insurance-history');
+    expect(asked.body.data.followUpQuestions).toContain('برای من ثبت کن');
+
+    // 2) Customer taps the «برای من ثبت کن» chip — no service name in the text.
+    const started = await request(server).post('/api/assistant/chat').set('Cookie', customerB.session.cookie)
+      .send({ message: 'برای من ثبت کن', conversationId: 'test-conv-signed', context: asked.body.data.focus }).expect(200);
+    expect(started.body.data.draft).toBeTruthy();
+    expect(started.body.data.draft.serviceSlug).toBe('insurance-history');
+    expect(started.body.data.reply).not.toMatch(/کدام خدمت/);
+    // Ask for the first missing field, not "which service?".
+    expect(started.body.data.reply.length).toBeGreaterThan(40);
+    await request(server).post('/api/assistant/draft/cancel').set('Cookie', customerB.session.cookie).send({}).expect(200);
+
+    // 3) Signed-in memory is keyed by the account: a bare «هزینه‌اش چقدر است؟»
+    // with no context at all still resolves to the same service.
+    resetRateLimits();
+    const follow = await request(server).post('/api/assistant/chat').set('Cookie', customerB.session.cookie)
+      .send({ message: 'هزینه‌اش چقدر است؟' }).expect(200);
+    expect(follow.body.data.reply).toContain('سوابق بیمه');
+    expect(follow.body.data.intent).toBe('fee');
   });
 
   it('exposes capabilities on /info for a signed-in customer and a guest', async () => {

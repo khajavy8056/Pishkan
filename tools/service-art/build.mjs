@@ -45,7 +45,21 @@ const sharp = await loadSharp();
 
 /* ----------------------------- catalogue input ---------------------------- */
 
-const seed = fs.readFileSync(path.join(root, 'apps/api/src/modules/catalog/seed-data.ts'), 'utf8');
+/**
+ * The catalogue is split across `seed-data.ts` (categories + the original 193
+ * services) and `seed-new/*.ts` (the Book3 import). Concatenate every source
+ * before regex-scanning so both halves are indexed identically.
+ */
+const seedDir = path.join(root, 'apps/api/src/modules/catalog');
+const seedFiles = [
+  path.join(seedDir, 'seed-data.ts'),
+  ...fs
+    .readdirSync(path.join(seedDir, 'seed-new'))
+    .filter((name) => name.endsWith('.ts') && name !== 'index.ts')
+    .sort()
+    .map((name) => path.join(seedDir, 'seed-new', name)),
+];
+const seed = seedFiles.map((file) => fs.readFileSync(file, 'utf8')).join('\n');
 
 /** `{ slug, category, title, icon }` for every seeded service. */
 export function readSeedServices() {

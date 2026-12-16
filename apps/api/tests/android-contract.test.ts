@@ -13,10 +13,14 @@ describe('Android customer API contract (real HTTP and SQLite)', () => {
     await request(server).post('/api/auth/customer/login').send({ identifier: ADMIN.username, password: ADMIN.password }).expect(403);
 
     const catalog1 = await request(server).get('/api/public/services?page=1&pageSize=100').set('Authorization', bearer).expect(200);
-    const catalog2 = await request(server).get('/api/public/services?page=2&pageSize=100').set('Authorization', bearer).expect(200);
     expect(catalog1.body.meta.total).toBeGreaterThan(100);
-    expect(catalog1.body.data.length + catalog2.body.data.length).toBe(catalog1.body.meta.total);
-    for (const item of [...catalog1.body.data, ...catalog2.body.data]) {
+    // Page through the whole catalogue: 284 services span three pages of 100.
+    const pages = [catalog1];
+    for (let page = 2; pages.flatMap((res: any) => res.body.data).length < catalog1.body.meta.total && page <= 10; page += 1) {
+      pages.push(await request(server).get(`/api/public/services?page=${page}&pageSize=100`).set('Authorization', bearer).expect(200));
+    }
+    expect(pages.flatMap((res: any) => res.body.data).length).toBe(catalog1.body.meta.total);
+    for (const item of pages.flatMap((res: any) => res.body.data)) {
       // Every seeded service now ships its own WebP artwork; the `.png`
       // category photos only survive as the fallback for a service whose slug
       // has no individual picture yet.

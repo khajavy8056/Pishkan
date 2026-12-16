@@ -118,4 +118,81 @@ describe('migration registry', () => {
       db.close();
     }
   });
+
+  it('advances only the previous Android release default to 1.0.1256 and preserves an office override', () => {
+    const sql = fs.readFileSync(path.resolve(__dirname, '../migrations/076_android_release_1256.sql'), 'utf8');
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)');
+      const insert = db.prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)');
+      insert.run('app.latest_version', '1.0.1254', 'previous-default');
+      db.exec(sql);
+      expect(db.prepare('SELECT value FROM settings WHERE key = ?').get('app.latest_version')?.value).toBe('1.0.1256');
+
+      db.prepare('UPDATE settings SET value = ? WHERE key = ?').run('1.0.1200', 'app.latest_version');
+      db.exec(sql);
+      expect(db.prepare('SELECT value FROM settings WHERE key = ?').get('app.latest_version')?.value).toBe('1.0.1200');
+    } finally {
+      db.close();
+    }
+  });
+
+  it('aligns only the nine Book3 fees that still hold the previous sample default', () => {
+    const sql = fs.readFileSync(path.resolve(__dirname, '../migrations/075_book3_fee_alignment.sql'), 'utf8');
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec('CREATE TABLE services (slug TEXT PRIMARY KEY, base_fee INTEGER NOT NULL, updated_at TEXT NOT NULL)');
+      const insert = db.prepare('INSERT INTO services (slug, base_fee, updated_at) VALUES (?, ?, ?)');
+      insert.run('business-license-issue', 1500000, 'seeded');
+      insert.run('vehicle-transfer-tax', 250000, 'seeded');
+      insert.run('plate-history-inquiry', 200000, 'seeded');
+      insert.run('traffic-fines-payment', 150000, 'seeded');
+      insert.run('unemployment-insurance', 500000, 'custom');
+      db.exec(sql);
+      const fee = (slug: string) => db.prepare('SELECT base_fee FROM services WHERE slug = ?').get(slug)?.base_fee;
+      expect(fee('business-license-issue')).toBe(2500000);
+      expect(fee('vehicle-transfer-tax')).toBe(4200000);
+      expect(fee('plate-history-inquiry')).toBe(1396000);
+      expect(fee('traffic-fines-payment')).toBe(698000);
+      // An office that priced unemployment-insurance itself keeps its number.
+      expect(fee('unemployment-insurance')).toBe(500000);
+      // A second run is a no-op on the already-updated rows.
+      db.exec(sql);
+      expect(fee('business-license-issue')).toBe(2500000);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('replaces only the wrong 24-point FAQ sentence in the seeded driving-licence SEO block', () => {
+    const sql = fs.readFileSync(path.resolve(__dirname, '../migrations/078_traffic_points_faq_fix.sql'), 'utf8');
+    const wrong = 'جمع نمرات منفی برابر ۲۴ به ضبط گواهینامه منجر می‌شود.';
+    const right = 'رسیدن به ۳۰ نمره منفی به ضبط سه‌ماهه گواهینامه، ۲۵ نمره بعدی به ضبط شش‌ماهه و ۲۰ نمره بعدی به ابطال گواهینامه منجر می‌شود.';
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec('CREATE TABLE services (slug TEXT PRIMARY KEY, seo_json TEXT NOT NULL, updated_at TEXT NOT NULL)');
+      const insert = db.prepare('INSERT INTO services (slug, seo_json, updated_at) VALUES (?, ?, ?)');
+      insert.run('driving-license-penalty-points-inquiry', JSON.stringify({ faq: [{ question: 'q', answer: wrong }] }), 'seeded');
+      insert.run('driving-license-status-inquiry', JSON.stringify({ faq: [{ question: 'q', answer: wrong }] }), 'seeded');
+      insert.run('driving-license-penalty-points-inquiry-custom', JSON.stringify({ faq: [{ question: 'q', answer: wrong }] }), 'seeded');
+      db.exec(sql);
+      const seo = (slug: string) => JSON.parse(String(db.prepare('SELECT seo_json FROM services WHERE slug = ?').get(slug)?.seo_json));
+      // The target row gets the corrected thresholds from ماده ۷.
+      const fixed = JSON.stringify(seo('driving-license-penalty-points-inquiry'));
+      expect(fixed).toContain(right);
+      expect(fixed).not.toContain(wrong);
+      // Other rows are untouched, and a second run is a no-op.
+      expect(JSON.stringify(seo('driving-license-status-inquiry'))).toContain(wrong);
+      expect(JSON.stringify(seo('driving-license-penalty-points-inquiry-custom'))).toContain(wrong);
+      db.exec(sql);
+      expect(JSON.stringify(seo('driving-license-penalty-points-inquiry'))).toContain(right);
+      // A row that never had the wrong sentence (e.g. edited in the panel) is left alone.
+      const edited = JSON.stringify({ faq: [{ question: 'q', answer: 'پاسخ دستی مدیر' }] });
+      db.prepare('UPDATE services SET seo_json = ? WHERE slug = ?').run(edited, 'driving-license-penalty-points-inquiry');
+      db.exec(sql);
+      expect(db.prepare('SELECT seo_json FROM services WHERE slug = ?').get('driving-license-penalty-points-inquiry')?.seo_json).toBe(edited);
+    } finally {
+      db.close();
+    }
+  });
 });
