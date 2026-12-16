@@ -20,3 +20,11 @@
   در دسترس نیست باقی است؛ اگر بعداً تصویر بهتری تولید شد، فایل را جای همین فایل بگذارید.
 - پس از هر تصویر: `cp` به `services_media/backdrops/` یا `apps/mobile/assets/category_art/` و سپس
   `python3 tools/sync_service_media.py` و در پایان `python3 tools/sync_service_media.py --check`.
+
+## بازبینی کیفیت و مفهوم (دور دوم)
+- همهٔ ۲۸۴ آیکون، ۲۷ بک‌دراپ و ۲۴ تصویر دسته یک‌به‌یک بازبینی شدند.
+- **۱۹ آیکون** که حاشیه‌شان تکه‌ای از آیکون همسایهٔ برگه را داشت پاک‌سازی شد (پرکردن نرم پس‌زمینه): `applied-science-registration`، `dilapidated-fabric-loan`، `gas-bill-records`، `gas-reading-settlement`، `heritage-license-amendment`، `heritage-license-renewal`، `kardani-technical-registration`، `marriage-loan-cancellation`، `masters-exam-registration`، `masters-major-selection`، `rural-land-allocation`، `wastewater-connection-registration`، `water-address-correction`، `water-connection-collection`، `water-leak-report`، `water-meter-reading`، `water-meter-replacement`، `water-meter-splitting`، `water-mobile-registration`؛ به‌همراه `konkur-major-selection` (نوار باریک سمت راست) با پرکردن ستون پس‌زمینه.
+- **۲۲ آیکون** از نو با `generate_image` ساخته شد (برگه‌های ۴×۲ با کاشی‌های تکراری؛ فقط کاشی‌های لازم برش خورد و به ۳۸۴×۳۸۴ رسید):
+  - برچیده‌شده با برش اشتباه (دو نیم‌آیکون): `housing-purchase-loan`، `water-bill-payment`، `water-debt-settlement`، `water-meter-test`، `water-records-inquiry`، `gas-payment-list`، `heritage-license-changes`
+  - مفهوم نامرتبط/عمومی: `logo-natural` (نشان + شخص)، `logo-legal` (نشان + ساختمان)، `civil-pensioner-payslip` (فیش + ذره‌بین + ماشین‌حساب)، `smart-national-card-registration` (کارت ملی با چیپ)، `civil-pensioner-supplementary-insurance` (کارت بیمه + سپر)، `university-course-selection` (کتاب + کلاه + دانشگاه)، `sana-password-recovery` (مانیتور + قفل + کلید)، `arbaeen-currency` (گذرنامه + هلال + اسکناس)، `consult-education` (حباب گفت‌وگو + کتاب + کلاه)، `farhangian-konkur-registration` (کتاب باز + کلاه + مدرسه)، `exam-entry-card` (کارت ورود + مداد)، `gov-employment-exam` (کلیپ‌بورد + ساختمان دولتی)، `case-status-notification` (موبایل + زنگ)، `azad-associate-continuous` (لپ‌تاپ + کلاه + تیک)
+- بک‌دراپ‌ها و تصویر دسته‌ها بدون مشکل مفهومی و به‌اندازهٔ کافی واضح بودند؛ بازتولید نشدند.
