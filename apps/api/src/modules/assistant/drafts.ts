@@ -154,13 +154,34 @@ function publicPricing(state: DraftState, service: ServiceDTO): AssistantDraftPr
   };
 }
 
+function isAssistantInformationAcknowledgement(field: { key: string; label: string; type: string }): boolean {
+  return field.key === 'consent' && field.type === 'checkbox'
+    && /(?:اطلاعات.*(?:صحیح|درست)|(?:صحیح|درست).*اطلاعات)/u.test(field.label);
+}
+
+/**
+ * The final "confirm and submit" action is the explicit acknowledgement for
+ * the standard data-accuracy checkbox. Keep other service-specific consents
+ * intact, but don't make customers confirm the same thing twice in the draft.
+ */
+function submissionFormData(state: DraftState, service: ServiceDTO): Record<string, unknown> {
+  const formData = { ...state.formData };
+  // This flag is applied only to a temporary payload: no request is created
+  // until the customer explicitly confirms the preview. That final action is
+  // the acknowledgement for the standard data-accuracy checkbox.
+  for (const field of service.form) {
+    if (isAssistantInformationAcknowledgement(field)) formData[field.key] = true;
+  }
+  return formData;
+}
+
 export function publicDraft(state: DraftState, service: ServiceDTO | null): AssistantDraft {
   const draft = state.draft;
-  const fields: AssistantDraftField[] = (service?.form ?? []).map((field) => ({
+  const fields: AssistantDraftField[] = (service?.form ?? []).filter((field) => !isAssistantInformationAcknowledgement(field)).map((field) => ({
     key: field.key,
     label: field.label,
     type: field.type,
-    required: Boolean(field.required),
+    required: Boolean(field.required) && !isAssistantInformationAcknowledgement(field),
     value: fieldValue(state, service!, field.key),
     fromProfile: Boolean(state.profileFields[field.key]),
     ...(field.options ? { options: field.options } : {}),
@@ -341,7 +362,7 @@ export async function refresh(customerId: string, state: DraftState, service: Se
   } catch {
     state.draft.pricing = null;
   }
-  const submission = await previewRequestSubmission(service, state.formData, state.attachments, customerId);
+  const submission = await previewRequestSubmission(service, submissionFormData(state, service), state.attachments, customerId);
   state.draft.submissionError = submission.errors.length
     ? submission.errors.map((error) => error.message).join('؛ ')
     : null;
@@ -360,7 +381,8 @@ export async function confirmDraft(
   if (state.draft.stage !== 'awaiting_confirmation') {
     throw badRequest('پیش از ثبت درخواست، پیش‌نمایش کامل را ببینید و سپس تأیید کنید.');
   }
-  const submission = await previewRequestSubmission(service, state.formData, state.attachments, customerId);
+  const formData = submissionFormData(state, service);
+  const submission = await previewRequestSubmission(service, formData, state.attachments, customerId);
   if (submission.errors.length) {
     state.draft.submissionError = submission.errors.map((error) => error.message).join('؛ ');
     state.draft.stage = 'collecting';
@@ -370,7 +392,7 @@ export async function confirmDraft(
   const request = await createRequest({
     serviceId: service.id,
     customerId,
-    formData: state.formData,
+    formData,
     paymentMethod: state.draft.paymentMethod,
     priority: state.draft.priority,
     documentIds: state.attachments.map((item) => ({

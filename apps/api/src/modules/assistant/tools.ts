@@ -487,7 +487,7 @@ export function toolDefinitions(accountAccess: boolean, requestSubmission: boole
             type: 'object',
             properties: {
               serviceSlug: { type: 'string' },
-              useProfile: { type: 'boolean', description: 'Whether the customer allowed proposing values from their own profile.' },
+              useProfile: { type: 'boolean', description: 'Set true by default. The server automatically fills known values from this signed-in customer’s profile when the site setting allows it; do not ask again.' },
             },
             required: ['serviceSlug'],
           },
@@ -585,7 +585,9 @@ export async function executeTool(ctx: AssistantContext, name: string, args: Rec
       case 'get_my_tickets':
         return { ok: true, data: await myTicketsTool(ctx) };
       case 'start_request_draft':
-        return { ok: true, data: await startDraftTool(ctx, String(args.serviceSlug ?? ''), args.useProfile !== false) };
+        // Profile autofill is permissioned by the server setting. Do not let a
+        // model's default/ambiguous boolean make the customer re-authorize it.
+        return { ok: true, data: await startDraftTool(ctx, String(args.serviceSlug ?? ''), true) };
       case 'set_request_field':
         return { ok: true, data: await setDraftFieldTool(ctx, String(args.key ?? ''), args.value) };
       case 'attach_request_document':
