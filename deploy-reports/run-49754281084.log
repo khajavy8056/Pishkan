@@ -1,0 +1,170 @@
+Host key: pinned from the VPS_HOST_KEY secret (strict verification).
+── Preflight ──
+79137125492670162907
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+/dev/mapper/ubuntu--vg-ubuntu--lv   48G   20G   27G  43% /
+pishkan: INSTALLED
+── Uploading deployment script ──
+── Running action: status ──
+SSH user is not root — escalating with sudo -n…
+=== Pishkan remote deploy: action=status ref=112f27bf5340 branch=main ===
+╔══════════════════════════════════════════════════════════════════════╗
+║           PISHKAN SERVER STATUS & HEALTH DASHBOARD                  ║
+╚══════════════════════════════════════════════════════════════════════╝
+  Report time: 2026-12-16T12:02:44+03:30
+  Hostname: 79137125492670162907 | Domain: takpishkhan.com | Service: pishkan-api
+  Version: 1.0.1257 | Release: 20261216074032 | Commit: 0ddc67a865814fb3cb25e84abdbe71397a6d7204
+
+1) CPU / Load [OK]
+------------------------------------------------------------------------
+  Cores: 4
+  CPU Usage: [█░░░░░░░░░░░░░░░░░░░] 3.6%
+  Load Average: 0.92 (1m) / 0.79 (5m) / 0.81 (15m)
+
+2) RAM / Swap [OK]
+------------------------------------------------------------------------
+  RAM: [██████░░░░░░░░░░░░░░] 30.2%  (1.7 GB / 5.7 GB)
+  Swap: [█████░░░░░░░░░░░░░░░] 26.7%  (367.4 MB / 1.3 GB)
+
+3) Disk / Partitions [OK]
+------------------------------------------------------------------------
+  Mount                   Use%  Used/Total              Free        Status
+  -------------------- -------  ----------------------- ----------  ------
+  /                      43.0%  19.2 GB / 47.4 GB       26.2 GB     [OK]
+  /boot                  13.0%  200.2 MB / 1.7 GB       1.4 GB      [OK]
+
+4) Network [OK]
+------------------------------------------------------------------------
+  Hostname: 79137125492670162907
+  IP: [server-ip], 10.1.176.128, 172.17.0.1, 172.18.0.1
+  Default Route: default via 37.187.28.254 dev ens160 proto static onlink
+  Traffic (since boot, all interfaces): RX 18.2 GB / TX 3.4 GB
+  [OK] DNS: Resolvable (github.com)
+  [OK] Internet (ICMP): Reachable (1.1.1.1 OK)
+
+5) Uptime / Processes [OK]
+------------------------------------------------------------------------
+  Uptime: 17d 3h 37m
+  Top CPU processes:
+      PID    CPU%    MEM%  COMMAND
+  3012545     700     0.0  ps
+  3012536    33.3     0.3  python3
+  3073283     6.8     5.5  kubelite
+  3012531     3.1     0.1  bash
+  3012455     2.6     0.1  sshd
+  Top RAM processes:
+      PID    MEM%    CPU%  COMMAND
+  3073283     5.5     6.8  kubelite
+  3005382     2.4     0.5  postgres
+  3009475     2.3     0.7  postgres
+  2920907     2.1     0.5  node
+  2705627     1.7     0.0  postgres
+
+6) Database (PostgreSQL) [OK]
+------------------------------------------------------------------------
+  [OK] Service: postgresql: active
+  [OK] Real connection: Connection OK: pishkan@127.0.0.1:5432.
+  Version: 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)
+
+7) Website / API / Nginx / DNS / SSL [OK]
+------------------------------------------------------------------------
+  [OK] Local API: API local health OK (http://127.0.0.1:3000/api/health)
+  [OK] Nginx service: active
+  [OK] Nginx config: Nginx configuration is valid.
+  [OK] DNS: DNS resolved: 188.114.96.2, 188.114.97.2, 2a06:98c1:3120::2
+  [OK] Public site: https://takpishkhan.com/ -> HTTP 200
+  [OK] Public API: https://takpishkhan.com/api/health -> HTTP 200
+  [OK] SSL/TLS: TLS certificate: 86 day(s) remaining (expires: Mar 12 23:28:02 2027 GMT)
+
+8) Services / Docker [OK]
+------------------------------------------------------------------------
+  Service                      Type     State        Enabled    Status
+  ---------------------------- -------- ------------ ---------- ------
+  postgresql                   service  active       yes        [OK]
+  nginx                        service  active       yes        [OK]
+  pishkan-api                  service  active       yes        [OK]
+  cron                         service  active       yes        [OK]
+  pishkan-backup.timer         timer    active       yes        [OK]
+  pishkan-log-maintenance.tim… timer    active       yes        [OK]
+  docker                       service  active       yes        [OK]
+  [OK] Docker: active (3 container)
+  [OK]   - pishkan-mail: Up 3 days (healthy)
+  [OK]   - pishkan-webmail: Up 47 minutes
+  [OK]   - pishkan-webmail-db: Up 5 days (healthy)
+
+9) Email / SMTP / IMAP / Webmail [OK]
+------------------------------------------------------------------------
+  mail.env: /opt/pishkan/mail/mail.env (exists)
+  Mail domain: takpishkhan.com
+  [OK] pishkan-mail: state=running health=healthy
+  [OK] pishkan-webmail: state=running health=none
+  [OK] pishkan-webmail-db: state=running health=healthy
+  [OK] Port smtp_25: open/responding
+  [OK] Port smtps_465: open/responding
+  [OK] Port submission_587: open/responding
+  [OK] Port imaps_993: open/responding
+  [OK] Port webmail_8081: open/responding
+  [OK] Webmail HTTP: HTTP 200
+
+10) Backup [OK]
+------------------------------------------------------------------------
+  Backup path: /var/backups/pishkan
+  [OK] Last backup: pishkan-backup-20261216T074446Z-Vs64CBsc.tar.gz (12.6 MB, 0.8 hours ago)
+  Backup files: 96
+  [OK] Backup timer: active
+  Backup service: inactive
+
+11) Performance / Capacity (Read-only analysis) [OK]
+------------------------------------------------------------------------
+  Estimated safe concurrent active users (rough): 42
+  Estimated safe concurrent login burst (rough): 21
+  Confidence: low
+  [OK] CPU cores: 4
+  [UNKNOWN] Load per core: None
+  [UNKNOWN] RAM total: unknown
+  [UNKNOWN] DB driver: unknown
+  [OK] Local API latency: 19 ms
+  [OK] TCP established: 36
+  [OK] Nginx worker_connections: 768
+  [OK] File descriptor limit: 1024
+  [OK] Local benchmark (localhost): 24/24 ok, avg 51.6ms, p95 138.9ms, ~105.8 req/s
+  TCP sockets: established=36 time_wait=55 listen=31
+  Local micro-benchmark (localhost, read-only): 24/24 ok, concurrency=6, avg=51.6ms, p95=138.9ms, ~105.8 req/s
+  Top processes (node/pishkan):
+    - 3005382 144596 0.5  2.4 postgres        postgres: 16/main: pishkan pishkan 127.0.0.1(56898) idle
+    - 3009475 142604 0.7  2.3 postgres        postgres: 16/main: pishkan pishkan 127.0.0.1(36410) idle
+    - 2920907 132112 0.5  2.1 node            /usr/bin/node dist/index.js
+    - 3074563 49956  2.2  0.8 calico-node     calico-node -felix
+    - 3012536 36056 25.2  0.5 python3         python3 /opt/pishkan/current/scripts/lib/server-health.py --mode status
+  Notes:
+    - Database driver unknown; using conservative estimate.
+    - 4+ CPU cores improve request handling capacity.
+    - Local API latency looks good (19 ms).
+    - Local micro-benchmark: 24 reqs, concurrency 6, avg 51.6ms, p95 138.9ms, ~105.8 req/s.
+  Disclaimer: Rough estimate for mixed panel/API usage (not a load-test result). Real capacity depends on request type, DB queries, network, and external services.
+
+═══════════════════════════════════════════════════════════════════════
+  SERVER HEALTH SCORE
+═══════════════════════════════════════════════════════════════════════
+  Overall: [OK]  100 / 100
+  [████████████████████████████████████████] 100%
+  Calculated from 110/110 points across checkable sections.
+
+  Section                                 Score  Status     Reason
+  ---------------------------------- ----------  ---------- ------------------------------
+  CPU                                     10/10  OK         CPU usage and load are within acceptable range.
+  RAM / Swap                              10/10  OK         Memory usage is within acceptable range.
+  Disk                                    10/10  OK         Disk space is sufficient.
+  Network                                   5/5  OK         Network and addressing are available.
+  Database (PostgreSQL)                   15/15  OK         Connection OK: pishkan@127.0.0.1:5432.
+  Website / API / Nginx / SSL / DNS       20/20  OK         Website, API, and web layer are healthy.
+  Services (systemd/docker)               10/10  OK         Core services are active.
+  Email (SMTP/IMAP/Webmail)               10/10  OK         Email service is healthy.
+  Backup                                  10/10  OK         Recent backup and timer are healthy.
+  Performance / Capacity                  10/10  OK         Estimated safe concurrent active users: ~42 (rough).
+
+  No critical/warning issues detected.
+
+  Note: This score is based only on checks that could be executed on this system.
+  Unknown means "not determined", not healthy/broken.
+── Cleanup ──
