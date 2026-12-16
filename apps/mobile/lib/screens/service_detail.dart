@@ -139,9 +139,11 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
               ],
               const SizedBox(height: 10),
               Wrap(spacing: 8, runSpacing: 6, children: [
-                if (service.durationText.isNotEmpty) _metaChip(Icons.timer_outlined, PishkanColors.primary, faDigits(service.durationText)),
+                if (service.durationText.isNotEmpty) _metaChip(Icons.timer_outlined, PishkanColors.primary, 'عادی · ${faDigits(service.durationText)}'),
+                if (service.urgentAvailable) _metaChip(Icons.bolt_rounded, const Color(0xFFF59E0B), service.urgentDurationText.isEmpty
+                    ? 'انجام فوری دارد'
+                    : 'فوری · ${faDigits(service.urgentDurationText)}'),
                 if (service.categoryTitle.isNotEmpty) _metaChip(Icons.grid_view_rounded, const Color(0xFF7C3AED), service.categoryTitle),
-                if (service.urgentAvailable) _metaChip(Icons.bolt_rounded, const Color(0xFFF59E0B), 'انجام فوری دارد'),
                 if (service.popular) _metaChip(Icons.local_fire_department_rounded, PishkanColors.danger, 'محبوب'),
                 if (service.hasExternalCosts) _metaChip(Icons.account_balance_outlined, PishkanColors.warning, 'هزینهٔ سازمانی دارد'),
               ]),

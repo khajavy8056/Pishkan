@@ -612,9 +612,25 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
             const Text('سرعت انجام', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
             const SizedBox(height: 8),
             SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'normal', label: Text('عادی')),
-                ButtonSegment(value: 'high', label: Text('فوری ⚡')),
+              segments: [
+                ButtonSegment(
+                  value: 'normal',
+                  label: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const Text('عادی'),
+                    if (widget.service.durationText.isNotEmpty)
+                      Text(faDigits(widget.service.durationText), style: const TextStyle(fontSize: 10)),
+                  ]),
+                ),
+                ButtonSegment(
+                  value: 'high',
+                  label: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const Text('فوری ⚡'),
+                    if (widget.service.urgentDurationText.isNotEmpty)
+                      Text(faDigits(widget.service.urgentDurationText), style: const TextStyle(fontSize: 10)),
+                    if (widget.service.urgentPercent > 0)
+                      Text('٪${faDigits(widget.service.urgentPercent)} افزایش', style: const TextStyle(fontSize: 9)),
+                  ]),
+                ),
               ],
               selected: {_priority},
               onSelectionChanged: (next) {
