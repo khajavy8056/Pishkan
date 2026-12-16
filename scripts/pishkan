@@ -2295,10 +2295,15 @@ maintenance_schedule_auto_off() {
   mkdir -p "${LOG_DIR}" 2>/dev/null || true
   local autooff_log="${LOG_DIR}/maintenance-auto-off.log"
   log "The gate reopens automatically at ${until_iso} (UTC) — when the countdown hits zero."
+  # This timer is spawned while `pishkan update` holds its flock on fd 9. A
+  # background child inherits open file descriptors, so without closing fd 9
+  # here the sleeping timer would keep the update lock for its whole countdown
+  # and every later update would fail with "Another Pishkan update is already
+  # running" until the gate reopened.
   if command -v setsid >/dev/null 2>&1; then
-    setsid bash -c 'sleep "$1"; exec "$2" maintenance auto-off "$3"' _ "$delta" "$script_path" "$until_iso" >>"$autooff_log" 2>&1 </dev/null &
+    setsid bash -c 'exec 9>&- 2>/dev/null; sleep "$1"; exec "$2" maintenance auto-off "$3"' _ "$delta" "$script_path" "$until_iso" >>"$autooff_log" 2>&1 </dev/null 9>&- &
   elif command -v nohup >/dev/null 2>&1; then
-    nohup bash -c 'sleep "$1"; exec "$2" maintenance auto-off "$3"' _ "$delta" "$script_path" "$until_iso" >>"$autooff_log" 2>&1 </dev/null &
+    nohup bash -c 'exec 9>&- 2>/dev/null; sleep "$1"; exec "$2" maintenance auto-off "$3"' _ "$delta" "$script_path" "$until_iso" >>"$autooff_log" 2>&1 </dev/null 9>&- &
     disown
   else
     warn "Neither setsid nor nohup available — the countdown will NOT disarm itself; use: sudo pishkan maintenance off"
