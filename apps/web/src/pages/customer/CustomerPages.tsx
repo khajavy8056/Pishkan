@@ -24,6 +24,7 @@ import { availableRequestDocumentRequirements, defaultRequestDocumentRequirement
 import { ThemeSegmented } from '../../lib/theme';
 import { clearReferral, getReferral, saveReferral } from '../../lib/referral';
 import { DynamicField } from '../public/Services';
+import { useGatewaySelection } from '../../components/GatewaySelection';
 import { JalaliDateField } from '../../components/JalaliDateField';
 
 /* ------------------------------- dashboard -------------------------------- */
@@ -467,6 +468,7 @@ export function CustomerRequests() {
 export function CustomerRequestDetail() {
   const { id } = useParams();
   const { notify } = useToast();
+  const gatewaySelection = useGatewaySelection();
   const [request, setRequest] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -573,11 +575,20 @@ export function CustomerRequestDetail() {
   const pay = async (invoiceId: string) => {
     setPaying(true);
     try {
-      const res = await api.post<{ data: any }>(`/api/accounting/my/invoices/${invoiceId}/pay`);
-      notify(res.data.message ?? 'درخواست پرداخت ایجاد شد.', 'info');
-      if (res.data.paymentUrl) window.location.href = res.data.paymentUrl;
+      const start = (provider?: string) => api.post<{ data: any }>(`/api/accounting/my/invoices/${invoiceId}/pay`, {
+        clientPlatform: 'web', ...(provider ? { provider } : {}),
+      });
+      let res = await start();
+      if (res.data.selectionRequired) {
+        const provider = await gatewaySelection.chooseGateway(res.data.providers ?? []);
+        if (!provider) return;
+        res = await start(provider);
+      }
+      if (!res.data.paymentUrl) throw new Error('نشانی پرداخت دریافت نشد.');
+      notify(res.data.message ?? 'در حال انتقال به درگاه پرداخت…', 'info');
+      window.location.assign(res.data.paymentUrl);
     } catch (err) {
-      notify(err instanceof ApiFailure ? err.message : 'خطا در شروع پرداخت', 'error');
+      notify(err instanceof ApiFailure ? err.message : err instanceof Error ? err.message : 'خطا در شروع پرداخت', 'error');
     } finally {
       setPaying(false);
     }
@@ -904,6 +915,7 @@ export function CustomerRequestDetail() {
           </label>
         </div>
       </Modal>
+      {gatewaySelection.dialog}
     </AppShell>
   );
 }
@@ -912,6 +924,7 @@ export function CustomerRequestDetail() {
 
 export function CustomerInvoices() {
   const { notify } = useToast();
+  const gatewaySelection = useGatewaySelection();
   const [invoices, setInvoices] = useState<any[]>([]);
   const [payments, setPayments] = useState<any[]>([]);
   const [wallet, setWallet] = useState<any>(null);
@@ -936,11 +949,20 @@ export function CustomerInvoices() {
   const pay = async (invoice: any) => {
     setBusy(invoice.id);
     try {
-      const res = await api.post<{ data: any }>(`/api/accounting/my/invoices/${invoice.id}/pay`);
+      const start = (provider?: string) => api.post<{ data: any }>(`/api/accounting/my/invoices/${invoice.id}/pay`, {
+        clientPlatform: 'web', ...(provider ? { provider } : {}),
+      });
+      let res = await start();
+      if (res.data.selectionRequired) {
+        const provider = await gatewaySelection.chooseGateway(res.data.providers ?? []);
+        if (!provider) return;
+        res = await start(provider);
+      }
+      if (!res.data.paymentUrl) throw new Error('نشانی پرداخت دریافت نشد.');
       notify(res.data.message ?? 'در حال انتقال به درگاه پرداخت…', 'info');
-      if (res.data.paymentUrl) window.location.href = res.data.paymentUrl;
+      window.location.assign(res.data.paymentUrl);
     } catch (err) {
-      notify(err instanceof ApiFailure ? err.message : 'خطا', 'error');
+      notify(err instanceof ApiFailure ? err.message : err instanceof Error ? err.message : 'خطا', 'error');
     } finally {
       setBusy('');
     }
@@ -1078,6 +1100,7 @@ export function CustomerInvoices() {
           </div>
         )}
       </Modal>
+      {gatewaySelection.dialog}
     </AppShell>
   );
 }

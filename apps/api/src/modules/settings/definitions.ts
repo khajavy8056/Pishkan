@@ -27,13 +27,15 @@ export interface SettingDef {
   placeholder?: string;
   /** marks settings whose change requires extra confirmation in the UI */
   critical?: boolean;
+  /** retained for code/data compatibility but omitted from the admin settings UI */
+  hidden?: boolean;
   /** displayed for transparency but fixed by product policy, not admin-configurable */
   immutable?: boolean;
 }
 
 export type SettingGroupCode =
   | 'general' | 'landing' | 'domain' | 'auth' | 'captcha' | 'sms' | 'notifications' | 'email' | 'security' | 'services'
-  | 'accounting' | 'wallet' | 'workforce' | 'payroll' | 'assistant' | 'files' | 'backup'
+  | 'accounting' | 'payments' | 'wallet' | 'workforce' | 'payroll' | 'assistant' | 'files' | 'backup'
   | 'maintenance' | 'monitoring' | 'multibranch' | 'support' | 'messaging' | 'android_app' | 'tours'
   | 'guard' | 'seo' | 'broadcasts';
 
@@ -54,7 +56,8 @@ export const SETTING_GROUPS: {
   { code: 'email', title: 'ایمیل', description: 'اتصال سرویس ایمیل، صندوق‌ها و آزمایش ارسال', icon: 'mail', order: 7 },
   { code: 'security', title: 'امنیت', description: 'HTTPS، سیاست نشست‌ها، محدودیت تلاش ورود و نگهداری لاگ', icon: 'shield', order: 8 },
   { code: 'services', title: 'خدمات و گردش کار', description: 'ارجاع خودکار، مدارک، خدمات اختصاصی و وضعیت پذیرش', icon: 'layers', order: 9 },
-  { code: 'accounting', title: 'حسابداری و پرداخت', description: 'درگاه پرداخت، مالیات، شماره‌گذاری فاکتور و قوانین بازپرداخت', icon: 'wallet', order: 10 },
+  { code: 'accounting', title: 'حسابداری', description: 'مالیات، فاکتورها، شماره‌گذاری و سیاست بازپرداخت', icon: 'wallet', order: 10 },
+  { code: 'payments', title: 'درگاه‌های پرداخت', description: 'فعال‌سازی و پیکربندی زرین‌پال و زیبال، ترتیب تلاش، انتخاب مشتری و بازگشت امن از پرداخت وب و اپ اندروید', icon: 'credit-card', order: 10.5 },
   { code: 'wallet', title: 'کیف پول مشتریان', description: 'سقف شارژ، محدودیت موجودی و سیاست بازگشت وجه به کیف پول', icon: 'wallet', order: 11 },
   { code: 'workforce', title: 'کارکنان و شیفت‌ها', description: 'قوانین شیفت، حضور و غیاب و ظرفیت کاری', icon: 'calendar', order: 12 },
   { code: 'payroll', title: 'درآمد و تسویه کارکنان', description: 'مبنای محاسبه سهم درصدی، دوره تسویه، حداقل برداشت و اجازه ثبت درخواست برداشت', icon: 'wallet', order: 13 },
@@ -322,15 +325,27 @@ export const SETTINGS: SettingDef[] = [
   { key: 'services.catalog_notice', group: 'services', type: 'textarea', label: 'یادداشت بالای کاتالوگ خدمات', hint: 'برای اعلام «هزینه‌ها نمونه و نیازمند تأیید است».', default: 'هزینه‌ها و شرایط نمایش‌داده‌شده نمونه هستند و هزینه نهایی پس از بررسی مدارک اعلام می‌شود.', public: true },
 
   /* ------------------------------- accounting ------------------------------ */
-  { key: 'accounting.online_payment_enabled', group: 'accounting', type: 'boolean', label: 'پرداخت آنلاین فعال', hint: 'با خاموش‌بودن آن، فقط پرداخت از کیف پول در دسترس است.', default: bool(false), public: true },
+  { key: 'accounting.online_payment_enabled', group: 'payments', type: 'boolean', label: 'پرداخت آنلاین (تنظیم قدیمی)', hint: 'برای سازگاری داده‌های نصب قبلی نگه داشته شده؛ مدیریت پرداخت از گروه «درگاه‌های پرداخت» انجام می‌شود.', default: bool(false), hidden: true },
   { key: 'accounting.cash_payment_enabled', group: 'accounting', type: 'boolean', label: 'ثبت پرداخت حضوری (منسوخ — حذف شد)', hint: 'از نسخه ۱٫۳ روش‌های نقدی/کارت‌خوان/حواله از گردش پرداخت مشتری حذف شده‌اند و این کلید دیگر اثری ندارد. داده‌های تاریخی حفظ می‌شوند.', default: bool(false) },
-  { key: 'accounting.gateway', group: 'accounting', type: 'select', label: 'درگاه پرداخت', hint: '«شبیه‌ساز» فقط برای آزمون در محیط غیرعملیاتی است و در production غیرفعال می‌شود.', options: [{ value: 'none', label: 'بدون درگاه' }, { value: 'sandbox', label: 'شبیه‌ساز آزمایشی (Sandbox داخلی)' }, { value: 'zarinpal', label: 'زرین‌پال' }], default: 'none' },
-  { key: 'accounting.gateway_merchant_id', group: 'accounting', type: 'password', secret:true, label: 'شناسه پذیرنده / Merchant ID', default: '' },
-  { key: 'accounting.gateway_api_key', group: 'accounting', type: 'password', secret: true, label: 'کلید API درگاه', default: '' },
-  { key: 'accounting.gateway_sandbox', group: 'accounting', type: 'boolean', label: 'حالت آزمایشی درگاه (Sandbox)', hint: 'در زرین‌پال به محیط sandbox وصل می‌شود؛ هیچ تراکنش واقعی انجام نمی‌شود.', default: bool(true) },
-  { key: 'accounting.gateway_callback_url', group: 'accounting', type: 'url', label: 'نشانی بازگشت از درگاه (Callback)', hint: 'اگر خالی باشد از ZARINPAL_CALLBACK_BASE_URL یا API_URL استفاده می‌شود. برای درگاه واقعی باید HTTPS عمومی باشد.', default: '' },
-  { key: 'accounting.gateway_timeout_seconds', group: 'accounting', type: 'number', label: 'مهلت پاسخ درگاه (ثانیه)', default: 15, min: 5, max: 60 },
-  { key: 'accounting.gateway_health_check', group: 'accounting', type: 'boolean', label: 'بررسی دوره‌ای وضعیت درگاه', hint: 'نتیجه در مرکز مانیتورینگ نمایش داده می‌شود؛ در حالت زنده، درخواست پرداخت واقعی ارسال نمی‌شود.', default: bool(true) },
+  { key: 'accounting.gateway', group: 'payments', type: 'select', label: 'درگاه قدیمی', options: [{ value: 'none', label: 'بدون درگاه' }, { value: 'sandbox', label: 'شبیه‌ساز' }, { value: 'zarinpal', label: 'زرین‌پال' }], default: 'none', hidden: true },
+  { key: 'accounting.gateway_merchant_id', group: 'payments', type: 'password', secret: true, label: 'شناسه پذیرنده قدیمی', default: '', hidden: true },
+  { key: 'accounting.gateway_api_key', group: 'payments', type: 'password', secret: true, label: 'کلید API قدیمی (استفاده نمی‌شود)', default: '', hidden: true },
+  { key: 'accounting.gateway_sandbox', group: 'payments', type: 'boolean', label: 'حالت آزمایشی قدیمی', default: bool(true), hidden: true },
+  { key: 'accounting.gateway_callback_url', group: 'payments', type: 'url', label: 'Callback قدیمی', default: '', hidden: true },
+  { key: 'accounting.gateway_timeout_seconds', group: 'payments', type: 'number', label: 'Timeout قدیمی', default: 15, min: 5, max: 60, hidden: true },
+  { key: 'accounting.gateway_health_check', group: 'payments', type: 'boolean', label: 'بررسی وضعیت درگاه قدیمی', default: bool(true), hidden: true },
+  { key: 'payments.enabled', group: 'payments', type: 'boolean', label: 'فعال‌بودن پرداخت آنلاین', hint: 'با خاموش‌کردن، پرداخت درگاهی در وب و اپ متوقف می‌شود؛ پرداخت کیف پول تابع تنظیم مستقل آن است.', default: bool(false), critical: true },
+  { key: 'payments.selection_mode', group: 'payments', type: 'select', label: 'انتخاب درگاه توسط مشتری', hint: 'در حالت خودکار، سامانه به‌ترتیب اولویت درگاه‌ها را امتحان می‌کند و فقط در خطای قطعی شروع به درگاه بعدی می‌رود؛ خطای مبهم شبکه باعث fallback نمی‌شود تا پرداخت تکراری ساخته نشود.', options: [{ value: 'automatic', label: 'انتخاب خودکار و تلاش جایگزین امن' }, { value: 'customer_choice', label: 'انتخاب توسط مشتری (وقتی چند درگاه آماده است)' }], default: 'automatic' },
+  { key: 'payments.provider_order', group: 'payments', type: 'json', label: 'ترتیب اولویت درگاه‌ها', hint: 'آرایه JSON از کدها؛ نمونه: ["zarinpal","zibal"]. برای حالت خودکار، اولویت تلاش را تعیین می‌کند.', default: '["zarinpal","zibal","sandbox"]' },
+  { key: 'payments.callback_base_url', group: 'payments', type: 'url', label: 'نشانی عمومی Callback درگاه‌ها', hint: 'نشانی HTTPS عمومی همین API که درگاه‌ها به آن بازمی‌گردند؛ اگر خالی باشد API_URL و سپس تنظیم قدیمی ZARINPAL_CALLBACK_BASE_URL استفاده می‌شود.', default: '', critical: true },
+  { key: 'payments.timeout_seconds', group: 'payments', type: 'number', label: 'مهلت پاسخ درگاه (ثانیه)', default: 15, min: 5, max: 60 },
+  { key: 'payments.zarinpal.enabled', group: 'payments', type: 'boolean', label: 'فعال‌سازی زرین‌پال', default: bool(false) },
+  { key: 'payments.zarinpal.merchant_id', group: 'payments', type: 'password', secret: true, label: 'زرین‌پال — شناسه پذیرنده (Merchant ID)', hint: 'شناسه پذیرنده زرین‌پال؛ رمزنگاری‌شده ذخیره می‌شود.', default: '' },
+  { key: 'payments.zarinpal.sandbox', group: 'payments', type: 'boolean', label: 'زرین‌پال — حالت آزمایشی', hint: 'در حالت روشن به محیط آزمایشی زرین‌پال وصل می‌شود.', default: bool(true) },
+  { key: 'payments.zibal.enabled', group: 'payments', type: 'boolean', label: 'فعال‌سازی زیبال', default: bool(false) },
+  { key: 'payments.zibal.merchant', group: 'payments', type: 'password', secret: true, label: 'زیبال — شناسه پذیرنده (Merchant)', hint: 'برای آزمون می‌توانید از merchant برابر zibal طبق مستند رسمی استفاده کنید؛ برای دریافت وجه واقعی شناسه پذیرنده خود را وارد کنید.', default: '' },
+  { key: 'payments.internal_sandbox.enabled', group: 'payments', type: 'boolean', label: 'فعال‌سازی شبیه‌ساز داخلی', hint: 'فقط در محیط غیرعملیاتی در دسترس است؛ در production همیشه مسدود می‌ماند.', default: bool(false) },
+  { key: 'payments.legacy_migrated', group: 'payments', type: 'boolean', label: 'وضعیت انتقال تنظیمات قدیمی', default: bool(false), hidden: true },
   { key: 'accounting.tax_percent', group: 'accounting', type: 'number', label: 'درصد مالیات بر ارزش افزوده', default: 0, min: 0, max: 50 },
   { key: 'accounting.office_share_percent', group: 'accounting', type: 'number', label: 'سهم دفتر از مبلغ خدمت (درصد)', hint: 'برای گزارش سود عملیاتی؛ مابقی سهم سازمان متولی در نظر گرفته می‌شود.', default: 100, min: 0, max: 100 },
   { key: 'accounting.invoice_prefix', group: 'accounting', type: 'text', label: 'پیشوند شماره فاکتور', default: 'INV' },

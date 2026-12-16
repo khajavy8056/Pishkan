@@ -303,7 +303,6 @@ export interface ImportPreview {
   truncatedChanges: boolean;
 }
 
-const MAX_DURATION_MINUTES = 5_256_000; // ten years, same bound as the service editor
 const MAX_MONEY = 10_000_000_000;
 
 const FIELD_LABELS: Record<string, string> = {
@@ -386,8 +385,8 @@ async function analyze(buffer: Buffer): Promise<{ preview: ImportPreview; rows: 
 
     const minutes = cellNumber(row.getCell(COL.estimatedMinutes));
     if (minutes !== null) {
-      if (Number.isNaN(minutes) || !Number.isInteger(minutes) || minutes < 1 || minutes > MAX_DURATION_MINUTES) {
-        fieldError('مدت انجام نامعتبر است؛ عدد صحیح دقیقه بین ۱ و ده سال وارد کنید.');
+      if (Number.isNaN(minutes) || !Number.isInteger(minutes) || minutes < 60 || minutes > 200) {
+        fieldError('مدت انجام نامعتبر است؛ عدد صحیح دقیقه بین ۶۰ و ۲۰۰ وارد کنید.');
       } else values.estimatedMinutes = minutes;
     }
 
@@ -395,28 +394,29 @@ async function analyze(buffer: Buffer): Promise<{ preview: ImportPreview; rows: 
     if (urgentRaw !== null && cellText(row.getCell(COL.urgentEnabled)) !== '') {
       const bool = cellBoolean(row.getCell(COL.urgentEnabled));
       if (bool === undefined) fieldError('حالت فوری فقط با «بله» یا «خیر» پر می‌شود.');
-      else if (bool !== null) values.urgentEnabled = bool;
+      else if (bool === false) fieldError('انجام فوری برای همهٔ خدمات فعال است و قابل غیرفعال‌کردن نیست.');
+      else if (bool === true) values.urgentEnabled = true;
     }
 
     const urgentPercent = cellNumber(row.getCell(COL.urgentPercent));
     if (urgentPercent !== null) {
-      if (Number.isNaN(urgentPercent) || urgentPercent < 0 || urgentPercent > 100) {
-        fieldError('افزایش فوری نامعتبر است؛ عدد بین ۰ و ۱۰۰ وارد کنید.');
-      } else values.urgentPercent = urgentPercent;
+      if (Number.isNaN(urgentPercent) || urgentPercent !== 30) {
+        fieldError('افزایش هزینهٔ فوری برای همهٔ خدمات باید دقیقاً ۳۰٪ باشد.');
+      } else values.urgentPercent = 30;
     }
 
     const urgentMinutes = cellNumber(row.getCell(COL.urgentMinutes));
     if (urgentMinutes !== null) {
-      if (Number.isNaN(urgentMinutes) || !Number.isInteger(urgentMinutes) || urgentMinutes < 1 || urgentMinutes > MAX_DURATION_MINUTES) {
-        fieldError('مدت فوری نامعتبر است؛ عدد صحیح دقیقه بین ۱ و ده سال وارد کنید.');
+      if (Number.isNaN(urgentMinutes) || !Number.isInteger(urgentMinutes) || urgentMinutes < 15 || urgentMinutes > 30) {
+        fieldError('مدت فوری نامعتبر است؛ عدد صحیح دقیقه بین ۱۵ و ۳۰ وارد کنید.');
       } else values.urgentMinutes = urgentMinutes;
     }
 
     const urgentCapacity = cellNumber(row.getCell(COL.urgentCapacity));
     if (urgentCapacity !== null) {
-      if (Number.isNaN(urgentCapacity) || !Number.isInteger(urgentCapacity) || urgentCapacity < 0 || urgentCapacity > 100_000) {
-        fieldError('ظرفیت فوری نامعتبر است؛ عدد صحیح بین ۰ و ۱۰۰٬۰۰۰ وارد کنید.');
-      } else values.urgentCapacity = urgentCapacity;
+      if (Number.isNaN(urgentCapacity) || urgentCapacity !== 5) {
+        fieldError('ظرفیت فوری برای همهٔ خدمات باید دقیقاً ۵ درخواست باشد.');
+      } else values.urgentCapacity = 5;
     }
 
     // Cross-field sanity (non-blocking): فوری should not last longer than normal delivery.
@@ -523,7 +523,7 @@ export async function applyServicesImport(buffer: Buffer, actor: { id: string; n
         [
           merged.baseFee, Math.min(100, Math.max(0, merged.discountPercent)),
           durationDays(merged.estimatedMinutes), merged.estimatedMinutes,
-          merged.urgentEnabled ? 1 : 0, Math.min(100, Math.max(0, merged.urgentPercent)), durationDays(urgentMinutes), urgentMinutes, merged.urgentCapacity,
+          1, 30, 1, urgentMinutes, 5,
           ts, service.id,
         ],
       );

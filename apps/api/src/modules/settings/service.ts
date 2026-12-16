@@ -108,10 +108,37 @@ export async function ensureSettingDefaults(): Promise<number> {
     );
     inserted += 1;
   }
+  await migrateLegacyPaymentSettings();
   await migrateStoreLinks();
   await normalizeLogRetentionPolicy();
   cache = null;
   return inserted;
+}
+
+/** Move the pre-multi-provider settings once; copy encrypted secret bytes as-is. */
+async function migrateLegacyPaymentSettings(): Promise<void> {
+  const marker = await one<{ value: string }>("SELECT value FROM settings WHERE key='payments.legacy_migrated'");
+  if (!marker || marker.value === 'true' || marker.value === '1') return;
+  const legacy = await q<{ key: string; value: string | null }>(
+    "SELECT key, value FROM settings WHERE key IN ('accounting.online_payment_enabled','accounting.gateway','accounting.gateway_merchant_id','accounting.gateway_sandbox','accounting.gateway_callback_url','accounting.gateway_timeout_seconds')",
+  );
+  const values = new Map(legacy.map((row) => [row.key, row.value ?? '']));
+  const selected = values.get('accounting.gateway') ?? 'none';
+  const ts = nowIso();
+  const migrated: Array<[string, string]> = [
+    ['payments.enabled', values.get('accounting.online_payment_enabled') || 'false'],
+    ['payments.zarinpal.enabled', selected === 'zarinpal' ? 'true' : 'false'],
+    ['payments.zarinpal.merchant_id', values.get('accounting.gateway_merchant_id') ?? ''],
+    ['payments.zarinpal.sandbox', values.get('accounting.gateway_sandbox') || 'true'],
+    ['payments.internal_sandbox.enabled', selected === 'sandbox' || selected === 'test' || selected === 'mock' ? 'true' : 'false'],
+    ['payments.callback_base_url', values.get('accounting.gateway_callback_url') ?? ''],
+    ['payments.timeout_seconds', values.get('accounting.gateway_timeout_seconds') || '15'],
+    ['payments.legacy_migrated', 'true'],
+  ];
+  for (const [key, value] of migrated) {
+    await run('UPDATE settings SET value=?, group_name=?, is_secret=?, updated_at=? WHERE key=?',
+      [value, 'payments', key === 'payments.zarinpal.merchant_id' ? 1 : 0, ts, key]);
+  }
 }
 
 /**
@@ -237,6 +264,7 @@ export async function adminSettingsView(): Promise<{
   for (const def of SETTINGS) {
     const row = byKey.get(def.key);
     if (row && row.updated_at > lastUpdated) lastUpdated = row.updated_at;
+    if (def.hidden) continue;
 
     if (def.secret) {
       const clear = decryptSecret(row?.value ?? '');

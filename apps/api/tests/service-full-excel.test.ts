@@ -124,7 +124,7 @@ describe('services full excel', () => {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('برگهٔ دلخواه');
     sheet.getRow(1).values = ['اسلاگ', 'عنوان خدمت', 'قیمت پایه (ریال)', 'تخفیف (٪)', 'مدت انجام (دقیقه)'];
-    sheet.getRow(2).values = [testSlug, 'هر چه', 6_500_000, 10, 240];
+    sheet.getRow(2).values = [testSlug, 'هر چه', 6_500_000, 10, 160];
     const out = await workbook.xlsx.writeBuffer();
 
     const dry = await request(server).post('/api/catalog/admin/services/full-import').set('Cookie', admin.cookie)
@@ -141,7 +141,7 @@ describe('services full excel', () => {
     const row = await one<any>('SELECT base_fee, discount_percent, estimated_minutes FROM services WHERE id = ?', [testServiceId]);
     expect(Number(row.base_fee)).toBe(6_500_000);
     expect(Number(row.discount_percent)).toBe(10);
-    expect(Number(row.estimated_minutes)).toBe(240);
+    expect(Number(row.estimated_minutes)).toBe(160);
   });
 
   it('round-trips base, pricing, policy, form, documents, workflow, seo, faq and guide', async () => {
@@ -155,9 +155,9 @@ describe('services full excel', () => {
       const pricingRow = pricing.rowBySlug.get(testSlug)!;
       pricing.sheet.getCell(pricingRow, pricing.col('baseFee')).value = 4_200_000;
       pricing.sheet.getCell(pricingRow, pricing.col('urgentEnabled')).value = 'بله';
-      pricing.sheet.getCell(pricingRow, pricing.col('urgentPercent')).value = 25;
-      pricing.sheet.getCell(pricingRow, pricing.col('urgentMinutes')).value = 60;
-      pricing.sheet.getCell(pricingRow, pricing.col('urgentCapacity')).value = 3;
+      pricing.sheet.getCell(pricingRow, pricing.col('urgentPercent')).value = 30;
+      pricing.sheet.getCell(pricingRow, pricing.col('urgentMinutes')).value = 25;
+      pricing.sheet.getCell(pricingRow, pricing.col('urgentCapacity')).value = 5;
       // policy
       const policyRow = policy.rowBySlug.get(testSlug)!;
       policy.sheet.getCell(policyRow, policy.col('coverage')).value = 'فقط شهرهای انتخابی';
@@ -240,6 +240,7 @@ describe('services full excel', () => {
     for (const field of ['summary', 'tags', 'sortOrder', 'baseFee', 'urgentEnabled', 'urgentPercent', 'coverage', 'cityIds',
       'paymentMethods', 'contactNotice', 'hasExternalCosts', 'externalCostItems', 'requiresManagerApproval', 'needsReview',
       'form', 'documents', 'workflow', 'seo', 'guide']) {
+      if (['urgentEnabled', 'urgentPercent'].includes(field)) continue;
       expect(fields, `expected change in ${field}`).toContain(field);
     }
 
@@ -278,9 +279,9 @@ describe('services full excel', () => {
     expect(detail.sortOrder).toBe(77);
     expect(detail.baseFee).toBe(4_200_000);
     expect(detail.urgentEnabled).toBe(true);
-    expect(detail.urgentPercent).toBe(25);
-    expect(detail.urgentMinutes).toBe(60);
-    expect(detail.urgentCapacity).toBe(3);
+    expect(detail.urgentPercent).toBe(30);
+    expect(detail.urgentMinutes).toBe(25);
+    expect(detail.urgentCapacity).toBe(5);
     expect(detail.coverage).toBe('cities');
     expect(detail.cityIds.sort()).toEqual(['mashhad', 'tehran']);
     expect(detail.paymentMethods.sort()).toEqual(['online', 'wallet']);
@@ -322,7 +323,7 @@ describe('services full excel', () => {
     // base columns: slug, title, category, summary, description, image, icon, tags, sortOrder, titleReadonly
     append(SECTION_META.base.sheet, [newSlug, 'خدمت تازه از اکسل', '', 'خلاصهٔ تازه', 'توضیح کامل تازه', '', '', 'تازه، اکسل', 501, '']);
     // pricing: slug, titleReadonly, baseFee, discount, final, estimatedMinutes, urgentEnabled, urgentPercent, urgentMinutes, urgentCapacity, status
-    append(SECTION_META.pricing.sheet, [newSlug, '', 2_500_000, 10, '', 90, 'بله', 20, 30, 2, '']);
+    append(SECTION_META.pricing.sheet, [newSlug, '', 2_500_000, 10, '', 90, 'بله', 30, 30, 5, '']);
     // policy: slug, titleReadonly, coverage, cityIds, paymentMethods, contactNotice, hasExternalCosts, externalCostsNote, externalCostItems, requiresManagerApproval, isPublished, acceptingRequests, needsReview
     append(SECTION_META.policy.sheet, [newSlug, '', 'سراسری', '', 'online', '', 'خیر', '', '', 'خیر', 'بله', 'بله', 'خیر']);
     // form: slug, fieldOrder, fieldKey, fieldLabel, fieldType, fieldRequired, options, placeholder, help, maxLength
@@ -360,9 +361,9 @@ describe('services full excel', () => {
     expect(Number(created.discount_percent)).toBe(10);
     expect(Number(created.estimated_minutes)).toBe(90);
     expect(Number(created.urgent_enabled)).toBe(1);
-    expect(Number(created.urgent_percent)).toBe(20);
+    expect(Number(created.urgent_percent)).toBe(30);
     expect(Number(created.urgent_minutes)).toBe(30);
-    expect(Number(created.urgent_capacity)).toBe(2);
+    expect(Number(created.urgent_capacity)).toBe(5);
     expect(created.is_published).toBe(1);
     expect(JSON.parse(created.form_schema)).toEqual([
       expect.objectContaining({ key: 'full_name', label: 'نام کامل', type: 'text', required: true }),

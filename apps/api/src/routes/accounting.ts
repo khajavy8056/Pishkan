@@ -20,6 +20,7 @@ import { param } from '../http/params.js';
 
 import { verifyZarinpal } from '../modules/accounting/zarinpal.js';
 import { startInvoicePayment } from '../modules/payments/service.js';
+import { availableProviders, selectionMode } from '../modules/payments/providers.js';
 import { ALLOWED_PAYMENT_METHODS } from '../modules/requests/service.js';
 
 export const accountingRouter = Router();
@@ -47,15 +48,29 @@ accountingRouter.get('/my/payments', asyncRoute(async (req, res) => {
   ok(res, result.items, { total: result.total, page: result.page, pageSize: result.pageSize });
 }));
 
+accountingRouter.get('/my/payments/:id', asyncRoute(async (req, res) => {
+  if (req.auth!.user.kind !== 'customer') throw forbidden('این مسیر مخصوص مشتریان است.');
+  const payment = await one<any>(
+    'SELECT id, status, purpose, amount, updated_at FROM payments WHERE id=? AND customer_id=?',
+    [param(req, 'id'), req.auth!.user.id],
+  );
+  if (!payment) throw notFound('پرداخت یافت نشد.');
+  ok(res, payment);
+}));
+
 /**
  * Start an online payment for an invoice. The amount always comes from the
  * invoice row; nothing about the money is accepted from the browser.
  */
 accountingRouter.post('/my/invoices/:id/pay', asyncRoute(async (req, res) => {
   if (req.auth!.user.kind !== 'customer') throw forbidden();
+  const body = z.object({
+    provider: z.enum(['zarinpal', 'zibal', 'sandbox']).optional(),
+    clientPlatform: z.enum(['web', 'android']).optional(),
+  }).parse(req.body ?? {});
   const started = await startInvoicePayment(param(req, 'id'), req.auth!.user.id, {
     id: req.auth!.user.id, name: req.auth!.user.fullName, ip: req.ip,
-  });
+  }, body);
   ok(res, started);
 }));
 
@@ -63,8 +78,10 @@ accountingRouter.post('/my/invoices/:id/pay', asyncRoute(async (req, res) => {
 accountingRouter.get('/payment-policy', asyncRoute(async (_req, res) => {
   ok(res, {
     allowedMethods: [...ALLOWED_PAYMENT_METHODS],
-    onlineEnabled: await getBool('accounting.online_payment_enabled'),
+    onlineEnabled: await getBool('payments.enabled') && (await availableProviders()).length > 0,
     walletEnabled: await getBool('wallet.enabled') && await getBool('wallet.allow_wallet_payment'),
+    providers: await availableProviders(),
+    selectionMode: await selectionMode(),
     currency: 'IRR',
     retiredMethods: ['cash', 'pos', 'transfer'],
   });
@@ -337,12 +354,14 @@ accountingRouter.get('/reports/export', requirePermission('reports.export', 'inv
 accountingRouter.get('/meta/settings', asyncRoute(async (req, res) => {
   if (!hasPermission(req.auth!.permissions, 'invoices.view') && req.auth!.user.kind === 'customer') throw forbidden();
   ok(res, {
-    onlineEnabled: await getBool('accounting.online_payment_enabled'),
+    onlineEnabled: await getBool('payments.enabled') && (await availableProviders()).length > 0,
     cashEnabled: false,
     walletEnabled: await getBool('wallet.enabled'),
     allowedMethods: [...ALLOWED_PAYMENT_METHODS],
     retiredMethods: ['cash', 'pos', 'transfer'],
-    gateway: await getString('accounting.gateway'),
+    gateway: (await availableProviders())[0]?.code ?? 'none',
+    gateways: await availableProviders(),
+    selectionMode: await selectionMode(),
     taxPercent: await getNumber('accounting.tax_percent'),
     allowRefund: await getBool('accounting.allow_refund'),
     invoicePrefix: await getString('accounting.invoice_prefix'),

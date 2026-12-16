@@ -238,15 +238,31 @@ export function validateExternalCostItems(items: unknown): ExternalCostItem[] {
   });
 }
 
-const MAX_DURATION_MINUTES = 5_256_000; // ten years, well beyond supported service SLAs
+const MIN_SERVICE_MINUTES = 60;
+const MAX_SERVICE_MINUTES = 200;
+const MIN_URGENT_MINUTES = 15;
+const MAX_URGENT_MINUTES = 30;
 
-function durationMinutes(minutes: number | undefined, days: number | undefined, fallback: number): number {
+function durationMinutes(minutes: number | undefined, days: number | undefined, fallback: number, min = MIN_SERVICE_MINUTES, max = MAX_SERVICE_MINUTES, label = 'مدت خدمت'): number {
   const value = minutes !== undefined ? Number(minutes)
     : days !== undefined ? Number(days) * 1440 : fallback;
-  if (!Number.isInteger(value) || value < 1 || value > MAX_DURATION_MINUTES) {
-    throw badRequest('مدت خدمت باید بین یک دقیقه تا ده سال باشد.');
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw badRequest(`${label} باید بین ${min} تا ${max} دقیقه باشد.`);
   }
   return value;
+}
+
+/** Estimate hands-on expert time from the amount of form, document and workflow work. */
+export function estimateServiceWorkMinutes(input: { form?: unknown; documents?: unknown; workflow?: unknown }): number {
+  const count = (value: unknown) => Array.isArray(value) ? value.length : 0;
+  const formCount = count(input.form);
+  const documentCount = count(input.documents);
+  const stepCount = count(input.workflow);
+  return Math.min(MAX_SERVICE_MINUTES, Math.max(MIN_SERVICE_MINUTES, 60 + formCount * 3 + documentCount * 8 + stepCount * 10));
+}
+
+export function urgentDurationFor(estimatedMinutes: number): number {
+  return Math.round(MIN_URGENT_MINUTES + ((estimatedMinutes - MIN_SERVICE_MINUTES) / (MAX_SERVICE_MINUTES - MIN_SERVICE_MINUTES)) * (MAX_URGENT_MINUTES - MIN_URGENT_MINUTES));
 }
 
 function durationDays(minutes: number): number {
@@ -821,7 +837,7 @@ export async function createService(input: ServiceInput, actor: { id: string; na
   const guide = normalizeServiceGuide(input.guide);
   const tags = Array.isArray(input.tags) ? input.tags.map(String).filter(Boolean) : [];
   const searchText = normalizePersian([title, input.summary ?? '', input.description ?? '', ...tags, seo.metaTitle, seo.h1Title, seo.focusKeyword, ...seo.keywords, seo.aiSummary, ...seo.faq.map((f) => f.question)].filter(Boolean).join(' '));
-  const estimatedMinutes = durationMinutes(input.estimatedMinutes, input.estimatedDays, 3 * 1440);
+  const estimatedMinutes = durationMinutes(input.estimatedMinutes, input.estimatedDays, estimateServiceWorkMinutes({ form: input.form, documents: input.documents, workflow: input.workflow }));
   const ts = nowIso();
   const serviceId = id('svc');
 
@@ -1033,7 +1049,7 @@ export async function createCustomService(input: CustomServiceInput, actor: { id
   }
   const fee = Math.max(0, Math.round(Number(input.baseFee ?? 0)));
   const discount = Math.min(100, Math.max(0, Number(input.discountPercent ?? 0)));
-  const estimatedMinutes = durationMinutes(input.estimatedMinutes, input.estimatedDays, 3 * 1440);
+  const estimatedMinutes = durationMinutes(input.estimatedMinutes, input.estimatedDays, 60);
   const ts = nowIso();
   const serviceId = id('svc');
   const slug = `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -1057,6 +1073,9 @@ export async function createCustomService(input: CustomServiceInput, actor: { id
     ],
   );
 
+  const urgentMinutes = urgentDurationFor(estimatedMinutes);
+  await run('UPDATE services SET urgent_enabled=1, urgent_percent=30, urgent_days=1, urgent_minutes=?, urgent_capacity=5 WHERE id=?', [urgentMinutes, serviceId]);
+
   await writeAudit({
     actorId: actor.id, actorName: actor.name, action: 'service.create_custom', entityType: 'service',
     entityId: serviceId, after: { title, customerId: input.customerId, fee }, ip: actor.ip,
@@ -1070,9 +1089,10 @@ async function updateServicePolicy(serviceId: string, input: ServiceInput) {
  const cityIds = input.cityIds ?? (await q<any>('SELECT city_id FROM service_cities WHERE service_id=?',[serviceId])).map(r=>r.city_id);
  if ((input.coverage ?? current.coverage) === 'cities' && !cityIds.length) throw badRequest('حداقل یک شهر مجاز انتخاب کنید.');
  for (const city of cityIds) if (!await one('SELECT id FROM cities WHERE id=? AND is_active=1',[city])) throw badRequest('شهر نامعتبر است.');
- const urgentMinutes = durationMinutes(input.urgentMinutes, input.urgentDays, Number(current.urgent_minutes ?? Number(current.urgent_days ?? 1) * 1440));
- await run('UPDATE services SET coverage=?, urgent_enabled=?,urgent_percent=?,urgent_days=?,urgent_minutes=?,urgent_capacity=? WHERE id=?',[
- input.coverage ?? current.coverage,input.urgentEnabled === undefined ? current.urgent_enabled : Number(input.urgentEnabled),input.urgentPercent ?? current.urgent_percent,durationDays(urgentMinutes),urgentMinutes,input.urgentCapacity ?? current.urgent_capacity,serviceId]);
+ const service = await one<{ estimated_minutes: number }>('SELECT estimated_minutes FROM services WHERE id = ?', [serviceId]);
+ const urgentMinutes = durationMinutes(input.urgentMinutes, undefined, urgentDurationFor(Number(service?.estimated_minutes ?? 60)), MIN_URGENT_MINUTES, MAX_URGENT_MINUTES, 'مدت فوری');
+ await run('UPDATE services SET coverage=?, urgent_enabled=1,urgent_percent=30,urgent_days=1,urgent_minutes=?,urgent_capacity=5 WHERE id=?',[
+ input.coverage ?? current.coverage,urgentMinutes,serviceId]);
  if(input.cityIds) {
   await run('DELETE FROM service_cities WHERE service_id=?',[serviceId]);
   for(const city of cityIds) await run('INSERT INTO service_cities(service_id,city_id) VALUES(?,?)',[serviceId,city]);

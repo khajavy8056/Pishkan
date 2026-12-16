@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api.dart';
+import '../core/payment_gateways.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
@@ -12,7 +13,10 @@ import 'request_detail.dart';
 /// Invoices (with pay actions) and payment history — the same ledgers the
 /// web accounting screens show.
 class PaymentsScreen extends StatefulWidget {
-  const PaymentsScreen({super.key});
+  const PaymentsScreen({super.key, this.returnPaymentId = '', this.returnResult = ''});
+
+  final String returnPaymentId;
+  final String returnResult;
 
   @override
   State<PaymentsScreen> createState() => _PaymentsScreenState();
@@ -31,6 +35,9 @@ class _PaymentsScreenState extends State<PaymentsScreen> with WidgetsBindingObse
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _load();
+    if (widget.returnPaymentId.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _verifyReturn());
+    }
   }
 
   @override
@@ -66,6 +73,24 @@ class _PaymentsScreenState extends State<PaymentsScreen> with WidgetsBindingObse
     }
   }
 
+  Future<void> _verifyReturn() async {
+    try {
+      final payment = await fetchPaymentStatus(widget.returnPaymentId);
+      if (!mounted) return;
+      final status = asStr(payment['status']);
+      if (status == 'confirmed') {
+        showSnack(context, 'پرداخت با موفقیت تأیید شد.');
+      } else if (status == 'failed' || status == 'cancelled' || widget.returnResult == 'failed') {
+        showSnack(context, 'پرداخت تأیید نشد؛ در صورت کسر وجه با پشتیبانی تماس بگیرید.', error: true);
+      } else {
+        showSnack(context, 'وضعیت پرداخت هنوز نهایی نشده است؛ فاکتور را تازه‌سازی کنید.');
+      }
+      await _load();
+    } on ApiException catch (error) {
+      if (mounted) showSnack(context, 'بازگشت از درگاه انجام شد، اما وضعیت از سرور دریافت نشد: ${error.message}', error: true);
+    }
+  }
+
   Future<void> _pay(Map<String, dynamic> invoice, {required bool wallet}) async {
     setState(() => _busy = true);
     try {
@@ -78,8 +103,14 @@ class _PaymentsScreenState extends State<PaymentsScreen> with WidgetsBindingObse
         showSnack(context, 'فاکتور از کیف پول پرداخت شد.');
         await _load();
       } else {
-        final url = await payInvoiceOnline(asStr(invoice['id']));
-        final uri = Uri.tryParse(api.absolute(url));
+        final invoiceId = asStr(invoice['id']);
+        var started = await payInvoiceOnline(invoiceId);
+        if (asBool(started['selectionRequired'])) {
+          final provider = await choosePaymentGateway(context, started['providers'] as List? ?? const []);
+          if (provider == null || !mounted) return;
+          started = await payInvoiceOnline(invoiceId, provider: provider);
+        }
+        final uri = Uri.tryParse(api.absolute(asStr(started['paymentUrl'])));
         if (uri == null) {
           if (mounted) showSnack(context, 'آدرس درگاه پرداخت معتبر نیست.', error: true);
           return;

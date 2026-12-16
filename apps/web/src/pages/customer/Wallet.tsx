@@ -10,6 +10,7 @@ import {
 } from '../../components/ui';
 import { api, ApiFailure } from '../../lib/api';
 import { faDateTime, faNum, rial } from '../../lib/format';
+import { useGatewaySelection } from '../../components/GatewaySelection';
 
 interface WalletSummary {
   id: string;
@@ -54,6 +55,7 @@ const PRESETS = [100_000, 250_000, 500_000, 1_000_000];
 
 export function CustomerWallet() {
   const { notify } = useToast();
+  const gatewaySelection = useGatewaySelection();
   const [summary, setSummary] = useState<WalletSummary | null>(null);
   const [meta, setMeta] = useState<WalletMeta | null>(null);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
@@ -89,11 +91,18 @@ export function CustomerWallet() {
     if (!Number.isInteger(amount) || amount <= 0) { notify('مبلغ شارژ باید عدد صحیح ریالی باشد.', 'error'); return; }
     setBusy(true);
     try {
-      const res = await api.post<{ data: { paymentId: string; paymentUrl: string; sandbox: boolean; message?: string } }>(
-        '/api/wallet/my/topup', { amount },
-      );
+      const start = (provider?: string) => api.post<{ data: any }>('/api/wallet/my/topup', {
+        amount, clientPlatform: 'web', ...(provider ? { provider } : {}),
+      });
+      let res = await start();
+      if (res.data.selectionRequired) {
+        const provider = await gatewaySelection.chooseGateway(res.data.providers ?? []);
+        if (!provider) return;
+        res = await start(provider);
+      }
+      if (!res.data.paymentUrl) throw new Error('نشانی پرداخت دریافت نشد.');
       notify(res.data.message ?? 'در حال انتقال به درگاه پرداخت…', 'info');
-      window.location.href = res.data.paymentUrl;
+      window.location.assign(res.data.paymentUrl);
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'شروع شارژ ناموفق بود', 'error');
       setBusy(false);
@@ -293,6 +302,7 @@ export function CustomerWallet() {
           )}
         </div>
       </Modal>
+      {gatewaySelection.dialog}
     </AppShell>
   );
 }

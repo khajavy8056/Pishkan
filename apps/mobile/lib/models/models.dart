@@ -217,6 +217,7 @@ class CatalogService {
           'categoryTitle': suggestion['categoryTitle'],
           'finalFee': suggestion['fee'],
           'estimatedDays': suggestion['estimatedDays'],
+          'estimatedMinutes': suggestion['estimatedMinutes'],
         });
 
   CatalogService.fromJson(this.raw)
@@ -233,6 +234,7 @@ class CatalogService {
         finalFee = _num(raw['finalFee']),
         taxPercent = _num(raw['taxPercent']),
         estimatedDays = _num(raw['estimatedDays']),
+        estimatedMinutes = _num(raw['estimatedMinutes']),
         urgentAvailable = _bool(raw['urgentEnabled']) || _bool(raw['urgentAvailable']),
         urgentFee = _num(raw['urgentFee']),
         featured = _bool(raw['featured']),
@@ -267,6 +269,7 @@ class CatalogService {
   final num finalFee;
   final num taxPercent;
   final num estimatedDays;
+  final num estimatedMinutes;
   final bool urgentAvailable;
   final num urgentFee;
   final bool featured;
@@ -329,6 +332,7 @@ class CatalogService {
   }
 
   String get durationText {
+    if (estimatedMinutes > 0) return 'حدود ${estimatedMinutes.round()} دقیقه';
     if (estimatedDays <= 0) return '';
     if (estimatedDays < 1) return 'کمتر از یک روز کاری';
     final days = estimatedDays.round();

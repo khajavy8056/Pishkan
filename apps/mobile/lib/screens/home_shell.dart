@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../core/home_navigation.dart';
+import '../core/payment_return.dart';
 import '../core/motion.dart';
 import '../core/tour.dart';
 import '../services/notifier.dart';
@@ -15,6 +16,8 @@ import 'home.dart';
 import 'login.dart';
 import 'notification_route.dart';
 import 'profile.dart';
+import 'payments.dart';
+import 'wallet.dart';
 import 'requests.dart';
 import 'services_catalog.dart';
 
@@ -55,6 +58,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     session.addListener(_sessionChanged);
     homeNavigationRequests.addListener(_returnHome);
     homeTabRequests.addListener(_onTabRequest);
+    PaymentReturnStore.pending.addListener(_paymentReturnChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _paymentReturnChanged());
     NotifierService.onTapLink = _openLink;
     // Native push has its own tap channel: a notification tapped while the app
     // was closed never went through the polling service, so without this the
@@ -95,6 +100,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     session.removeListener(_sessionChanged);
     homeNavigationRequests.removeListener(_returnHome);
     homeTabRequests.removeListener(_onTabRequest);
+    PaymentReturnStore.pending.removeListener(_paymentReturnChanged);
     _pollTimer?.cancel();
     _bannerTimer?.cancel();
     if (NotifierService.onTapLink == _openLink) NotifierService.onTapLink = null;
@@ -160,6 +166,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() => _visibleBanner = null);
     Future<void>.delayed(const Duration(milliseconds: 350), _showNextBanner);
+  }
+
+  void _paymentReturnChanged() {
+    if (!mounted || PaymentReturnStore.pending.value == null) return;
+    final uri = PaymentReturnStore.take();
+    if (uri == null) return;
+    final paymentId = uri.queryParameters['paymentId'] ?? '';
+    final purpose = uri.queryParameters['purpose'] ?? '';
+    final result = uri.queryParameters['result'] ?? '';
+    final destination = purpose == 'wallet'
+        ? WalletScreen(returnPaymentId: paymentId, returnResult: result)
+        : PaymentsScreen(returnPaymentId: paymentId, returnResult: result);
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => destination));
   }
 
   void _openLink(String link) {

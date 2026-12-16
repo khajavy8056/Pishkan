@@ -19,7 +19,7 @@ import { getBool, getNumber } from '../settings/service.js';
 import { confirmPayment, createPayment, getInvoice } from '../accounting/service.js';
 import { assertWalletUsable, creditFromGateway, ensureWallet, moveMoney, topUpLimits } from '../wallet/service.js';
 import { logEvent } from '../logging/service.js';
-import { providerFor, providerReadiness, resumePaymentUrl, selectedProvider } from './providers.js';
+import { availableProviders, configuredProviders, ProviderStartError, providerFor, providerReadiness, resumePaymentUrl, selectedProvider, selectionMode, type ClientPlatform, type ProviderCode } from './providers.js';
 import { notifyPaymentStatus } from '../notifications/events.js';
 import { env } from '../../env.js';
 
@@ -38,7 +38,7 @@ export async function recordCallback(input: {
   );
 }
 
-/** Create the pending payment row and ask the provider for a checkout URL. */
+/** Create the pending payment row and ask one or more providers for a checkout URL. */
 async function begin(input: {
   customerId: string;
   amount: number;
@@ -48,77 +48,116 @@ async function begin(input: {
   walletId?: string | null;
   description: string;
   actor: { id: string; name: string; ip?: string };
+  requestedProvider?: string;
+  clientPlatform: ClientPlatform;
 }) {
   setRequestStage('payment_precheck');
-  if (!(await getBool('accounting.online_payment_enabled'))) {
+  if (!(await getBool('payments.enabled'))) {
     setDiagnosticReason('payment_disabled');
     throw badRequest('پرداخت آنلاین در حال حاضر فعال نیست.');
   }
-  const readiness = await providerReadiness();
-  if (!readiness.configured) { setDiagnosticReason('gateway_unconfigured'); throw badRequest(readiness.reason ?? 'درگاه پرداخت پیکربندی نشده است.'); }
-  const provider = await selectedProvider();
-  if (!provider) { setDiagnosticReason('gateway_unconfigured'); throw badRequest('درگاه پرداخت پیکربندی نشده است.'); }
+  const configured = await availableProviders();
+  if (!configured.length) {
+    setDiagnosticReason('gateway_unconfigured');
+    const readiness = await providerReadiness();
+    throw badRequest(readiness.reason ?? 'هیچ درگاه فعال و پیکربندی‌شده‌ای وجود ندارد.');
+  }
+
+  let candidates = configured;
+  if (input.requestedProvider) {
+    candidates = configured.filter((provider) => provider.code === input.requestedProvider);
+    if (!candidates.length) throw badRequest('درگاه انتخاب‌شده فعال یا پیکربندی‌شده نیست.');
+  } else if (await selectionMode() === 'customer_choice' && configured.length > 1) {
+    return {
+      selectionRequired: true as const,
+      providers: configured.map(({ code, label, sandbox }) => ({ code, label, sandbox })),
+      paymentId: null,
+      paymentUrl: null,
+    };
+  }
 
   setRequestStage('payment_create');
+  const initialProvider = candidates[0]!;
   const payment = await createPayment({
     customerId: input.customerId,
     invoiceId: input.invoiceId ?? null,
     requestId: input.requestId ?? null,
     amount: input.amount,
     method: 'online',
-    gateway: provider.code,
+    gateway: initialProvider.code,
     status: 'pending',
     purpose: input.purpose,
     walletId: input.walletId ?? null,
   }, input.actor);
+  await run('UPDATE payments SET client_platform=?, updated_at=? WHERE id=?', [input.clientPlatform, nowIso(), payment.id]);
 
-  let started;
-  setRequestStage('gateway_start');
-  try {
-    started = await provider.start({
-      paymentId: payment.id,
-      amount: input.amount,
-      description: input.description,
-      callbackUrl: '',
-    });
-  } catch (error) {
-    // A provider error does not prove whether a remote side-effect occurred.
-    // Do not retry it automatically or include provider text/credentials.
-    await logEvent({
-      level: 'ERROR', category: 'gateway', action: 'payment.start.error', result: 'failure',
-      entityType: 'payment', entityId: payment.id, transactionId: payment.id,
-      errorCode: 'provider_start_error', message: 'Payment gateway start failed; provider-side result must be verified.',
-      details: { stage: 'gateway_start', provider: provider.code },
-    });
-    // Preserve existing local failure handling; a remote result may be unknown.
-    await run("UPDATE payments SET status='failed', note=?, updated_at=? WHERE id=? AND status='pending'",
-      ['شروع پرداخت در درگاه ناموفق بود.', nowIso(), payment.id]);
-    await recordCallback({
-      paymentId: payment.id, provider: provider.code, event: 'start', status: 'error',
-      detail: 'gateway start failed',
-    });
-    throw error;
+  let lastError: unknown;
+  for (let index = 0; index < candidates.length; index += 1) {
+    const candidate = candidates[index]!;
+    const provider = providerFor(candidate.code);
+    await run('UPDATE payments SET gateway=?, gateway_authority=NULL, gateway_sandbox=?, updated_at=? WHERE id=? AND status=\'pending\'',
+      [candidate.code, candidate.sandbox ? 1 : 0, nowIso(), payment.id]);
+    setRequestStage('gateway_start');
+    try {
+      const started = await provider.start({
+        paymentId: payment.id,
+        amount: input.amount,
+        description: input.description,
+        callbackUrl: '',
+        clientPlatform: input.clientPlatform,
+      });
+      setRequestStage('gateway_persist');
+      await run('UPDATE payments SET gateway_authority=?, gateway_sandbox=?, updated_at=? WHERE id=? AND status=\'pending\'',
+        [started.authority, started.sandbox ? 1 : 0, nowIso(), payment.id]);
+      await recordCallback({
+        paymentId: payment.id, provider: provider.code, event: 'start', status: 'pending',
+        reference: started.authority, ip: input.actor.ip,
+      });
+      await logEvent({
+        level: 'INFO', category: 'gateway', action: 'payment.start', result: 'success',
+        actorId: input.actor.id, actorName: input.actor.name, ip: input.actor.ip,
+        entityType: 'payment', entityId: payment.id, transactionId: payment.id,
+        message: 'Payment request was created at the gateway.',
+        details: { provider: provider.code, amount: input.amount, purpose: input.purpose, sandbox: started.sandbox, clientPlatform: input.clientPlatform },
+      });
+      return { paymentId: payment.id, paymentUrl: started.paymentUrl, provider: provider.code, sandbox: started.sandbox, selectionRequired: false as const };
+    } catch (error) {
+      lastError = error;
+      const fallbackSafe = error instanceof ProviderStartError && error.safeToFailover;
+      await recordCallback({
+        paymentId: payment.id, provider: provider.code, event: 'start', status: fallbackSafe && index < candidates.length - 1 ? 'rejected' : 'error',
+        code: error instanceof ProviderStartError ? error.code : 'provider_start_error',
+        detail: fallbackSafe && index < candidates.length - 1 ? 'provider rejected request; safely trying next enabled provider' : 'provider start result is unavailable or ambiguous',
+        ip: input.actor.ip,
+      });
+      await logEvent({
+        level: fallbackSafe && index < candidates.length - 1 ? 'WARNING' : 'ERROR', category: 'gateway',
+        action: fallbackSafe && index < candidates.length - 1 ? 'payment.start.failover' : 'payment.start.error',
+        result: fallbackSafe && index < candidates.length - 1 ? 'partial' : 'failure',
+        entityType: 'payment', entityId: payment.id, transactionId: payment.id,
+        errorCode: error instanceof ProviderStartError ? error.code : 'provider_start_error',
+        message: 'Payment provider start failed; provider response was classified before any failover.',
+        details: { provider: provider.code, nextProvider: candidates[index + 1]?.code ?? null, safeToFailover: fallbackSafe },
+      });
+      if (fallbackSafe && index < candidates.length - 1) continue;
+      await run("UPDATE payments SET status='failed', note=?, updated_at=? WHERE id=? AND status='pending'",
+        ['شروع پرداخت در درگاه ناموفق بود؛ وضعیت در سوابق درگاه ثبت شد.', nowIso(), payment.id]);
+      if (error instanceof ProviderStartError) throw badRequest(error.message);
+      throw error;
+    }
   }
 
-  setRequestStage('gateway_persist');
-  await run('UPDATE payments SET gateway_authority=?, gateway_sandbox=?, updated_at=? WHERE id=?',
-    [started.authority, started.sandbox ? 1 : 0, nowIso(), payment.id]);
-  await recordCallback({
-    paymentId: payment.id, provider: provider.code, event: 'start', status: 'pending',
-    reference: started.authority, ip: input.actor.ip,
-  });
-  await logEvent({
-    level: 'INFO', category: 'gateway', action: 'payment.start', result: 'success',
-    actorId: input.actor.id, actorName: input.actor.name, ip: input.actor.ip,
-    entityType: 'payment', entityId: payment.id, transactionId: payment.id,
-    message: 'Payment request was created at the gateway.',
-    details: { provider: provider.code, amount: input.amount, purpose: input.purpose, sandbox: started.sandbox },
-  });
-  return { paymentId: payment.id, paymentUrl: started.paymentUrl, provider: provider.code, sandbox: started.sandbox };
+  await run("UPDATE payments SET status='failed', note=?, updated_at=? WHERE id=? AND status='pending'",
+    ['همه درگاه‌های آماده، شروع پرداخت را رد کردند.', nowIso(), payment.id]);
+  if (lastError instanceof ProviderStartError) throw badRequest(lastError.message);
+  throw badRequest('شروع پرداخت درگاه ممکن نشد.');
 }
 
 /** Customer pays an issued invoice through the online gateway. */
-export async function startInvoicePayment(invoiceId: string, customerId: string, actor: { id: string; name: string; ip?: string }) {
+export async function startInvoicePayment(
+  invoiceId: string, customerId: string, actor: { id: string; name: string; ip?: string },
+  options: { provider?: string; clientPlatform?: ClientPlatform } = {},
+) {
   setRequestStage('payment_precheck');
   const invoice = await getInvoice(invoiceId);
   if (!invoice) throw notFound('فاکتور یافت نشد.');
@@ -128,34 +167,34 @@ export async function startInvoicePayment(invoiceId: string, customerId: string,
   const min = await getNumber('accounting.min_online_payment');
   if (invoice.remaining < min) throw badRequest(`حداقل مبلغ پرداخت آنلاین ${min} ریال است.`);
 
-  // Re-use an existing pending gateway payment instead of stacking reservations.
+  const clientPlatform = options.clientPlatform ?? 'web';
   const pending = await one<any>(
     "SELECT * FROM payments WHERE invoice_id=? AND purpose='invoice' AND method='online' AND status='pending' ORDER BY created_at DESC LIMIT 1",
     [invoiceId],
   );
   if (pending?.gateway_authority) {
-    const url = resumePaymentUrl(pending);
+    const url = await resumePaymentUrl(pending, clientPlatform);
     if (url) {
+      await run('UPDATE payments SET client_platform=?, updated_at=? WHERE id=? AND status=\'pending\'', [clientPlatform, nowIso(), pending.id]);
       return {
-        paymentId: pending.id,
-        paymentUrl: url,
-        provider: pending.gateway,
-        sandbox: Boolean(Number(pending.gateway_sandbox)),
-        reused: true,
+        paymentId: pending.id, paymentUrl: url, provider: pending.gateway,
+        sandbox: Boolean(Number(pending.gateway_sandbox)), reused: true, selectionRequired: false as const,
       };
     }
   }
 
   return begin({
     customerId, amount: invoice.remaining, purpose: 'invoice', invoiceId,
-    requestId: invoice.requestId ?? null,
-    description: `پرداخت فاکتور ${invoice.number}`,
-    actor,
+    requestId: invoice.requestId ?? null, description: `پرداخت فاکتور ${invoice.number}`, actor,
+    requestedProvider: options.provider, clientPlatform,
   });
 }
 
 /** Customer starts a wallet top-up. The credited amount is always this one. */
-export async function startWalletTopUp(customerId: string, amountInput: unknown, actor: { id: string; name: string; ip?: string }) {
+export async function startWalletTopUp(
+  customerId: string, amountInput: unknown, actor: { id: string; name: string; ip?: string },
+  options: { provider?: string; clientPlatform?: ClientPlatform } = {},
+) {
   setRequestStage('payment_precheck');
   if (!(await getBool('wallet.enabled'))) { setDiagnosticReason('wallet_disabled'); throw forbidden('کیف پول در حال حاضر غیرفعال است.'); }
   const amount = Number(amountInput);
@@ -165,12 +204,9 @@ export async function startWalletTopUp(customerId: string, amountInput: unknown,
   if (amount > max) throw badRequest(`حداکثر مبلغ شارژ در هر تراکنش ${max} ریال است.`);
   const wallet = await assertWalletUsable(customerId);
   const maxBalance = await getNumber('wallet.max_balance');
-  if (maxBalance > 0 && Number(wallet.balance) + amount > maxBalance) {
-    throw badRequest('مبلغ شارژ از سقف موجودی مجاز کیف پول بیشتر است.');
-  }
+  if (maxBalance > 0 && Number(wallet.balance) + amount > maxBalance) throw badRequest('مبلغ شارژ از سقف موجودی مجاز کیف پول بیشتر است.');
   const pendingReserved = await one<{ total: number }>(
-    "SELECT COALESCE(SUM(amount),0) AS total FROM payments WHERE wallet_id=? AND purpose='wallet_topup' AND status='pending'",
-    [wallet.id],
+    "SELECT COALESCE(SUM(amount),0) AS total FROM payments WHERE wallet_id=? AND purpose='wallet_topup' AND status='pending'", [wallet.id],
   );
   if (maxBalance > 0 && Number(wallet.balance) + Number(pendingReserved?.total ?? 0) + amount > maxBalance) {
     throw conflict('شارژهای در انتظار پرداخت، سقف موجودی کیف پول را پر می‌کنند.');
@@ -178,6 +214,7 @@ export async function startWalletTopUp(customerId: string, amountInput: unknown,
   return begin({
     customerId, amount, purpose: 'wallet_topup', walletId: wallet.id,
     description: 'شارژ کیف پول مشتری', actor,
+    requestedProvider: options.provider, clientPlatform: options.clientPlatform ?? 'web',
   });
 }
 
@@ -236,7 +273,7 @@ export async function handleGatewayCallback(input: {
   }
 
   const storedAuthority = String(payment.gateway_authority ?? '').trim();
-  const callbackAuthority = String(input.params.Authority ?? input.params.authority ?? '').trim();
+  const callbackAuthority = String(input.params.Authority ?? input.params.authority ?? input.params.trackId ?? '').trim();
   if (callbackAuthority && storedAuthority && callbackAuthority !== storedAuthority) {
     await recordCallback({
       paymentId: payment.id, provider: providerCode, event: 'callback', status: 'rejected',
@@ -284,16 +321,21 @@ export async function handleGatewayCallback(input: {
   if (!result.confirmed) {
     // An unverifiable callback is a forged/replayed browser redirect, not a
     // failed payment: the pending transaction stays open for the real attempt.
-    if (result.code === 'invalid_token') {
+    if (['invalid_token', 'track_id_mismatch', 'order_id_mismatch', 'amount_mismatch', 'status_mismatch', 'missing_reference', 'verification_in_progress'].includes(String(result.code))) {
+      const stillProcessing = result.code === 'verification_in_progress';
       await recordCallback({
-        paymentId: payment.id, provider: providerCode, event: 'verify', status: 'rejected',
-        code: result.code, detail: 'token signature mismatch', ip: input.ip,
+        paymentId: payment.id, provider: providerCode, event: 'verify', status: stillProcessing ? 'pending' : 'rejected',
+        code: result.code, detail: stillProcessing ? 'provider verification is still processing' : 'callback or verified transaction identifier mismatch', ip: input.ip,
       });
       await logEvent({
-        level: 'SECURITY', category: 'gateway', action: 'payment.callback.invalid', result: 'failure',
+        level: stillProcessing ? 'WARNING' : 'SECURITY', category: 'gateway',
+        action: stillProcessing ? 'payment.verify.pending' : 'payment.callback.invalid',
+        result: stillProcessing ? 'partial' : 'failure',
         entityType: 'payment', entityId: payment.id, transactionId: payment.id, ip: input.ip,
-        message: 'Callback with invalid signature was rejected; payment status was not changed.',
-        details: { provider: providerCode },
+        message: stillProcessing
+          ? 'Provider verification is still in progress; payment remains pending.'
+          : 'Payment identifiers did not match; payment status was not changed.',
+        details: { provider: providerCode, code: result.code },
       });
       return { confirmed: false, status: 'pending', purpose };
     }
@@ -452,7 +494,9 @@ export async function gatewayDiagnostics() {
   const pending = await one<{ c: number }>("SELECT COUNT(*) AS c FROM payments WHERE purpose='invoice' AND method='online' AND status='pending'");
   return {
     ...readiness,
-    providerLabel: readiness.code === 'zarinpal' ? 'زرین‌پال' : readiness.code === 'sandbox' ? 'شبیه‌ساز درگاه' : 'بدون درگاه',
+    providerLabel: readiness.label ?? (readiness.code === 'none' ? 'بدون درگاه' : readiness.code),
+    selectionMode: await selectionMode(),
+    providers: await configuredProviders(),
     callbacks24h: {
       total: Number(last24h?.total ?? 0),
       accepted: Number(last24h?.accepted ?? 0),

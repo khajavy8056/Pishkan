@@ -16,9 +16,9 @@ const FORM = {
 };
 
 const SANDBOX_SETTINGS = {
-  'accounting.online_payment_enabled': true,
-  'accounting.gateway': 'sandbox',
-  'accounting.gateway_sandbox': true,
+  'payments.enabled': true,
+  'payments.internal_sandbox.enabled': true,
+  'payments.zarinpal.sandbox': true,
   'wallet.enabled': true,
   'wallet.allow_wallet_payment': true,
   'wallet.min_topup': 10000,

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/referral.dart';
+import 'core/payment_return.dart';
 import 'core/tour.dart';
 import 'core/theme.dart';
 import 'core/theme_mode.dart';
@@ -26,8 +27,15 @@ class _PishkanAppState extends State<PishkanApp> {
   void initState() {
     super.initState();
     final links = AppLinks();
-    ReferralStore.load().then((_) => links.getInitialLink()).then((uri) { if (uri != null) ReferralStore.acceptUri(uri); }).catchError((_) {});
-    _links = links.uriLinkStream.listen((uri) { ReferralStore.acceptUri(uri); }, onError: (_) {});
+    void accept(Uri uri) {
+      if (uri.scheme == 'pishkan' && uri.host == 'invite') {
+        ReferralStore.acceptUri(uri);
+      } else {
+        PaymentReturnStore.acceptUri(uri);
+      }
+    }
+    ReferralStore.load().then((_) => links.getInitialLink()).then((uri) { if (uri != null) accept(uri); }).catchError((_) {});
+    _links = links.uriLinkStream.listen(accept, onError: (_) {});
   }
   @override
   void dispose() { _links?.cancel(); super.dispose(); }
