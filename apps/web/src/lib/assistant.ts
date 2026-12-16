@@ -263,6 +263,7 @@ export interface AssistantReply {
   focus?: AssistantFocus | null;
   intent: AssistantIntent;
   sources: string[];
+  researchSources: { title: string; url: string; excerpt: string; domain: string }[];
   provider: 'builtin' | 'llm';
   handoffSuggested: boolean;
   disclaimer: string;

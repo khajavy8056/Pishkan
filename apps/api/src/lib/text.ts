@@ -34,7 +34,7 @@ export function normalizePersian(input: string): string {
 const SYNONYMS: Record<string, string[]> = {
   'سابقه': ['سوابق', 'بیمه'],
   'سوابق': ['سابقه'],
-  'بیمه': ['تامین', 'اجتماعی', 'سوابق'],
+  'بیمه': ['تامین', 'اجتماعی', 'سوابق', 'حق بیمه'],
   'تامین': ['تأمین', 'بیمه'],
   'یارانه': ['دهک', 'کالابرگ', 'سهام'],
   'دهک': ['یارانه', 'اعتراض'],
@@ -55,14 +55,34 @@ const SYNONYMS: Record<string, string[]> = {
   'گواهی': ['سوابق', 'بیمه'],
   'انجمن': ['موسسه', 'مؤسسه'],
   'موسسه': ['انجمن', 'مؤسسه'],
+  'کارگر': ['کارمند', 'اداره کار', 'شکایت کارگری', 'مطالبات کارگری'],
+  'کارمند': ['کارگر', 'اداره کار', 'حقوق'],
+  'کارفرما': ['کارگاه', 'روابط کار', 'حقوق', 'دستمزد'],
+  'کارگاه': ['کارفرما', 'اداره کار', 'روابط کار'],
+  'دستمزد': ['حقوق', 'مطالبات کارگری'],
+  'سنوات': ['مزایای پایان کار', 'مطالبات کارگری'],
+  'اخراج': ['بیکاری', 'کارفرما', 'مطالبات کارگری'],
+  'ابلاغیه': ['دعوت نامه', 'اخطاریه', 'رای', 'اداره کار'],
+  'اعتراض': ['شکایت', 'درخواست تجدیدنظر', 'رای'],
+  'پولم': ['حقوق', 'مطالبات', 'دستمزد'],
+  'نداده': ['پرداخت نکرده', 'پرداخت نشده'],
 };
 
 export function expandQuery(query: string): string[] {
   const normalized = normalizePersian(query);
   const words = normalized.split(' ').filter(Boolean);
   const out = new Set<string>(words);
-  for (const w of words) {
-    for (const syn of SYNONYMS[w] ?? []) out.add(normalizePersian(syn));
+  const possessiveSuffixes = ['مو', 'شو', 'مون', 'تون', 'شون', 'م', 'ت', 'ش'];
+  for (const original of words) {
+    let word = original;
+    // Persian users often write «حقوقم/کارفرمام/بیمه‌ام». Strip only a
+    // possessive suffix when the resulting stem is a known catalogue term.
+    if (!SYNONYMS[word]) {
+      const stem = possessiveSuffixes.map((suffix) => word.endsWith(suffix) ? word.slice(0, -suffix.length) : '')
+        .find((candidate) => candidate.length >= 3 && Boolean(SYNONYMS[candidate]));
+      if (stem) { word = stem; out.add(stem); }
+    }
+    for (const syn of SYNONYMS[word] ?? []) out.add(normalizePersian(syn));
   }
   return [...out];
 }

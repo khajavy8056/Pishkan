@@ -7,7 +7,7 @@ import { app, customerSession } from './helpers.js';
 import { one } from '../src/db/index.js';
 import { notifyUser } from '../src/modules/notifications/service.js';
 import { updateSettings } from '../src/modules/settings/service.js';
-import { listSmsTemplates, saveSmsTemplate, SMS_EVENT_DEFINITIONS } from '../src/modules/sms/templates.js';
+import { getEnabledSmsTemplate, listSmsTemplates, saveSmsTemplate, saveSmsTemplateGroup, setSmsTemplateEnabled, SMS_EVENT_DEFINITIONS, SMS_TEMPLATE_GROUPS } from '../src/modules/sms/templates.js';
 
 function sourceFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => entry.isDirectory()
@@ -45,6 +45,36 @@ describe('event SMS coverage', () => {
       const slots = [...template.suggestedPattern.matchAll(/\{(\d+)\}/g)].map((match) => Number(match[1])).sort((a, b) => a - b);
       expect(slots, template.eventCode).toEqual(template.parameters.map((_, i) => i + 1));
     }
+  });
+
+  it('groups every event into a shared positional pattern without merging event toggles', async () => {
+    await app();
+    const members = SMS_TEMPLATE_GROUPS.flatMap((group) => group.events.map((event) => ({group, event})));
+    expect(members).toHaveLength(SMS_EVENT_DEFINITIONS.length);
+    expect(new Set(members.map(({event}) => event.eventCode)).size).toBe(SMS_EVENT_DEFINITIONS.length);
+    for (const {group, event} of members) {
+      expect(event.recipientType).toBe(group.recipientType);
+      expect(event.variables).toHaveLength(group.slotCount);
+    }
+
+    const actor = {id:'group-test'};
+    const saved = await saveSmsTemplateGroup({
+      groupCode:'customer_case', bodyId:'sharedCase', patternText:'پرونده {1}: {2}', provider:'payam_resan',
+    }, actor);
+    expect(saved.length).toBeGreaterThan(1);
+    expect(new Set(saved.map((item) => item.bodyId))).toEqual(new Set(['sharedCase']));
+    expect(new Set(saved.map((item) => item.patternText))).toEqual(new Set(['پرونده {1}: {2}']));
+    expect(saved.every((item) => !item.enabled)).toBe(true);
+
+    await setSmsTemplateEnabled({eventCode:'request_status', enabled:true, provider:'payam_resan'}, actor);
+    await setSmsTemplateEnabled({eventCode:'request_stage', enabled:true, provider:'payam_resan'}, actor);
+    await setSmsTemplateEnabled({eventCode:'request_status', enabled:false, provider:'payam_resan'}, actor);
+    const rows = await listSmsTemplates('payam_resan');
+    expect(rows.find((item) => item.eventCode === 'request_status')).toMatchObject({bodyId:'sharedCase', enabled:false});
+    expect(rows.find((item) => item.eventCode === 'request_stage')).toMatchObject({bodyId:'sharedCase', enabled:true});
+    expect(rows.find((item) => item.eventCode === 'document_status')).toMatchObject({bodyId:'sharedCase', enabled:false});
+    expect(await getEnabledSmsTemplate('request_status', 'payam_resan')).toBeNull();
+    expect(await getEnabledSmsTemplate('request_stage', 'payam_resan')).toMatchObject({bodyId:'sharedCase'});
   });
 
   it('independently enables events and never logs private notification content', async () => {

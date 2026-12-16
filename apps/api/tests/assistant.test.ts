@@ -80,6 +80,33 @@ describe('smart assistant (context-aware, agentic, isolated)', () => {
     expect(res.body.data.reply).toMatch(/سوابق بیمه/);
   });
 
+  it('maps a colloquial unpaid-wages situation to the worker complaint guide', async () => {
+    const res = await request(server).post('/api/assistant/chat')
+      .send({ message: 'کارفرما حقوقم را نداده، چه کار کنم؟' }).expect(200);
+    expect(res.body.data.suggestions[0]?.slug).toBe('worker-complaint');
+    expect(res.body.data.intent).toBe('service_details');
+    expect(res.body.data.reply).toMatch(/راهنمای اولیه|گام‌های معمول|مدارک/);
+    expect(res.body.data.actions.some((item: any) => item.route === '/app/services/worker-complaint')).toBe(true);
+  });
+
+  it('does not route an employer asking about a worker to the worker complaint service', async () => {
+    const res = await request(server).post('/api/assistant/chat')
+      .send({ message: 'من کارفرما هستم و می‌خواهم از کارمندم شکایت کنم؛ چه اقدامی کنم؟' }).expect(200);
+    expect(res.body.data.suggestions.some((item: any) => item.slug === 'worker-complaint')).toBe(false);
+    expect(res.body.data.intent).not.toBe('service_details');
+  });
+
+  it('treats «کارفرمایم حقوقم را نداده» as the worker, not the employer', async () => {
+    // «کارفرمایم» in colloquial Persian means «کارفرمایِ من» (the boss OF the
+    // speaker) — a worker complaining about unpaid wages. It must reach the
+    // worker-complaint service, not be read as "I am the employer".
+    const res = await request(server).post('/api/assistant/chat')
+      .send({ message: 'کارفرمایم حقوقم را نداده، چیکار کنم؟' }).expect(200);
+    expect(res.body.data.suggestions[0]?.slug).toBe('worker-complaint');
+    expect(res.body.data.intent).toBe('service_details');
+    expect(res.body.data.reply).toMatch(/راهنمای اولیه|گام‌های معمول|مدارک/);
+  });
+
   it('discovers a service published after the process started', async () => {
     const marker = `دستیار آزمایشی ${Date.now()}`;
     const slug = `assistant-live-${Date.now()}`;

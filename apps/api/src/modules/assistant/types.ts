@@ -55,6 +55,8 @@ export interface AssistantServiceCard {
   documents: AssistantServiceDocument[];
   paymentMethods: string[];
   tags: string[];
+  /** Private-to-reasoning searchable text compiled from the published guide/FAQs. */
+  searchText?: string;
   contactNotice: string | null;
 }
 
@@ -280,6 +282,8 @@ export interface AssistantReply {
   focus?: AssistantFocus | null;
   intent: AssistantIntent;
   sources: string[];
+  /** Verifiable external sources, restricted to approved official domains. */
+  researchSources: { title: string; url: string; excerpt: string; domain: string }[];
   provider: 'builtin' | 'llm';
   handoffSuggested: boolean;
   disclaimer: string;
@@ -321,6 +325,7 @@ export function emptyReply(partial: Partial<AssistantReply> = {}): AssistantRepl
     draft: null,
     intent: 'unknown',
     sources: [],
+    researchSources: [],
     provider: 'builtin',
     handoffSuggested: false,
     disclaimer: '',

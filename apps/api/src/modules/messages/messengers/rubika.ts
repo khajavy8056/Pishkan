@@ -27,7 +27,7 @@ export class RubikaAdapter implements MessengerAdapter {
     return `https://rubika.ir/${encodeURIComponent(username)}?start=${encodeURIComponent(startArg)}`;
   }
 
-  private async call(method: string, body: any): Promise<any> {
+  async call(method: string, body: any = {}): Promise<any> {
     const url = `${this.baseUrl}/${this.token}/${method}`;
     let res: Response;
     try {
@@ -40,8 +40,12 @@ export class RubikaAdapter implements MessengerAdapter {
       throw new Error(`network_error:${method}`);
     }
     const json: any = await res.json().catch(() => ({}));
-    if (!res.ok || json?.status === 'ERROR') {
-      throw new Error(String(json?.status_det || json?.message || `HTTP ${res.status}`).slice(0, 300));
+    // Rubika reports API failures in the JSON `status` field, often while still
+    // returning HTTP 200. Require an explicit OK so malformed responses cannot
+    // masquerade as a healthy connection.
+    if (!res.ok || json?.status !== 'OK') {
+      const detail = String(json?.status_det || json?.data?.status || json?.message || json?.status || `HTTP ${res.status}`).replaceAll(this.token, '[redacted]');
+      throw new Error(detail.slice(0, 300));
     }
     return json;
   }
@@ -50,18 +54,20 @@ export class RubikaAdapter implements MessengerAdapter {
     const out: InboundMessengerEvent[] = [];
     if (!body || typeof body !== 'object') return out;
 
-    // Common rubika-bot update shape: { update_type, chat_id, new_message: { message_id, text, ... } }
-    // Also some libs use { inline_message: { chat_id, text, message_id } }
+    // Rubika sends message updates wrapped in `update`; a bot launch is a
+    // separate `StartedBot` update whose payload carries the deep-link value in
+    // new_message.aux_data.start_id (not Telegram's `/start <arg>` text).
+    // Inline clicks arrive as `inline_message`.
     const update = body.update ?? body;
-    const chatId = String(update.chat_id ?? update.new_message?.chat_id ?? update.inline_message?.chat_id ?? '');
+    const msg = update.new_message ?? update.message ?? update.inline_message ?? null;
+    const chatId = String(update.chat_id ?? msg?.chat_id ?? update.inline_message?.chat_id ?? '');
     if (!chatId) return out;
 
-    const msg = update.new_message ?? update.message ?? update.inline_message ?? null;
     const text = typeof msg?.text === 'string' ? msg.text : (typeof update.text === 'string' ? update.text : null);
     const messageId = msg?.message_id ?? update.message_id ?? null;
 
     // inline/callback style (best effort)
-    const buttonId = update.button_id ?? update.inline_message?.aux_data?.button_id ?? null;
+    const buttonId = update.button_id ?? msg?.aux_data?.button_id ?? update.inline_message?.aux_data?.button_id ?? null;
     if (buttonId) {
       const stable = messageId ? String(messageId) : Buffer.from(JSON.stringify({ chatId, buttonId, update: update.update_id ?? '' })).toString('base64url').slice(0, 48);
       out.push({
@@ -77,15 +83,20 @@ export class RubikaAdapter implements MessengerAdapter {
       return out;
     }
 
-    const startMatch = text ? text.match(/^\/start(?:\s+(.+))?$/i) : null;
-    const stableId = messageId ? String(messageId) : Buffer.from(JSON.stringify({ chatId, text: text || '', update: update.update_id ?? update.id ?? '' })).toString('base64url').slice(0, 48);
+    const startMatch = text ? text.match(/^\/?start(?:\s+(.+))?$/i) : null;
+    const startId = msg?.aux_data?.start_id ?? msg?.start_id ?? update.start_id ?? null;
+    const isStartedBot = String(update.type ?? update.update_type ?? '').toLowerCase() === 'startedbot';
+    const startArg = startId != null && String(startId).trim()
+      ? String(startId).trim()
+      : startMatch ? (startMatch[1] || '').trim() || null : null;
+    const stableId = messageId ? String(messageId) : Buffer.from(JSON.stringify({ chatId, text: text || '', startArg: startArg || '', update: update.update_id ?? update.id ?? '' })).toString('base64url').slice(0, 48);
     out.push({
       provider: this.provider,
       dedupeKey: `msg:${chatId}:${stableId}`,
-      kind: startMatch ? 'start' : (text ? 'text' : 'unknown'),
+      kind: isStartedBot || startMatch ? 'start' : (text ? 'text' : 'unknown'),
       chatId,
       text,
-      startArg: startMatch ? (startMatch[1] || '').trim() || null : null,
+      startArg,
       externalMessageId: messageId ? String(messageId) : null,
       raw: body,
     });

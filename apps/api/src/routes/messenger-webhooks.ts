@@ -10,7 +10,7 @@ messengerWebhookRouter.use(webhookLimiter);
 
 function handler(provider: MessengerProvider) {
   return asyncRoute(async (req, res) => {
-    const result = await processWebhook(provider, req.body, req.headers as any);
+    const result = await processWebhook(provider, req.body, req.headers as any, String(req.query.secret ?? ''));
     if (!result.ok) {
       return res.status(401).json({ ok: false, message: result.message || 'invalid' });
     }

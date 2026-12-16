@@ -113,7 +113,7 @@ function CaseCardView({ card, onAction }: { card: AssistantCaseCard; onAction: (
         <Row label="آخرین تغییر" value={faDateTime(card.updatedAt)} />
       </div>
       {card.rejectedDocuments.length > 0 && (
-        <div className="mt-2 rounded-xl bg-rose-50 p-2 ring-1 ring-rose-2000/100/30">
+        <div className="mt-2 rounded-xl bg-rose-50 p-2 ring-1 ring-rose-200">
           <p className="text-[11px] font-semibold text-rose-800">مدارک نیازمند اصلاح</p>
           {card.rejectedDocuments.map((doc) => (
             <p key={doc.title} className="mt-1 text-[11px] leading-5 text-rose-800">
@@ -620,14 +620,14 @@ function DraftPanel({ draft, onChange, onAction, busy }: {
           </div>
 
           {(draft.missingFields.length > 0 || draft.missingDocuments.length > 0) && (
-            <div className="mt-2 rounded-xl bg-amber-50 p-2 text-[11px] leading-5 text-amber-900 ring-1 ring-amber-2000/100/30">
+            <div className="mt-2 rounded-xl bg-amber-50 p-2 text-[11px] leading-5 text-amber-900 ring-1 ring-amber-200">
               {draft.missingFields.length > 0 && <p>فیلدهای ناقص: {draft.missingFields.join('، ')}</p>}
               {draft.missingDocuments.length > 0 && <p>مدارک ناقص: {draft.missingDocuments.join('، ')}</p>}
             </div>
           )}
 
           {draft.submissionError && (
-            <div className="mt-2 rounded-xl bg-rose-50 p-2 text-[11px] leading-5 text-rose-800 ring-1 ring-rose-2000/100/30">
+            <div className="mt-2 rounded-xl bg-rose-50 p-2 text-[11px] leading-5 text-rose-800 ring-1 ring-rose-200">
               {draft.submissionError}
             </div>
           )}
@@ -939,7 +939,7 @@ export function AssistantPage() {
         <div className="card flex min-h-0 flex-1 flex-col overflow-hidden">
           <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto p-4 scrollbar-thin sm:p-5">
             {!enabled && (
-              <div className="rounded-2xl bg-amber-50 p-3 text-xs text-amber-900 ring-1 ring-amber-2000/100/30">
+              <div className="rounded-2xl bg-amber-50 p-3 text-xs text-amber-900 ring-1 ring-amber-200">
                 دستیار هوشمند فعلاً توسط مدیر سامانه غیرفعال شده است.
               </div>
             )}
@@ -956,7 +956,7 @@ export function AssistantPage() {
                   message.role === 'user'
                     ? 'bg-brand-700 text-white dark:bg-brand-600'
                     : message.error
-                      ? 'bg-rose-50 text-rose-800 ring-1 ring-rose-2000/100/30'
+                      ? 'bg-rose-50 text-rose-800 ring-1 ring-rose-200'
                       : 'bg-surface-3 text-navy-800')}>
                   {message.content && <p className="whitespace-pre-wrap">{message.content}</p>}
                   {message.reply?.draft?.stage === 'submitted' && (
@@ -965,6 +965,21 @@ export function AssistantPage() {
                   {message.reply?.cards?.map((card, index) => (
                     <AssistantCardView key={`${card.type}-${index}`} card={card} onAction={runAction} onRequest={canSubmit ? startService : undefined} />
                   ))}
+                  {message.reply?.researchSources?.length ? (
+                    <div className="mt-3 rounded-xl border border-line-strong bg-surface-2 p-3 text-xs leading-5">
+                      <p className="mb-2 font-semibold text-navy-800">منابع رسمی بررسی‌شده</p>
+                      <ul className="space-y-2">
+                        {message.reply.researchSources.map((source) => (
+                          <li key={source.url}>
+                            <a href={source.url} target="_blank" rel="noopener noreferrer" className="font-medium text-brand-700 underline decoration-brand-300 underline-offset-2 dark:text-brand-300">
+                              {source.title} <span className="text-navy-500">({source.domain})</span>
+                            </a>
+                            {source.excerpt && <p className="mt-0.5 text-navy-600">{source.excerpt}</p>}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
                   {(() => {
                     // A service already shown as a card above must not appear
                     // again as a suggestion tile: two rows for one service reads
@@ -1017,7 +1032,7 @@ export function AssistantPage() {
             <div className="max-h-[55dvh] overflow-y-auto border-t border-line p-3 scrollbar-thin sm:p-4">
               <DraftPanel draft={activeDraft} onChange={setDraft} onAction={runAction} busy={busy} />
               {awaitingConfirmation && (
-                <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl bg-emerald-50 p-3 ring-1 ring-emerald-2000/100/30">
+                <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl bg-emerald-50 p-3 ring-1 ring-emerald-200">
                   <div className="min-w-0 flex-1 text-[11px] leading-5 text-emerald-900">
                     پیش‌نمایش کامل است. با زدن دکمهٔ زیر، درخواست واقعی ثبت می‌شود و کد پیگیری می‌گیرید.
                   </div>
@@ -1088,7 +1103,7 @@ function emptyInfo(site: { assistant: { name: string; welcome: string; disclaime
 function emptyReply(): AssistantReply {
   return {
     reply: '', suggestions: [], followUpQuestions: [], actions: [], cards: [], draft: null,
-    intent: 'unknown', sources: [], provider: 'builtin', handoffSuggested: false, disclaimer: '',
+    intent: 'unknown', sources: [], researchSources: [], provider: 'builtin', handoffSuggested: false, disclaimer: '',
     authenticated: false, usedPersonalContext: false, toolsUsed: [], at: new Date().toISOString(),
   };
 }

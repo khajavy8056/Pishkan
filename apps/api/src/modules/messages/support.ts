@@ -419,6 +419,8 @@ async function notifyStaffNewGuestMessage(name: string | null, phone: string | n
     await notifyUser(watcher.id, {
       title,
       body: notifBody,
+      // Guest message text and phone numbers are private; never send them via paid SMS.
+      sms: undefined,
       kind: 'info',
       link: threadLink(watcher.kind, threadId),
       eventType: 'message',

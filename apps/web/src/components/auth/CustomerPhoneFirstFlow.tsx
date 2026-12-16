@@ -431,7 +431,7 @@ export function CustomerPhoneFirstFlow({ presentation = 'page', onClose }: Custo
                           inputMode="tel"
                           dir="ltr"
                           autoComplete="tel"
-                          className="h-14 rounded-2xl border-slate-200 bg-white/90 pl-12 text-left text-lg font-bold tracking-[0.06em] shadow-inner shadow-slate-900/[0.02] focus:border-blue-400 focus:ring-4 focus:ring-blue-500/10 dark:border-white/10 dark:bg-white/[0.06] dark:text-white dark:placeholder:text-slate-500"
+                          className="h-14 rounded-2xl border-slate-200 bg-white/90 pl-12 text-left text-lg font-bold tracking-[0.06em] shadow-inner shadow-slate-900/[0.02] placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-500 focus:border-blue-400 focus:ring-4 focus:ring-blue-500/10 dark:border-white/10 dark:bg-white/[0.06] dark:text-white dark:placeholder:text-slate-400"
                         />
                         <Smartphone className="absolute left-4 top-1/2 size-5 -translate-y-1/2 text-blue-500 dark:text-blue-300" />
                       </div>

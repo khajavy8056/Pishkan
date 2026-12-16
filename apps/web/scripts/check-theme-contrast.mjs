@@ -2,13 +2,15 @@
  * Theme contrast gate.
  *
  * Reads the primitive tokens from `src/styles.css` (`:root` for light, `.dark`
- * for the dark theme), computes WCAG 2.1 contrast for the text/background pairs
- * the UI actually uses, and fails when a pair drops below its target.
+ * for the dark theme) plus the landing page's scoped tokens from
+ * `src/styles/landing.css`, computes WCAG 2.1 contrast for the text/background
+ * pairs the UI actually uses, and fails when a pair drops below its target.
  *
  *   node scripts/check-theme-contrast.mjs
  *
  * Limits: values must be plain hex colours (no color-mix) — that is how the
- * text and surface tokens are defined on purpose.
+ * text and surface tokens are defined on purpose. Footer gradient stops are
+ * represented by their worst-case hex composites (see `--footer-stop-*`).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,18 +18,19 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const css = fs.readFileSync(path.resolve(here, '../src/styles.css'), 'utf8');
+const landingCss = fs.readFileSync(path.resolve(here, '../src/styles/landing.css'), 'utf8');
 
-function block(selector) {
-  const start = css.indexOf(selector);
+function block(source, selector) {
+  const start = source.indexOf(selector);
   if (start === -1) throw new Error(`selector ${selector} not found`);
   let depth = 0;
-  let i = css.indexOf('{', start);
+  let i = source.indexOf('{', start);
   const from = i + 1;
-  for (; i < css.length; i += 1) {
-    if (css[i] === '{') depth += 1;
-    else if (css[i] === '}') {
+  for (; i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}') {
       depth -= 1;
-      if (depth === 0) return css.slice(from, i);
+      if (depth === 0) return source.slice(from, i);
     }
   }
   throw new Error(`unterminated block ${selector}`);
@@ -41,8 +44,24 @@ function tokens(source) {
   return map;
 }
 
-const light = tokens(block(':root {'));
-const dark = { ...light, ...tokens(block('\n.dark {')) };
+// styles.css wins every shared primitive (--canvas, --surface, …); landing.css
+// only contributes its own scoped tokens (--lp-shell-*, and the footer stops
+// resolved below), so the landing page's copies never shadow the app tokens.
+const light = { ...tokens(block(landingCss, '\n.landing-shell {')), ...tokens(block(css, ':root {')) };
+const dark = {
+  ...light,
+  ...tokens(block(landingCss, '\n.dark .landing-shell,')),
+  ...tokens(block(css, '\n.dark {')),
+};
+
+// Worst-case stops of the footer gradient (`--footer-bg` in landing.css). The
+// light gradient runs #dfe8f5 → #c3d3ec; the dark one is translucent
+// rgba(8 13 28 / 0.55) → rgb(4 7 15 / 0.97) over the dark canvas (#060c17),
+// which composites to ≈ #060a16 → #04070f.
+light['--footer-stop-a'] = '#dfe8f5';
+light['--footer-stop-b'] = '#c3d3ec';
+dark['--footer-stop-a'] = '#060a16';
+dark['--footer-stop-b'] = '#04070f';
 
 function rgb(hex) {
   const value = hex.replace('#', '');
@@ -86,6 +105,19 @@ const pairs = [
   ['White on error badge', '#ffffff', '--color-rose-600', 4.5],
   ['White on success badge', '#ffffff', '--color-emerald-600', 4.5],
   ['White on warning badge', '#ffffff', '--color-amber-600', 4.5],
+  // Per-surface checks: the same token behaves differently on card, raised and
+  // sunken surfaces, so each combination actually used by the UI is verified.
+  ['Muted text on raised surface', '--navy-500', '--surface-2', 4.5],
+  ['Muted text on sunken surface', '--navy-500', '--surface-3', 4.5],
+  ['Fine print on raised surface', '--navy-400', '--surface-2', 3.5],
+  ['Fine print on sunken surface', '--navy-400', '--surface-3', 3.5],
+  ['Fine print on canvas', '--navy-400', '--canvas', 3.5],
+  ['Input placeholder on card', '--navy-400', '--surface', 3.5],
+  // Landing footer: muted/heading text over both ends of the footer gradient.
+  ['Footer muted text (gradient stop A)', '--lp-shell-muted', '--footer-stop-a', 4.5],
+  ['Footer muted text (gradient stop B)', '--lp-shell-muted', '--footer-stop-b', 4.5],
+  ['Footer heading text (gradient stop A)', '--lp-shell-text', '--footer-stop-a', 7],
+  ['Footer heading text (gradient stop B)', '--lp-shell-text', '--footer-stop-b', 7],
 ];
 
 let failed = 0;

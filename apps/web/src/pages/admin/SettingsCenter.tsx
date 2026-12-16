@@ -34,7 +34,7 @@ const GROUP_ICONS: Record<string, string> = {
   general: '🏢', landing: '🎨', domain: '🌐', auth: '🔑', captcha: '🧩', sms: '📩', notifications: '🔔', email: '✉️', security: '🛡️', services: '🧾',
   accounting: '💳', payments: '🏦', wallet: '👛', workforce: '🗓️', payroll: '💰', assistant: '🤖', files: '📁', backup: '💾',
   maintenance: '📊', monitoring: '📈', multibranch: '🏬', support: '🎧', android_app: '📱',
-  guard: '🛡️', seo: '🔎', broadcasts: '📣',
+  guard: '🛡️', seo: '🔎', broadcasts: '📣', messaging: '💬',
 };
 
 export function SettingsCenter() {
@@ -78,6 +78,8 @@ export function SettingsCenter() {
   // that turns a five-minute setup into a support thread.
   const [pushState, setPushState] = useState<any>(null);
   const [pushBusy, setPushBusy] = useState(false);
+  const [rubikaTestBusy, setRubikaTestBusy] = useState(false);
+  const [rubikaTestResult, setRubikaTestResult] = useState<any>(null);
   const backupGuide = useRef<BackupStorageGuideHandle>(null);
 
   const load = () => {
@@ -215,6 +217,24 @@ export function SettingsCenter() {
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'خطا در تماس آزمایشی', 'error');
     } finally { setTesting(null); }
+  };
+
+  const testRubikaConnection = async () => {
+    if (dirtyKeys.some((key) => key.startsWith('messaging.'))) {
+      notify('ابتدا تنظیمات پیام‌رسان را ذخیره کنید، سپس اتصال و وب‌هوک را آزمایش کنید.', 'error');
+      return;
+    }
+    setRubikaTestBusy(true);
+    setRubikaTestResult(null);
+    try {
+      const res = await api.post<{ data: any }>('/api/messages/messengers/rubika/test', {});
+      setRubikaTestResult(res.data);
+      notify(res.data.message ?? (res.data.ok ? 'اتصال روبیکا برقرار شد.' : 'اتصال روبیکا برقرار نشد.'), res.data.ok ? 'success' : 'error');
+    } catch (err) {
+      const message = err instanceof ApiFailure ? err.message : 'خطا در بررسی اتصال روبیکا';
+      setRubikaTestResult({ ok: false, message });
+      notify(message, 'error');
+    } finally { setRubikaTestBusy(false); }
   };
 
   const testEmailConnection = async () => {
@@ -422,6 +442,22 @@ export function SettingsCenter() {
               {groupSettings.length === 0 && <EmptyState title="گزینه‌ای در این بخش نیست" />}
             </div>
           </Card>
+
+          {activeGroup === 'messaging' && <Card>
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="max-w-2xl">
+                <h2 className="font-bold text-navy-900">بررسی اتصال و وب‌هوک روبیکا</h2>
+                <p className="mt-1 text-xs leading-6 text-navy-600">پس از ذخیرهٔ توکن و فعال‌کردن ربات، این آزمون توکن را با API روبیکا بررسی می‌کند و آدرس دریافت پیام‌ها را ثبت می‌کند. بدون وب‌هوک، زدن «شروع» در روبیکا به سامانه نمی‌رسد و ربات پاسخی نمی‌دهد.</p>
+                {rubikaTestResult && <div className={clsx('mt-3 rounded-xl p-3 text-xs leading-6', rubikaTestResult.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800')}>
+                  <p className="font-semibold">{rubikaTestResult.message}</p>
+                  {rubikaTestResult.webhookUrl && <p className="mt-1 break-all font-mono text-[11px]">وب‌هوک: {rubikaTestResult.webhookUrl}</p>}
+                </div>}
+              </div>
+              <Button size="sm" loading={rubikaTestBusy} disabled={dirtyKeys.some((key) => key.startsWith('messaging.'))} onClick={() => void testRubikaConnection()}>
+                <TestTube2 className="size-4" /> بررسی و ثبت وب‌هوک
+              </Button>
+            </div>
+          </Card>}
 
           {activeGroup === 'notifications' && <Card>
             <h2 className="mb-2 font-bold text-navy-900">رویدادهای پیامک پشتیبان اعلان</h2>
@@ -904,7 +940,7 @@ export function SettingsCenter() {
 
 export function SmsTemplatesPanel({ notify, provider }: { provider: 'melipayamak' | 'payam_resan'; notify: (message: string, type: 'success' | 'error' | 'info') => void }) {
   const [templates, setTemplates] = useState<any[]>([]);
-  const [drafts, setDrafts] = useState<Record<string, any>>({});
+  const [groupDrafts, setGroupDrafts] = useState<Record<string, {bodyId: string; patternText: string}>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -914,75 +950,115 @@ export function SmsTemplatesPanel({ notify, provider }: { provider: 'melipayamak
   const load = () => api.get<{ data: any[] }>('/api/settings/sms/templates', {provider})
     .then((res) => {
       setTemplates(res.data);
-      setDrafts(Object.fromEntries(res.data.map((item) => [item.eventCode, {
-        bodyId: item.bodyId, patternText: item.patternText, enabled: item.enabled,
-      }])));
+      const grouped = new Map<string, any[]>();
+      for (const item of res.data) grouped.set(item.groupCode, [...(grouped.get(item.groupCode) ?? []), item]);
+      setGroupDrafts(Object.fromEntries([...grouped.entries()].map(([code, rows]) => {
+        const configured = rows.find((row) => row.bodyId || row.patternText) ?? rows[0];
+        return [code, {bodyId: configured?.bodyId ?? '', patternText: configured?.patternText ?? ''}];
+      })));
       setError('');
     })
     .catch((err) => setError(err instanceof ApiFailure ? err.message : 'بارگذاری الگوها ناموفق بود.'))
     .finally(() => setLoading(false));
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [provider]);
 
-  const saveTemplate = async (eventCode: string) => {
-    const draft = drafts[eventCode];
+  const saveGroup = async (groupCode: string) => {
+    const draft = groupDrafts[groupCode];
     if (!draft) return;
-    setSaving(eventCode);
+    setSaving(`group:${groupCode}`);
     try {
-      const result = await api.put<{ data: any }>(`/api/settings/sms/templates/${encodeURIComponent(eventCode)}`, { ...draft, provider });
-      setTemplates((items) => items.map((item) => item.eventCode === eventCode ? result.data : item));
-      notify('الگوی این رویداد ذخیره شد. برای ارسال واقعی باید شناسه و متن را با پنل ارائه‌دهنده تطبیق دهید.', 'success');
+      const result = await api.put<{ data: any[] }>(`/api/settings/sms/template-groups/${encodeURIComponent(groupCode)}`, {...draft, provider});
+      const updated = new Map(result.data.map((item) => [item.eventCode, item]));
+      setTemplates((items) => items.map((item) => updated.get(item.eventCode) ?? item));
+      notify('الگوی مشترک ذخیره شد؛ وضعیت فعال/غیرفعال هر رویداد جداگانه حفظ شد.', 'success');
     } catch (err) {
-      notify(err instanceof ApiFailure ? err.message : 'ذخیره الگوی پیامک ناموفق بود.', 'error');
+      notify(err instanceof ApiFailure ? err.message : 'ذخیره الگوی مشترک ناموفق بود.', 'error');
     } finally { setSaving(null); }
   };
 
+  const toggleEvent = async (eventCode: string, enabled: boolean) => {
+    setSaving(`event:${eventCode}`);
+    try {
+      const result = await api.put<{ data: any }>(`/api/settings/sms/templates/${encodeURIComponent(eventCode)}/enabled`, {enabled, provider});
+      setTemplates((items) => items.map((item) => item.eventCode === eventCode ? result.data : item));
+      notify(enabled ? 'این رویداد پیامکی فعال شد.' : 'این رویداد پیامکی غیرفعال شد.', 'success');
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'تغییر وضعیت رویداد ناموفق بود.', 'error');
+    } finally { setSaving(null); }
+  };
+
+  const visibleGroups = [...new Set(templates.map((item) => item.groupCode))].map((groupCode) => {
+    const allEvents = templates.filter((item) => item.groupCode === groupCode);
+    const events = allEvents.filter((item) => (audience === 'all' || item.recipientType === audience) &&
+      `${item.title} ${item.eventCode} ${item.description}`.toLowerCase().includes(search.trim().toLowerCase()));
+    return {groupCode, allEvents, events, group: allEvents[0]};
+  }).filter((item) => item.events.length > 0);
+
   return (
     <Card>
-      <h2 className="mb-1 flex items-center gap-2 font-bold text-navy-900"><MessageSquare className="size-4 text-accent" /> الگوهای پیامک رویدادها</h2>
-      <p className="mb-4 text-[11px] leading-5 text-navy-500">
-        برای هر رویداد، شناسه پترن و متن تأییدشده را از پنل ارائه‌دهنده وارد کنید. در پیام‌رسان، متغیرهای شماره‌دار پنل به ترتیب نمایش‌داده‌شده در اینجا هستند و قالب باید در پنل ثبت و تأیید شود. فقط نام متغیرهای ثابت زیر به ترتیب مشخص‌شده به پترن فرستاده می‌شود؛ متن آزاد و یادداشت داخلی ارسال نمی‌شود. وضعیت «ساختار کامل» تأیید ارائه‌دهنده یا تحویل واقعی پیامک نیست.
+      <h2 className="mb-1 flex items-center gap-2 font-bold text-navy-900"><MessageSquare className="size-4 text-accent" /> الگوهای گروهی پیامک</h2>
+      <p className="mb-4 text-[11px] leading-6 text-navy-500">
+        برای هر گروه فقط یک شناسه و متن الگو ثبت می‌شود و همان قالب به رویدادهای گروه می‌رسد. روشن/خاموش بودن هر رویداد مستقل است. جایگاه‌های {`{1}`} و {`{2}`} به‌ترتیب با متغیرهای هر رویداد پر می‌شوند؛ فقط مقادیر مجاز همان رویداد ارسال می‌شوند. ساختار کامل، تأیید ارائه‌دهنده یا تحویل پیامک را تضمین نمی‌کند.
       </p>
-      <div className="mb-4 flex flex-wrap gap-3"><Input aria-label="جستجوی رویداد پیامکی" placeholder="جستجوی رویداد" value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-xs" /><select aria-label="گیرنده رویداد پیامکی" className="rounded-xl border border-line bg-surface px-3 text-sm text-navy-900" value={audience} onChange={(e) => setAudience(e.target.value)}><option value="all">همه گیرندگان</option><option value="customer">مشتریان</option><option value="staff">کارکنان و مدیران</option></select></div>
+      <div className="mb-4 flex flex-wrap gap-3">
+        <Input aria-label="جستجوی رویداد پیامکی" placeholder="جستجوی رویداد" value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-xs" />
+        <select aria-label="گیرنده رویداد پیامکی" className="rounded-xl border border-line bg-surface px-3 text-sm text-navy-900" value={audience} onChange={(e) => setAudience(e.target.value)}>
+          <option value="all">همه گیرندگان</option><option value="customer">مشتریان</option><option value="staff">کارکنان و مدیران</option>
+        </select>
+      </div>
       {loading ? <Loading rows={2} /> : error ? <ErrorState message={error} onRetry={load} /> : (
         <div className="space-y-4">
-          {templates.filter((item) => (audience === 'all' || item.recipientType === audience) && `${item.title} ${item.eventCode}`.toLowerCase().includes(search.trim().toLowerCase())).map((template) => {
-            const draft = drafts[template.eventCode] ?? {};
+          {visibleGroups.map(({groupCode, allEvents, events, group}) => {
+            const draft = groupDrafts[groupCode] ?? {bodyId:'', patternText:''};
+            const configSignatures = new Set(allEvents.map((item) => `${item.bodyId}\u0000${item.patternText}`));
+            const mixedLegacy = configSignatures.size > 1;
+            const configured = !mixedLegacy && Boolean(allEvents[0]?.bodyId) && allEvents.every((item) => item.validationStatus === 'configured');
             return (
-              <div key={template.eventCode} className="rounded-xl border border-navy-100 p-3 sm:p-4">
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <section key={groupCode} className="rounded-2xl border border-navy-100 p-3 sm:p-4">
+                <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <h3 className="text-sm font-semibold text-navy-900">{template.title}</h3>
-                    <p className="text-[11px] text-navy-500">گیرنده: {template.recipientType === 'customer' ? 'مشتری' : 'کارشناس'} · {template.description}</p>
+                    <h3 className="font-bold text-navy-900">{group.groupTitle}</h3>
+                    <p className="text-[11px] leading-5 text-navy-500">{group.groupDescription} · {allEvents.filter((item) => item.enabled).length} از {allEvents.length} رویداد فعال</p>
                   </div>
-                  <Badge tone={template.validationStatus === 'configured' ? 'info' : 'warning'}>
-                    {template.validationStatus === 'configured' ? 'ساختار کامل؛ تطبیق ارائه‌دهنده تأیید نشده' : 'ناقص'}
-                  </Badge>
+                  <Badge tone={configured ? 'info' : 'warning'}>{mixedLegacy ? 'الگوهای قدیمی متفاوت؛ برای یکپارچه‌سازی ذخیره کنید' : configured ? 'الگوی مشترک ساختارمند' : 'الگوی مشترک تنظیم نشده'}</Badge>
                 </div>
-                <div className="mb-3 rounded-lg bg-surface-3 px-3 py-2 text-[11px] text-navy-600">
-                  متغیرها، به همین ترتیب: <span dir="ltr" className="font-mono">{template.parameters.map((name: string, index: number) => provider === 'payam_resan' ? `{${index + 1}} = {${name}}` : `{${name}}`).join('، ')}</span>
-                </div>
-                {provider === 'payam_resan' && template.suggestedPattern && <div className="mb-3 rounded-lg border border-brand-100 bg-brand-50 p-3 text-xs leading-6 text-navy-700">
-                  <p className="font-semibold">متن پیشنهادی برای ثبت در پنل پیام‌رسان</p><p className="whitespace-pre-wrap">{template.suggestedPattern}</p>
-                  <p className="text-navy-500">نام مجموعه را متناسب با پنل خود تغییر دهید. پس از تأیید، متن و کلید دقیق را اینجا ثبت کنید.</p>
-                  <Button size="sm" variant="ghost" onClick={() => setDrafts((prev) => ({...prev, [template.eventCode]: {...draft, patternText: template.suggestedPattern}}))}>استفاده از متن پیشنهادی</Button>
+                <p className="mb-3 rounded-lg bg-surface-3 px-3 py-2 text-[11px] leading-5 text-navy-600">
+                  این شناسه و متن برای همهٔ {allEvents.length} رویداد گروه مشترک می‌شود؛ وضعیت فعال/خاموش رویدادها تغییر نمی‌کند. در پنل ارائه‌دهنده نیز یک الگو با {group.groupSlotCount} متغیر ثبت و تأیید کنید.
+                </p>
+                {provider === 'payam_resan' && group.groupSuggestedPattern && <div className="mb-3 rounded-lg border border-brand-100 bg-brand-50 p-3 text-xs leading-6 text-navy-700">
+                  <p className="font-semibold">متن پیشنهادی برای ثبت در پنل پیام‌رسان (الزاماً تأییدشده نیست)</p>
+                  <p className="whitespace-pre-wrap">{group.groupSuggestedPattern}</p>
+                  <Button size="sm" variant="ghost" onClick={() => setGroupDrafts((prev) => ({...prev, [groupCode]: {...draft, patternText: group.groupSuggestedPattern}}))}>استفاده از متن پیشنهادی</Button>
                 </div>}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label={provider === 'payam_resan' ? 'کلید انگلیسی قالب پیام‌رسان' : 'شناسه پترن ارائه‌دهنده'}>
-                    <Input dir="ltr" inputMode={provider === 'payam_resan' ? 'text' : 'numeric'} value={draft.bodyId ?? ''} onChange={(e) => setDrafts((prev) => ({ ...prev, [template.eventCode]: { ...draft, bodyId: e.target.value } }))} placeholder={provider === 'payam_resan' ? 'کلید قالب' : 'شناسه عددی'} />
+                    <Input dir="ltr" inputMode={provider === 'payam_resan' ? 'text' : 'numeric'} value={draft.bodyId} onChange={(e) => setGroupDrafts((prev) => ({...prev, [groupCode]: {...draft, bodyId:e.target.value}}))} placeholder={provider === 'payam_resan' ? 'کلید قالب' : 'شناسه عددی'} />
                   </Field>
-                  <Field label="متن پترن (فقط برای تطبیق مدیریتی)">
-                    <Textarea dir="rtl" value={draft.patternText ?? ''} onChange={(e) => setDrafts((prev) => ({ ...prev, [template.eventCode]: { ...draft, patternText: e.target.value } }))} className="min-h-20" placeholder={template.parameters.map((name: string, index: number) => provider === 'payam_resan' ? `{${index + 1}}` : `{${name}}`).join(' ')} />
+                  <Field label="متن الگوی مشترک">
+                    <Textarea dir="rtl" value={draft.patternText} onChange={(e) => setGroupDrafts((prev) => ({...prev, [groupCode]: {...draft, patternText:e.target.value}}))} className="min-h-20" placeholder={Array.from({length:group.groupSlotCount}, (_, index) => `{${index + 1}}`).join(' ')} />
                   </Field>
                 </div>
-                {template.eventCode === 'urgent_request' && <UrgentSmsRecipients notify={notify} />}
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                  <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-navy-900"><input type="checkbox" className="size-4 accent-brand-700" checked={Boolean(draft.enabled)} onChange={(e) => setDrafts((prev) => ({ ...prev, [template.eventCode]: { ...draft, enabled: e.target.checked } }))} /> ارسال پیامک این رویداد</label>
-                  <Button size="sm" loading={saving === template.eventCode} onClick={() => saveTemplate(template.eventCode)}><Save className="size-4" /> ذخیره الگو</Button>
+                <div className="mt-3 flex justify-end">
+                  <Button size="sm" loading={saving === `group:${groupCode}`} onClick={() => void saveGroup(groupCode)}><Save className="size-4" /> ذخیره الگوی گروه</Button>
                 </div>
-              </div>
+                <div className="mt-4 divide-y divide-navy-100 rounded-xl border border-navy-100">
+                  {events.map((template) => <div key={template.eventCode} className="flex flex-wrap items-center justify-between gap-3 p-3">
+                    <div className="min-w-0 flex-1">
+                      <h4 className="text-sm font-semibold text-navy-900">{template.title}</h4>
+                      <p className="text-[11px] leading-5 text-navy-500">{template.description}</p>
+                      <p className="mt-1 text-[10px] text-navy-500">جایگاه‌ها: <span dir="ltr" className="font-mono">{template.parameters.map((name: string, index: number) => `{${index + 1}} ← ${name}`).join(' · ')}</span></p>
+                      {template.eventCode === 'urgent_request' && <UrgentSmsRecipients notify={notify} />}
+                    </div>
+                    <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-navy-800">
+                      <input type="checkbox" className="size-4 accent-brand-700" checked={Boolean(template.enabled)} disabled={saving === `event:${template.eventCode}`} onChange={(e) => void toggleEvent(template.eventCode, e.target.checked)} />
+                      {template.enabled ? 'پیامک این رویداد روشن' : 'پیامک این رویداد خاموش'}
+                    </label>
+                  </div>)}
+                </div>
+              </section>
             );
           })}
-          {templates.length === 0 && <EmptyState title="رویدادی برای پیکربندی موجود نیست" />}
+          {visibleGroups.length === 0 && <EmptyState title="رویدادی با این جستجو پیدا نشد" />}
         </div>
       )}
     </Card>
@@ -1083,7 +1159,7 @@ function AssistantPolicyPanel({ values, settings }: { values: Record<string, any
       </div>
 
       {!providerReady && (
-        <div className="mt-3 rounded-xl bg-amber-50 p-2 text-[11px] leading-5 text-amber-900 ring-1 ring-amber-2000/100/30">
+        <div className="mt-3 rounded-xl bg-amber-50 p-2 text-[11px] leading-5 text-amber-900 ring-1 ring-amber-200">
           موتور پاسخ‌گویی روی سرویس خارجی تنظیم شده اما کلید API ثبت نشده است. در این حالت دستیار به‌صورت خودکار به موتور داخلی برمی‌گردد و به مشتری خطا نشان نمی‌دهد.
         </div>
       )}

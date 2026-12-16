@@ -312,7 +312,7 @@ export function LandingFooter() {
                 {email ? (
                   <li className="flex items-center gap-2">
                     <Mail className="size-3.5 shrink-0 text-brand-text" />
-                    <span dir="ltr" className="truncate">
+                    <span dir="ltr" className="min-w-0 truncate">
                       {email}
                     </span>
                   </li>
@@ -326,7 +326,7 @@ export function LandingFooter() {
                 {address ? (
                   <li className="flex items-start gap-2">
                     <MapPin className="mt-0.5 size-3.5 shrink-0 text-brand-text" />
-                    <span>{address}</span>
+                    <span className="min-w-0 break-words">{address}</span>
                   </li>
                 ) : null}
               </ul>
@@ -334,11 +334,11 @@ export function LandingFooter() {
           </div>
         </div>
 
-        <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-line pt-6 text-xs text-lp-shell-muted">
+        <div className="mt-10 flex flex-col items-center gap-4 border-t border-line pt-6 text-center text-xs text-lp-shell-muted sm:flex-row sm:flex-wrap sm:justify-between sm:text-start">
           <p>
             © {footerText} – {brand.name}
           </p>
-          <EnamadBadge />
+          <EnamadBadge className="shrink-0" />
           <p>طراحی‌شده برای خدمات شفاف و سریع شهروندی</p>
         </div>
       </div>

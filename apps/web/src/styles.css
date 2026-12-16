@@ -226,7 +226,9 @@
   --navy-100: #dbe5f2;
   --navy-200: #bccce3;
   --navy-300: #93aacd;
-  --navy-400: #6885b0;
+  /* Fine print. Sits ≥3.6:1 on canvas/surface/surface-2/surface-3 in the
+     light theme (see scripts/check-theme-contrast.mjs). */
+  --navy-400: #6380ac;
   --navy-500: #4a6795;
   --navy-600: #365079;
   --navy-700: #273d5f;
@@ -279,7 +281,8 @@
   --navy-100: #16233a;
   --navy-200: #22344f;
   --navy-300: #33496b;
-  --navy-400: #5f7899;
+  /* Fine print. Sits ≥3.6:1 on every dark surface (see check-theme-contrast). */
+  --navy-400: #637c9c;
   --navy-500: #91a4c1;
   --navy-600: #b0bfd6;
   --navy-700: #cbd8e9;

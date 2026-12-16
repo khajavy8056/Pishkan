@@ -55,7 +55,9 @@ async function setupCase(form: unknown[]) {
       summary: 'آزمون',
       description: 'توضیح آزمون',
       baseFee: 0,
-      estimatedDays: 2,
+      // Inside the service-SLA window (60–200 minutes) enforced by
+      // catalog/service.ts; days-based values are rejected with 400.
+      estimatedMinutes: 120,
       paymentMethod: 'online',
       form,
     })
