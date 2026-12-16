@@ -23,9 +23,9 @@ on:
   workflow_dispatch:
     inputs:
       api_base_url:
-        description: 'Default server baked into the app (blank = ask on first run)'
+        description: 'Default server baked into the app'
         required: false
-        default: ''
+        default: 'https://takpishkhan.com'
       app_env:
         description: 'Environment label (local / staging / production)'
         required: false
