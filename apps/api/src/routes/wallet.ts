@@ -11,7 +11,7 @@ import {
   topUpLimits, walletAdminStats, walletIntegrity, walletSummary, WALLET_TYPE_LABELS,
 } from '../modules/wallet/service.js';
 import { payInvoiceFromWallet, startWalletTopUp, validateTopUp } from '../modules/payments/service.js';
-import { providerReadiness } from '../modules/payments/providers.js';
+import { availableProviders, providerReadiness, selectionMode } from '../modules/payments/providers.js';
 import { writeAudit } from '../modules/audit/service.js';
 import { logEvent } from '../modules/logging/service.js';
 
@@ -33,6 +33,8 @@ walletRouter.get('/meta', asyncRoute(async (req, res) => {
     maxTopUp: limits.max,
     maxBalance: await getNumber('wallet.max_balance'),
     gateway: { code: readiness.code, configured: readiness.configured, sandbox: readiness.sandbox },
+    providers: await availableProviders(),
+    selectionMode: await selectionMode(),
     types: Object.entries(WALLET_TYPE_LABELS).map(([value, label]) => ({ value, label })),
     isCustomer: isCustomer(req),
   });
@@ -68,10 +70,13 @@ walletRouter.post('/my/topup/validate', asyncRoute(async (req, res) => {
 
 walletRouter.post('/my/topup', asyncRoute(async (req, res) => {
   if (!isCustomer(req)) throw forbidden();
-  const body = z.object({ amount: z.number() }).parse(req.body ?? {});
+  const body = z.object({
+    amount: z.number(), provider: z.enum(['zarinpal', 'zibal', 'sandbox']).optional(),
+    clientPlatform: z.enum(['web', 'android']).optional(),
+  }).parse(req.body ?? {});
   const started = await startWalletTopUp(req.auth!.user.id, body.amount, {
     id: req.auth!.user.id, name: req.auth!.user.fullName, ip: req.ip,
-  });
+  }, body);
   ok(res, {
     ...started,
     message: started.sandbox
@@ -206,17 +211,16 @@ walletRouter.post('/admin/customers/:customerId/status', requirePermission('wall
  */
 walletRouter.post('/admin/test-topup', requirePermission('wallet.credit'), asyncRoute(async (req, res) => {
   const body = z.object({ customerId: z.string().min(3), amount: z.number() }).parse(req.body ?? {});
-  const readiness = await providerReadiness();
-  if (readiness.code !== 'sandbox' || !readiness.configured) {
-    throw badRequest('آزمون تراکنش فقط در حالت شبیه‌ساز درگاه (Sandbox) ممکن است.');
+  const readiness = await providerReadiness('sandbox');
+  if (readiness.code !== 'sandbox' || !readiness.configured || !readiness.enabled) {
+    throw badRequest('آزمون تراکنش فقط در حالت شبیه‌ساز داخلی فعال ممکن است.');
   }
-  if (!(await getBool('accounting.gateway_sandbox'))) throw badRequest('حالت آزمایشی درگاه فعال نیست.');
   const customer = await one<any>('SELECT id, full_name FROM users WHERE id=? AND kind=\'customer\'', [body.customerId]);
   if (!customer) throw notFound('مشتری یافت نشد.');
   if (!Number.isInteger(body.amount) || body.amount <= 0) throw badRequest('مبلغ آزمون باید عدد صحیح ریالی باشد.');
   const started = await startWalletTopUp(body.customerId, body.amount, {
     id: req.auth!.user.id, name: req.auth!.user.fullName, ip: req.ip,
-  });
+  }, { provider: 'sandbox', clientPlatform: 'web' });
   await logEvent({
     level: 'INFO', category: 'gateway', action: 'payment.sandbox.test', result: 'success',
     actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, actorRole: req.auth!.user.roleCode, ip: req.ip,

@@ -128,17 +128,17 @@ export async function seedCatalog(log: (m: string) => void = () => undefined) {
     const hasExternalCosts = externalCostKeywords.some((word) => svc.title.includes(word)) ? 1 : 0;
     await run(
       `INSERT INTO services (id, category_id, slug, title, summary, description, icon, image, form_schema, documents,
-        workflow_steps, base_fee, discount_percent, estimated_days, estimated_minutes, payment_methods, tags, search_text,
+        workflow_steps, base_fee, discount_percent, estimated_days, estimated_minutes, urgent_enabled, urgent_percent, urgent_days, urgent_minutes, urgent_capacity, payment_methods, tags, search_text,
         contact_notice, is_published, accepting_requests, is_custom, sort_order, needs_review, created_at, updated_at, has_external_costs, seo_json, guide_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 1, 1, 0, ?, 1, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id('svc'), categoryId, svc.slug, svc.title, svc.summary, svc.description, DEFAULT_SERVICE_ICONS[svc.slug] ?? svc.icon,
         INDIVIDUAL_SERVICE_ARTWORK[svc.slug]?.image ?? SEED_CATEGORIES.find((category) => category.slug === svc.category)?.image?.replace('/images/categories/', '/images/services/').replace(/\.svg$/, '.png') ?? null,
         jsonStringify(svc.form), jsonStringify(svc.documents), jsonStringify(svc.workflow),
-        svc.baseFee, svc.estimatedDays, svc.estimatedDays * 1440, jsonStringify(svc.paymentMethods ?? ['online', 'wallet']),
+        svc.baseFee, 0, svc.estimatedDays, Math.min(200, 60 + Math.max(0, Number(svc.estimatedDays) - 1) * 5), 1, 30, 1, Math.round(15 + ((Math.min(200, 60 + Math.max(0, Number(svc.estimatedDays) - 1) * 5) - 60) / 140) * 15), 5, jsonStringify(svc.paymentMethods ?? ['online', 'wallet']),
         jsonStringify(svc.tags), searchText,
         svc.contactNotice ?? 'هزینه و زمان نمایش‌داده‌شده نمونه است و پس از بررسی مدارک تأیید می‌شود.',
-        index, ts, ts, hasExternalCosts, jsonStringify(seo), jsonStringify(seedGuideFor(svc)),
+        1, 1, 0, index, 1, ts, ts, hasExternalCosts, jsonStringify(seo), jsonStringify(seedGuideFor(svc)),
       ],
     );
     services += 1;

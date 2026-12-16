@@ -84,9 +84,9 @@ describe('service catalogue', () => {
         summary: 'خلاصه تست',
         baseFee: 100000,
         discountPercent: 10,
-        estimatedMinutes: 30,
+        estimatedMinutes: 120,
         urgentEnabled: true,
-        urgentMinutes: 120,
+        urgentMinutes: 20,
         form: [
           { key: 'full_name', label: 'نام و نام خانوادگی', type: 'text', required: true },
           { key: 'national_id', label: 'کد ملی', type: 'national_id', required: true },
@@ -98,9 +98,9 @@ describe('service catalogue', () => {
     expect(service.status).toBe(201);
     expect(service.body.data.finalFee).toBe(90000);
     expect(service.body.data.form).toHaveLength(2);
-    expect(service.body.data.estimatedMinutes).toBe(30);
+    expect(service.body.data.estimatedMinutes).toBe(120);
     expect(service.body.data.estimatedDays).toBe(1);
-    expect(service.body.data.urgentMinutes).toBe(120);
+    expect(service.body.data.urgentMinutes).toBe(20);
     expect(service.body.data.urgentDays).toBe(1);
     expect(service.body.data.documents[0]).toMatchObject({ key: 'national_card', required: true, note: 'نسخه خوانا' });
 
@@ -111,8 +111,8 @@ describe('service catalogue', () => {
 
     await updateSettings({ 'assistant.enabled': true, 'assistant.llm_provider': 'builtin' }, { id: 'system', name: 'assistant-duration-test' });
     const assistant = await request(server).post('/api/assistant/chat').send({ message: 'هزینه خدمت تست خودکار' }).expect(200);
-    expect(assistant.body.data.suggestions[0]).toMatchObject({ id: service.body.data.id, estimatedMinutes: 30, estimatedDays: 1 });
-    expect(assistant.body.data.reply).toContain('۳۰ دقیقه');
+    expect(assistant.body.data.suggestions[0]).toMatchObject({ id: service.body.data.id, estimatedMinutes: 120, estimatedDays: 1 });
+    expect(assistant.body.data.reply).toContain('۲ ساعت');
   });
 
   it('clears the sample-review marker only after an explicit admin catalogue edit', async () => {
@@ -129,10 +129,10 @@ describe('service catalogue', () => {
     expect(publicView.body.data.needsReview).toBe(false);
   });
 
-  it('preserves minute, hour and day durations without rounding to whole days', async () => {
+  it('keeps expert execution durations within the supported SLA range', async () => {
     const admin = await adminSession();
     const server = await app();
-    const values = [30, 120, 1440, 240]; // 30 minutes, 2 hours, 1 day, 4 hours
+    const values = [60, 90, 150, 200]; // bounded 1–3h20m expert effort
     for (const [index, estimatedMinutes] of values.entries()) {
       const created = await request(server).post('/api/catalog/services').set('Cookie', admin.cookie).send({
         title: `مدت آزمایشی ${index + 1}`, slug: `duration-check-${index + 1}`,

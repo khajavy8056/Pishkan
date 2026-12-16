@@ -558,10 +558,17 @@ Future<List<Map<String, dynamic>>> fetchMyPayments() async {
   return asMapList(envelope['data']);
 }
 
-/// Returns the payment URL the caller opens in the system browser.
-Future<String> payInvoiceOnline(String invoiceId) async {
-  final data = await api.postData('/api/accounting/my/invoices/$invoiceId/pay');
-  return asStr(asMap(data)['paymentUrl']);
+/// Verify the callback result against the authenticated customer's own payment row.
+Future<Map<String, dynamic>> fetchPaymentStatus(String paymentId) async {
+  return asMap(await api.getData('/api/accounting/my/payments/$paymentId'));
+}
+
+/// Start an invoice payment and identify this app for the verified return deep link.
+Future<Map<String, dynamic>> payInvoiceOnline(String invoiceId, {String? provider}) async {
+  final data = await api.postData('/api/accounting/my/invoices/$invoiceId/pay', body: {
+    'clientPlatform': 'android', if (provider != null) 'provider': provider,
+  });
+  return asMap(data);
 }
 
 Future<void> payInvoiceWithWallet(String invoiceId) async {
@@ -577,9 +584,11 @@ Future<List<Map<String, dynamic>>> fetchWalletTransactions({int page = 1}) async
   return asMapList(data);
 }
 
-Future<String> topupWallet(num amountRials) async {
-  final data = await api.postData('/api/wallet/my/topup', body: {'amount': amountRials});
-  return asStr(asMap(data)['paymentUrl']);
+Future<Map<String, dynamic>> topupWallet(num amountRials, {String? provider}) async {
+  final data = await api.postData('/api/wallet/my/topup', body: {
+    'amount': amountRials, 'clientPlatform': 'android', if (provider != null) 'provider': provider,
+  });
+  return asMap(data);
 }
 
 /// ---------- Notifications / support / chat ----------

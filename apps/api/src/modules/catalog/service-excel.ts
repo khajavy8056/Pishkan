@@ -55,8 +55,6 @@ import type { FormField, WorkflowStep } from './seed-parts.js';
 const MAX_IMPORT_ROWS = 2000;
 const MAX_CHANGES_LISTED = 400;
 const MAX_MONEY = 10_000_000_000;
-const MAX_DURATION_MINUTES = 5_256_000;
-const MAX_URGENT_CAPACITY = 100_000;
 
 export const SECTION_KEYS = ['base', 'pricing', 'policy', 'form', 'documents', 'workflow', 'seo', 'faq', 'guide'] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
@@ -938,29 +936,30 @@ async function analyzeFull(buffer: Buffer): Promise<{
         }
         const minutes = readNum(row, map, 'estimatedMinutes');
         if (minutes !== null) {
-          if (Number.isNaN(minutes) || !Number.isInteger(minutes) || minutes < 1 || minutes > MAX_DURATION_MINUTES) {
-            pushError(r, slugRaw, 'مدت انجام باید عدد صحیح دقیقه بین ۱ و ده سال باشد.');
+          if (Number.isNaN(minutes) || !Number.isInteger(minutes) || minutes < 60 || minutes > 200) {
+            pushError(r, slugRaw, 'مدت انجام باید عدد صحیح دقیقه بین ۶۰ و ۲۰۰ باشد.');
           } else entry.input.estimatedMinutes = minutes;
         }
         const urgentEnabled = readBool(row, map, 'urgentEnabled');
         if (urgentEnabled.invalid) pushError(r, slugRaw, 'حالت فوری فقط «بله» یا «خیر» است.');
-        else if (urgentEnabled.value !== null) entry.input.urgentEnabled = urgentEnabled.value;
+        else if (urgentEnabled.value === false) pushError(r, slugRaw, 'انجام فوری برای همهٔ خدمات فعال است و قابل غیرفعال‌کردن نیست.');
+        else if (urgentEnabled.value === true) entry.input.urgentEnabled = true;
         const urgentPercent = readNum(row, map, 'urgentPercent');
         if (urgentPercent !== null) {
-          if (Number.isNaN(urgentPercent) || urgentPercent < 0 || urgentPercent > 100) pushError(r, slugRaw, 'افزایش فوری باید بین ۰ و ۱۰۰ باشد.');
-          else entry.input.urgentPercent = urgentPercent;
+          if (Number.isNaN(urgentPercent) || urgentPercent !== 30) pushError(r, slugRaw, 'افزایش هزینهٔ فوری برای همهٔ خدمات باید دقیقاً ۳۰٪ باشد.');
+          else entry.input.urgentPercent = 30;
         }
         const urgentMinutes = readNum(row, map, 'urgentMinutes');
         if (urgentMinutes !== null) {
-          if (Number.isNaN(urgentMinutes) || !Number.isInteger(urgentMinutes) || urgentMinutes < 1 || urgentMinutes > MAX_DURATION_MINUTES) {
-            pushError(r, slugRaw, 'مدت فوری باید عدد صحیح دقیقه بین ۱ و ده سال باشد.');
+          if (Number.isNaN(urgentMinutes) || !Number.isInteger(urgentMinutes) || urgentMinutes < 15 || urgentMinutes > 30) {
+            pushError(r, slugRaw, 'مدت فوری باید عدد صحیح دقیقه بین ۱۵ و ۳۰ باشد.');
           } else entry.input.urgentMinutes = urgentMinutes;
         }
         const urgentCapacity = readNum(row, map, 'urgentCapacity');
         if (urgentCapacity !== null) {
-          if (Number.isNaN(urgentCapacity) || !Number.isInteger(urgentCapacity) || urgentCapacity < 0 || urgentCapacity > MAX_URGENT_CAPACITY) {
-            pushError(r, slugRaw, 'ظرفیت فوری باید عدد صحیح بین ۰ و ۱۰۰٬۰۰۰ باشد.');
-          } else entry.input.urgentCapacity = urgentCapacity;
+          if (Number.isNaN(urgentCapacity) || urgentCapacity !== 5) {
+            pushError(r, slugRaw, 'ظرفیت فوری برای همهٔ خدمات باید دقیقاً ۵ درخواست باشد.');
+          } else entry.input.urgentCapacity = 5;
         }
       } else if (section === 'policy') {
         const coverageText = readText(row, map, 'coverage');

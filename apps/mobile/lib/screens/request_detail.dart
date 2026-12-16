@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api.dart';
+import '../core/payment_gateways.dart';
 import '../core/format.dart';
 import '../core/stages.dart';
 import '../core/theme.dart';
@@ -84,10 +85,16 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> with WidgetsB
 
   Future<void> _payOnline(String invoiceId) async {
     await _guard(() async {
-      final url = await payInvoiceOnline(invoiceId);
-      final uri = Uri.tryParse(api.absolute(url));
+      var started = await payInvoiceOnline(invoiceId);
+      if (asBool(started['selectionRequired'])) {
+        final provider = await choosePaymentGateway(context, started['providers'] as List? ?? const []);
+        if (provider == null || !mounted) return;
+        started = await payInvoiceOnline(invoiceId, provider: provider);
+      }
+      final uri = Uri.tryParse(api.absolute(asStr(started['paymentUrl'])));
       if (uri == null) throw ApiException('لینک پرداخت دریافت نشد.');
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!launched && mounted) showSnack(context, 'باز کردن درگاه پرداخت ممکن نشد.', error: true);
     });
   }
 

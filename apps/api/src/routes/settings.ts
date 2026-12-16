@@ -17,6 +17,7 @@ import { listSmsTemplates, saveSmsTemplate } from '../modules/sms/templates.js';
 import { campaignDetails, campaignIssues, createCampaign, listCampaigns, previewCampaign, setCampaignState } from '../modules/sms/campaigns.js';
 import { findUserById } from '../modules/auth/service.js';
 import { verifyPassword } from '../lib/crypto.js';
+import { availableProviders } from '../modules/payments/providers.js';
 import { applyDomainMigration, buildDomainMigrationPreview, normalizeDomain } from '../modules/domain/migration.js';
 
 export const settingsRouter = Router();
@@ -66,7 +67,7 @@ settingsRouter.get('/admin', requirePermission('settings.view'), asyncRoute(asyn
       dbDriver: env.dbDriver,
       encryptionConfigured: Boolean(env.encryptionKey),
       smsConfigured: await smsReady(),
-      gatewayConfigured: Boolean(await getString('accounting.gateway_merchant_id')),
+      gatewayConfigured: (await availableProviders()).length > 0,
     },
   });
 }));
@@ -495,8 +496,8 @@ settingsRouter.get('/system-health', requirePermission('system.view'), asyncRout
     backup: await backupStatus(),
     sms: { enabled: await getBool('sms.enabled'), provider: await getString('sms.provider') },
     payment: {
-      online: await getBool('accounting.online_payment_enabled'),
-      gateway: await getString('accounting.gateway'),
+      online: await getBool('payments.enabled'),
+      gateways: await availableProviders(),
     },
     settingsLastUpdated: (await adminSettingsView()).lastUpdated,
   });

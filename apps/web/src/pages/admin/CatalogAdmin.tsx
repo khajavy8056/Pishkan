@@ -19,18 +19,6 @@ import { FieldPresetPalette, SaveAsPresetButton, type FieldPreset } from '../../
 
 interface DocItem { key: string; title: string; required: boolean; note?: string; documentType?: string }
 
-const DURATION_UNITS = [
-  { value: 'minute', label: 'دقیقه', factor: 1 },
-  { value: 'hour', label: 'ساعت', factor: 60 },
-  { value: 'day', label: 'روز', factor: 1440 },
-] as const;
-function durationUnitFor(minutes: number) {
-  return minutes % 1440 === 0 ? 'day' : minutes % 60 === 0 ? 'hour' : 'minute';
-}
-function durationFactor(unit: string) {
-  return DURATION_UNITS.find((candidate) => candidate.value === unit)?.factor ?? 1;
-}
-
 /* ------------------------------ services list ----------------------------- */
 
 export function AdminServices() {
@@ -537,8 +525,8 @@ const emptyGuide = {
 
 const emptyService = {
   title: '', slug: '', categoryId: '', summary: '', description: '', icon: '', image: null as string | null,
-  coverage:'nationwide',cityIds:[] as string[],urgentEnabled:false,urgentPercent:25,urgentMinutes:1440,urgentUnit:'day',urgentDays:1,urgentCapacity:2,
-  baseFee: 0, discountPercent: 0, estimatedMinutes: 4320, estimatedUnit:'day', estimatedDays: 3, paymentMethods: ['online', 'wallet'] as string[],
+  coverage:'nationwide',cityIds:[] as string[],urgentEnabled:true,urgentPercent:30,urgentMinutes:15,urgentDays:1,urgentCapacity:5,
+  baseFee: 0, discountPercent: 0, estimatedMinutes: 60, estimatedDays: 1, paymentMethods: ['online', 'wallet'] as string[],
   tags: [] as string[], contactNotice: '', isPublished: true, acceptingRequests: true, needsReview: true, sortOrder: 100,
   form: [] as FormField[], documents: [] as DocItem[], workflow: [] as WorkflowStep[],
   seo: { ...emptySeo },
@@ -569,9 +557,7 @@ export function AdminServiceEditor() {
         seo: { ...emptySeo, ...(res.data?.seo ?? {}) },
         guide: { ...emptyGuide, ...(res.data?.guide ?? {}) },
         estimatedMinutes: Number(res.data.estimatedMinutes ?? Number(res.data.estimatedDays ?? 3) * 1440),
-        estimatedUnit: durationUnitFor(Number(res.data.estimatedMinutes ?? Number(res.data.estimatedDays ?? 3) * 1440)),
         urgentMinutes: Number(res.data.urgentMinutes ?? Number(res.data.urgentDays ?? 1) * 1440),
-        urgentUnit: durationUnitFor(Number(res.data.urgentMinutes ?? Number(res.data.urgentDays ?? 1) * 1440)),
       }))
       .catch((err) => setError(err instanceof ApiFailure ? err.message : 'خدمت یافت نشد'))
       .finally(() => setLoading(false));
@@ -603,12 +589,13 @@ export function AdminServiceEditor() {
       delete payload.id;
       delete payload.estimatedDays;
       delete payload.urgentDays;
-      delete payload.estimatedUnit;
-      delete payload.urgentUnit;
       delete payload.finalFee;
       delete payload.isCustom;
       delete payload.ownerCustomerId;
       if (isNew) {
+        // Let the API estimate expert effort from the number of fields, documents and workflow steps.
+        delete payload.estimatedMinutes;
+        delete payload.urgentMinutes;
         const res = await api.post<{ data: any }>('/api/catalog/services', payload);
         notify('خدمت ایجاد شد.', 'success');
         navigate(`/admin/services/${res.data.id}`, { replace: true });
@@ -937,14 +924,9 @@ export function AdminServiceEditor() {
                     <Input type="number" value={service.baseFee} onChange={(e) => set({ baseFee: Number(e.target.value) })} />
                   </Field>
                   <Field label="درصد تخفیف"><Input type="number" value={service.discountPercent} onChange={(e) => set({ discountPercent: Number(e.target.value) })} /></Field>
-                  <Field label="زمان تخمینی" hint="به دقیقه ذخیره می‌شود؛ مقدار می‌تواند دقیقه، ساعت یا روز باشد.">
-                    <div className="flex gap-2">
-                      <Input type="number" min={1} step={service.estimatedUnit === 'minute' ? 1 : 0.5}
-                        value={Math.round((Number(service.estimatedMinutes) / durationFactor(service.estimatedUnit)) * 100) / 100}
-                        onChange={(e) => set({ estimatedMinutes: Number(e.target.value) * durationFactor(service.estimatedUnit) })} />
-                      <Select value={service.estimatedUnit} onChange={(e) => set({ estimatedUnit: e.target.value })}
-                        options={DURATION_UNITS.map((unit) => ({ value: unit.value, label: unit.label }))} className="w-32" />
-                    </div>
+                  <Field label="زمان اجرای کارشناسی (دقیقه)" hint="برای هر خدمت با توجه به حجم فرم، مدارک و مراحل کاری بین ۶۰ تا ۲۰۰ دقیقه تعیین کنید.">
+                    <Input type="number" min={60} max={200} step={1} value={service.estimatedMinutes}
+                      onChange={(e) => set({ estimatedMinutes: Number(e.target.value) })} />
                   </Field>
                 </div>
                 <div className="space-y-4 rounded-2xl border border-navy-100 p-4"><h3 className="text-sm font-bold">محدوده ارائه خدمت</h3><Select value={service.coverage} onChange={e=>set({coverage:e.target.value})} options={[{value:'nationwide',label:'سراسر کشور'},{value:'cities',label:'فقط شهرهای انتخابی'}]} />{service.coverage==='cities'&&<div className="max-h-48 space-y-2 overflow-auto">{cities.map(c=><label key={c.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={service.cityIds.includes(c.id)} onChange={e=>set({cityIds:e.target.checked?[...service.cityIds,c.id]:service.cityIds.filter((v:string)=>v!==c.id)})} />{c.province} · {c.name}</label>)}</div>}<Button variant="ghost" size="sm" onClick={async()=>{const province=prompt('نام استان');if(!province)return;const name=prompt('نام شهر');if(!name)return;try{await api.post('/api/catalog/cities',{province,name});setCities((await api.get<{data:any[]}>('/api/public/cities')).data);notify('شهر ثبت شد','success')}catch(e){notify(e instanceof Error?e.message:'خطا','error')}}}>افزودن شهر به مرجع</Button></div>
@@ -1006,20 +988,15 @@ export function AdminServiceEditor() {
                   )}
                 </div>
                 <div className="space-y-4 rounded-2xl border border-amber-200 bg-amber-50/50 p-4">
-                  <label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked={service.urgentEnabled} onChange={(e) => set({ urgentEnabled: e.target.checked })} />پذیرش درخواست فوری</label>
-                  {service.urgentEnabled && <div className="grid gap-3 sm:grid-cols-3">
-                    <Field label="افزایش درصدی مبلغ پایه"><Input type="number" min={0} max={500} value={service.urgentPercent} onChange={(e) => set({ urgentPercent: Number(e.target.value) })} /></Field>
-                    <Field label="زمان فوری">
-                      <div className="flex gap-2">
-                        <Input type="number" min={1} step={service.urgentUnit === 'minute' ? 1 : 0.5}
-                          value={Math.round((Number(service.urgentMinutes) / durationFactor(service.urgentUnit)) * 100) / 100}
-                          onChange={(e) => set({ urgentMinutes: Number(e.target.value) * durationFactor(service.urgentUnit) })} />
-                        <Select value={service.urgentUnit} onChange={(e) => set({ urgentUnit: e.target.value })}
-                          options={DURATION_UNITS.map((unit) => ({ value: unit.value, label: unit.label }))} className="w-32" />
-                      </div>
+                  <div className="flex items-center gap-2 text-sm font-bold text-amber-900"><span aria-hidden="true">⚡</span>انجام فوری برای همه خدمات فعال است</div>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <Field label="افزایش هزینه فوری"><Input value="۳۰٪" readOnly disabled /></Field>
+                    <Field label="زمان اجرای فوری (دقیقه)" hint="بازهٔ مجاز ۱۵ تا ۳۰ دقیقه است؛ برای خدمت‌های پُرحجم زمان بیشتری انتخاب کنید.">
+                      <Input type="number" min={15} max={30} step={1} value={service.urgentMinutes}
+                        onChange={(e) => set({ urgentMinutes: Number(e.target.value) })} />
                     </Field>
-                    <Field label="ظرفیت همزمان فوری"><Input type="number" min={0} value={service.urgentCapacity} onChange={(e) => set({ urgentCapacity: Number(e.target.value) })} /></Field>
-                  </div>}
+                    <Field label="ظرفیت فوری همزمان"><Input value="۵ درخواست" readOnly disabled /></Field>
+                  </div>
                 </div>
                 <div className="rounded-xl bg-brand-50/60 p-3 text-xs text-brand-900">
                   هزینه نهایی برای مشتری: <b>{servicePrice(Math.round(service.baseFee * (1 - (service.discountPercent || 0) / 100)))}</b>

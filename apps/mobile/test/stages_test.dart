@@ -146,6 +146,9 @@ void main() {
       expect(service.categoryId, 'cat1');
       expect(service.durationText, contains('روز کاری'));
       expect(service.displayDescription, 'خلاصه');
+
+      final expertSla = CatalogService.fromJson({'estimatedDays': 1, 'estimatedMinutes': 120});
+      expect(expertSla.durationText, 'حدود 120 دقیقه');
     });
   });
 

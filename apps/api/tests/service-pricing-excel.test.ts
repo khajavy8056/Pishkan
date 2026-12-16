@@ -134,11 +134,11 @@ describe('services pricing excel', () => {
       expect(row).toBeTruthy();
       sheet.getCell(row, 4).value = 7_654_321;   // قیمت پایه
       sheet.getCell(row, 5).value = 20;          // تخفیف
-      sheet.getCell(row, 7).value = 45;          // مدت انجام (دقیقه)
+      sheet.getCell(row, 7).value = 100;          // مدت انجام (دقیقه)
       sheet.getCell(row, 8).value = 'بله';       // حالت فوری
       sheet.getCell(row, 9).value = 30;          // افزایش فوری
       sheet.getCell(row, 10).value = 30;         // مدت فوری
-      sheet.getCell(row, 11).value = 4;          // ظرفیت فوری
+      sheet.getCell(row, 11).value = 5;          // ظرفیت ثابت فوری
     });
 
     const dry = await request(server).post('/api/catalog/admin/services/import?mode=dry-run').set('Cookie', admin.cookie)
@@ -148,7 +148,7 @@ describe('services pricing excel', () => {
     expect(dry.body.data.changed).toBe(1);
     const change = dry.body.data.changes.find((c: any) => c.slug === testSlug);
     expect(change.fields.map((f: any) => f.field).sort()).toEqual(
-      ['baseFee', 'discountPercent', 'estimatedMinutes', 'urgentCapacity', 'urgentEnabled', 'urgentMinutes', 'urgentPercent'].sort(),
+      ['baseFee', 'discountPercent', 'estimatedMinutes', 'urgentMinutes'].sort(),
     );
 
     const applied = await request(server).post('/api/catalog/admin/services/import?mode=apply').set('Cookie', admin.cookie)
@@ -160,11 +160,11 @@ describe('services pricing excel', () => {
     const after = await one<any>('SELECT base_fee, discount_percent, estimated_minutes, urgent_enabled, urgent_percent, urgent_minutes, urgent_capacity, form_schema, workflow_steps, title FROM services WHERE id = ?', [testServiceId]);
     expect(Number(after.base_fee)).toBe(7_654_321);
     expect(Number(after.discount_percent)).toBe(20);
-    expect(Number(after.estimated_minutes)).toBe(45);
+    expect(Number(after.estimated_minutes)).toBe(100);
     expect(Number(after.urgent_enabled)).toBe(1);
     expect(Number(after.urgent_percent)).toBe(30);
     expect(Number(after.urgent_minutes)).toBe(30);
-    expect(Number(after.urgent_capacity)).toBe(4);
+    expect(Number(after.urgent_capacity)).toBe(5);
     // untouched sections stay byte-identical
     expect(after.form_schema).toBe(before.form_schema);
     expect(after.workflow_steps).toBe(before.workflow_steps);
@@ -176,15 +176,15 @@ describe('services pricing excel', () => {
     const file = await editWorkbook((sheet, rowBySlug) => {
       const row = rowBySlug.get(testSlug)!;
       sheet.getCell(row, 4).value = '';          // قیمت پایه خالی → بدون تغییر
-      sheet.getCell(row, 11).value = 9;          // فقط ظرفیت فوری تغییر می‌کند
+      sheet.getCell(row, 11).value = '';         // ظرفیت خالی → بدون تغییر
     });
     const applied = await request(server).post('/api/catalog/admin/services/import?mode=apply').set('Cookie', admin.cookie)
       .attach('file', file, 'services.xlsx');
     expect(applied.status).toBe(200);
-    expect(applied.body.data.applied).toBe(1);
+    expect(applied.body.data.applied).toBe(0);
     const after = await one<any>('SELECT base_fee, urgent_capacity FROM services WHERE id = ?', [testServiceId]);
     expect(Number(after.base_fee)).toBe(Number(before.base_fee));
-    expect(Number(after.urgent_capacity)).toBe(9);
+    expect(Number(after.urgent_capacity)).toBe(5);
   });
 
   it('aborts the whole apply atomically when any row is broken', async () => {

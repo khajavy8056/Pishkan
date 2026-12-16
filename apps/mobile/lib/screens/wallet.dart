@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/api.dart';
 import '../core/format.dart';
 import '../core/motion.dart';
+import '../core/payment_gateways.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../services/services.dart';
@@ -12,7 +13,10 @@ import '../widgets/widgets.dart';
 
 /// Wallet: balance, top-up through the gateway, full transaction ledger.
 class WalletScreen extends StatefulWidget {
-  const WalletScreen({super.key});
+  const WalletScreen({super.key, this.returnPaymentId = '', this.returnResult = ''});
+
+  final String returnPaymentId;
+  final String returnResult;
 
   @override
   State<WalletScreen> createState() => _WalletScreenState();
@@ -29,6 +33,9 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _load();
+    if (widget.returnPaymentId.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _verifyReturn());
+    }
   }
 
   @override
@@ -55,6 +62,24 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
       }
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
+    }
+  }
+
+  Future<void> _verifyReturn() async {
+    try {
+      final payment = await fetchPaymentStatus(widget.returnPaymentId);
+      if (!mounted) return;
+      final status = asStr(payment['status']);
+      if (status == 'confirmed') {
+        showSnack(context, 'شارژ کیف پول با موفقیت تأیید شد.');
+      } else if (status == 'failed' || status == 'cancelled' || widget.returnResult == 'failed') {
+        showSnack(context, 'پرداخت شارژ تأیید نشد؛ در صورت کسر وجه با پشتیبانی تماس بگیرید.', error: true);
+      } else {
+        showSnack(context, 'وضعیت شارژ هنوز نهایی نشده است.');
+      }
+      await _load();
+    } on ApiException catch (error) {
+      if (mounted) showSnack(context, 'بازگشت از درگاه انجام شد، اما وضعیت از سرور دریافت نشد: ${error.message}', error: true);
     }
   }
 
@@ -108,10 +133,17 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
     }
     setState(() => _busy = true);
     try {
-      final url = await topupWallet(amountToman * 10); // server counts rials
-      final uri = Uri.tryParse(api.absolute(url));
+      final amountRials = amountToman * 10; // server counts rials
+      var started = await topupWallet(amountRials);
+      if (asBool(started['selectionRequired'])) {
+        final provider = await choosePaymentGateway(context, started['providers'] as List? ?? const []);
+        if (provider == null || !mounted) return;
+        started = await topupWallet(amountRials, provider: provider);
+      }
+      final uri = Uri.tryParse(api.absolute(asStr(started['paymentUrl'])));
       if (uri == null) throw ApiException('لینک پرداخت دریافت نشد.');
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!launched && mounted) showSnack(context, 'باز کردن درگاه پرداخت ممکن نشد.', error: true);
     } on ApiException catch (error) {
       if (mounted) showSnack(context, error.message, error: true);
     } finally {

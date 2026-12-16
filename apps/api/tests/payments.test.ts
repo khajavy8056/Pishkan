@@ -5,9 +5,9 @@ import { updateSettings } from '../src/modules/settings/service.js';
 import { one, q } from '../src/db/index.js';
 
 const SANDBOX = {
-  'accounting.online_payment_enabled': true,
-  'accounting.gateway': 'sandbox',
-  'accounting.gateway_sandbox': true,
+  'payments.enabled': true,
+  'payments.internal_sandbox.enabled': true,
+  'payments.zarinpal.sandbox': true,
   'accounting.min_online_payment': 1000,
   'wallet.enabled': true,
   'wallet.allow_wallet_payment': true,
@@ -72,9 +72,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await updateSettings({
-    'accounting.online_payment_enabled': false,
-    'accounting.gateway': 'none',
-    'accounting.gateway_sandbox': true,
+    'payments.enabled': false,
+    'payments.internal_sandbox.enabled': false, 'payments.zarinpal.enabled': false, 'payments.zibal.enabled': false,
+    'payments.zarinpal.sandbox': true,
   } as any, { id: 'system', name: 'payments-test-cleanup' }, { confirmCritical: true });
 });
 
@@ -147,6 +147,21 @@ describe('online gateway payments', () => {
       .set('Cookie', admin.cookie).expect(200);
     expect(callbacks.body.data.map((row: any) => row.event)).toEqual(expect.arrayContaining(['start', 'verify']));
     expect(callbacks.body.data.some((row: any) => row.status === 'accepted')).toBe(true);
+  });
+
+  it('returns Android deep links from the internal sandbox callback too', async () => {
+    const { invoiceId } = await createOnlineRequest(45500);
+    const started = await request(server).post(`/api/accounting/my/invoices/${invoiceId}/pay`)
+      .set('Cookie', customer.cookie).send({ clientPlatform: 'android' }).expect(200);
+    const finished = await finish(started.body.data.paymentUrl);
+    expect(finished.status).toBe(303);
+    const location = new URL(finished.headers.location);
+    expect(location.protocol).toBe('pishkan:');
+    expect(location.host).toBe('payment');
+    expect(location.pathname).toBe('/return');
+    expect(location.searchParams.get('paymentId')).toBe(started.body.data.paymentId);
+    expect(location.searchParams.get('purpose')).toBe('invoice');
+    expect(location.searchParams.get('result')).toBe('confirmed');
   });
 
   it('ignores duplicate and replayed callbacks without double-charging', async () => {
@@ -237,14 +252,14 @@ describe('online gateway payments', () => {
 
   it('refuses to start a payment when the gateway is disabled or unconfigured', async () => {
     const { invoiceId } = await createOnlineRequest(5000);
-    await sandboxSettings({ 'accounting.online_payment_enabled': false });
+    await sandboxSettings({ 'payments.enabled': false });
     const disabled = await request(server).post(`/api/accounting/my/invoices/${invoiceId}/pay`).set('Cookie', customer.cookie);
     expect(disabled.status).toBe(400);
     expect(disabled.body.error.message).toContain('فعال نیست');
     const failure = await one<any>("SELECT * FROM system_logs WHERE action='api.rejected' AND request_id=?", [disabled.headers['x-request-id']]);
     expect(JSON.parse(failure.details)).toMatchObject({ stage: 'payment_precheck', reason: 'payment_disabled' });
 
-    await sandboxSettings({ 'accounting.gateway': 'none' });
+    await sandboxSettings({ 'payments.internal_sandbox.enabled': false, 'payments.zarinpal.enabled': false, 'payments.zibal.enabled': false });
     const unconfigured = await request(server).post(`/api/accounting/my/invoices/${invoiceId}/pay`).set('Cookie', customer.cookie);
     expect(unconfigured.status).toBe(400);
     await sandboxSettings();
@@ -267,7 +282,7 @@ describe('online gateway payments', () => {
 
   it('stores the Zarinpal merchant id as a masked secret and never logs it', async () => {
     const merchant = '12345678-1234-1234-1234-123456789abc';
-    await sandboxSettings({ 'accounting.gateway': 'zarinpal', 'accounting.gateway_merchant_id': merchant });
+    await sandboxSettings({ 'payments.zarinpal.enabled': true, 'payments.zarinpal.merchant_id': merchant });
     const settings = await request(server).get('/api/settings/admin').set('Cookie', admin.cookie).expect(200);
     expect(JSON.stringify(settings.body.data)).not.toContain(merchant);
 
@@ -280,7 +295,7 @@ describe('online gateway payments', () => {
     expect(logs).toHaveLength(0);
     const audits = await q<any>('SELECT * FROM audit_logs WHERE after_data LIKE ?', [`%${merchant}%`]);
     expect(audits).toHaveLength(0);
-    await sandboxSettings({ 'accounting.gateway_merchant_id': '' });
+    await sandboxSettings({ 'payments.zarinpal.merchant_id': '' });
   });
 
   it('blocks customers from operator payment endpoints', async () => {
@@ -304,9 +319,9 @@ describe('zarinpal gateway (mocked)', () => {
 
   async function zarinpalSettings(extra: Record<string, unknown> = {}) {
     await sandboxSettings({
-      'accounting.gateway': 'zarinpal',
-      'accounting.gateway_sandbox': true,
-      'accounting.gateway_merchant_id': MERCHANT,
+      'payments.zarinpal.enabled': true,
+      'payments.zarinpal.sandbox': true,
+      'payments.zarinpal.merchant_id': MERCHANT,
       ...extra,
     } as any);
   }
@@ -328,7 +343,7 @@ describe('zarinpal gateway (mocked)', () => {
   }
 
   it('verifies sandbox payment using stored payment sandbox even when callback has no sandbox param', async () => {
-    await zarinpalSettings({ 'accounting.gateway_sandbox': true });
+    await zarinpalSettings({ 'payments.zarinpal.sandbox': true });
     const { invoiceId } = await createOnlineRequest(54000);
     const AUTH1 = nextAuth();
     const mock = mockZarinpal({
@@ -364,7 +379,7 @@ describe('zarinpal gateway (mocked)', () => {
   });
 
   it('verifies production payment against production endpoint (no sandbox leak)', async () => {
-    await zarinpalSettings({ 'accounting.gateway_sandbox': false });
+    await zarinpalSettings({ 'payments.zarinpal.sandbox': false });
     const { invoiceId } = await createOnlineRequest(65000);
     const AUTH2 = nextAuth();
     const mock = mockZarinpal({
@@ -391,12 +406,12 @@ describe('zarinpal gateway (mocked)', () => {
   });
 
   it('accepts valid verification codes (100/101) and rejects unsuccessful verification', async () => {
-    await zarinpalSettings({ 'accounting.gateway_sandbox': false });
+    await zarinpalSettings({ 'payments.zarinpal.sandbox': false });
     // code 101 (already verified) should be accepted
     const ok101 = await createOnlineRequest(12000);
     const mock101 = mockZarinpal({
       request: { code: 100, authority: 'A00000000000000000000000000012345001' },
-      verify: { code: 101, ref_id: 555001, fee: 0 },
+      verify: { code: 101, fee: 0 },
     });
     const started101 = await startPayment(ok101.invoiceId);
     const cb101 = await request(server).get(`/api/payments/callback/zarinpal?paymentId=${started101.paymentId}&Authority=A00000000000000000000000000012345001&Status=OK`);
@@ -419,7 +434,7 @@ describe('zarinpal gateway (mocked)', () => {
   });
 
   it('treats gateway cancel (Status=NOK) as failed without calling verify and without side effects', async () => {
-    await zarinpalSettings({ 'accounting.gateway_sandbox': false });
+    await zarinpalSettings({ 'payments.zarinpal.sandbox': false });
     const { invoiceId } = await createOnlineRequest(14000);
     const mock = mockZarinpal({
       request: { code: 100, authority: 'A00000000000000000000000000012345003' },
@@ -437,7 +452,7 @@ describe('zarinpal gateway (mocked)', () => {
   });
 
   it('does not double-apply a repeated Zarinpal callback', async () => {
-    await zarinpalSettings({ 'accounting.gateway_sandbox': false });
+    await zarinpalSettings({ 'payments.zarinpal.sandbox': false });
     const { invoiceId } = await createOnlineRequest(15000);
     mockZarinpal({
       request: { code: 100, authority: 'A00000000000000000000000000012345004' },
@@ -456,7 +471,7 @@ describe('zarinpal gateway (mocked)', () => {
   });
 
   it('rejects authority mismatch and keeps payment pending', async () => {
-    await zarinpalSettings({ 'accounting.gateway_sandbox': false });
+    await zarinpalSettings({ 'payments.zarinpal.sandbox': false });
     const { invoiceId } = await createOnlineRequest(16000);
     const mock = mockZarinpal({
       request: { code: 100, authority: 'A00000000000000000000000000012345005' },
@@ -474,7 +489,7 @@ describe('zarinpal gateway (mocked)', () => {
   });
 
   it('rejects callback when provider does not match stored payment provider', async () => {
-    await zarinpalSettings({ 'accounting.gateway_sandbox': false });
+    await zarinpalSettings({ 'payments.zarinpal.sandbox': false });
     const { invoiceId } = await createOnlineRequest(17000);
     mockZarinpal({
       request: { code: 100, authority: 'A00000000000000000000000000012345006' },
@@ -490,7 +505,7 @@ describe('zarinpal gateway (mocked)', () => {
   });
 
   it('uses stored amount (rials) for verify and does not trust callback amount', async () => {
-    await zarinpalSettings({ 'accounting.gateway_sandbox': false });
+    await zarinpalSettings({ 'payments.zarinpal.sandbox': false });
     const { invoiceId } = await createOnlineRequest(99000);
     const mock = mockZarinpal({
       request: { code: 100, authority: 'A00000000000000000000000000012345007' },
@@ -507,5 +522,218 @@ describe('zarinpal gateway (mocked)', () => {
     expect(cb.headers.location).toContain('payment=confirmed');
     const verifyCall = mock.calls.find((c) => c.url.includes('/verify.json'));
     expect(verifyCall?.body.amount).toBe(99000);
+  });
+});
+
+describe('zibal gateway and multi-provider routing (mocked)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const MERCHANT = 'zibal';
+  const TRACK_ID = '15966442233311';
+
+  async function zibalSettings(extra: Record<string, unknown> = {}) {
+    await sandboxSettings({
+      'payments.enabled': true,
+      'payments.selection_mode': 'automatic',
+      'payments.provider_order': '["zarinpal","zibal","sandbox"]',
+      'payments.zarinpal.enabled': false,
+      'payments.zibal.enabled': true,
+      'payments.zibal.merchant': MERCHANT,
+      'payments.internal_sandbox.enabled': false,
+      ...extra,
+    });
+  }
+
+  function mockZibal(options: { request?: any; verify?: any; inquiry?: any; startLocation?: string; requestThrows?: boolean }) {
+    const calls: Array<{ url: string; init?: any; body?: any }> = [];
+    let orderId = '';
+    let amount = 45000;
+    const fetchMock = vi.fn(async (url: any, init?: any) => {
+      const urlText = String(url);
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ url: urlText, init, body });
+      if (urlText.includes('/start/')) {
+        return new Response(null, { status: 302, headers: { location: options.startLocation ?? 'https://checkout.zibal.example/pay/secure' } });
+      }
+      if (urlText.endsWith('/v1/request')) {
+        if (options.requestThrows) throw new Error('network timeout');
+        orderId = String(body?.orderId ?? '');
+        amount = Number(body?.amount ?? amount);
+        return new Response(JSON.stringify(options.request ?? { trackId: Number(TRACK_ID), result: 100, message: 'success' }), {
+          status: 200, headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (urlText.endsWith('/v1/verify')) {
+        const verify = typeof options.verify === 'function' ? options.verify({ body, calls, orderId, amount }) : options.verify;
+        return new Response(JSON.stringify(verify ?? { result: 100, status: 1, amount, refNumber: 789456, orderId, message: 'success' }), {
+          status: 200, headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (urlText.endsWith('/v1/inquiry')) {
+        return new Response(JSON.stringify(options.inquiry ?? { result: 100, status: 1, amount, refNumber: 789456, orderId, message: 'success' }), {
+          status: 200, headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ result: 404 }), { status: 404, headers: { 'content-type': 'application/json' } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return calls;
+  }
+
+  it('uses Zibal documented request/start/verify calls and returns a verified Android deep link', async () => {
+    await zibalSettings();
+    const calls = mockZibal({});
+    const { invoiceId } = await createOnlineRequest(45000);
+    const start = await request(server).post(`/api/accounting/my/invoices/${invoiceId}/pay`)
+      .set('Cookie', customer.cookie).send({ clientPlatform: 'android' }).expect(200);
+    expect(start.body.data.provider).toBe('zibal');
+    expect(start.body.data.paymentUrl).toBe('https://checkout.zibal.example/pay/secure');
+    const payment = await one<any>('SELECT * FROM payments WHERE id=?', [start.body.data.paymentId]);
+    expect(payment.gateway).toBe('zibal');
+    expect(payment.gateway_authority).toBe(TRACK_ID);
+    expect(payment.client_platform).toBe('android');
+    expect(calls[0].url).toBe('https://gateway.zibal.ir/v1/request');
+    expect(calls[0].body).toMatchObject({ merchant: MERCHANT, amount: 45000, orderId: payment.id });
+    expect(calls[0].body.callbackUrl).toContain('/api/payments/callback/zibal?paymentId=');
+    expect(calls[1].url).toBe(`https://gateway.zibal.ir/start/${TRACK_ID}`);
+    expect(calls[1].init.headers.Referer).toBe('android-app://ir.takpishkhan.app');
+
+    const callback = await request(server).get('/api/payments/callback/zibal')
+      .query({ paymentId: payment.id, trackId: TRACK_ID, success: '1', status: '1', orderId: payment.id }).expect(303);
+    const returned = new URL(callback.headers.location);
+    expect(returned.protocol).toBe('pishkan:');
+    expect(returned.host).toBe('payment');
+    expect(returned.pathname).toBe('/return');
+    expect(returned.searchParams.get('paymentId')).toBe(payment.id);
+    expect(returned.searchParams.get('purpose')).toBe('invoice');
+    expect(returned.searchParams.get('result')).toBe('confirmed');
+    expect(calls[2].url).toBe('https://gateway.zibal.ir/v1/verify');
+    expect(calls[2].body).toEqual({ merchant: MERCHANT, trackId: Number(TRACK_ID) });
+    expect((await one<any>('SELECT status FROM payments WHERE id=?', [payment.id])).status).toBe('confirmed');
+    const mobileStatus = await request(server).get(`/api/accounting/my/payments/${payment.id}`).set('Cookie', customer.cookie).expect(200);
+    expect(mobileStatus.body.data).toMatchObject({ id: payment.id, status: 'confirmed', purpose: 'invoice', amount: 45000 });
+    await request(server).get(`/api/accounting/my/payments/${payment.id}`).set('Cookie', admin.cookie).expect(403);
+    expect((await request(server).get(`/api/accounting/invoices/${invoiceId}`).set('Cookie', admin.cookie)).body.data.status).toBe('paid');
+    await sandboxSettings();
+  });
+
+  it('recovers Zibal repeat verification (201) through inquiry before settling', async () => {
+    await zibalSettings();
+    const calls = mockZibal({
+      request: { trackId: 15966442233313, result: 100, message: 'success' },
+      verify: { result: 201, message: 'already verified' },
+    });
+    const { invoiceId } = await createOnlineRequest(46000);
+    const started = await request(server).post(`/api/accounting/my/invoices/${invoiceId}/pay`)
+      .set('Cookie', customer.cookie).send({ clientPlatform: 'web' }).expect(200);
+    const payment = await one<any>('SELECT * FROM payments WHERE id=?', [started.body.data.paymentId]);
+    await request(server).get('/api/payments/callback/zibal')
+      .query({ paymentId: payment.id, trackId: payment.gateway_authority, success: '1', orderId: payment.id }).expect(303);
+    expect(calls[calls.length - 2].url).toBe('https://gateway.zibal.ir/v1/verify');
+    expect(calls[calls.length - 1].url).toBe('https://gateway.zibal.ir/v1/inquiry');
+    expect(calls[calls.length - 1].body).toEqual({ merchant: MERCHANT, trackId: 15966442233313 });
+    expect((await one<any>('SELECT status FROM payments WHERE id=?', [payment.id])).status).toBe('confirmed');
+    await sandboxSettings();
+  });
+
+  it('keeps a Zibal verification-in-progress result pending for safe retry', async () => {
+    await zibalSettings();
+    let verifyAttempt = 0;
+    const calls = mockZibal({
+      request: { trackId: 15966442233315, result: 100, message: 'success' },
+      verify: ({ orderId, amount }: any) => ++verifyAttempt === 1
+        ? { result: -1, message: 'verification in progress' }
+        : { result: 100, status: 1, amount, refNumber: 789460, orderId, message: 'success' },
+    });
+    const { invoiceId } = await createOnlineRequest(46500);
+    const started = await request(server).post(`/api/accounting/my/invoices/${invoiceId}/pay`)
+      .set('Cookie', customer.cookie).send({ clientPlatform: 'web' }).expect(200);
+    const payment = await one<any>('SELECT * FROM payments WHERE id=?', [started.body.data.paymentId]);
+    const paymentId = payment.id as string;
+    await request(server).get('/api/payments/callback/zibal')
+      .query({ paymentId, trackId: payment.gateway_authority, success: '1', orderId: paymentId }).expect(303);
+    expect((await one<any>('SELECT status FROM payments WHERE id=?', [paymentId])).status).toBe('pending');
+    await request(server).get('/api/payments/callback/zibal')
+      .query({ paymentId, trackId: payment.gateway_authority, success: '1', orderId: paymentId }).expect(303);
+    expect((await one<any>('SELECT status FROM payments WHERE id=?', [paymentId])).status).toBe('confirmed');
+    await sandboxSettings();
+  });
+
+  it('uses server verification, not the callback success flag, to classify a cancellation', async () => {
+    await zibalSettings();
+    const calls = mockZibal({
+      request: { trackId: 15966442233314, result: 100, message: 'success' },
+      verify: { result: 202, status: 3, message: 'cancelled' },
+    });
+    const { invoiceId } = await createOnlineRequest(47000);
+    const started = await request(server).post(`/api/accounting/my/invoices/${invoiceId}/pay`)
+      .set('Cookie', customer.cookie).send({ clientPlatform: 'web' }).expect(200);
+    const payment = await one<any>('SELECT * FROM payments WHERE id=?', [started.body.data.paymentId]);
+    await request(server).get('/api/payments/callback/zibal')
+      .query({ paymentId: payment.id, trackId: payment.gateway_authority, success: '0', status: '3', orderId: payment.id }).expect(303);
+    expect(calls.some((call) => call.url.endsWith('/v1/verify'))).toBe(true);
+    expect((await one<any>('SELECT status FROM payments WHERE id=?', [payment.id])).status).toBe('failed');
+    await sandboxSettings();
+  });
+
+  it('requires explicit choice when policy requests it and does not reserve a payment before selection', async () => {
+    await zibalSettings({
+      'payments.zarinpal.enabled': true,
+      'payments.zarinpal.merchant_id': '12345678-1234-1234-1234-123456789abc',
+      'payments.selection_mode': 'customer_choice',
+    });
+    const calls = mockZibal({});
+    const { invoiceId } = await createOnlineRequest(48000);
+    const choice = await request(server).post(`/api/accounting/my/invoices/${invoiceId}/pay`)
+      .set('Cookie', customer.cookie).send({ clientPlatform: 'android' }).expect(200);
+    expect(choice.body.data.selectionRequired).toBe(true);
+    expect(choice.body.data.providers.map((provider: any) => provider.code)).toEqual(['zarinpal', 'zibal']);
+    expect(await one<any>("SELECT COUNT(*) AS c FROM payments WHERE invoice_id=? AND status='pending'", [invoiceId])).toMatchObject({ c: 0 });
+    expect(calls).toHaveLength(0);
+    await sandboxSettings();
+  });
+
+  it('fails over only after a definite provider rejection, never after an ambiguous network error', async () => {
+    await zibalSettings({
+      'payments.zarinpal.enabled': true,
+      'payments.zarinpal.merchant_id': '12345678-1234-1234-1234-123456789abc',
+      'payments.zarinpal.sandbox': true,
+    });
+    const failoverFetch = vi.fn(async (url: any) => {
+      const text = String(url);
+      if (text.includes('/payment/request.json')) return new Response(JSON.stringify({ data: { code: 104 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (text.endsWith('/v1/request')) return new Response(JSON.stringify({ trackId: 15966442233312, result: 100 }), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (text.includes('/start/')) return new Response(null, { status: 302, headers: { location: 'https://checkout.zibal.example/pay/secure' } });
+      throw new Error(`unexpected gateway call: ${text}`);
+    });
+    vi.stubGlobal('fetch', failoverFetch);
+    const { invoiceId } = await createOnlineRequest(49000);
+    const started = await request(server).post(`/api/accounting/my/invoices/${invoiceId}/pay`)
+      .set('Cookie', customer.cookie).send({ clientPlatform: 'web' }).expect(200);
+    expect(started.body.data.provider).toBe('zibal');
+    expect((await one<any>('SELECT gateway FROM payments WHERE id=?', [started.body.data.paymentId])).gateway).toBe('zibal');
+    const attempts = await q<any>('SELECT provider, status FROM payment_callbacks WHERE payment_id=? AND event=\'start\' ORDER BY created_at', [started.body.data.paymentId]);
+    expect(attempts.map((row) => row.provider)).toContain('zarinpal');
+    expect(attempts.some((row) => row.provider === 'zarinpal' && row.status === 'rejected')).toBe(true);
+    await sandboxSettings();
+
+    await zibalSettings({
+      'payments.zarinpal.enabled': true,
+      'payments.zarinpal.merchant_id': '12345678-1234-1234-1234-123456789abc',
+    });
+    const uncertain = vi.fn(async (url: any) => {
+      if (String(url).includes('/payment/request.json')) throw new Error('timeout after remote request');
+      throw new Error(`should not attempt fallback: ${url}`);
+    });
+    vi.stubGlobal('fetch', uncertain);
+    const another = await createOnlineRequest(50000);
+    const failed = await request(server).post(`/api/accounting/my/invoices/${another.invoiceId}/pay`)
+      .set('Cookie', customer.cookie).send({ clientPlatform: 'web' }).expect(400);
+    expect(failed.body.error.message).toContain('نامشخص');
+    expect(uncertain).toHaveBeenCalledTimes(1);
+    await sandboxSettings();
   });
 });

@@ -5,9 +5,9 @@ import { updateSettings } from '../src/modules/settings/service.js';
 import { one, q } from '../src/db/index.js';
 
 const SANDBOX_SETTINGS = {
-  'accounting.online_payment_enabled': true,
-  'accounting.gateway': 'sandbox',
-  'accounting.gateway_sandbox': true,
+  'payments.enabled': true,
+  'payments.internal_sandbox.enabled': true,
+  'payments.zarinpal.sandbox': true,
   'wallet.enabled': true,
   'wallet.allow_wallet_payment': true,
   'wallet.min_topup': 10000,
@@ -59,9 +59,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await updateSettings({
-    'accounting.online_payment_enabled': false,
-    'accounting.gateway': 'none',
-    'accounting.gateway_sandbox': true,
+    'payments.enabled': false,
+    'payments.internal_sandbox.enabled': false, 'payments.zarinpal.enabled': false, 'payments.zibal.enabled': false,
+    'payments.zarinpal.sandbox': true,
   } as any, { id: 'system', name: 'wallet-test-cleanup' }, { confirmCritical: true });
 });
 

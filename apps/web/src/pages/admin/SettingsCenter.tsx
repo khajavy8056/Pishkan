@@ -32,7 +32,7 @@ interface SettingItem {
 
 const GROUP_ICONS: Record<string, string> = {
   general: '🏢', landing: '🎨', domain: '🌐', auth: '🔑', captcha: '🧩', sms: '📩', notifications: '🔔', email: '✉️', security: '🛡️', services: '🧾',
-  accounting: '💳', wallet: '👛', workforce: '🗓️', payroll: '💰', assistant: '🤖', files: '📁', backup: '💾',
+  accounting: '💳', payments: '🏦', wallet: '👛', workforce: '🗓️', payroll: '💰', assistant: '🤖', files: '📁', backup: '💾',
   maintenance: '📊', monitoring: '📈', multibranch: '🏬', support: '🎧', android_app: '📱',
   guard: '🛡️', seo: '🔎', broadcasts: '📣',
 };

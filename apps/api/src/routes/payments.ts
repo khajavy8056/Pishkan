@@ -21,6 +21,19 @@ function returnPath(purpose: string, confirmed: boolean) {
   return `/app/invoices?payment=${confirmed ? 'confirmed' : 'failed'}`;
 }
 
+/** Fixed, allow-listed Android deep link; never accept a return URL from a client. */
+function returnLocation(payment: any, confirmed: boolean) {
+  const purpose = payment.purpose === 'wallet_topup' ? 'wallet' : 'invoice';
+  if (payment.client_platform === 'android') {
+    const link = new URL('pishkan://payment/return');
+    link.searchParams.set('paymentId', String(payment.id));
+    link.searchParams.set('purpose', purpose);
+    link.searchParams.set('result', confirmed ? 'confirmed' : 'failed');
+    return link.toString();
+  }
+  return returnPath(purpose === 'wallet' ? 'wallet' : 'invoices', confirmed);
+}
+
 async function intentOf(paymentId: string) {
   const payment = await one<any>('SELECT id, purpose, status FROM payments WHERE id=?', [paymentId]);
   return payment?.purpose === 'wallet_topup' ? 'wallet' : 'invoices';
@@ -42,20 +55,23 @@ paymentsRouter.get('/callback/:provider', asyncRoute(async (req, res) => {
     Status: String(req.query.Status ?? req.query.status ?? ''),
     authority: String(req.query.Authority ?? req.query.authority ?? ''),
     status: String(req.query.Status ?? req.query.status ?? ''),
+    trackId: String(req.query.trackId ?? ''),
+    success: String(req.query.success ?? ''),
+    orderId: String(req.query.orderId ?? ''),
     token: String(req.query.token ?? ''),
     decision: String(req.query.decision ?? ''),
-    // Kept for backward compatibility only; verification uses stored payment sandbox.
+    // Kept only for old simulator callbacks; provider environment is stored on the payment.
     sandbox: String(req.query.sandbox ?? ''),
   };
-  const payment = await one<any>('SELECT id, purpose FROM payments WHERE id=?', [paymentId]);
+  const payment = await one<any>('SELECT id, purpose, client_platform FROM payments WHERE id=?', [paymentId]);
   if (!payment) throw notFound('تراکنش یافت نشد.');
-  const targetBase = payment.purpose === 'wallet_topup' ? 'wallet' : 'invoices';
+  res.setHeader('cache-control', 'no-store');
   try {
     const result = await handleGatewayCallback({ provider, paymentId, params, ip: req.ip });
-    res.redirect(303, returnPath(targetBase, result.confirmed));
+    res.redirect(303, returnLocation(payment, result.confirmed));
   } catch {
-    // Browser returned from gateway; prefer a safe redirect over a JSON error page.
-    res.redirect(303, returnPath(targetBase, false));
+    // A redirect is only a user-experience signal. The app/page reads the server-owned payment status.
+    res.redirect(303, returnLocation(payment, false));
   }
 }));
 
@@ -80,7 +96,7 @@ paymentsRouter.get('/sandbox/:paymentId', asyncRoute(async (req, res) => {
     throw forbidden('لینک شبیه‌ساز درگاه معتبر یا منقضی نشده است.');
   }
   if (payment.status !== 'pending') {
-    return res.redirect(303, returnPath(payment.purpose === 'wallet_topup' ? 'wallet' : 'invoices', payment.status === 'confirmed'));
+    return res.redirect(303, returnLocation(payment, payment.status === 'confirmed'));
   }
   await logEvent({
     level: 'INFO', category: 'gateway', action: 'payment.sandbox.opened', result: 'success',
@@ -122,7 +138,7 @@ paymentsRouter.post('/sandbox/:paymentId/finish', asyncRoute(async (req, res) =>
     decision: z.enum(['paid', 'cancelled']),
   }).parse(req.body ?? {});
   const paymentId = param(req, 'paymentId');
-  const payment = await one<any>('SELECT id, purpose, amount FROM payments WHERE id=?', [paymentId]);
+  const payment = await one<any>('SELECT id, purpose, amount, client_platform FROM payments WHERE id=?', [paymentId]);
   if (!payment) throw notFound('تراکنش یافت نشد.');
   if (!verifySandboxToken(body.token, payment.id, Number(payment.amount))) {
     throw forbidden('توکن شبیه‌ساز درگاه معتبر نیست.');
@@ -130,8 +146,7 @@ paymentsRouter.post('/sandbox/:paymentId/finish', asyncRoute(async (req, res) =>
   const result = await handleGatewayCallback({
     provider: 'sandbox', paymentId, params: { token: body.token, decision: body.decision }, ip: req.ip,
   });
-  const target = returnPath(payment.purpose === 'wallet_topup' ? 'wallet' : 'invoices', result.confirmed);
-  res.redirect(303, target);
+  res.redirect(303, returnLocation(payment, result.confirmed));
 }));
 
 /* --------------------------- customer payment status ---------------------- */
