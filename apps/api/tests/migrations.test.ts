@@ -163,4 +163,36 @@ describe('migration registry', () => {
       db.close();
     }
   });
+
+  it('replaces only the wrong 24-point FAQ sentence in the seeded driving-licence SEO block', () => {
+    const sql = fs.readFileSync(path.resolve(__dirname, '../migrations/078_traffic_points_faq_fix.sql'), 'utf8');
+    const wrong = 'جمع نمرات منفی برابر ۲۴ به ضبط گواهینامه منجر می‌شود.';
+    const right = 'رسیدن به ۳۰ نمره منفی به ضبط سه‌ماهه گواهینامه، ۲۵ نمره بعدی به ضبط شش‌ماهه و ۲۰ نمره بعدی به ابطال گواهینامه منجر می‌شود.';
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec('CREATE TABLE services (slug TEXT PRIMARY KEY, seo_json TEXT NOT NULL, updated_at TEXT NOT NULL)');
+      const insert = db.prepare('INSERT INTO services (slug, seo_json, updated_at) VALUES (?, ?, ?)');
+      insert.run('driving-license-penalty-points-inquiry', JSON.stringify({ faq: [{ question: 'q', answer: wrong }] }), 'seeded');
+      insert.run('driving-license-status-inquiry', JSON.stringify({ faq: [{ question: 'q', answer: wrong }] }), 'seeded');
+      insert.run('driving-license-penalty-points-inquiry-custom', JSON.stringify({ faq: [{ question: 'q', answer: wrong }] }), 'seeded');
+      db.exec(sql);
+      const seo = (slug: string) => JSON.parse(String(db.prepare('SELECT seo_json FROM services WHERE slug = ?').get(slug)?.seo_json));
+      // The target row gets the corrected thresholds from ماده ۷.
+      const fixed = JSON.stringify(seo('driving-license-penalty-points-inquiry'));
+      expect(fixed).toContain(right);
+      expect(fixed).not.toContain(wrong);
+      // Other rows are untouched, and a second run is a no-op.
+      expect(JSON.stringify(seo('driving-license-status-inquiry'))).toContain(wrong);
+      expect(JSON.stringify(seo('driving-license-penalty-points-inquiry-custom'))).toContain(wrong);
+      db.exec(sql);
+      expect(JSON.stringify(seo('driving-license-penalty-points-inquiry'))).toContain(right);
+      // A row that never had the wrong sentence (e.g. edited in the panel) is left alone.
+      const edited = JSON.stringify({ faq: [{ question: 'q', answer: 'پاسخ دستی مدیر' }] });
+      db.prepare('UPDATE services SET seo_json = ? WHERE slug = ?').run(edited, 'driving-license-penalty-points-inquiry');
+      db.exec(sql);
+      expect(db.prepare('SELECT seo_json FROM services WHERE slug = ?').get('driving-license-penalty-points-inquiry')?.seo_json).toBe(edited);
+    } finally {
+      db.close();
+    }
+  });
 });

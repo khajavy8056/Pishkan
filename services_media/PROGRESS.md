@@ -13,11 +13,10 @@
 - تک‌شیء سفالی روی دیسک آبی براق، پس‌زمینهٔ آبی پاستلی، بدون متن. پرامپت‌ها در `TEMPLATE.md`.
 - بک‌دراپ: ۱۵۸۴×۶۷۲ (۱۶:۹) → `sync_service_media.py` خودش برای اپ و وب فشرده می‌سازد.
 - هنر دسته: ۴:۳ (خروجی مدل ۱۰۲۴×۷۶۸ → برش/تغییر اندازه به ۶۴۰×۴۸۰ webp).
-- ۱۵ تصویر باقی‌مانده (۶ بک‌دراپ + ۹ هنر دسته) که تولید تصویر برایشان در دسترس نبود، با
-  `node tools/service-art/fallback_art.mjs` از روی آیکون‌های همان گروه ساخته شدند: پس‌زمینهٔ
-  استودیویی/آسمان و تپه‌ها + برش آیکون از پس‌زمینه با flood-fill مرزی در JS (شرط پس‌زمینه:
-  آبیِ روشنِ کم‌اشباع یا سفید کادر؛ شیء سفیدِ سفالی را نمی‌خورد). اگر بعداً تصویر تولیدشدهٔ
-  بهتری سر رسید، فایل را جای همین فایل بگذارید و `--force` نزنید (اسکریپت بک‌دراپ موجود را
-  بازنویسی نمی‌کند مگر با `--force`).
+- ۱۵ تصویر آخر (۶ بک‌دراپ: labor-office، gas-services، setad-services، municipal-services،
+  isaar-services، heritage-services و ۹ هنر دسته: همان‌ها + water-services، electricity-services،
+  certificates) با `generate_image` تولید شدند (کلای سفالی هم‌سبک بقیه) و جای نسخهٔ موقت
+  `tools/service-art/fallback_art.mjs` را گرفتند. آن اسکریپت هنوز برای مواقعی که تولید تصویر
+  در دسترس نیست باقی است؛ اگر بعداً تصویر بهتری تولید شد، فایل را جای همین فایل بگذارید.
 - پس از هر تصویر: `cp` به `services_media/backdrops/` یا `apps/mobile/assets/category_art/` و سپس
   `python3 tools/sync_service_media.py` و در پایان `python3 tools/sync_service_media.py --check`.

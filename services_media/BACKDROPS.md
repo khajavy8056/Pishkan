@@ -8,4 +8,4 @@
 |---|---|
 | banking-services, business-licenses, civil-pension, civil-registry, companies-institutions, consulting, counseling, exams-employment, housing-land, insurance-health, judicial-services, language-institute, pilgrimage, police-services, school-services, subsidy-welfare, tax-services, university-students, vehicle-services | ✅ |
 | water-services, electricity-services | ✅ |
-| labor-office, gas-services, setad-services, municipal-services, isaar-services, heritage-services | ✅ (ساخته‌شده با `tools/service-art/fallback_art.mjs` از آیکون‌های همان گروه) |
+| labor-office, gas-services, setad-services, municipal-services, isaar-services, heritage-services | ✅ (تولیدشده با `generate_image`، هم‌سبک ۱۵۸۴×۶۷۲) |
