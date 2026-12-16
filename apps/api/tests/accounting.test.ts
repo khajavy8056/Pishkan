@@ -195,10 +195,10 @@ describe('accounting', () => {
 
     try {
       await updateSettings({
-        'accounting.online_payment_enabled': true,
-        'accounting.gateway': 'zarinpal',
-        'accounting.gateway_sandbox': true,
-        'accounting.gateway_merchant_id': merchantId,
+        'payments.enabled': true,
+        'payments.zarinpal.enabled': true,
+        'payments.zarinpal.sandbox': true,
+        'payments.zarinpal.merchant_id': merchantId,
       }, { id: 'system', name: 'test-zarinpal-sandbox' }, { confirmCritical: true });
       const service = await request(server).post('/api/catalog/services').set('Cookie', admin.cookie).send({
         title: 'خدمت پرداخت Sandbox', slug: 'zarinpal-sandbox-request', baseFee: 50000,
@@ -230,10 +230,10 @@ describe('accounting', () => {
     } finally {
       globalThis.fetch = originalFetch;
       await updateSettings({
-        'accounting.online_payment_enabled': false,
-        'accounting.gateway': 'none',
-        'accounting.gateway_sandbox': true,
-        'accounting.gateway_merchant_id': '',
+        'payments.enabled': false,
+        'payments.internal_sandbox.enabled': false, 'payments.zarinpal.enabled': false, 'payments.zibal.enabled': false,
+        'payments.zarinpal.sandbox': true,
+        'payments.zarinpal.merchant_id': '',
       }, { id: 'system', name: 'test-zarinpal-sandbox-cleanup' }, { confirmCritical: true });
     }
   });

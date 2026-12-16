@@ -80,6 +80,33 @@ describe('smart assistant (context-aware, agentic, isolated)', () => {
     expect(res.body.data.reply).toMatch(/سوابق بیمه/);
   });
 
+  it('maps a colloquial unpaid-wages situation to the worker complaint guide', async () => {
+    const res = await request(server).post('/api/assistant/chat')
+      .send({ message: 'کارفرما حقوقم را نداده، چه کار کنم؟' }).expect(200);
+    expect(res.body.data.suggestions[0]?.slug).toBe('worker-complaint');
+    expect(res.body.data.intent).toBe('service_details');
+    expect(res.body.data.reply).toMatch(/راهنمای اولیه|گام‌های معمول|مدارک/);
+    expect(res.body.data.actions.some((item: any) => item.route === '/app/services/worker-complaint')).toBe(true);
+  });
+
+  it('does not route an employer asking about a worker to the worker complaint service', async () => {
+    const res = await request(server).post('/api/assistant/chat')
+      .send({ message: 'من کارفرما هستم و می‌خواهم از کارمندم شکایت کنم؛ چه اقدامی کنم؟' }).expect(200);
+    expect(res.body.data.suggestions.some((item: any) => item.slug === 'worker-complaint')).toBe(false);
+    expect(res.body.data.intent).not.toBe('service_details');
+  });
+
+  it('treats «کارفرمایم حقوقم را نداده» as the worker, not the employer', async () => {
+    // «کارفرمایم» in colloquial Persian means «کارفرمایِ من» (the boss OF the
+    // speaker) — a worker complaining about unpaid wages. It must reach the
+    // worker-complaint service, not be read as "I am the employer".
+    const res = await request(server).post('/api/assistant/chat')
+      .send({ message: 'کارفرمایم حقوقم را نداده، چیکار کنم؟' }).expect(200);
+    expect(res.body.data.suggestions[0]?.slug).toBe('worker-complaint');
+    expect(res.body.data.intent).toBe('service_details');
+    expect(res.body.data.reply).toMatch(/راهنمای اولیه|گام‌های معمول|مدارک/);
+  });
+
   it('discovers a service published after the process started', async () => {
     const marker = `دستیار آزمایشی ${Date.now()}`;
     const slug = `assistant-live-${Date.now()}`;
@@ -206,6 +233,39 @@ describe('smart assistant (context-aware, agentic, isolated)', () => {
     expect(after.body.data.length).toBe(before.body.data.length);
   });
 
+  it('accepts a bare answer for the currently requested field and automatically asks the next one', async () => {
+    await updateSettings({ 'assistant.profile_autofill': false }, { id: 'system', name: 'assistant-test' }, { confirmCritical: true });
+    try {
+      const start = await request(server).post('/api/assistant/chat').set('Cookie', customerB.session.cookie)
+        .send({ message: 'برای من درخواست دریافت سوابق بیمه ثبت کن' }).expect(200);
+      const missing = start.body.data.draft.fields.filter((field: any) => field.required && !field.value);
+      expect(missing.length).toBeGreaterThan(1);
+
+      const values: Record<string, string> = {
+        full_name: 'مشتری پاسخ خودکار',
+        national_id: '0013546295',
+        insurance_number: '99887766',
+        mobile: customerB.mobile,
+      };
+      const firstAnswer = values[missing[0].key];
+      expect(firstAnswer).toBeTruthy();
+      const first = await request(server).post('/api/assistant/chat').set('Cookie', customerB.session.cookie)
+        .send({ message: firstAnswer }).expect(200);
+      expect(first.body.data.draft.fields.find((field: any) => field.key === missing[0].key).value).toBe(firstAnswer);
+      expect(first.body.data.reply).toContain(missing[1].label);
+
+      const secondAnswer = values[missing[1].key];
+      expect(secondAnswer).toBeTruthy();
+      const second = await request(server).post('/api/assistant/chat').set('Cookie', customerB.session.cookie)
+        .send({ message: secondAnswer }).expect(200);
+      expect(second.body.data.draft.fields.find((field: any) => field.key === missing[1].key).value).toBe(secondAnswer);
+      if (missing[2]) expect(second.body.data.reply).toContain(missing[2].label);
+    } finally {
+      await request(server).post('/api/assistant/draft/cancel').set('Cookie', customerB.session.cookie).send({}).expect(200);
+      await updateSettings({ 'assistant.profile_autofill': true }, { id: 'system', name: 'assistant-test' }, { confirmCritical: true });
+    }
+  });
+
   it('does not confirm without an explicit confirm flag', async () => {
     const res = await request(server).post('/api/assistant/draft/confirm').set('Cookie', customerA.session.cookie)
       .send({ confirm: false }).expect(400);
@@ -246,6 +306,9 @@ describe('smart assistant (context-aware, agentic, isolated)', () => {
     expect(confirmed.body.data.intent).toBe('request_submitted');
     expect(confirmed.body.data.draft.requestId).toBeTruthy();
     expect(confirmed.body.data.draft.trackingCode).toBeTruthy();
+    const submittedRequest = await request(server).get(`/api/requests/${confirmed.body.data.draft.requestId}`)
+      .set('Cookie', customerA.session.cookie).expect(200);
+    expect(submittedRequest.body.data.formData.consent).toBe(true);
 
     const after = await request(server).get('/api/requests').set('Cookie', customerA.session.cookie).expect(200);
     expect(after.body.data.length).toBe(before.body.data.length + 1);
@@ -332,15 +395,17 @@ describe('smart assistant (context-aware, agentic, isolated)', () => {
     expect(reply.body.data.reply).toMatch(/سوابق بیمه/);
   });
 
-  it('proposes profile values only when the customer asks for them', async () => {
+  it('automatically fills known profile values when starting a service request', async () => {
     const start = await request(server).post('/api/assistant/chat').set('Cookie', customerA.session.cookie)
       .send({ message: 'برای من درخواست دریافت سوابق بیمه ثبت کن' }).expect(200);
-    const plain = start.body.data.draft;
-    expect(plain.fields.find((field: any) => field.key === 'full_name').value).toBe('');
-    const filled = await request(server).post('/api/assistant/chat').set('Cookie', customerA.session.cookie)
-      .send({ message: 'از پروفایل پر کن' }).expect(200);
-    expect(filled.body.data.draft.useProfile).toBe(true);
-    expect(filled.body.data.draft.fields.find((field: any) => field.key === 'full_name').fromProfile).toBe(true);
+    const draft = start.body.data.draft;
+    expect(draft.useProfile).toBe(true);
+    expect(draft.fields.find((field: any) => field.key === 'full_name').value).toBe('مشتری دوم');
+    expect(draft.fields.find((field: any) => field.key === 'full_name').fromProfile).toBe(true);
+    expect(draft.fields.find((field: any) => field.key === 'national_id').value).toBe('0013546295');
+    expect(draft.fields.find((field: any) => field.key === 'mobile').value).toBe(customerA.mobile);
+    expect(draft.fields.some((field: any) => field.key === 'consent')).toBe(false);
+    expect(draft.missingFields).not.toContain('تأیید می‌کنم اطلاعات واردشده صحیح است');
     await request(server).post('/api/assistant/draft/cancel').set('Cookie', customerA.session.cookie).send({}).expect(200);
   });
 

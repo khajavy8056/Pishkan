@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api.dart';
+import '../core/payment_gateways.dart';
 import '../core/format.dart';
 import '../core/service_icons.dart';
 import '../core/sizes.dart';
@@ -312,9 +313,17 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
         if (mounted) showSnack(context, 'فاکتور پرداخت‌نشده‌ای برای این پرونده نیست.');
         return;
       }
-      final url = await payInvoiceOnline(asStr(unpaid.first['id']));
-      final uri = Uri.tryParse(api.absolute(url));
-      if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
+      final invoiceId = asStr(unpaid.first['id']);
+      var started = await payInvoiceOnline(invoiceId);
+      if (asBool(started['selectionRequired'])) {
+        final provider = await choosePaymentGateway(context, started['providers'] as List? ?? const []);
+        if (provider == null || !mounted) return;
+        started = await payInvoiceOnline(invoiceId, provider: provider);
+      }
+      final uri = Uri.tryParse(api.absolute(asStr(started['paymentUrl'])));
+      if (uri == null) throw ApiException('لینک پرداخت دریافت نشد.');
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!launched && mounted) showSnack(context, 'باز کردن درگاه پرداخت ممکن نشد.', error: true);
     } on ApiException catch (error) {
       if (mounted) showSnack(context, error.message, error: true);
     }
@@ -603,9 +612,25 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
             const Text('سرعت انجام', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
             const SizedBox(height: 8),
             SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'normal', label: Text('عادی')),
-                ButtonSegment(value: 'high', label: Text('فوری ⚡')),
+              segments: [
+                ButtonSegment(
+                  value: 'normal',
+                  label: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const Text('عادی'),
+                    if (widget.service.durationText.isNotEmpty)
+                      Text(faDigits(widget.service.durationText), style: const TextStyle(fontSize: 10)),
+                  ]),
+                ),
+                ButtonSegment(
+                  value: 'high',
+                  label: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const Text('فوری ⚡'),
+                    if (widget.service.urgentDurationText.isNotEmpty)
+                      Text(faDigits(widget.service.urgentDurationText), style: const TextStyle(fontSize: 10)),
+                    if (widget.service.urgentPercent > 0)
+                      Text('٪${faDigits(widget.service.urgentPercent)} افزایش', style: const TextStyle(fontSize: 9)),
+                  ]),
+                ),
               ],
               selected: {_priority},
               onSelectionChanged: (next) {

@@ -9,6 +9,7 @@ import type { MessengerProvider, MessengerAdapter, InboundMessengerEvent } from 
 import { claimThread, senderIdentity, threadLink, messageRows, mapMessage } from '../support.js';
 import { notifyUser } from '../../notifications/service.js';
 import { writeAudit } from '../../audit/service.js';
+import { env } from '../../../env.js';
 
 export function providerLabel(p: MessengerProvider): string {
   return p === 'telegram' ? 'تلگرام' : p === 'bale' ? 'بله' : 'روبیکا';
@@ -35,20 +36,37 @@ export async function listProviderStatuses() {
   return Promise.all((['telegram', 'bale', 'rubika'] as MessengerProvider[]).map(getProviderStatus));
 }
 
-export async function testProviderConnection(provider: MessengerProvider): Promise<{ ok: boolean; message: string; bot?: any }> {
+export async function testProviderConnection(provider: MessengerProvider): Promise<{ ok: boolean; message: string; bot?: any; webhookUrl?: string }> {
   const adapter = await getAdapter(provider);
   if (!adapter) return { ok: false, message: 'ربات فعال نیست یا توکن تنظیم نشده است.' };
   try {
-    // Telegram-like adapters expose call(); Rubika has different shape.
-    const anyAdapter: any = adapter as any;
-    if (typeof anyAdapter.call === 'function') {
-      const me = await anyAdapter.call('getMe', {});
-      const username = me?.result?.username || me?.result?.first_name || 'ok';
-      return { ok: true, message: `اتصال برقرار است (${username})`, bot: me?.result ?? null };
+    if (provider === 'rubika') {
+      const rubika = adapter as RubikaAdapter;
+      // A valid token alone is not enough: without registering an endpoint,
+      // Rubika never delivers StartedBot/NewMessage updates to this app.
+      const apiResponse = await rubika.call('getMe', { getMe: true });
+      const bot = apiResponse?.data?.bot ?? apiResponse?.bot ?? null;
+      if (!bot) return { ok: false, message: 'روبیکا توکن را پذیرفت، اما اطلاعات ربات در پاسخ API نبود.' };
+
+      const endpoint = new URL('/api/webhooks/messenger/rubika', env.apiUrl);
+      const webhookSecret = await getSecret('messaging.rubika_webhook_secret').catch(() => '');
+      if (webhookSecret) endpoint.searchParams.set('secret', webhookSecret);
+      if (endpoint.protocol !== 'https:' && !['localhost', '127.0.0.1', '::1'].includes(endpoint.hostname)) {
+        return { ok: false, message: 'برای دریافت پیام روبیکا، API_URL باید نشانی عمومی HTTPS باشد.' };
+      }
+      const hookResponse = await rubika.call('updateBotEndpoints', { url: endpoint.toString(), type: 'ReceiveUpdate' });
+      const hookStatus = hookResponse?.data?.status;
+      if (hookStatus !== 'Done') {
+        return { ok: false, message: `اتصال توکن برقرار است، اما ثبت وب‌هوک تأیید نشد (${String(hookStatus ?? 'پاسخ نامعتبر')}).` };
+      }
+      const name = bot.username || bot.name || 'ربات';
+      return { ok: true, message: `اتصال روبیکا برقرار شد و وب‌هوک پیام‌ها ثبت شد (${name}).`, bot, webhookUrl: `${endpoint.origin}${endpoint.pathname}` };
     }
-    // Rubika: try getMe
-    const res = await (adapter as any).call?.('getMe', {}) ?? null;
-    return { ok: true, message: 'درخواست به API روبیکا ارسال شد (پاسخ دریافت شد).', bot: res };
+
+    const anyAdapter: any = adapter as any;
+    const me = await anyAdapter.call('getMe', {});
+    const username = me?.result?.username || me?.result?.first_name || 'ok';
+    return { ok: true, message: `اتصال برقرار است (${username})`, bot: me?.result ?? null };
   } catch (e: any) {
     return { ok: false, message: e?.message || 'خطا در اتصال به API پیام‌رسان' };
   }
@@ -122,7 +140,7 @@ async function findPendingAccountByCode(provider: MessengerProvider, code: strin
   return null;
 }
 
-export async function processWebhook(provider: MessengerProvider, body: any, headers: Record<string, any>): Promise<{ ok: boolean; ignored?: boolean; message?: string }> {
+export async function processWebhook(provider: MessengerProvider, body: any, headers: Record<string, any>, querySecret = ''): Promise<{ ok: boolean; ignored?: boolean; message?: string }> {
   const adapter = await getAdapter(provider);
   if (!adapter) return { ok: true, ignored: true, message: 'provider_disabled' };
 
@@ -136,7 +154,9 @@ export async function processWebhook(provider: MessengerProvider, body: any, hea
   } else if (provider === 'rubika') {
     const expected = await getSecret('messaging.rubika_webhook_secret').catch(() => '');
     if (expected) {
-      const got = String(headers['x-webhook-secret'] || headers['x-rubika-secret'] || '');
+      // Rubika's endpoint registration contract does not promise arbitrary HTTP
+      // headers, so carry the configured secret as a query parameter instead.
+      const got = String(headers['x-webhook-secret'] || headers['x-rubika-secret'] || querySecret || '');
       if (got !== expected) return { ok: false, message: 'invalid_webhook_secret' };
     }
   }
@@ -216,6 +236,14 @@ async function processEvent(adapter: MessengerAdapter, event: InboundMessengerEv
   }
 
   await run(`UPDATE messenger_accounts SET last_seen_at=?, external_username=COALESCE(?, external_username), updated_at=? WHERE id=?`, [nowIso(), event.username ?? null, nowIso(), account.id]);
+
+  // Rubika emits StartedBot separately from a text message. A repeated Start
+  // by an already-linked employee should still receive an explicit response.
+  if (event.kind === 'start') {
+    await adapter.sendMessage({ chatId: event.chatId, text: `سلام! ربات روبیکا به حساب شما در تک پیشخوان متصل است. برای پیام‌های پشتیبانی، از بخش گفت‌وگوها استفاده کنید.` }).catch(() => undefined);
+    await run(`UPDATE messenger_inbound_events SET status='processed', processed_at=? WHERE provider=? AND dedupe_key=?`, [nowIso(), event.provider, event.dedupeKey]);
+    return;
+  }
 
   // 3) callback actions
   if (event.kind === 'callback' && event.callbackData) {

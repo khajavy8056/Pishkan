@@ -123,6 +123,8 @@ void main() {
         'categoryId': 'cat1',
         'categoryTitle': 'بانکی',
         'urgentEnabled': true,
+        'urgentPercent': 35,
+        'urgentMinutes': 90,
         'baseFee': 2000000,
         'discountPercent': 25,
         'finalFee': 1500000,
@@ -141,11 +143,33 @@ void main() {
       expect(service.requirements.single.description, 'اصل عقدنامه');
       expect(service.computedTotal, 1500000);
       expect(service.urgentAvailable, isTrue);
+      expect(service.urgentMinutes, 90);
+      expect(service.urgentPercent, 35);
+      expect(service.urgentDurationText, '90 دقیقه');
       expect(service.popular, isTrue);
       expect(service.bannerUrl, '/uploads/banner.jpg');
       expect(service.categoryId, 'cat1');
-      expect(service.durationText, contains('روز کاری'));
+      expect(service.durationText, '3 روز');
       expect(service.displayDescription, 'خلاصه');
+
+      final expertSla = CatalogService.fromJson({'estimatedDays': 1, 'estimatedMinutes': 120});
+      expect(expertSla.durationText, '2 ساعت');
+
+      final nestedUrgent = CatalogService.fromJson({
+        'estimatedMinutes': 1440,
+        'urgent': {'enabled': true, 'minutes': 60, 'percent': 20},
+      });
+      expect(nestedUrgent.urgentAvailable, isTrue);
+      expect(nestedUrgent.durationText, '1 روز');
+      expect(nestedUrgent.urgentDurationText, '1 ساعت');
+
+      final suggested = CatalogService.fromSuggestion({
+        'slug': 'suggested',
+        'estimatedMinutes': 240,
+        'urgent': {'minutes': 45, 'percent': 15},
+      });
+      expect(suggested.urgentAvailable, isTrue);
+      expect(suggested.urgentDurationText, '45 دقیقه');
     });
   });
 

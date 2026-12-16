@@ -19,14 +19,14 @@ beforeAll(async()=>{
  staff=await createStaff('operator',{username:'corrections_worker',password:'Test#Worker123',fullName:'کارمند آزمون اصلاحات'});
  staffId=(await request(server).get('/api/auth/me').set('Cookie',staff.cookie)).body.data.id;admin=await adminSession();
  await updateSettings({'services.auto_assign':false,'workforce.auto_assign_on_shift':false},actor);
- const r=await request(server).post('/api/catalog/services').set('Cookie',admin.cookie).send({title:'خدمت آزمون اصلاحات',baseFee:100001,discountPercent:10,urgentEnabled:true,urgentPercent:25,urgentDays:1,urgentCapacity:1,form:[]});expect(r.status).toBe(201);serviceId=r.body.data.id;
+ const r=await request(server).post('/api/catalog/services').set('Cookie',admin.cookie).send({title:'خدمت آزمون اصلاحات',baseFee:100001,discountPercent:10,urgentEnabled:true,urgentPercent:30,urgentDays:1,urgentCapacity:5,form:[]});expect(r.status).toBe(201);serviceId=r.body.data.id;
 });
 afterEach(()=>vi.unstubAllGlobals());
 describe('corrected workflows',()=>{
  it('quotes exact integer IRR and issues matching urgent invoice once under capacity contention',async()=>{
-  const quote=await request(server).post('/api/requests/quote').set('Cookie',customer.cookie).send({serviceId,priority:'high'});expect(quote.status).toBe(200);expect(quote.body.data.urgentFee).toBe(25000);expect(quote.body.data.total).toBe(115001);
-  const results=await Promise.all([1,2].map(()=>request(server).post('/api/requests').set('Cookie',customer.cookie).send({serviceId,priority:'high',paymentMethod:'online',formData:{}})));
-  expect(results.map(r=>r.status).sort()).toEqual([201,409]);
+  const quote=await request(server).post('/api/requests/quote').set('Cookie',customer.cookie).send({serviceId,priority:'high'});expect(quote.status).toBe(200);expect(quote.body.data.urgentFee).toBe(30000);expect(quote.body.data.total).toBe(120001);expect(quote.body.data.estimatedMinutes).toBe(15);
+  const results=await Promise.all(Array.from({length:6},()=>request(server).post('/api/requests').set('Cookie',customer.cookie).send({serviceId,priority:'high',paymentMethod:'online',formData:{}})));
+  expect(results.filter(r=>r.status===201)).toHaveLength(5);expect(results.filter(r=>r.status===409)).toHaveLength(1);
   const created=results.find(r=>r.status===201)!.body.data;
   const invoice=await one<any>('SELECT * FROM invoices WHERE request_id=?',[created.id]);expect(invoice.total).toBe(quote.body.data.total);expect(JSON.parse(invoice.items)).toHaveLength(2);
  });
@@ -59,7 +59,7 @@ describe('corrected workflows',()=>{
   const own=await request(server).get('/api/payroll/me').set('Cookie',staff.cookie);expect(own.body.data.balance).toBe(21000000);
  });
  it('uses PSP request and server verify with saved IRR amount, rejects mismatched authority, deduplicates callback',async()=>{
-  await updateSettings({'accounting.online_payment_enabled':true,'accounting.gateway':'zarinpal','accounting.gateway_sandbox':true,'accounting.gateway_merchant_id':'12345678-1234-1234-1234-123456789abc'},actor);
+  await updateSettings({'payments.enabled':true,'payments.zarinpal.enabled':true,'payments.zarinpal.sandbox':true,'payments.zarinpal.merchant_id':'12345678-1234-1234-1234-123456789abc'},actor,{confirmCritical:true});
   const invoice=(await createInvoice({customerId,title:'Gateway contract test',items:[{title:'item',qty:1,unitPrice:100000}]},actor))!;
   const authority='A'+'1'.repeat(35);
   const fetchMock=vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({data:{code:100,authority}}),{status:200})).mockResolvedValueOnce(new Response(JSON.stringify({data:{code:100,ref_id:123456}}),{status:200}));vi.stubGlobal('fetch',fetchMock);

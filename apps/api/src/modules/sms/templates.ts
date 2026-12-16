@@ -1,4 +1,4 @@
-import { one, q, run, nowIso } from '../../db/index.js';
+import { one, q, run, tx, nowIso } from '../../db/index.js';
 import { badRequest } from '../../http/errors.js';
 
 export const SMS_EVENT_DEFINITIONS = [
@@ -48,7 +48,59 @@ export const SMS_EVENT_DEFINITIONS = [
   { eventCode: 'guard_alert', title: 'هشدار گارد', recipientType: 'staff', variables: ['notice'], description: 'بدون جزئیات امنیتی.' },
   { eventCode: 'maintenance_message', title: 'پیام تعمیرات', recipientType: 'staff', variables: ['notice'], description: 'بدون متن یا شماره فرستنده.' },
   { eventCode: 'payment_status', title: 'وضعیت پرداخت', recipientType: 'customer', variables: ['invoice_number', 'payment_status'], description: 'فقط پس از ثبت نتیجه مالی سمت سرور.' },
+ ] as const;
+
+const BILLING_EVENTS = new Set(['invoice_created', 'payment_status']);
+
+/**
+ * A small set of provider patterns shared by events with the same audience and
+ * positional argument count. Event enablement remains independent in the
+ * existing per-event rows. Slot meanings are shown per event in the admin UI.
+ */
+export const SMS_TEMPLATE_GROUPS = [
+  {
+    groupCode: 'customer_single', title: 'پیام‌های تک‌متغیره مشتریان', recipientType: 'customer',
+    description: 'متن مشترک با یک جایگاه؛ معنای مقدار هر رویداد در فهرست زیر مشخص است.', slotCount: 1,
+    suggestedPattern: 'به‌روزرسانی پیشخوان: {1}.\nتک پیشخوان',
+    events: SMS_EVENT_DEFINITIONS.filter((event) => event.recipientType === 'customer' && event.variables.length === 1),
+  },
+  {
+    groupCode: 'customer_case', title: 'پیگیری پرونده مشتریان', recipientType: 'customer',
+    description: 'جایگاه ۱ شناسه پرونده و جایگاه ۲ وضعیت/جزئیات امن رویداد است.', slotCount: 2,
+    suggestedPattern: 'پرونده {1}: {2}.\nتک پیشخوان',
+    events: SMS_EVENT_DEFINITIONS.filter((event) => event.recipientType === 'customer' && event.variables.length === 2 && !BILLING_EVENTS.has(event.eventCode)),
+  },
+  {
+    groupCode: 'customer_billing', title: 'فاکتور و پرداخت مشتریان', recipientType: 'customer',
+    description: 'جایگاه ۱ شماره فاکتور و جایگاه ۲ مبلغ یا وضعیت پرداخت است.', slotCount: 2,
+    suggestedPattern: 'فاکتور {1}: {2}.\nتک پیشخوان',
+    events: SMS_EVENT_DEFINITIONS.filter((event) => BILLING_EVENTS.has(event.eventCode)),
+  },
+  {
+    groupCode: 'staff_single', title: 'اعلان‌های تک‌متغیره کارکنان', recipientType: 'staff',
+    description: 'متن مشترک با یک جایگاه؛ رویدادها جداگانه قابل فعال/غیرفعال‌سازی هستند.', slotCount: 1,
+    suggestedPattern: 'اعلان کاری: {1}.\nتک پیشخوان',
+    events: SMS_EVENT_DEFINITIONS.filter((event) => event.recipientType === 'staff' && event.variables.length === 1),
+  },
+  {
+    groupCode: 'staff_case', title: 'ارجاع و وضعیت پرونده کارکنان', recipientType: 'staff',
+    description: 'جایگاه ۱ شناسه پرونده و جایگاه ۲ خدمت یا وضعیت آن است.', slotCount: 2,
+    suggestedPattern: 'پرونده {1}: {2}.\nتک پیشخوان',
+    events: SMS_EVENT_DEFINITIONS.filter((event) => event.recipientType === 'staff' && event.variables.length === 2 && event.eventCode !== 'urgent_request'),
+  },
+  {
+    groupCode: 'urgent', title: 'درخواست فوری', recipientType: 'staff',
+    description: 'رویداد فوری مستقل است تا متن و فعال‌سازی آن جداگانه کنترل شود.', slotCount: 2,
+    suggestedPattern: 'درخواست فوری {1} برای {2} ثبت شد.\nتک پیشخوان',
+    events: SMS_EVENT_DEFINITIONS.filter((event) => event.eventCode === 'urgent_request'),
+  },
 ] as const;
+
+const smsGroupByEvent = new Map(SMS_TEMPLATE_GROUPS.flatMap((group) => group.events.map((event) => [event.eventCode, group] as const)));
+
+export function getSmsTemplateGroup(groupCode: string) {
+  return SMS_TEMPLATE_GROUPS.find((group) => group.groupCode === groupCode);
+}
 
 // Suggested texts for manual registration, not evidence of provider approval.
 const PAYAM_SUGGESTIONS: Record<string, string> = {
@@ -116,8 +168,14 @@ export async function listSmsTemplates(provider: SmsTemplateProvider = 'melipaya
   const byCode = new Map(rows.map((row) => [row.event_code, row]));
   return SMS_EVENT_DEFINITIONS.map((definition) => {
     const row = byCode.get(definition.eventCode);
+    const group = smsGroupByEvent.get(definition.eventCode)!;
     return {
       ...definition,
+      groupCode: group.groupCode,
+      groupTitle: group.title,
+      groupDescription: group.description,
+      groupSlotCount: group.slotCount,
+      groupSuggestedPattern: provider === 'payam_resan' ? group.suggestedPattern : '',
       suggestedPattern: provider === 'payam_resan' ? (PAYAM_SUGGESTIONS[definition.eventCode] ?? '') : '',
       bodyId: row?.body_id ?? '',
       patternText: row?.pattern_text ?? '',
@@ -187,4 +245,70 @@ export async function saveSmsTemplate(input: {
     );
   }
   return (await listSmsTemplates()).find((template) => template.eventCode === input.eventCode)!;
+}
+
+export async function saveSmsTemplateGroup(input: {
+  groupCode: string; bodyId: string; patternText: string; provider?: SmsTemplateProvider;
+}, actor: { id: string }) {
+  const group = getSmsTemplateGroup(input.groupCode);
+  if (!group) throw badRequest('گروه الگوی پیامکی ناشناخته است.');
+  const provider = input.provider ?? 'melipayamak';
+  const bodyId = input.bodyId.trim().replace(/[۰-۹٠-٩]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'.indexOf(digit) % 10));
+  const patternText = input.patternText.trim();
+  const hasValidId = provider === 'payam_resan' ? /^[A-Za-z][A-Za-z0-9_-]{0,49}$/.test(bodyId) : /^\d{1,12}$/.test(bodyId);
+  const expected = Array.from({ length: group.slotCount }, (_, index) => String(index + 1)).sort();
+  const actual = [...patternText.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1]).sort();
+  if (!hasValidId) throw badRequest(provider === 'payam_resan' ? 'کلید قالب پیام‌رسان باید انگلیسی و بدون فاصله باشد.' : 'شناسه الگوی ثبت‌شده باید عددی و ۱ تا ۱۲ رقم باشد.');
+  if (actual.length !== expected.length || actual.some((name, index) => name !== expected[index])) {
+    throw badRequest(`متن گروه باید جایگاه‌های {1} تا {${group.slotCount}} را هرکدام دقیقاً یک‌بار داشته باشد.`);
+  }
+
+  const tableRows = provider === 'payam_resan'
+    ? await q<any>('SELECT event_code, enabled FROM payam_event_templates WHERE event_code IN (' + group.events.map(() => '?').join(',') + ')', group.events.map((event) => event.eventCode))
+    : await q<any>('SELECT event_code, enabled FROM sms_templates WHERE event_code IN (' + group.events.map(() => '?').join(',') + ')', group.events.map((event) => event.eventCode));
+  const enabledByCode = new Map(tableRows.map((row) => [row.event_code, Boolean(row.enabled)]));
+  const timestamp = nowIso();
+
+  await tx(async (db) => {
+    for (const definition of group.events) {
+      const enabled = enabledByCode.get(definition.eventCode) ? 1 : 0;
+      if (provider === 'payam_resan') {
+        await db.run(`INSERT INTO payam_event_templates
+          (event_code, template_key, pattern_text, enabled, validation_status, validation_error, created_at, updated_at, updated_by)
+          VALUES (?, ?, ?, ?, 'configured', NULL, ?, ?, ?)
+          ON CONFLICT(event_code) DO UPDATE SET template_key=excluded.template_key, pattern_text=excluded.pattern_text,
+            validation_status='configured', validation_error=NULL, updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
+          [definition.eventCode, bodyId, patternText, enabled, timestamp, timestamp, actor.id]);
+      } else {
+        await db.run(`INSERT INTO sms_templates
+          (event_code, title, recipient_type, body_id, pattern_text, parameter_names, enabled, validation_status, validation_error, created_at, updated_at, updated_by)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'configured', NULL, ?, ?, ?)
+          ON CONFLICT(event_code) DO UPDATE SET title=excluded.title, recipient_type=excluded.recipient_type,
+            body_id=excluded.body_id, pattern_text=excluded.pattern_text, parameter_names=excluded.parameter_names,
+            validation_status='configured', validation_error=NULL, updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
+          [definition.eventCode, definition.title, definition.recipientType, bodyId, patternText, JSON.stringify(definition.variables), enabled, timestamp, timestamp, actor.id]);
+      }
+    }
+  });
+
+  return (await listSmsTemplates(provider)).filter((template) => template.groupCode === group.groupCode);
+}
+
+export async function setSmsTemplateEnabled(input: {
+  eventCode: string; enabled: boolean; provider?: SmsTemplateProvider;
+}, actor: { id: string }) {
+  const definition = getSmsEventDefinition(input.eventCode);
+  if (!definition) throw badRequest('رویداد پیامکی ناشناخته است.');
+  const provider = input.provider ?? 'melipayamak';
+  const row = provider === 'payam_resan'
+    ? await one<any>('SELECT template_key AS body_id, validation_status FROM payam_event_templates WHERE event_code = ?', [input.eventCode])
+    : await one<any>('SELECT body_id, validation_status FROM sms_templates WHERE event_code = ?', [input.eventCode]);
+  if (input.enabled && (!row || row.validation_status !== 'configured' || !row.body_id)) {
+    throw badRequest('ابتدا الگوی گروه را ذخیره و اعتبارسنجی کنید.');
+  }
+  if (row) {
+    const table = provider === 'payam_resan' ? 'payam_event_templates' : 'sms_templates';
+    await run(`UPDATE ${table} SET enabled=?, updated_at=?, updated_by=? WHERE event_code=?`, [input.enabled ? 1 : 0, nowIso(), actor.id, input.eventCode]);
+  }
+  return (await listSmsTemplates(provider)).find((template) => template.eventCode === input.eventCode)!;
 }

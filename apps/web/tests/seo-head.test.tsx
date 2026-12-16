@@ -36,6 +36,23 @@ describe('index.html social tags', () => {
     expect(fs.existsSync(path.resolve(__dirname, '../public/images/og-cover.jpg'))).toBe(true);
   });
 
+  it('links directly to crawlable square favicon assets, including the conventional ICO path', () => {
+    expect(html).toContain('href="/favicon.ico"');
+    expect(html).toContain('href="/icons/icon-64.png"');
+    expect(html).toContain('href="/favicon.svg"');
+    expect(html).toContain('href="/icons/icon-192.png"');
+    for (const asset of ['favicon.ico', 'icons/icon-64.png', 'icons/icon-192.png', 'favicon.svg']) {
+      expect(fs.existsSync(path.resolve(__dirname, `../public/${asset}`))).toBe(true);
+    }
+  });
+
+  it('provides crawlable public entry links in the no-JavaScript shell', () => {
+    expect(html).toContain('<noscript>');
+    for (const path of ['/services', '/download', '/login', '/register', '/blog', '/assistant']) {
+      expect(html).toContain(`href="${path}"`);
+    }
+  });
+
   it('has a default description long enough to matter and a branded title', () => {
     const desc = html.match(/<meta name="description" content="([^"]+)"/)?.[1] ?? '';
     const title = html.match(/<title>([^<]+)<\/title>/)?.[1] ?? '';

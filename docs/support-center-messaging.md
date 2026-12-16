@@ -17,14 +17,14 @@
 - `messaging.telegram/bale/rubika_enabled`
 - `messaging.*_bot_token` (secret)
 - `messaging.*_bot_username`
-- `messaging.*_webhook_secret` (تلگرام/بله: هدر secret-token؛ روبیکا: `X-Webhook-Secret`)
+- `messaging.*_webhook_secret` (تلگرام/بله: هدر secret-token؛ روبیکا: پارامتر `secret` در URL وب‌هوک چون قرارداد روبیکا ارسال هدر اختصاصی را تضمین نمی‌کند. از ثبت query در access-log عمومی خودداری کنید.)
 
 چت مهمان: `support.guest_chat_*`.
 
 ## راه‌اندازی وبهوک (خلاصه)
 - Telegram: `setWebhook` به `https://<API_DOMAIN>/api/webhooks/messenger/telegram` + secret_token.
 - Bale: مشابه تلگرام روی `https://tapi.bale.ai` (API سازگار Bot API).
-- Rubika: endpoint وبهوک را مطابق پنل ربات روبیکا به `https://<API_DOMAIN>/api/webhooks/messenger/rubika` تنظیم کنید.
+- Rubika: در Settings گروه «اتصال پیام‌رسان‌ها» ابتدا تنظیمات را ذخیره و سپس «بررسی و ثبت وب‌هوک» را بزنید؛ برنامه با `getMe` توکن را آزمایش و با `updateBotEndpoints` نوع `ReceiveUpdate` را روی `API_URL/api/webhooks/messenger/rubika` ثبت می‌کند. `API_URL` باید نشانی عمومی HTTPS همین API باشد. در اتصال کارمند، شروع ربات با کد عمیق‌پیوند (`StartedBot.start_id`) یا ارسال دستی کد هشت‌رقمی پشتیبانی می‌شود. اگر توکن در گذشته ذخیره شده ولی این آزمون انجام نشده است، وب‌هوک را از همین‌جا ثبت کنید.
 
 ## تست‌های محلی انجام‌شده
 - مهاجرت 068 روی SQLite تمیز: PASS.

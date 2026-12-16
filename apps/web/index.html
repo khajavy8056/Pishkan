@@ -25,8 +25,11 @@
     <meta name="twitter:description" content="خدمات دفتر پیشخوان دولت به‌صورت آنلاین: ثبت درخواست خدمات اداری و دولتی، بارگذاری مدارک، پیگیری شفاف پرونده و پرداخت آنلاین؛ سریع، ساده و مطمئن." />
     <meta name="twitter:image" content="/images/og-cover.jpg" />
     <title>تک پیشخوان | خدمات اداری و دولتی آنلاین، ثبت درخواست و پیگیری پرونده</title>
+    <!-- Offer Google and browsers both the conventional ICO and explicit square PNG/SVG favicons. -->
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/icons/icon-64.png" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/icons/icon-192.png" />
     <!-- Apply the saved theme before first paint (external on purpose: strict CSP). -->
     <script src="/theme-bootstrap.js"></script>
     <!-- Persian text font: start the 46 KB arabic subset before CSS arrives. -->
@@ -57,6 +60,17 @@
         </div>
       </div>
     </div>
+    <!-- Keep the public entry points discoverable even before the SPA has rendered. -->
+    <noscript>
+      <nav aria-label="پیوندهای اصلی تک پیشخوان">
+        <a href="/services">فهرست خدمات و دسته‌بندی‌ها</a>
+        <a href="/download">دانلود اپلیکیشن</a>
+        <a href="/login">ورود مشتریان</a>
+        <a href="/register">ثبت‌نام مشتریان</a>
+        <a href="/blog">مقالات</a>
+        <a href="/assistant">دستیار خدمات</a>
+      </nav>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

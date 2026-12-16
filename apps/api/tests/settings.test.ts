@@ -191,6 +191,18 @@ describe('admin settings', () => {
       bodyId: 'bad', patternText: 'وضعیت {tracking_code} {status}', enabled: true,
     }).expect(400);
 
+    const grouped = await request(server).put('/api/settings/sms/template-groups/customer_case').set('Cookie', admin.cookie).send({
+      provider: 'payam_resan', bodyId: 'commonCase', patternText: 'پرونده {1}: {2}',
+    }).expect(200);
+    expect(grouped.body.data.length).toBeGreaterThan(1);
+    expect(new Set(grouped.body.data.map((item: any) => item.bodyId))).toEqual(new Set(['commonCase']));
+    await request(server).put('/api/settings/sms/templates/request_created/enabled').set('Cookie', admin.cookie).send({
+      provider: 'payam_resan', enabled: true,
+    }).expect(200);
+    const groupedTemplates = await request(server).get('/api/settings/sms/templates').query({provider:'payam_resan'}).set('Cookie', admin.cookie).expect(200);
+    expect(groupedTemplates.body.data.find((item: any) => item.eventCode === 'request_created')).toMatchObject({bodyId:'commonCase',enabled:true});
+    expect(groupedTemplates.body.data.find((item: any) => item.eventCode === 'request_status')).toMatchObject({bodyId:'commonCase',enabled:false});
+
     const credentials = await request(server).get('/api/settings/sms/credentials').set('Cookie', admin.cookie).expect(200);
     expect(JSON.stringify(credentials.body)).not.toContain('private-panel-user');
     expect(JSON.stringify(credentials.body)).not.toContain('PrivatePassword77');

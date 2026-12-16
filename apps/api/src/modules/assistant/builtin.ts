@@ -13,10 +13,10 @@
  * When it cannot ground an answer it says so and offers a human, because a
  * confident guess about an official fee or rule is worse than no answer.
  */
-import { normalizePersian } from '../../lib/text.js';
-import { getBool, getNumber, getString } from '../settings/service.js';
+import { expandQuery, normalizePersian, scoreDocument } from '../../lib/text.js';
+import { getBool, getNumber, getSecret, getString } from '../settings/service.js';
 import type { ServiceDTO } from '../catalog/service.js';
-import { rankServices, toServiceCard, type AssistantCatalog } from './catalog.js';
+import { isEmployerSideComplaint, isWorkerComplaintScenario, rankServices, toServiceCard, type AssistantCatalog } from './catalog.js';
 import {
   action, caseCard, findOwnCase, invoiceCard, loadCustomerSnapshot, profileCard, ticketCard, walletCard,
   type CustomerSnapshot,
@@ -32,6 +32,7 @@ import type {
 } from './types.js';
 import type { AssistantMemory } from './memory.js';
 import type { AssistantFocus } from './types.js';
+import { officialWebSearchAvailable, searchOfficialSources, type ResearchSource } from './web-search.js';
 
 const GREETINGS = ['سلام', 'درود', 'وقت بخیر', 'صبح بخیر', 'عصر بخیر', 'شب بخیر', 'hello', 'hi', 'سلام علیکم'];
 const HUMAN_WORDS = ['کارشناس', 'اپراتور', 'انسانی', 'پشتیبان انسانی', 'تماس بگیر', 'شماره تماس', 'با دفتر صحبت'];
@@ -40,7 +41,10 @@ const INVOICE_WORDS = ['فاکتور', 'بدهی', 'قابل پرداخت', 'چ�
 const PAYMENT_WORDS = ['پرداخت', 'پرداخت کنم', 'چطور پرداخت'];
 const WALLET_WORDS = ['کیف پول', 'موجودی', 'شارژ'];
 const PROFILE_WORDS = ['پروفایل', 'مدارکم', 'مدرک رد', 'رد شده', 'ردشده', 'ناقص', 'کد ملی', 'اطلاعات حساب'];
-const TICKET_WORDS = ['تیکت', 'پشتیبانی', 'گفتگو با دفتر', 'شکایت'];
+const TICKET_WORDS = ['تیکت', 'پشتیبانی', 'گفتگو با دفتر'];
+const SUPPORT_COMPLAINT_WORDS = ['شکایت از پشتیبانی', 'شکایت از دستیار', 'شکایت از سامانه', 'گزارش خطای سامانه', 'مشکل با پشتیبانی'];
+const NEXT_STEP_WORDS = ['چیکار کنم', 'چکار کنم', 'چه کار کنم', 'از کجا شروع', 'مراحلش', 'راهنمایی کن', 'قدم بعدی', 'اقدام کنم'];
+const OFFICIAL_RESEARCH_WORDS = ['طبق قانون', 'قانون کار', 'مهلت قانونی', 'چند روز فرصت', 'مهلت اعتراض', 'ماده قانونی', 'آخرین مقررات', 'منبع رسمی', 'آیا قانون', 'قانون مالیات', 'قانون تامین اجتماعی'];
 const FEE_WORDS = ['هزینه', 'قیمت', 'تعرفه', 'چقدر', 'مبلغ', 'قیمتش'];
 const DOC_WORDS = ['مدرک', 'مدارک', 'چه چیز لازم', 'چه مدارکی', 'چی لازم', 'نیاز دارم', 'چی می‌خواد', 'چی میخواد', 'مدارکش', 'مدرکش', 'مدارکش چیه', 'چه مدارکی لازم دارد'];
 const DURATION_WORDS = ['چقدر طول', 'چند روز', 'چند وقت', 'زمان انجام', 'چقدر زمان', 'مدت'];
@@ -52,6 +56,7 @@ const PREVIEW_WORDS = ['پیش‌نمایش', 'پیشنمایش', 'خلاصه د
 const EDIT_WORDS = ['ویرایش', 'تغییر بده', 'اصلاح', 'عوض کن'];
 const PROFILE_FILL_PHRASES = ['از پروفایل پر کن', 'از پروفایل استفاده کن', 'اطلاعات پروفایل', 'پروفایل من', 'پیشنهاد پروفایل'];
 const CANCEL_WORDS = ['انصراف', 'بی‌خیال', 'ولش کن', 'کنسل', 'لغو کن', 'نمی‌خوام'];
+const ACKNOWLEDGEMENT_WORDS = ['ممنون', 'مرسی', 'سپاس', 'باشه', 'اوکی', 'خوبه', 'متشکرم'];
 const CONFIRM_WORDS = ['تأیید می‌کنم', 'تایید می‌کنم', 'تأیید میکنم', 'تایید میکنم', 'ثبت کن', 'ثبتش کن', 'بله تأیید', 'بله تایید', 'قبول', 'اوکی ثبت'];
 const QUESTION_MARK = /؟|\?/;
 const STOPWORDS = new Set([
@@ -77,7 +82,9 @@ function startsWithAny(text: string, words: string[]): boolean {
 }
 
 function queryTermsOf(message: string): string[] {
-  return (n(message).match(/[a-z0-9\u0600-\u06FF]+/g) ?? [])
+  const tokens = n(message).match(/[a-z0-9\u0600-\u06FF]+/g) ?? [];
+  const expanded = expandQuery(message).flatMap((item) => item.split(/\s+/));
+  return [...new Set([...tokens, ...expanded])]
     .filter((token) => token.length > 1 && !STOPWORDS.has(token));
 }
 
@@ -151,6 +158,7 @@ function baseReply(partial: Partial<AssistantReply>): AssistantReply {
     draft: null,
     intent: 'unknown',
     sources: [],
+    researchSources: [],
     provider: 'builtin',
     handoffSuggested: false,
     disclaimer: '',
@@ -167,15 +175,14 @@ function topMatch(catalog: AssistantCatalog, message: string): AssistantServiceC
   if (!ranked.length) return null;
   const best = ranked[0];
   if (best.score < 20) return null;
-  // A single shared word ("مالیات", "سال") must not be enough to answer a
-  // question about a completely different subject. Require the best match to
-  // cover a real share of the question, or to contain a distinctive term in
-  // its own title.
+  if (best.service.slug === 'worker-complaint' && isEmployerSideComplaint(message)) return null;
+  // The first-person worker scenario is a high-confidence alias for the
+  // explicitly authored worker complaint service.
+  if (best.service.slug === 'worker-complaint' && isWorkerComplaintScenario(message)) return best.service;
+  // Require meaningful term coverage. The authored search text includes SEO
+  // keywords and the customer guide/FAQs, unlike the old title-only index.
   const terms = queryTermsOf(message);
-  // Coverage is measured against the service's *name and tags* only. A long
-  // description may legitimately mention "قانون مالیات" while the service is
-  // about something else entirely, and that must not count as a match.
-  const hayTokens = n(`${best.service.title} ${best.service.tags.join(' ')}`).split(/\s+/).filter(Boolean);
+  const hayTokens = n(`${best.service.title} ${best.service.tags.join(' ')} ${best.service.searchText ?? ''}`).split(/\s+/).filter(Boolean);
   const titleTokens = new Set(n(best.service.title).split(/\s+/).filter(Boolean));
   const covered = terms.filter((term) => hayTokens.includes(term)
     || (term.length >= 4 && hayTokens.some((token) => token.includes(term))));
@@ -203,6 +210,51 @@ function isAnaphoric(message: string): boolean {
   // (ZWNJ is normalised to a space by `n()`, so «هزینه‌اش» arrives as «هزینه اش».)
   const pronounWords = ['هزینه', 'قیمت', 'مدارک', 'مدرک', 'زمان', 'مدت', 'شرایط', 'مراحل'];
   return pronounWords.some((word) => new RegExp(`${word}\\s?(اش|ش|شان|شون|شو)\\b`).test(text));
+}
+
+/** Words that *ask about* a service rather than name one. A fee word must not
+ * count as naming the service whose title happens to contain «هزینه», and a
+ * bare «ثبت کن» must not name a brand service because «ثبت» expands to برند. */
+const GENERIC_INTENT_WORDS = new Set([
+  ...FEE_WORDS, ...DOC_WORDS, ...DURATION_WORDS, ...URGENT_WORDS, ...START_WORDS,
+  ...NEXT_STEP_WORDS, ...LIST_WORDS, ...COMPARE_WORDS, ...PREVIEW_WORDS, ...EDIT_WORDS,
+  ...CANCEL_WORDS, ...ACKNOWLEDGEMENT_WORDS, ...CONFIRM_WORDS, ...STATUS_WORDS,
+  ...INVOICE_WORDS, ...PAYMENT_WORDS, ...WALLET_WORDS, ...PROFILE_WORDS, ...TICKET_WORDS,
+  ...SUPPORT_COMPLAINT_WORDS, ...HUMAN_WORDS, ...LEGAL_WORDS, ...OFFICIAL_RESEARCH_WORDS,
+  ...RECAP_WORDS, ...ANAPHORA_WORDS, ...GREETINGS, 'لازم', 'نیاز', 'لزوم',
+].map((word) => n(word)));
+
+/**
+ * Did the customer actually name this service in their own words? Only tokens
+ * outside the intent vocabulary count. Catalogue synonyms of those tokens are
+ * allowed («لوگومو» → «لوگو») — but never synonyms of the generic intent
+ * words, which is exactly where the false positives come from.
+ */
+function messageNamesService(message: string, service: AssistantServiceCard | null | undefined): boolean {
+  if (!service) return false;
+  const roots = (n(message).match(/[a-z0-9\u0600-\u06FF]+/g) ?? [])
+    .filter((token) => token.length >= 3 && !STOPWORDS.has(token) && !GENERIC_INTENT_WORDS.has(token));
+  if (!roots.length) return false;
+  const candidates = new Set(roots.flatMap((root) => expandQuery(root)));
+  const hay = new Set(n(`${service.title} ${service.tags.join(' ')}`).split(' ').filter(Boolean));
+  for (const candidate of candidates) {
+    if (hay.has(candidate)) return true;
+    if (candidate.length >= 4 && [...hay].some((token) => token.includes(candidate))) return true;
+  }
+  return false;
+}
+
+/**
+ * Resolve what a start request («ثبت کن» / «برای من ثبت کن») is about.
+ * A follow-up chip carries no service name, so the conversation's focus —
+ * tapped context, active draft, memory — wins over a loose catalogue hit;
+ * otherwise the synonym expansion of «ثبت» (برند/شرکت/لوگو) starts the wrong
+ * draft. A service the customer explicitly named in the message still wins.
+ */
+function resolveStartService(input: BuiltinInput, message: string): AssistantServiceCard | null {
+  const named = topMatch(input.catalog, message);
+  if (named && messageNamesService(message, named)) return named;
+  return focusedService(input);
 }
 
 /** Resolve "this service / that one" to the service the conversation is about. */
@@ -245,7 +297,9 @@ function serviceFromHistory(input: BuiltinInput): AssistantServiceCard | null {
 }
 
 function matchesFor(catalog: AssistantCatalog, message: string, limit = 4): AssistantServiceCard[] {
-  return rankServices(message, catalog.services, limit).map((item) => item.service);
+  return rankServices(message, catalog.services, limit)
+    .filter((item) => !(item.service.slug === 'worker-complaint' && isEmployerSideComplaint(message)))
+    .map((item) => item.service);
 }
 
 function describeDocuments(service: AssistantServiceCard): string {
@@ -279,6 +333,26 @@ function serviceSummaryText(service: AssistantServiceCard, options: { urgent?: b
     lines.push('هزینهٔ سازمانی: بله — مبالغی مثل حق بیمه یا عوارض جداگانه و پس از بررسی کارشناس اعلام می‌شود.');
   }
   if (!service.acceptingRequests) lines.push('⚠️ این خدمت در حال حاضر درخواست نمی‌پذیرد.');
+  return lines.join('\n');
+}
+
+function situationAdvice(service: AssistantServiceCard, detail: ServiceDTO | undefined, message: string): string {
+  const lines = [
+    `از توضیحتان، خدمت مرتبط به‌احتمال زیاد «${service.title}» است.`,
+    service.summary,
+  ];
+  const faq = [...(detail?.seo?.faq ?? [])]
+    .map((item) => ({ item, score: scoreDocument(message, { title: item.question, summary: item.answer }) }))
+    .sort((a, b) => b.score - a.score)[0];
+  if (faq && faq.score >= 8) lines.push(`\nپاسخ راهنمای ثبت‌شده برای این خدمت: ${faq.item.answer}`);
+  const steps = detail?.guide?.steps?.slice(0, 4) ?? [];
+  if (steps.length) lines.push(`\nگام‌های معمول:\n${steps.map((step, index) => `• ${step.title}${step.description ? ` — ${step.description}` : ''}`).join('\n')}`);
+  const prepare = detail?.guide?.prepare?.slice(0, 5) ?? [];
+  if (prepare.length) lines.push(`\nبرای آماده‌شدن:\n${prepare.map((item) => `• ${item}`).join('\n')}`);
+  else if (service.documents.length) lines.push(`\nمدارکی که در کاتالوگ این خدمت ثبت شده:\n${describeDocuments(service)}`);
+  const warnings = detail?.guide?.warnings?.slice(0, 2) ?? [];
+  if (warnings.length) lines.push(`\nتوجه:\n${warnings.map((item) => `• ${item}`).join('\n')}`);
+  lines.push('\nاین راهنمای اولیه بر پایهٔ اطلاعات ثبت‌شدهٔ خدمت است، نه تشخیص یا نظر حقوقی. مهلت و نتیجهٔ رسمی را از مرجع مربوط یا کارشناس تأیید کنید.');
   return lines.join('\n');
 }
 
@@ -345,8 +419,17 @@ async function fillDraftFromMessage(
     filled.push(field.label);
     return { state: next, filled, invalid };
   }
-  // 2) A short answer to the one field we just asked for.
-  if (missing.length === 1 && text.length <= 160 && !startsWithAny(text, [...STATUS_WORDS, ...INVOICE_WORDS, ...LIST_WORDS])) {
+  // 2) A short answer to the next field the assistant just asked for.
+  // `nextQuestion()` always asks for the first missing required field, even
+  // when several remain, so a bare reply must advance that field rather than
+  // requiring the customer to label their answer or press a separate check.
+  // Keep questions, commands, and conversational acknowledgements out of the
+  // form data; explicit "label: value" answers were handled above.
+  const isBareAnswer = text.length <= 160
+    && !QUESTION_MARK.test(message)
+    && !startsWithAny(text, [...STATUS_WORDS, ...INVOICE_WORDS, ...LIST_WORDS, ...GREETINGS, ...CANCEL_WORDS, ...PREVIEW_WORDS, ...EDIT_WORDS, ...START_WORDS, ...ACKNOWLEDGEMENT_WORDS])
+    && detectIntent(message) === 'unknown';
+  if (isBareAnswer) {
     const field = missing[0];
     if (field.type === 'file') return null;
     const value = normalizeFieldValue(service, field.key, message.trim());
@@ -396,7 +479,7 @@ function detectIntent(message: string): AssistantIntent {
   if (includesAny(text, WALLET_WORDS)) return 'wallet';
   if (includesAny(text, INVOICE_WORDS) || (includesAny(text, PAYMENT_WORDS) && includesAny(text, ['چقدر', 'مبلغ', 'بدهی']))) return 'invoice';
   if (includesAny(text, STATUS_WORDS)) return 'status';
-  if (includesAny(text, TICKET_WORDS)) return 'support';
+  if (includesAny(text, [...TICKET_WORDS, ...SUPPORT_COMPLAINT_WORDS])) return 'support';
   if (includesAny(text, PROFILE_WORDS)) return 'profile';
   if (includesAny(text, COMPARE_WORDS)) return 'compare_services';
   if (includesAny(text, START_WORDS)) return 'start_request';
@@ -438,6 +521,12 @@ export async function builtinRespond(input: BuiltinInput): Promise<BuiltinResult
   let usedPersonalContext = false;
   let draftState = input.draftState;
   let draftService = input.draftService;
+  const requestedOfficialResearch = includesAny(text, OFFICIAL_RESEARCH_WORDS);
+  const researchSources: ResearchSource[] = [];
+  if (requestedOfficialResearch && await officialWebSearchAvailable()) {
+    researchSources.push(...await searchOfficialSources(message, await getSecret('assistant.web_search_api_key')));
+  }
+  if (requestedOfficialResearch && !researchSources.length) handoff = true;
   const draft = () => (draftState && draftService ? draftPublic(draftState, draftService) : null);
 
   const focusOf = (): AssistantFocus | null => {
@@ -462,10 +551,16 @@ export async function builtinRespond(input: BuiltinInput): Promise<BuiltinResult
     const annotatedActions = partial.actions ?? actions.map((item) => (
       item.kind === 'send' && focus?.serviceSlug ? { ...item, serviceSlug: focus.serviceSlug } : item
     ));
+    const answer = (partial as AssistantReply).reply || reply;
+    const researchNote = requestedOfficialResearch
+      ? researchSources.length
+        ? `\n\nنتایج جست‌وجو از منابع رسمی منتخب (برای بررسی متن کامل، روی منبع بزنید):\n${researchSources.slice(0, 3).map((source) => `• ${source.title}: ${source.excerpt}`).join('\n')}`
+        : '\n\nدر منابع رسمی منتخب نتیجهٔ قابل استنادی پیدا نکردم؛ مهلت یا حکم قانونی را حدس نمی‌زنم و بررسی کارشناس لازم است.'
+      : '';
     return {
       reply: baseReply({
         ...(partial as AssistantReply),
-        reply: (partial as AssistantReply).reply || reply,
+        reply: answer + researchNote,
         authenticated: Boolean(input.customerId),
         usedPersonalContext,
         ...(cards.length ? { cards } : {}),
@@ -473,6 +568,7 @@ export async function builtinRespond(input: BuiltinInput): Promise<BuiltinResult
         ...(annotatedActions.length ? { actions: annotatedActions } : {}),
         ...(followUps.length ? { followUpQuestions: followUps } : {}),
         ...(sources.length ? { sources } : {}),
+        researchSources: researchSources.length ? researchSources : partial.researchSources ?? [],
         intent,
         handoffSuggested: handoff,
         draft: draft(),
@@ -706,7 +802,7 @@ export async function builtinRespond(input: BuiltinInput): Promise<BuiltinResult
   }
 
   /* --------------------------------- support ------------------------------- */
-  if (intent === 'unknown' && includesAny(text, TICKET_WORDS)) {
+  if (intent === 'unknown' && includesAny(text, [...TICKET_WORDS, ...SUPPORT_COMPLAINT_WORDS])) {
     intent = 'support';
     if (!input.customerId || !input.accountAccess) {
       reply = 'برای دیدن تیکت‌های پشتیبانی باید وارد حساب خود شوید.';
@@ -779,7 +875,7 @@ export async function builtinRespond(input: BuiltinInput): Promise<BuiltinResult
   if (wantsStart) {
     intent = 'start_request';
     if (!input.customerId) {
-      const found = topMatch(input.catalog, message) ?? focusedService(input);
+      const found = resolveStartService(input, message);
       if (found) {
         suggestions.push(found);
         cards.push({ type: 'service', service: found });
@@ -794,14 +890,14 @@ export async function builtinRespond(input: BuiltinInput): Promise<BuiltinResult
     }
     if (!input.requestSubmission) {
       reply = 'ثبت درخواست از طریق دستیار در تنظیمات سامانه غیرفعال است. می‌توانید از صفحهٔ خدمت، فرم را پر کنید.';
-      const found = topMatch(input.catalog, message) ?? focusedService(input);
+      const found = resolveStartService(input, message);
       if (found) actions.push(action('link', 'open-service', `صفحهٔ ${found.title}`, `/app/services/${found.slug}`));
       return finish();
     }
     // A follow-up button like «برای من ثبت کن» names no service: resolve it to
     // the service the conversation is about (tapped-button context, active
     // draft, recent memory, or the last service in the transcript).
-    const found = topMatch(input.catalog, message) ?? focusedService(input);
+    const found = resolveStartService(input, message);
     if (!found) {
       reply = 'کدام خدمت را می‌خواهید ثبت کنید؟ عنوان خدمت را بنویسید؛ مثلاً «تعویض پلاک» یا «درخواست خلافی». اگر عنوان دقیق را نمی‌دانید، موضوع را بگویید تا از کاتالوگ پیدا کنم.';
       followUps.push('چه خدماتی دارید؟');
@@ -809,20 +905,22 @@ export async function builtinRespond(input: BuiltinInput): Promise<BuiltinResult
     }
     suggestions.push(found);
     cards.push({ type: 'service', service: found });
-    const started = await startDraft(input.customerId, found.slug, { useProfile: false });
+    // Profile autofill is governed by the server-side assistant setting; when
+    // enabled, fill known customer facts immediately instead of asking for a
+    // second "use my profile" confirmation.
+    const started = await startDraft(input.customerId, found.slug, { useProfile: true });
     draftState = started.state;
     draftService = started.service;
     const updated = draftPublic(draftState, draftService);
-    reply = `بسیار خوب. پیش‌نویس درخواست «${updated.serviceTitle}» را آماده کردم — هنوز چیزی ثبت نشده و تا تأیید صریح شما ثبت نخواهد شد.\n\n`
+    reply = `بسیار خوب. پیش‌نویس درخواست «${updated.serviceTitle}» را آماده کردم و اطلاعات موجود در پروفایل را خودکار وارد کردم — هنوز چیزی ثبت نشده و ثبت نهایی فقط پس از دیدن پیش‌نمایش و تأیید شما انجام می‌شود.\n\n`
       + `هزینهٔ تقریبی ${updated.pricing ? formatMoney(updated.pricing.total) : 'پس از بررسی'} و زمان تخمینی ${formatDuration(updated.estimatedMinutes)} است.\n\n`
       + (updated.missingFields.length
-        ? `این اطلاعات را از شما می‌خواهم:\n${updated.missingFields.map((label) => `• ${label}`).join('\n')}\n\n${await nextQuestion(updated)}`
-        : 'همهٔ فیلدهای اجباری از پروفایل شما قابل پرشدن است؛ پیش‌نمایش را ببینید.');
+        ? `فقط این اطلاعات در پروفایل نبود و لازم است وارد کنید:\n${updated.missingFields.map((label) => `• ${label}`).join('\n')}\n\n${await nextQuestion(updated)}`
+        : 'اطلاعات لازم از پروفایل پر شده است؛ پیش‌نمایش را ببینید.');
     if (updated.missingDocuments.length) {
       reply += `\n\nمدارکی که باید بارگذاری کنید: ${updated.missingDocuments.join('، ')}`;
     }
-    actions.push(action('send', 'use-profile', 'پرکردن از پروفایل من', undefined, 'از پروفایل پر کن'));
-    followUps.push('از پروفایل پر کن', 'پیش‌نمایش را نشان بده');
+    followUps.push('پیش‌نمایش را نشان بده');
     return finish();
   }
 
@@ -870,12 +968,29 @@ export async function builtinRespond(input: BuiltinInput): Promise<BuiltinResult
   const asksFee = includesAny(text, FEE_WORDS);
   const asksDocs = includesAny(text, DOC_WORDS);
   const asksDuration = includesAny(text, DURATION_WORDS) || includesAny(text, URGENT_WORDS);
+  const asksNextStep = includesAny(text, NEXT_STEP_WORDS) || isWorkerComplaintScenario(message);
   // A follow-up like «هزینه‌اش چقدر است؟» or «مدارکش چیه؟» names no service: use
   // the one the conversation is about. A general question with no matching
   // service still goes to the "which service?" / unknown paths below.
   const anaphoric = isAnaphoric(message) || input.context?.serviceSlug !== undefined;
   const focused = anaphoric || (asksFee || asksDocs || asksDuration) ? focusedService(input) : null;
-  const match = explicitMatch ?? focused;
+  // A loose catalogue hit never outranks the service the conversation is about
+  // unless the message actually names it: «هزینه‌اش چقدر است؟» would otherwise
+  // match a service titled «دریافت هزینه پروتز…» through the single word
+  // «هزینه» while the customer is asking about the previous turn's service.
+  const match = explicitMatch && messageNamesService(message, explicitMatch)
+    ? explicitMatch
+    : (focused ?? explicitMatch);
+
+  if (includesAny(text, LEGAL_WORDS) && !researchSources.length) {
+    intent = 'handoff';
+    handoff = true;
+    reply = requestedOfficialResearch
+      ? 'این پرسش به حکم یا ضابطهٔ رسمی مربوط است. در منابع رسمی منتخب پاسخ قابل استنادی پیدا نکردم و نمی‌خواهم قانون، مهلت یا نرخ را حدس بزنم؛ لطفاً موضوع را با کارشناس بررسی کنید.'
+      : 'این پرسش به قانون یا ضابطهٔ رسمی مربوط است. دستیار اطلاعات حقوقیِ جاری را حدس نمی‌زند؛ برای پاسخ دقیق از منبع رسمی یا کارشناس مربوط تأیید بگیرید.';
+    actions.push(action('link', 'open-support', 'ثبت درخواست اختصاصی / تیکت', '/app/support'));
+    return finish();
+  }
 
   if (match) {
     suggestions.push(match);
@@ -888,6 +1003,13 @@ export async function builtinRespond(input: BuiltinInput): Promise<BuiltinResult
       if (detail?.contactNotice) reply += `\n\n${detail.contactNotice}`;
       followUps.push('هزینه‌اش چقدر است؟', 'برای من ثبت کن');
       actions.push(action('link', `open-${match.slug}`, 'صفحهٔ خدمت', `/app/services/${match.slug}`));
+      return finish();
+    }
+    if (asksNextStep) {
+      intent = 'service_details';
+      reply = situationAdvice(match, detail, message);
+      followUps.push('برای من ثبت کن', 'هزینه‌اش چقدر است؟', 'چه مدارکی لازم دارم؟');
+      actions.push(action('link', `open-${match.slug}`, 'صفحهٔ خدمت و شروع درخواست', `/app/services/${match.slug}`));
       return finish();
     }
     if (asksDuration) {

@@ -13,10 +13,11 @@ import {
 import { sendTestSms, sendTestVoiceSms, smsConfig, smsLogs, smsReady, testConnection } from '../modules/sms/provider.js';
 import { writeAudit } from '../modules/audit/service.js';
 import { one, q, jsonParse } from '../db/index.js';
-import { listSmsTemplates, saveSmsTemplate } from '../modules/sms/templates.js';
+import { listSmsTemplates, saveSmsTemplate, saveSmsTemplateGroup, setSmsTemplateEnabled } from '../modules/sms/templates.js';
 import { campaignDetails, campaignIssues, createCampaign, listCampaigns, previewCampaign, setCampaignState } from '../modules/sms/campaigns.js';
 import { findUserById } from '../modules/auth/service.js';
 import { verifyPassword } from '../lib/crypto.js';
+import { availableProviders } from '../modules/payments/providers.js';
 import { applyDomainMigration, buildDomainMigrationPreview, normalizeDomain } from '../modules/domain/migration.js';
 
 export const settingsRouter = Router();
@@ -66,7 +67,7 @@ settingsRouter.get('/admin', requirePermission('settings.view'), asyncRoute(asyn
       dbDriver: env.dbDriver,
       encryptionConfigured: Boolean(env.encryptionKey),
       smsConfigured: await smsReady(),
-      gatewayConfigured: Boolean(await getString('accounting.gateway_merchant_id')),
+      gatewayConfigured: (await availableProviders()).length > 0,
     },
   });
 }));
@@ -220,6 +221,30 @@ settingsRouter.put('/sms/urgent-recipients', requirePermission('settings.edit'),
 settingsRouter.get('/sms/templates', requirePermission('settings.view'), asyncRoute(async (req, res) => {
   const provider = z.enum(['melipayamak', 'payam_resan']).default('melipayamak').parse(req.query.provider);
   ok(res, await listSmsTemplates(provider));
+}));
+
+settingsRouter.put('/sms/template-groups/:groupCode', requirePermission('settings.edit'), asyncRoute(async (req, res) => {
+  const body = z.object({
+    bodyId: z.string().max(50), patternText: z.string().max(500), provider: z.enum(['melipayamak', 'payam_resan']).optional(),
+  }).parse(req.body);
+  const templates = await saveSmsTemplateGroup({ groupCode: param(req, 'groupCode'), ...body }, { id: req.auth!.user.id });
+  await writeAudit({
+    actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'sms.template_group.update',
+    entityType: 'sms_template_group', entityId: param(req, 'groupCode'),
+    after: { groupCode: param(req, 'groupCode'), eventCount: templates.length, provider: body.provider ?? 'melipayamak' }, ip: req.ip,
+  });
+  ok(res, templates);
+}));
+
+settingsRouter.put('/sms/templates/:eventCode/enabled', requirePermission('settings.edit'), asyncRoute(async (req, res) => {
+  const body = z.object({ enabled: z.boolean(), provider: z.enum(['melipayamak', 'payam_resan']).optional() }).parse(req.body);
+  const template = await setSmsTemplateEnabled({ eventCode: param(req, 'eventCode'), ...body }, { id: req.auth!.user.id });
+  await writeAudit({
+    actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'sms.template_event.toggle',
+    entityType: 'sms_template', entityId: template.eventCode,
+    after: { eventCode: template.eventCode, enabled: template.enabled, provider: body.provider ?? 'melipayamak' }, ip: req.ip,
+  });
+  ok(res, template);
 }));
 
 settingsRouter.put('/sms/templates/:eventCode', requirePermission('settings.edit'), asyncRoute(async (req, res) => {
@@ -495,8 +520,8 @@ settingsRouter.get('/system-health', requirePermission('system.view'), asyncRout
     backup: await backupStatus(),
     sms: { enabled: await getBool('sms.enabled'), provider: await getString('sms.provider') },
     payment: {
-      online: await getBool('accounting.online_payment_enabled'),
-      gateway: await getString('accounting.gateway'),
+      online: await getBool('payments.enabled'),
+      gateways: await availableProviders(),
     },
     settingsLastUpdated: (await adminSettingsView()).lastUpdated,
   });

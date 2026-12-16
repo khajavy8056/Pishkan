@@ -217,6 +217,11 @@ class CatalogService {
           'categoryTitle': suggestion['categoryTitle'],
           'finalFee': suggestion['fee'],
           'estimatedDays': suggestion['estimatedDays'],
+          'estimatedMinutes': suggestion['estimatedMinutes'],
+          'urgentEnabled': suggestion['urgentEnabled'] ?? _map(suggestion['urgent'])['enabled'] ?? (suggestion['urgent'] is Map ? true : false),
+          'urgentPercent': suggestion['urgentPercent'] ?? _map(suggestion['urgent'])['percent'],
+          'urgentMinutes': suggestion['urgentMinutes'] ?? _map(suggestion['urgent'])['minutes'],
+          'urgentCapacity': suggestion['urgentCapacity'] ?? _map(suggestion['urgent'])['capacity'],
         });
 
   CatalogService.fromJson(this.raw)
@@ -233,7 +238,11 @@ class CatalogService {
         finalFee = _num(raw['finalFee']),
         taxPercent = _num(raw['taxPercent']),
         estimatedDays = _num(raw['estimatedDays']),
-        urgentAvailable = _bool(raw['urgentEnabled']) || _bool(raw['urgentAvailable']),
+        estimatedMinutes = _num(raw['estimatedMinutes']),
+        urgentAvailable = _bool(raw['urgentEnabled']) || _bool(raw['urgentAvailable']) || _bool(_map(raw['urgent'])['enabled']) ||
+            (raw['urgentEnabled'] == null && raw['urgent'] is Map && _map(raw['urgent']).isNotEmpty),
+        urgentMinutes = _num(raw['urgentMinutes'] ?? _map(raw['urgent'])['minutes']),
+        urgentPercent = _num(raw['urgentPercent'] ?? _map(raw['urgent'])['percent']),
         urgentFee = _num(raw['urgentFee']),
         featured = _bool(raw['featured']),
         acceptingRequests = raw['acceptingRequests'] != false,
@@ -267,7 +276,10 @@ class CatalogService {
   final num finalFee;
   final num taxPercent;
   final num estimatedDays;
+  final num estimatedMinutes;
   final bool urgentAvailable;
+  final num urgentMinutes;
+  final num urgentPercent;
   final num urgentFee;
   final bool featured;
   final bool acceptingRequests;
@@ -328,11 +340,20 @@ class CatalogService {
     return false;
   }
 
-  String get durationText {
-    if (estimatedDays <= 0) return '';
-    if (estimatedDays < 1) return 'کمتر از یک روز کاری';
-    final days = estimatedDays.round();
-    return 'حدود $days روز کاری';
+  String get durationText => formatServiceDuration(estimatedMinutes, estimatedDays);
+
+  String get urgentDurationText => formatServiceDuration(urgentMinutes, 0);
+
+  /// Mirrors the website's duration labels and only formats server-provided
+  /// values; it never invents a service-specific SLA.
+  static String formatServiceDuration(num? minutes, num? legacyDays) {
+    final preciseMinutes = _num(minutes);
+    final fallbackDays = _num(legacyDays);
+    final total = preciseMinutes > 0 ? preciseMinutes : (fallbackDays > 0 ? fallbackDays * 1440 : 0);
+    if (total < 1) return '';
+    if (total % 1440 == 0) return '${(total / 1440).round()} روز';
+    if (total % 60 == 0) return '${(total / 60).round()} ساعت';
+    return '${total.round()} دقیقه';
   }
 
   /// Local estimate for display only; the server quote is authoritative.
