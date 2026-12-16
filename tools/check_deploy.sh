@@ -1111,6 +1111,15 @@ cli_arms_auto_off() {
     && grep -q "sed -n 's/\^UNTIL=//p'" "$PISHKA_CLI"
 }
 check "arming maintenance schedules its own auto-off for the countdown deadline" cli_arms_auto_off
+maintenance_timer_releases_the_update_lock() {
+  # The auto-off timer is spawned while `pishkan update` holds its flock on fd 9;
+  # the background child must close that fd or the lock is held for the entire
+  # countdown and the next update is refused with "Another Pishkan update is
+  # already running".
+  grep -q 'exec 9>&- 2>/dev/null; sleep' "$PISHKA_CLI" \
+    && grep -q '</dev/null 9>&- &' "$PISHKA_CLI"
+}
+check "the maintenance auto-off timer does not inherit the update lock" maintenance_timer_releases_the_update_lock
 
 maintenance_preopen_diagnostics() {
   grep -q 'maintenance_preopen_guard()' "$PISHKA_CLI" \
