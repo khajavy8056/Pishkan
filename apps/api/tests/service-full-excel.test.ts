@@ -90,7 +90,7 @@ describe('services full excel', () => {
     expect([401, 403]).toContain(forbidden.status);
 
     const sections = await request(server).get('/api/catalog/admin/services/full-export/sections').set('Cookie', admin.cookie).expect(200);
-    expect(sections.body.data.map((item: any) => item.key)).toEqual(['base', 'pricing', 'policy', 'form', 'documents', 'workflow', 'seo', 'faq']);
+    expect(sections.body.data.map((item: any) => item.key)).toEqual(['base', 'pricing', 'policy', 'form', 'documents', 'workflow', 'seo', 'faq', 'guide']);
 
     const res = await request(server).get('/api/catalog/admin/services/full-export?sections=base,pricing')
       .set('Cookie', admin.cookie).buffer(true).parse((r: any, cb: any) => {
@@ -116,7 +116,7 @@ describe('services full excel', () => {
     expect(dry.body.data.errors).toEqual([]);
     expect(dry.body.data.changed).toBe(0);
     expect(dry.body.data.created).toBe(0);
-    expect(dry.body.data.sections).toEqual(['base', 'pricing', 'policy', 'form', 'documents', 'workflow', 'seo', 'faq']);
+    expect(dry.body.data.sections).toEqual(['base', 'pricing', 'policy', 'form', 'documents', 'workflow', 'seo', 'faq', 'guide']);
   });
 
   it('auto-detects sections from column headers even without the marker or note keys', async () => {
@@ -144,8 +144,8 @@ describe('services full excel', () => {
     expect(Number(row.estimated_minutes)).toBe(240);
   });
 
-  it('round-trips base, pricing, policy, form, documents, workflow, seo and faq', async () => {
-    const file = await editWorkbook(undefined, ({ base, pricing, policy, form, documents, workflow, seo, faq }) => {
+  it('round-trips base, pricing, policy, form, documents, workflow, seo, faq and guide', async () => {
+    const file = await editWorkbook(undefined, ({ base, pricing, policy, form, documents, workflow, seo, faq, guide }) => {
       // base
       const baseRow = base.rowBySlug.get(testSlug)!;
       base.sheet.getCell(baseRow, base.col('summary')).value = 'خلاصهٔ ویرایش‌شده';
@@ -221,6 +221,13 @@ describe('services full excel', () => {
       }
       faq.sheet.getCell(targetRow, faq.col('faqQuestion')).value = 'چه ساعتی کار می‌کنید؟';
       faq.sheet.getCell(targetRow, faq.col('faqAnswer')).value = 'همه روزه ۸ تا ۱۶';
+      // guide — a partial edit (only four of the nine columns), patched over
+      // whatever the row already carries
+      const guideRow = guide.rowBySlug.get(testSlug)!;
+      guide.sheet.getCell(guideRow, guide.col('guideIntro')).value = 'راهنمای آزمون از اکسل';
+      guide.sheet.getCell(guideRow, guide.col('guideWhoCanApply')).value = 'اشخاص حقیقی\nاشخاص حقوقی';
+      guide.sheet.getCell(guideRow, guide.col('guideSteps')).value = 'ثبت درخواست | بارگذاری مدارک\nبررسی کارشناس';
+      guide.sheet.getCell(guideRow, guide.col('guideWarnings')).value = 'مدارک ناخوانا پذیرفته نمی‌شود.';
     });
 
     const dry = await request(server).post('/api/catalog/admin/services/full-import').set('Cookie', admin.cookie)
@@ -232,7 +239,7 @@ describe('services full excel', () => {
     const fields = change.fields.map((f: any) => f.field);
     for (const field of ['summary', 'tags', 'sortOrder', 'baseFee', 'urgentEnabled', 'urgentPercent', 'coverage', 'cityIds',
       'paymentMethods', 'contactNotice', 'hasExternalCosts', 'externalCostItems', 'requiresManagerApproval', 'needsReview',
-      'form', 'documents', 'workflow', 'seo']) {
+      'form', 'documents', 'workflow', 'seo', 'guide']) {
       expect(fields, `expected change in ${field}`).toContain(field);
     }
 
@@ -264,6 +271,7 @@ describe('services full excel', () => {
       documents: JSON.parse(detailRow.documents),
       workflow: JSON.parse(detailRow.workflow_steps),
       seo: JSON.parse(detailRow.seo_json),
+      guide: JSON.parse(detailRow.guide_json),
     };
     expect(detail.summary).toBe('خلاصهٔ ویرایش‌شده');
     expect(detail.tags).toEqual(['برچسب‌یک', 'برچسب‌دو']);
@@ -290,12 +298,19 @@ describe('services full excel', () => {
     expect(detail.seo.robotsIndex).toBe(false);
     expect(detail.seo.aiSummary).toBe('خلاصهٔ آزمون برای هوش مصنوعی');
     expect(detail.seo.faq).toEqual([{ question: 'چه ساعتی کار می‌کنید؟', answer: 'همه روزه ۸ تا ۱۶' }]);
+    expect(detail.guide.intro).toBe('راهنمای آزمون از اکسل');
+    expect(detail.guide.whoCanApply).toEqual(['اشخاص حقیقی', 'اشخاص حقوقی']);
+    expect(detail.guide.steps).toEqual([
+      { title: 'ثبت درخواست', description: 'بارگذاری مدارک' },
+      { title: 'بررسی کارشناس' },
+    ]);
+    expect(detail.guide.warnings).toEqual(['مدارک ناخوانا پذیرفته نمی‌شود.']);
   });
 
   it('creates a brand-new service with all parameters from one file', async () => {
     const newSlug = `full-excel-new-${Date.now().toString(36)}`;
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load((await buildFullServicesWorkbook(['base', 'pricing', 'policy', 'form', 'documents', 'workflow', 'seo', 'faq'])) as any);
+    await workbook.xlsx.load((await buildFullServicesWorkbook(['base', 'pricing', 'policy', 'form', 'documents', 'workflow', 'seo', 'faq', 'guide'])) as any);
     const byName = new Map(workbook.worksheets.map((sheet) => [sheet.name, sheet]));
     const append = (sheetName: string, values: (string | number)[]) => {
       const sheet = byName.get(sheetName)!;
@@ -321,6 +336,8 @@ describe('services full excel', () => {
     append(SECTION_META.seo.sheet, [newSlug, '', 'متای خدمت تازه', 'توضیح متای تازه', 'تازه', 'خدمت تازه', '', '', 'بله', 'بله', '', '', '', '', '']);
     // faq: slug, titleReadonly, faqOrder, faqQuestion, faqAnswer
     append(SECTION_META.faq.sheet, [newSlug, '', 1, 'چقدر طول می‌کشد؟', 'حدود یک روز']);
+    // guide: slug, titleReadonly, intro, whoCanApply, prepare, steps, tips, warnings, durationNote, costNote
+    append(SECTION_META.guide.sheet, [newSlug, '', 'معرفی خدمت تازه', 'همهٔ شهروندان', 'کارت ملی\nعکس پرسنلی', 'اقدام اول | توضیح اقدام اول\nتحویل نتیجه', '', 'پیش از ثبت مطمئن شوید.', 'حدود یک روز کاری', 'هزینه پس از بررسی نهایی می‌شود.']);
     const out = await workbook.xlsx.writeBuffer();
 
     const dry = await request(server).post('/api/catalog/admin/services/full-import').set('Cookie', admin.cookie)
@@ -356,6 +373,17 @@ describe('services full excel', () => {
     const seo = JSON.parse(created.seo_json);
     expect(seo.metaTitle).toBe('متای خدمت تازه');
     expect(seo.faq).toEqual([{ question: 'چقدر طول می‌کشد؟', answer: 'حدود یک روز' }]);
+    const createdGuide = JSON.parse(created.guide_json);
+    expect(createdGuide.intro).toBe('معرفی خدمت تازه');
+    expect(createdGuide.whoCanApply).toEqual(['همهٔ شهروندان']);
+    expect(createdGuide.prepare).toEqual(['کارت ملی', 'عکس پرسنلی']);
+    expect(createdGuide.steps).toEqual([
+      { title: 'اقدام اول', description: 'توضیح اقدام اول' },
+      { title: 'تحویل نتیجه' },
+    ]);
+    expect(createdGuide.warnings).toEqual(['پیش از ثبت مطمئن شوید.']);
+    expect(createdGuide.durationNote).toBe('حدود یک روز کاری');
+    expect(createdGuide.costNote).toBe('هزینه پس از بررسی نهایی می‌شود.');
     expect(JSON.parse(created.payment_methods)).toEqual(['online']);
 
     // cleanup

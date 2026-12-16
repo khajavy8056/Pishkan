@@ -39,6 +39,7 @@ export interface ServiceRow {
   created_at: string;
   updated_at: string;
   seo_json?: string | null;
+  guide_json?: string | null;
 }
 
 export interface ServiceDocumentRequirement {
@@ -139,6 +140,88 @@ export function normalizeServiceSeo(input: unknown): ServiceSeo {
   };
 }
 
+/* ---------------------------------- guide --------------------------------- */
+
+/** One customer-facing step of a service's «راهنمای خدمت». */
+export interface ServiceGuideStep {
+  title: string;
+  description?: string;
+}
+
+/**
+ * The authored, customer-facing guide of a service — parallel to `ServiceSeo`
+ * but written for people, not crawlers: what the service is for, who can use
+ * it, what to prepare, how it proceeds and what to watch out for. Shown on the
+ * public service page, in the app's guide tab and in the staff case panel.
+ */
+export interface ServiceGuide {
+  intro: string;
+  whoCanApply: string[];
+  prepare: string[];
+  steps: ServiceGuideStep[];
+  tips: string[];
+  warnings: string[];
+  durationNote: string;
+  costNote: string;
+}
+
+export const DEFAULT_SERVICE_GUIDE: ServiceGuide = {
+  intro: '',
+  whoCanApply: [],
+  prepare: [],
+  steps: [],
+  tips: [],
+  warnings: [],
+  durationNote: '',
+  costNote: '',
+};
+
+function trimGuideText(v: unknown, max: number): string {
+  return String(v ?? '').trim().slice(0, max);
+}
+
+function guideList(value: unknown, maxItems: number, maxLength: number): string[] {
+  const raw = Array.isArray(value)
+    ? value
+    : typeof value === 'string'
+      ? value.split(/\n|،/)
+      : [];
+  return raw.map((item) => trimGuideText(item, maxLength)).filter(Boolean).slice(0, maxItems);
+}
+
+export function normalizeServiceGuide(input: unknown): ServiceGuide {
+  const raw = (input && typeof input === 'object' && !Array.isArray(input)) ? (input as Record<string, unknown>) : {};
+  const stepsRaw = Array.isArray(raw.steps) ? raw.steps : [];
+  const steps = stepsRaw.slice(0, 20).flatMap((item): ServiceGuideStep[] => {
+    if (typeof item === 'string') {
+      const title = trimGuideText(item, 200);
+      return title ? [{ title }] : [];
+    }
+    const title = trimGuideText((item as any)?.title, 200);
+    const description = trimGuideText((item as any)?.description, 1000);
+    return title ? [{ title, ...(description ? { description } : {}) }] : [];
+  });
+  return {
+    intro: trimGuideText(raw.intro ?? raw.description, 6000),
+    whoCanApply: guideList(raw.whoCanApply ?? raw.eligibility, 15, 300),
+    prepare: guideList(raw.prepare ?? raw.preparation, 15, 300),
+    steps,
+    tips: guideList(raw.tips, 20, 400),
+    warnings: guideList(raw.warnings ?? raw.warning, 10, 400),
+    durationNote: trimGuideText(raw.durationNote, 500),
+    costNote: trimGuideText(raw.costNote, 500),
+  };
+}
+
+/** True when a guide has any authored content worth rendering. */
+export function guideHasContent(guide: ServiceGuide | null | undefined): boolean {
+  if (!guide) return false;
+  return Boolean(
+    guide.intro || guide.whoCanApply.length || guide.prepare.length || guide.steps.length
+    || guide.tips.length || guide.warnings.length || guide.durationNote || guide.costNote,
+  );
+}
+
 export function validateExternalCostItems(items: unknown): ExternalCostItem[] {
   if (items === undefined || items === null) return [];
   if (!Array.isArray(items)) throw badRequest('اقلام هزینهٔ سازمانی باید آرایه باشد.');
@@ -224,6 +307,7 @@ export interface ServiceDTO {
   archivedAt: string | null;
   sortOrder: number;
   seo: ServiceSeo;
+  guide: ServiceGuide;
   createdAt: string;
   updatedAt: string;
 }
@@ -277,6 +361,7 @@ export function mapService(row: ServiceRow & { category_title?: string | null; c
     archivedAt: row.archived_at,
     sortOrder: Number(row.sort_order),
     seo: normalizeServiceSeo(jsonParse((row as any).seo_json, {})),
+    guide: normalizeServiceGuide(jsonParse((row as any).guide_json, {})),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -483,6 +568,7 @@ export interface ServiceInput {
   needsReview?: boolean;
   sortOrder?: number;
   seo?: unknown;
+  guide?: unknown;
 }
 
 /**
@@ -684,6 +770,41 @@ export async function backfillServiceSeo(log?: (message: string) => void): Promi
   return changed;
 }
 
+/**
+ * Rows seeded before `guide_json` (migration 079) existed carry the empty
+ * default. Fill the derived guide once, at boot, for rows that still hold
+ * that empty default — a guide the office has written or cleared later is
+ * never touched, and the one-shot marker keeps a deliberate reset intact.
+ */
+export async function backfillServiceGuide(log?: (message: string) => void): Promise<number> {
+  const marker = await one<{ value: string }>(
+    "SELECT value FROM settings WHERE key = 'internal.service_guide_v1'",
+  );
+  if (marker) return 0;
+  const { SEED_SERVICES } = await import('./seed-data.js');
+  const { seedGuideFor } = await import('./seed.js');
+  const rows = await q<{ id: string; slug: string; guide_json: string | null }>(
+    'SELECT id, slug, guide_json FROM services',
+  );
+  let changed = 0;
+  for (const row of rows) {
+    const svc = SEED_SERVICES.find((item) => item.slug === row.slug);
+    if (!svc) continue;
+    if (guideHasContent(normalizeServiceGuide(jsonParse(row.guide_json, {})))) continue;
+    await run('UPDATE services SET guide_json = ?, updated_at = ? WHERE id = ?', [
+      jsonStringify(seedGuideFor(svc)), nowIso(), row.id,
+    ]);
+    changed += 1;
+  }
+  await run(
+    `INSERT INTO settings (key, value, group_name, is_secret, updated_at)
+     VALUES ('internal.service_guide_v1', 'true', 'internal', 0, ?)`,
+    [nowIso()],
+  );
+  if (changed) log?.(`filed the service guide for ${changed} service(s) that predated it`);
+  return changed;
+}
+
 export async function createService(input: ServiceInput, actor: { id: string; name: string; ip?: string }) {
  return tx(async()=>{
   const title = String(input.title ?? '').trim();
@@ -697,6 +818,7 @@ export async function createService(input: ServiceInput, actor: { id: string; na
   }
 
   const seo = normalizeServiceSeo(input.seo);
+  const guide = normalizeServiceGuide(input.guide);
   const tags = Array.isArray(input.tags) ? input.tags.map(String).filter(Boolean) : [];
   const searchText = normalizePersian([title, input.summary ?? '', input.description ?? '', ...tags, seo.metaTitle, seo.h1Title, seo.focusKeyword, ...seo.keywords, seo.aiSummary, ...seo.faq.map((f) => f.question)].filter(Boolean).join(' '));
   const estimatedMinutes = durationMinutes(input.estimatedMinutes, input.estimatedDays, 3 * 1440);
@@ -707,8 +829,8 @@ export async function createService(input: ServiceInput, actor: { id: string; na
     `INSERT INTO services (id, category_id, slug, title, summary, description, image, icon, form_schema, documents,
       workflow_steps, base_fee, discount_percent, estimated_days, estimated_minutes, payment_methods, tags, search_text, contact_notice,
       is_published, accepting_requests, is_custom, owner_customer_id, created_by, sort_order, needs_review, created_at, updated_at,
-      has_external_costs, external_costs_note, external_cost_items, requires_manager_approval, seo_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      has_external_costs, external_costs_note, external_cost_items, requires_manager_approval, seo_json, guide_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       serviceId, input.categoryId ?? null, slug, title, input.summary ?? null, input.description ?? null,
       input.image ?? null, input.icon ?? null, jsonStringify(validateFormSchema(input.form)),
@@ -723,6 +845,7 @@ export async function createService(input: ServiceInput, actor: { id: string; na
       jsonStringify(validateExternalCostItems(input.externalCostItems)),
       input.requiresManagerApproval ? 1 : 0,
       jsonStringify(seo),
+      jsonStringify(guide),
     ],
   );
 
@@ -756,6 +879,7 @@ export async function updateService(serviceId: string, input: ServiceInput, acto
   const description = input.description !== undefined ? String(input.description) : existing.description;
   const tags = input.tags !== undefined ? input.tags.map(String).filter(Boolean) : existing.tags;
   const seo = input.seo !== undefined ? normalizeServiceSeo(input.seo) : (existing.seo ?? DEFAULT_SERVICE_SEO);
+  const guide = input.guide !== undefined ? normalizeServiceGuide(input.guide) : (existing.guide ?? DEFAULT_SERVICE_GUIDE);
   const searchText = normalizePersian([title, summary, description, ...tags, seo.metaTitle, seo.h1Title, seo.focusKeyword, ...seo.keywords, seo.aiSummary, ...seo.faq.map((f) => f.question)].filter(Boolean).join(' '));
   const estimatedMinutes = durationMinutes(input.estimatedMinutes, input.estimatedDays, existing.estimatedMinutes);
 
@@ -766,7 +890,7 @@ export async function updateService(serviceId: string, input: ServiceInput, acto
       estimated_days = ?, estimated_minutes = ?, payment_methods = ?, tags = ?, search_text = ?, contact_notice = ?,
       is_published = ?, accepting_requests = ?, sort_order = ?, needs_review = ?, updated_at = ?,
       has_external_costs = ?, external_costs_note = ?, external_cost_items = ?, requires_manager_approval = ?,
-      seo_json = ?
+      seo_json = ?, guide_json = ?
      WHERE id = ?`,
     [
       input.categoryId !== undefined ? input.categoryId : existing.categoryId,
@@ -792,6 +916,7 @@ export async function updateService(serviceId: string, input: ServiceInput, acto
       jsonStringify(input.externalCostItems !== undefined ? validateExternalCostItems(input.externalCostItems) : existing.externalCostItems),
       input.requiresManagerApproval !== undefined ? (input.requiresManagerApproval ? 1 : 0) : (existing.requiresManagerApproval ? 1 : 0),
       jsonStringify(seo),
+      jsonStringify(guide),
       serviceId,
     ],
   );

@@ -95,7 +95,7 @@ async function bootstrap() {
     console.warn('[boot] profile name backfill skipped:', safeErrorText(error));
   });
 
-  const { backfillServiceDocumentTypes, backfillServiceSeo } = await import('./modules/catalog/service.js');
+  const { backfillServiceDocumentTypes, backfillServiceSeo, backfillServiceGuide } = await import('./modules/catalog/service.js');
   await backfillServiceDocumentTypes((m) => console.log(`[boot] ${m}`)).catch((error) => {
     console.error(`[boot] document type backfill failed: ${safeErrorText(error)}`);
   });
@@ -104,6 +104,11 @@ async function bootstrap() {
   // leaving anything the office already edited untouched.
   await backfillServiceSeo((m) => console.log(`[boot] ${m}`)).catch((error) => {
     console.error(`[boot] service SEO backfill failed: ${safeErrorText(error)}`);
+  });
+  // Services seeded before the guide column existed get the derived guide
+  // once; any guide the office has authored is left exactly as it is.
+  await backfillServiceGuide((m) => console.log(`[boot] ${m}`)).catch((error) => {
+    console.error(`[boot] service guide backfill failed: ${safeErrorText(error)}`);
   });
   setMinimumLevel(await getString('monitoring.log_level').catch(() => 'INFO'));
 

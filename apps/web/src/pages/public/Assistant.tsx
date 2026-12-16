@@ -858,13 +858,23 @@ export function AssistantPage() {
                   {message.reply?.cards?.map((card, index) => (
                     <AssistantCardView key={`${card.type}-${index}`} card={card} onAction={runAction} onRequest={canSubmit ? startService : undefined} />
                   ))}
-                  {message.reply?.suggestions?.length ? (
-                    <div className="space-y-1">
-                      {message.reply.suggestions.map((service) => (
-                        <ServiceCardView key={service.id} service={service} onRequest={canSubmit ? startService : undefined} />
-                      ))}
-                    </div>
-                  ) : null}
+                  {(() => {
+                    // A service already shown as a card above must not appear
+                    // again as a suggestion tile: two rows for one service reads
+                    // as two different services. Older servers sent both.
+                    const cardIds = new Set((message.reply?.cards ?? [])
+                      .filter((card) => card.type === 'service')
+                      .map((card) => (card as { service: AssistantServiceCard }).service.id));
+                    const tiles = (message.reply?.suggestions ?? []).filter((service) => !cardIds.has(service.id));
+                    if (!tiles.length) return null;
+                    return (
+                      <div className="space-y-1">
+                        {tiles.map((service) => (
+                          <ServiceCardView key={service.id} service={service} onRequest={canSubmit ? startService : undefined} />
+                        ))}
+                      </div>
+                    );
+                  })()}
                   {message.reply?.followUpQuestions?.length ? (
                     <div className="mt-2 flex flex-wrap gap-1.5 border-t border-line pt-2">
                       {message.reply.followUpQuestions.map((question) => (

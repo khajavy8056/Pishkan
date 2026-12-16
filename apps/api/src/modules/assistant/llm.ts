@@ -141,6 +141,11 @@ function finalizeReply(input: LlmInput, content: string): AssistantReply | null 
   for (const card of ctx.cards) {
     if (card.type === 'service' && !suggestions.some((item) => item.id === card.service.id)) suggestions.push(card.service);
   }
+  // A service already rendered as a card must not be repeated as a suggestion
+  // tile underneath it — clients render both lists, and the same service twice
+  // reads as two services. `cards` stays the source of truth for service rows.
+  const renderedServiceIds = new Set(ctx.cards.filter((card) => card.type === 'service').map((card) => (card as any).service.id as string));
+  const visibleSuggestions = suggestions.filter((service) => !renderedServiceIds.has(service.id));
 
   const draft = ctx.draftState && ctx.draftService ? publicDraft(ctx.draftState, ctx.draftService) : null;
   // The model cannot submit. If it claims it did, the server state is the truth.
@@ -150,13 +155,13 @@ function finalizeReply(input: LlmInput, content: string): AssistantReply | null 
       reply: draft
         ? 'درخواست هنوز ثبت نشده است. پیش‌نمایش را ببینید و در صورت تأیید، دکمهٔ «تأیید و ثبت درخواست» را بزنید.'
         : 'هنوز درخواستی ثبت نشده است. ابتدا خدمت را انتخاب کنید و پیش‌نمایش را تأیید کنید.',
-      suggestions,
+      suggestions: visibleSuggestions,
       followUpQuestions: [],
       actions: draft?.actions ?? [],
       cards: dedupeCards(ctx.cards),
       draft,
       intent,
-      sources: suggestions.map((service) => service.title),
+      sources: visibleSuggestions.map((service) => service.title),
       provider: 'llm',
       handoffSuggested: false,
       disclaimer: input.disclaimer,
@@ -192,14 +197,14 @@ function finalizeReply(input: LlmInput, content: string): AssistantReply | null 
 
   return {
     reply: text,
-    suggestions,
+    suggestions: visibleSuggestions,
     followUpQuestions,
     actions,
     cards: dedupeCards(ctx.cards),
     draft,
     focus,
     intent,
-    sources: [...new Set([...suggestions.map((service) => service.title), ...ctx.cards.filter((card) => card.type === 'case').map((card) => card.case.trackingCode)])],
+    sources: [...new Set([...visibleSuggestions.map((service) => service.title), ...ctx.cards.filter((card) => card.type === 'case').map((card) => card.case.trackingCode)])],
     provider: 'llm',
     handoffSuggested: Boolean(parsed?.handoffSuggested),
     disclaimer: input.disclaimer,

@@ -52,6 +52,13 @@ String faMoney(num? rials) {
   return '${faDigits(groupThousands(rials / 10))} تومان';
 }
 
+/// A request/invoice amount due: a zero total means «بدون پرداخت» (a service
+/// with no office fee or a fully discounted one), not «۰ تومان».
+String faPayable(num? rials) {
+  if (rials == null) return '—';
+  return rials > 0 ? faMoney(rials) : 'بدون پرداخت';
+}
+
 DateTime? parseServerDate(Object? value) {
   if (value == null) return null;
   final text = value.toString().trim();

@@ -230,12 +230,16 @@ Future<Map<String, dynamic>> askAssistant(
   Map<String, dynamic>? context,
   String conversationId = '',
 }) async {
+  // The device key is what the server remembers a guest conversation by when
+  // the app has no stored conversation id yet (first launch, reinstall).
+  final deviceId = session.deviceId ?? '';
   final data = await api.postData('/api/assistant/chat', body: {
     'message': message,
     'history': history.take(12).toList(),
     'action': action,
     if (draftId.isNotEmpty) 'draftId': draftId,
     if (conversationId.isNotEmpty) 'conversationId': conversationId,
+    if (deviceId.isNotEmpty) 'deviceId': deviceId,
     if (context != null && context.isNotEmpty) 'context': context,
   });
   return asMap(data);

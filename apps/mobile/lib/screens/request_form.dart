@@ -401,7 +401,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
             if (service.durationText.isNotEmpty) Text(faDigits(service.durationText), style: TextStyle(fontSize: 11, color: context.inkMuted)),
           ]),
         ),
-        Text(faMoney(_displayTotal), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: PishkanColors.primary)),
+        Text(faPayable(_displayTotal), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: PishkanColors.primary)),
       ]),
     );
   }
@@ -656,7 +656,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
             const Spacer(),
             if (_quoting) const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
             const SizedBox(width: 6),
-            Text(faMoney(_displayTotal), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: PishkanColors.primary)),
+            Text(faPayable(_displayTotal), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: PishkanColors.primary)),
           ]),
         ])),
       ),
@@ -685,7 +685,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
         style: TextStyle(fontSize: 12.5, color: context.inkMuted, height: 2),
       ),
       const SizedBox(height: 20),
-      if (_paymentMethod == 'online' && _createdRequestId.isNotEmpty) ...[
+      if (_paymentMethod == 'online' && _createdRequestId.isNotEmpty && _displayTotal > 0) ...[
         PlushButton(label: 'پرداخت آنلاین هزینهٔ خدمت', icon: Icons.payment_rounded, onPressed: _payCreatedOnline),
         const SizedBox(height: 10),
         Text('رسیدگی کارشناس بعد از پرداخت شروع می‌شود؛ اگر همین حالا پرداخت نکنید، بعداً از داخل پرونده هم می‌توانید پرداخت کنید.', textAlign: TextAlign.center, style: TextStyle(fontSize: 11.5, color: context.inkMuted, height: 1.9)),

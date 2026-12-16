@@ -11,7 +11,7 @@ import { CategoryIcon } from '../../components/visual';
 import { AppShell } from '../../components/shell';
 import { fireTourHint } from '../../lib/tours';
 import { claimAutofillHint } from '../../lib/autofillHint';
-import { formatDuration, useSite, type FormField, type Service } from '../../lib/site';
+import { formatDuration, guideHasContent, useSite, type FormField, type Service, type ServiceGuide } from '../../lib/site';
 import { useAuth, homeFor } from '../../lib/auth';
 import { useBrand } from '../../lib/brand';
 import { useSeo } from '../../lib/seo';
@@ -19,6 +19,86 @@ import { api, ApiFailure } from '../../lib/api';
 import { faNum, rial, servicePrice, STATUS_LABELS } from '../../lib/format';
 import { Button, EmptyState, ErrorState, Field, Input, Loading, Modal, Select, Textarea, useToast } from '../../components/ui';
 import { JalaliDateField } from '../../components/JalaliDateField';
+
+/* ------------------------------- service guide ---------------------------- */
+
+/** The customer-facing «راهنمای خدمت» block, shown between مدارک and FAQ. */
+function ServiceGuideBlock({ guide }: { guide: ServiceGuide }) {
+  return (
+    <section className="card card-pad mt-6" aria-label="راهنمای خدمت">
+      <h2 className="flex items-center gap-2 font-bold text-navy-900"><Info className="size-5 text-accent" /> راهنمای انجام این خدمت</h2>
+      {guide.intro && <p className="mt-3 whitespace-pre-line text-sm leading-8 text-navy-700">{guide.intro}</p>}
+      {guide.whoCanApply.length > 0 && (
+        <div className="mt-4 rounded-xl bg-surface-3 p-4">
+          <h3 className="text-xs font-bold text-navy-800">چه کسانی می‌توانند این خدمت را بگیرند؟</h3>
+          <ul className="mt-2 list-inside list-disc space-y-1 text-xs leading-6 text-navy-600">
+            {guide.whoCanApply.map((item, index) => <li key={index}>{item}</li>)}
+          </ul>
+        </div>
+      )}
+      {guide.prepare.length > 0 && (
+        <div className="mt-4">
+          <h3 className="text-sm font-bold text-navy-900">پیش از مراجعه چه چیزهایی را آماده کنید؟</h3>
+          <ul className="mt-2 space-y-2">
+            {guide.prepare.map((item, index) => (
+              <li key={index} className="flex items-start gap-2 rounded-xl bg-surface-3 px-3 py-2 text-xs leading-6 text-navy-700">
+                <CheckCircle2 className="mt-1 size-3.5 shrink-0 text-emerald-700" /> {item}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {guide.steps.length > 0 && (
+        <div className="mt-4">
+          <h3 className="text-sm font-bold text-navy-900">مراحل انجام کار</h3>
+          <ol className="mt-2 space-y-3">
+            {guide.steps.map((step, index) => (
+              <li key={index} className="flex gap-3">
+                <span className="grid size-7 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-bold text-accent">{faNum(index + 1)}</span>
+                <div>
+                  <p className="text-sm font-medium text-navy-900">{step.title}</p>
+                  {step.description && <p className="mt-0.5 text-xs leading-6 text-navy-500">{step.description}</p>}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+      {guide.tips.length > 0 && (
+        <div className="mt-4 rounded-xl bg-brand-50/60 p-4 ring-1 ring-brand-100">
+          <h3 className="text-xs font-bold text-brand-700">نکته‌های مهم</h3>
+          <ul className="mt-2 list-inside list-disc space-y-1 text-xs leading-6 text-navy-700">
+            {guide.tips.map((item, index) => <li key={index}>{item}</li>)}
+          </ul>
+        </div>
+      )}
+      {guide.warnings.length > 0 && (
+        <div className="mt-4 rounded-xl bg-amber-50 p-4 ring-1 ring-amber-200">
+          <h3 className="flex items-center gap-1.5 text-xs font-bold text-amber-900"><AlertTriangle className="size-4" /> هشدارها</h3>
+          <ul className="mt-2 list-inside list-disc space-y-1 text-xs leading-6 text-amber-900">
+            {guide.warnings.map((item, index) => <li key={index}>{item}</li>)}
+          </ul>
+        </div>
+      )}
+      {(guide.durationNote || guide.costNote) && (
+        <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+          {guide.durationNote && (
+            <div className="rounded-xl bg-surface-3 p-4">
+              <dt className="text-[11px] text-navy-500">زمان انجام</dt>
+              <dd className="mt-1 text-xs leading-6 text-navy-800">{guide.durationNote}</dd>
+            </div>
+          )}
+          {guide.costNote && (
+            <div className="rounded-xl bg-surface-3 p-4">
+              <dt className="text-[11px] text-navy-500">هزینه</dt>
+              <dd className="mt-1 text-xs leading-6 text-navy-800">{guide.costNote}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+    </section>
+  );
+}
 
 /* ------------------------------- service list ----------------------------- */
 
@@ -908,6 +988,10 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
                 <ShieldCheck className="size-3.5 text-emerald-700" /> مدارک فقط برای کارشناس پرونده شما قابل مشاهده است.
               </p>
             </div>
+
+            {guideHasContent(service.guide) && service.guide && (
+              <ServiceGuideBlock guide={service.guide} />
+            )}
 
             {faqItems.length > 0 && (
               <div className="card card-pad mt-6">

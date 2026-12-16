@@ -44,6 +44,28 @@ export interface ServiceSeo {
   faq: ServiceFaqItem[];
 }
 
+export interface ServiceGuideStep { title: string; description?: string; }
+
+/** The customer-facing «راهنمای خدمت» of a service (parallel to ServiceSeo). */
+export interface ServiceGuide {
+  intro: string;
+  whoCanApply: string[];
+  prepare: string[];
+  steps: ServiceGuideStep[];
+  tips: string[];
+  warnings: string[];
+  durationNote: string;
+  costNote: string;
+}
+
+export function guideHasContent(guide: ServiceGuide | null | undefined): boolean {
+  if (!guide) return false;
+  return Boolean(
+    guide.intro || guide.whoCanApply?.length || guide.prepare?.length || guide.steps?.length
+    || guide.tips?.length || guide.warnings?.length || guide.durationNote || guide.costNote,
+  );
+}
+
 export interface Service {
   id: string;
   slug: string;
@@ -77,6 +99,7 @@ export interface Service {
   ownerCustomerId: string | null;
   needsReview: boolean;
   seo?: ServiceSeo;
+  guide?: ServiceGuide;
   createdAt: string;
   updatedAt: string;
 }

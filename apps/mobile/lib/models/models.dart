@@ -10,6 +10,9 @@ List<Map<String, dynamic>> _list(dynamic value) =>
 String _str(dynamic value) => value == null ? '' : value.toString();
 num _num(dynamic value) => value is num ? value : num.tryParse(_str(value)) ?? 0;
 bool _bool(dynamic value) => value == true || value == 1 || value == '1' || value == 'true';
+List<String> _guideList(dynamic value) => value is List
+    ? value.map((item) => _str(item).trim()).where((item) => item.isNotEmpty).toList()
+    : const [];
 
 class AppConfig {
   AppConfig.fromJson(Map<String, dynamic> json)
@@ -281,6 +284,31 @@ class CatalogService {
   /// office replaces a service picture.
   final String updatedAt;
 
+  /// The customer-facing «راهنمای خدمت» (intro, eligibility, preparation,
+  /// steps, tips, warnings, duration/cost notes) as sent by the server.
+  Map<String, dynamic> get guide => _map(raw['guide']);
+
+  bool get hasGuide {
+    final g = guide;
+    if (g.isEmpty) return false;
+    return _str(g['intro']).isNotEmpty ||
+        _str(g['durationNote']).isNotEmpty ||
+        _str(g['costNote']).isNotEmpty ||
+        _guideList(g['whoCanApply']).isNotEmpty ||
+        _guideList(g['prepare']).isNotEmpty ||
+        _guideList(g['tips']).isNotEmpty ||
+        _guideList(g['warnings']).isNotEmpty ||
+        _guideList(g['steps']).isNotEmpty;
+  }
+
+  /// Frequently asked Q&A pairs from the SEO block (`seo.faq`).
+  List<Map<String, dynamic>> get faq {
+    final seo = _map(raw['seo']);
+    return _list(seo['faq'])
+        .where((item) => _str(item['question']).trim().isNotEmpty && _str(item['answer']).trim().isNotEmpty)
+        .toList();
+  }
+
   String get displayDescription {
     if (fullDescription.isNotEmpty) return fullDescription;
     if (description.isNotEmpty) return description;
@@ -429,6 +457,17 @@ class RequestDetail {
   final List<Map<String, dynamic>> invoices;
   final Map<String, dynamic> formData;
   final Map<String, dynamic> snapshot;
+
+  /// Human label for `paymentStatus`; a zero-fee request is «بدون پرداخت».
+  String get paymentStatusLabel => switch (paymentStatus) {
+        'paid' => 'پرداخت شده',
+        'partial' => 'پرداخت جزئی',
+        'unpaid' => 'پرداخت نشده',
+        'not_required' => 'بدون پرداخت',
+        'pending' => 'در انتظار پرداخت',
+        'refunded' => 'برگشت شده',
+        _ => paymentStatus,
+      };
 
   /// Snapshot shape mirrors the web: { service: { form, documents } }.
   /// Both spellings are tried so older requests keep rendering.

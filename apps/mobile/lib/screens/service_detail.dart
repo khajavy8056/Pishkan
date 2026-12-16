@@ -66,7 +66,8 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
                   child: switch (_tab) {
                     0 => _description(),
                     1 => _documents(),
-                    _ => _qa(),
+                    2 => _qa(),
+                    _ => _guide(),
                   },
                 ),
               ),
@@ -245,6 +246,7 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
         tab(0, 'توضیحات'),
         tab(1, 'مدارک موردنیاز'),
         tab(2, 'پرسش و پاسخ'),
+        if (service.hasGuide) tab(3, 'راهنما'),
       ]),
     );
   }
@@ -339,7 +341,35 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   }
 
   Widget _qa() {
-    return SoftCard(
+    final faq = service.faq;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (faq.isNotEmpty) ...[
+        SoftCard(
+          child: Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                Icon(Icons.help_outline_rounded, color: PishkanColors.primary, size: 20),
+                const SizedBox(width: 8),
+                Text('پرسش‌های متداول این خدمت', style: TextStyle(fontWeight: FontWeight.w800, color: context.ink)),
+              ]),
+              const SizedBox(height: 6),
+              for (final item in faq)
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(bottom: 10),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                  title: Text(asStr(item['question']), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: context.ink, height: 1.7)),
+                  children: [
+                    Text(asStr(item['answer']), style: TextStyle(fontSize: 12, color: context.inkMuted, height: 1.9)),
+                  ],
+                ),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
+      SoftCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Icon(Icons.support_agent_rounded, color: PishkanColors.primary),
@@ -355,8 +385,121 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
           label: const Text('گفت‌وگو با پشتیبانی'),
         ),
       ]),
+      ),
+    ]);
+  }
+
+  /// The full «راهنمای خدمت»: what the service is, who can apply, what to
+  /// prepare, how it proceeds and what to watch out for.
+  Widget _guide() {
+    final g = service.guide;
+    final whoCanApply = _serviceList(g['whoCanApply']);
+    final prepare = _serviceList(g['prepare']);
+    final tips = _serviceList(g['tips']);
+    final warnings = _serviceList(g['warnings']);
+    final steps = g['steps'] is List
+        ? (g['steps'] as List).map((item) => item is Map ? Map<String, dynamic>.from(item) : <String, dynamic>{}).where((item) => asStr(item['title']).trim().isNotEmpty).toList()
+        : const <Map<String, dynamic>>[];
+    final intro = asStr(g['intro']).trim();
+    final durationNote = asStr(g['durationNote']).trim();
+    final costNote = asStr(g['costNote']).trim();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (intro.isNotEmpty)
+        SoftCard(child: Text(intro, style: TextStyle(height: 2, fontSize: 13, color: context.ink))),
+      if (whoCanApply.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        _guideListCard('چه کسانی می‌توانند این خدمت را بگیرند؟', whoCanApply, Icons.groups_rounded),
+      ],
+      if (prepare.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        _guideListCard('پیش از مراجعه چه چیزهایی را آماده کنید؟', prepare, Icons.checklist_rounded),
+      ],
+      if (steps.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        SoftCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Icon(Icons.format_list_numbered_rounded, color: PishkanColors.primary, size: 20),
+              const SizedBox(width: 8),
+              Text('مراحل انجام کار', style: TextStyle(fontWeight: FontWeight.w800, color: context.ink)),
+            ]),
+            const SizedBox(height: 10),
+            for (var i = 0; i < steps.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Container(
+                    width: 26,
+                    height: 26,
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(color: PishkanColors.primary, shape: BoxShape.circle),
+                    child: Text(faDigits('${i + 1}'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(asStr(steps[i]['title']), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: context.ink)),
+                      if (asStr(steps[i]['description']).trim().isNotEmpty)
+                        Text(asStr(steps[i]['description']), style: TextStyle(fontSize: 11.5, color: context.inkMuted, height: 1.8)),
+                    ]),
+                  ),
+                ]),
+              ),
+          ]),
+        ),
+      ],
+      if (tips.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        _guideListCard('نکته‌های مهم', tips, Icons.lightbulb_outline_rounded),
+      ],
+      if (warnings.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        _guideListCard('هشدارها', warnings, Icons.warning_amber_rounded),
+      ],
+      if (durationNote.isNotEmpty || costNote.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        SoftCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (durationNote.isNotEmpty) ..._guideMeta('زمان انجام', durationNote),
+            if (durationNote.isNotEmpty && costNote.isNotEmpty) const Divider(height: 18),
+            if (costNote.isNotEmpty) ..._guideMeta('هزینه', costNote),
+          ]),
+        ),
+      ],
+    ]);
+  }
+
+  List<String> _serviceList(dynamic value) => value is List
+      ? value.map((item) => item.toString().trim()).where((item) => item.isNotEmpty).toList()
+      : const <String>[];
+
+  Widget _guideListCard(String title, List<String> items, IconData icon) {
+    return SoftCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(icon, color: PishkanColors.primary, size: 20),
+          const SizedBox(width: 8),
+          Expanded(child: Text(title, style: TextStyle(fontWeight: FontWeight.w800, color: context.ink))),
+        ]),
+        const SizedBox(height: 8),
+        for (final item in items)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(padding: const EdgeInsets.only(top: 7), child: Icon(Icons.circle, size: 5, color: context.inkMuted)),
+              const SizedBox(width: 7),
+              Expanded(child: Text(item, style: TextStyle(fontSize: 12.5, height: 1.9, color: context.ink))),
+            ]),
+          ),
+      ]),
     );
   }
+
+  List<Widget> _guideMeta(String label, String value) => [
+        Text(label, style: TextStyle(fontSize: 11, color: context.inkMuted)),
+        const SizedBox(height: 3),
+        Text(value, style: TextStyle(fontSize: 12.5, height: 1.9, color: context.ink)),
+      ];
 
   Widget _actionBar() {
     final sizes = context.sizes;

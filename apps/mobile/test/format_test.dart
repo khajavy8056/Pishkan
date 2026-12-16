@@ -16,6 +16,10 @@ void main() {
     test('rials render as grouped tomans', () {
       expect(faMoney(1500000), '۱۵۰٬۰۰۰ تومان');
       expect(faMoney(0), '۰ تومان');
+      // A zero amount due is «بدون پرداخت», while faMoney keeps its own spelling.
+      expect(faPayable(1500000), '۱۵۰٬۰۰۰ تومان');
+      expect(faPayable(0), 'بدون پرداخت');
+      expect(faPayable(null), '—');
       expect(faMoney(null), '—');
     });
 

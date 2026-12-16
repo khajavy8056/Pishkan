@@ -160,6 +160,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
       'serviceSlug': slug,
       if (title.isNotEmpty) 'serviceTitle': title,
     };
+    // On a fresh launch `initState` resolves the stored conversation id
+    // asynchronously. Sending the first message before that future settles
+    // used to drop the id — and with it the server-side memory of the chat —
+    // so await it here instead of racing it.
+    if (_conversationId.isEmpty) {
+      final stored = await assistantConversationId();
+      if (stored.isNotEmpty) _conversationId = stored;
+    }
     await _consume(() => askAssistant(
       text,
       history: _history(),
@@ -189,11 +197,22 @@ class _AssistantScreenState extends State<AssistantScreen> {
       final focus = reply['focus'] is Map ? asMap(reply['focus']) : const <String, dynamic>{};
       final focusSlug = asStr(focus['serviceSlug']);
       final focusTitle = asStr(focus['serviceTitle']);
+      // A service already shown as a card in this bubble must not be repeated
+      // as a suggestion tile underneath it — the same service twice reads as
+      // two services. Older servers sent both lists.
+      final cardServiceIds = asMapList(reply['cards'])
+          .where((card) => asStr(card['type']) == 'service')
+          .map((card) => asStr(asMap(card['service'])['id']))
+          .where((id) => id.isNotEmpty)
+          .toSet();
+      final suggestions = asMapList(reply['suggestions'])
+          .where((service) => !cardServiceIds.contains(asStr(service['id'])))
+          .toList();
       setState(() {
         _messages.add(_AssistantMessage(
           role: 'assistant',
           text: asStr(reply['reply']),
-          suggestions: asMapList(reply['suggestions']),
+          suggestions: suggestions,
           questions: asTextList(reply['followUpQuestions']),
           actions: asMapList(reply['actions']).map(AssistantAction.fromJson).toList(),
           cards: asMapList(reply['cards']).map(AssistantCard.fromJson).toList(),
