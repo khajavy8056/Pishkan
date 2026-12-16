@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { listMigrations, validateMigrationHistory } from '../src/db/migrate.js';
+import { listMigrations, renderMigrationSql, validateMigrationHistory } from '../src/db/migrate.js';
 
 describe('migration registry', () => {
   it('accepts older history but rejects unknown or modified migrations before applying any changes', () => {
@@ -27,6 +27,48 @@ describe('migration registry', () => {
     expect(names.every((name) => /^\d{3}_[a-z0-9_]+\.sql$/.test(name))).toBe(true);
     expect(migrations.every((migration) => /^[a-f0-9]{64}$/.test(migration.checksum))).toBe(true);
     expect(names).toEqual([...names].sort());
+  });
+
+  it('keeps the expert SLA migration portable across SQLite and PostgreSQL', () => {
+    const sql = fs.readFileSync(path.resolve(__dirname, '../migrations/082_service_expert_slas.sql'), 'utf8');
+    const sqliteSql = renderMigrationSql(sql, 'sqlite');
+    const postgresSql = renderMigrationSql(sql, 'postgres');
+    expect(sqliteSql).toContain('json_set(');
+    expect(sqliteSql).not.toContain('jsonb_set(');
+    expect(postgresSql).toContain('jsonb_set(');
+    expect(postgresSql).toContain('pg_input_is_valid(');
+    expect(postgresSql).not.toContain('json_valid(');
+    expect(postgresSql).not.toMatch(/\b(?:MIN|MAX)\s*\(/i);
+
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec(`CREATE TABLE services (
+        slug TEXT PRIMARY KEY, estimated_days INTEGER, estimated_minutes INTEGER,
+        urgent_enabled INTEGER, urgent_percent INTEGER, urgent_minutes INTEGER,
+        urgent_days INTEGER, urgent_capacity INTEGER, updated_at TEXT, guide_json TEXT
+      )`);
+      const insert = db.prepare(`INSERT INTO services
+        (slug, estimated_days, estimated_minutes, urgent_enabled, urgent_percent, urgent_minutes, urgent_days, urgent_capacity, updated_at, guide_json)
+        VALUES (?, ?, 0, 0, 0, 0, 1, 0, 'seeded', ?)`);
+      insert.run('seven-days', 7, JSON.stringify({ durationNote: 'زمان تقریبی انجام این خدمت حدود ۷ روز کاری است.' }));
+      insert.run('very-long', 100, '{}');
+      insert.run('one-day', 1, '{}');
+      insert.run('manual-guide', 3, JSON.stringify({ durationNote: 'راهنمای ثبت‌شده توسط مدیر' }));
+
+      db.exec(sqliteSql);
+      const row = (slug: string) => db.prepare('SELECT * FROM services WHERE slug = ?').get(slug) as any;
+      expect(row('seven-days').estimated_minutes).toBe(90);
+      expect(row('seven-days').estimated_days).toBe(1);
+      expect(row('seven-days').urgent_minutes).toBe(18);
+      expect(JSON.parse(row('seven-days').guide_json).durationNote).toContain('یک تا سه ساعت');
+      expect(row('very-long').estimated_minutes).toBe(200);
+      expect(row('very-long').urgent_minutes).toBe(30);
+      expect(row('one-day').estimated_minutes).toBe(60);
+      expect(row('one-day').urgent_minutes).toBe(15);
+      expect(JSON.parse(row('manual-guide').guide_json).durationNote).toBe('راهنمای ثبت‌شده توسط مدیر');
+    } finally {
+      db.close();
+    }
   });
 
   it('advances only the previous shipped Android version and preserves an explicit office choice', () => {
