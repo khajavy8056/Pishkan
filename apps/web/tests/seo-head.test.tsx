@@ -40,7 +40,8 @@ describe('index.html social tags', () => {
     expect(html).toContain('href="/favicon.ico"');
     expect(html).toContain('href="/icons/icon-64.png"');
     expect(html).toContain('href="/favicon.svg"');
-    for (const asset of ['favicon.ico', 'icons/icon-64.png', 'favicon.svg']) {
+    expect(html).toContain('href="/icons/icon-192.png"');
+    for (const asset of ['favicon.ico', 'icons/icon-64.png', 'icons/icon-192.png', 'favicon.svg']) {
       expect(fs.existsSync(path.resolve(__dirname, `../public/${asset}`))).toBe(true);
     }
   });
