@@ -1,0 +1,24 @@
+Host key: pinned from the VPS_HOST_KEY secret (strict verification).
+── Preflight ──
+79137125492670162907
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+/dev/mapper/ubuntu--vg-ubuntu--lv   48G   20G   27G  43% /
+pishkan: INSTALLED
+── Uploading deployment script ──
+── Running action: update ──
+SSH user is not root — escalating with sudo -n…
+=== Pishkan remote deploy: action=update ref=112f27bf5340 branch=main ===
+Started tmux session 'pishkan-deploy' — it survives SSH disconnects.
+┌────────────────────────────────────────────────────────────────┐
+│ Watching the install live from PuTTY (concurrently):            │
+│   tmux attach -r -t pishkan-deploy   ← read-only (safe)         │
+│   tmux attach -t pishkan-deploy      ← watch + interact         │
+│ Detach without stopping the install:  Ctrl-b then d             │
+└────────────────────────────────────────────────────────────────┘
+
+[1mChecking the official Android APK[0m
+Latest official APK 1.0.1257 is not newer than installed 1.0.1257; no download needed.
+[0;31m✖[0m Another Pishkan update is already running.
+
+=== deploy session finished (exit 1) ===
+── Cleanup ──
