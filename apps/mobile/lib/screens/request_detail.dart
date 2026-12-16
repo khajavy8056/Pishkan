@@ -281,7 +281,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> with WidgetsB
         if (detail.nextStepTitle.isNotEmpty) _metaRow(Icons.next_plan_outlined, 'مرحلهٔ بعد', detail.nextStepTitle),
         if (detail.estimatedCompletionAt.isNotEmpty) _metaRow(Icons.schedule_rounded, 'زمان تقریبی تکمیل', faDate(detail.estimatedCompletionAt)),
         if (detail.completedAt.isNotEmpty) _metaRow(Icons.check_circle_outline_rounded, 'زمان تکمیل', faDate(detail.completedAt, withTime: true)),
-        _metaRow(Icons.payments_outlined, 'جمع خدمت', faMoney(detail.total)),
+        _metaRow(Icons.payments_outlined, 'جمع خدمت', faPayable(detail.total)),
         if (detail.rejectedReason.isNotEmpty) ...[
           const SizedBox(height: 8),
           Container(

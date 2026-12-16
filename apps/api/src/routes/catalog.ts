@@ -283,6 +283,20 @@ const serviceSeoSchema = z.object({
   })).max(20).optional(),
 }).passthrough().optional();
 
+const serviceGuideSchema = z.object({
+  intro: z.string().max(6000).optional(),
+  whoCanApply: z.array(z.string().max(300)).max(15).optional(),
+  prepare: z.array(z.string().max(300)).max(15).optional(),
+  steps: z.array(z.object({
+    title: z.string().min(1).max(200),
+    description: z.string().max(1000).optional(),
+  })).max(20).optional(),
+  tips: z.array(z.string().max(400)).max(20).optional(),
+  warnings: z.array(z.string().max(400)).max(10).optional(),
+  durationNote: z.string().max(500).optional(),
+  costNote: z.string().max(500).optional(),
+}).passthrough().optional();
+
 const serviceSchema = z.object({
   title: z.string().min(3).max(200).optional(),
   slug: z.string().max(80).optional(),
@@ -332,6 +346,7 @@ const serviceSchema = z.object({
   needsReview: z.boolean().optional(),
   sortOrder: z.number().int().min(0).max(100000).optional(),
   seo: serviceSeoSchema,
+  guide: serviceGuideSchema,
 });
 
 catalogRouter.post('/categories', requirePermission('categories.create'), asyncRoute(async (req, res) => {

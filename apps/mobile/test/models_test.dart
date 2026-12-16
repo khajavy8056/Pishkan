@@ -49,6 +49,33 @@ void main() {
       expect(service.title, '');
       expect(service.computedTotal, 0);
       expect(service.formFields, isEmpty);
+      expect(service.hasGuide, isFalse);
+      expect(service.faq, isEmpty);
+    });
+
+    test('reads the service guide and the FAQ block', () {
+      final service = CatalogService.fromJson({
+        'slug': 'insurance-history',
+        'guide': {
+          'intro': 'سابقهٔ بیمه‌ای شما را استعلام می‌کند.',
+          'whoCanApply': ['بیمه‌شدهٔ تأمین اجتماعی'],
+          'steps': [
+            {'title': 'ثبت درخواست', 'description': 'بارگذاری مدارک'},
+            {'title': 'بررسی کارشناس'},
+          ],
+        },
+        'seo': {
+          'faq': [
+            {'question': 'چقدر طول می‌کشد؟', 'answer': 'حدود یک روز کاری.'},
+            {'question': '', 'answer': 'بدون پرسش'},
+          ],
+        },
+      });
+      expect(service.hasGuide, isTrue);
+      expect(service.guide['intro'], 'سابقهٔ بیمه‌ای شما را استعلام می‌کند.');
+      expect((service.guide['steps'] as List).length, 2);
+      expect(service.faq.length, 1);
+      expect(service.faq.first['question'], 'چقدر طول می‌کشد؟');
     });
   });
 
@@ -96,6 +123,12 @@ void main() {
       expect(detail.deliveredFiles.single.id, 'd2');
       expect(detail.unpaidInvoices.single['id'], 'i1');
       expect(detail.canCancel, isTrue);
+    });
+
+    test('labels a zero-fee request as «بدون پرداخت»', () {
+      final detail = RequestDetail.fromJson({'id': 'r2', 'paymentStatus': 'not_required'});
+      expect(detail.paymentStatusLabel, 'بدون پرداخت');
+      expect(RequestDetail.fromJson({'id': 'r3', 'paymentStatus': 'paid'}).paymentStatusLabel, 'پرداخت شده');
     });
   });
 

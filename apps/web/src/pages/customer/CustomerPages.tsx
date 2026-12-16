@@ -15,7 +15,7 @@ import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, Loading, Mod
 import { DocumentViewer, FileSummary, FileThumbnail } from '../../components/documents';
 import { api, ApiFailure } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { faDate, faDateTime, faNum, relative, rial, STATUS_LABELS } from '../../lib/format';
+import { faDate, faDateTime, faNum, relative, requestAmount, rial, STATUS_LABELS } from '../../lib/format';
 import { parseListSetting, useSite, type FormField } from '../../lib/site';
 import { useBrand } from '../../lib/brand';
 import { ANDROID_APK_PATH } from '../../lib/android-app';
@@ -644,7 +644,7 @@ export function CustomerRequestDetail() {
                 {request.estimatedCompletionAt && <span className="text-xs text-navy-500">برآورد پایان: {faDate(request.estimatedCompletionAt)}</span>}
                 {request.deadlineAt && <span className="text-xs font-medium text-rose-700">مهلت قطعی: {faDate(request.deadlineAt)}</span>}
               </div>
-              <span className="text-sm font-semibold text-navy-900">{rial(request.total)}</span>
+              <span className="text-sm font-semibold text-navy-900">{requestAmount(request.total)}</span>
             </div>
 
             {steps.length > 0 && (

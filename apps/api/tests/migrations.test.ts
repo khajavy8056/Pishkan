@@ -195,4 +195,71 @@ describe('migration registry', () => {
       db.close();
     }
   });
+
+  it('adds the guide column with an empty-object default and enables urgency only on untouched seeded rows', () => {
+    const sql = fs.readFileSync(path.resolve(__dirname, '../migrations/079_service_guide_and_urgent.sql'), 'utf8');
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec(`CREATE TABLE services (
+        slug TEXT PRIMARY KEY, urgent_enabled INTEGER NOT NULL DEFAULT 0, urgent_percent INTEGER NOT NULL DEFAULT 0,
+        urgent_days INTEGER NOT NULL DEFAULT 1, urgent_minutes INTEGER NOT NULL DEFAULT 1440,
+        urgent_capacity INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL
+      )`);
+      const insert = db.prepare(`INSERT INTO services (slug, urgent_enabled, urgent_percent, urgent_days, urgent_minutes, urgent_capacity, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`);
+      // Seeded defaults: the migration should switch urgency on.
+      insert.run('worker-complaint', 0, 0, 1, 1440, 0, 'seeded');
+      insert.run('water-name-change', 0, 0, 1, 1440, 0, 'seeded');
+      // Office-configured urgency: must keep its numbers.
+      insert.run('labor-award-objection', 1, 50, 1, 120, 9, 'custom');
+      insert.run('water-meter-replacement', 0, 20, 1, 60, 0, 'custom');
+      db.exec(sql);
+
+      const row = (slug: string) => db.prepare('SELECT urgent_enabled, urgent_percent, urgent_days, urgent_minutes, urgent_capacity, guide_json, updated_at FROM services WHERE slug = ?').get(slug) as any;
+      // 7-day seeded service: 35% (clamped), half the duration in whole days (3) and capacity 5.
+      expect(row('worker-complaint').urgent_enabled).toBe(1);
+      expect(row('worker-complaint').urgent_percent).toBe(35);
+      expect(row('worker-complaint').urgent_days).toBe(3);
+      expect(row('worker-complaint').urgent_minutes).toBe(4320);
+      expect(row('worker-complaint').urgent_capacity).toBe(5);
+      expect(row('worker-complaint').guide_json).toBe('{}');
+      // 5-day seeded service (water-name-change): 2 urgent days (2880 minutes) at 35%.
+      expect(row('water-name-change').urgent_percent).toBe(35);
+      expect(row('water-name-change').urgent_minutes).toBe(2880);
+      // Office overrides are untouched.
+      expect(row('labor-award-objection').urgent_percent).toBe(50);
+      expect(row('labor-award-objection').urgent_capacity).toBe(9);
+      expect(row('labor-award-objection').urgent_minutes).toBe(120);
+      expect(row('water-meter-replacement').urgent_enabled).toBe(0);
+      expect(row('water-meter-replacement').updated_at).toBe('custom');
+
+      // The UPDATE statements alone are idempotent: re-running them leaves the
+      // already-updated rows untouched (the runner never re-runs the file as a
+      // whole, so the ADD COLUMN is only executed once on a real database).
+      const updates = sql.slice(sql.indexOf('UPDATE services'));
+      db.exec(updates);
+      expect(row('worker-complaint').urgent_percent).toBe(35);
+      expect(row('worker-complaint').updated_at).not.toBe('seeded');
+    } finally {
+      db.close();
+    }
+  });
+
+  it('advances only the previous Android release default to 1.0.1257 and preserves an office override', () => {
+    const sql = fs.readFileSync(path.resolve(__dirname, '../migrations/080_android_release_1257.sql'), 'utf8');
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)');
+      const insert = db.prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)');
+      insert.run('app.latest_version', '1.0.1256', 'previous-default');
+      db.exec(sql);
+      expect(db.prepare('SELECT value FROM settings WHERE key = ?').get('app.latest_version')?.value).toBe('1.0.1257');
+
+      db.prepare('UPDATE settings SET value = ? WHERE key = ?').run('1.0.1200', 'app.latest_version');
+      db.exec(sql);
+      expect(db.prepare('SELECT value FROM settings WHERE key = ?').get('app.latest_version')?.value).toBe('1.0.1200');
+    } finally {
+      db.close();
+    }
+  });
 });

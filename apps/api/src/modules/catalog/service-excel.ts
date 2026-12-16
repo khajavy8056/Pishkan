@@ -18,6 +18,7 @@
  *   workflow  — مراحل گردش کار (یک ردیف برای هر مرحله)
  *   seo       — متادیتای سئو (یک ردیف برای هر خدمت + FAQ جداگانه)
  *   faq       — پرسش‌های متداول (یک ردیف برای هر پرسش، اختیاری؛ می‌تواند داخل seo بماند)
+ *   guide     — راهنمای خدمت (متن راهنما، چه کسانی می‌توانند، آمادگی، مراحل، نکته‌ها، هشدارها)
  *
  * Round-trip contract (same spirit as pricing-excel):
  *   - **Section selection on export**: `GET .../full-export?sections=base,pricing,…`
@@ -42,7 +43,7 @@ import { writeAudit } from '../audit/service.js';
 import { createBackup } from '../system/backup.js';
 import {
   createService, updateService, listCategories,
-  normalizePaymentMethods, normalizeServiceSeo, ALLOWED_PAYMENT_METHODS,
+  normalizePaymentMethods, normalizeServiceSeo, normalizeServiceGuide, ALLOWED_PAYMENT_METHODS,
   validateFormSchema, validateDocuments, validateWorkflow,
   type ServiceDTO, type ServiceInput,
 } from './service.js';
@@ -57,7 +58,7 @@ const MAX_MONEY = 10_000_000_000;
 const MAX_DURATION_MINUTES = 5_256_000;
 const MAX_URGENT_CAPACITY = 100_000;
 
-export const SECTION_KEYS = ['base', 'pricing', 'policy', 'form', 'documents', 'workflow', 'seo', 'faq'] as const;
+export const SECTION_KEYS = ['base', 'pricing', 'policy', 'form', 'documents', 'workflow', 'seo', 'faq', 'guide'] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
 
 export const SECTION_META: Record<SectionKey, { title: string; sheet: string; description: string }> = {
@@ -69,6 +70,7 @@ export const SECTION_META: Record<SectionKey, { title: string; sheet: string; de
   workflow: { title: 'گردش کار', sheet: 'گردش کار', description: 'مراحل انجام کار؛ هر ردیف یک مرحله (عنوان، توضیح، نقش، نوع مرحله، نیاز به مدرک)' },
   seo: { title: 'سئو و متادیتا', sheet: 'سئو', description: 'عنوان متا، توضیح متا، کلیدواژه‌ها، H1، خلاصهٔ هوش مصنوعی و تنظیمات ایندکس' },
   faq: { title: 'پرسش‌های متداول', sheet: 'پرسش‌های متداول', description: 'پرسش و پاسخ‌های متداول هر خدمت؛ هر ردیف یک پرسش' },
+  guide: { title: 'راهنمای خدمت', sheet: 'راهنمای خدمت', description: 'راهنمای مشتری: متن معرفی، چه کسانی می‌توانند، آمادگی و مدارک، مراحل انجام (هر خط: عنوان | توضیح)، نکته‌ها، هشدارها و توضیح زمان و هزینه (هر خط یک مورد)' },
 };
 
 const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
@@ -249,6 +251,18 @@ const SECTION_COLUMNS: Record<SectionKey, ColumnDef[]> = {
     { key: 'faqQuestion', label: 'پرسش', width: 40 },
     { key: 'faqAnswer', label: 'پاسخ', width: 60 },
   ],
+  guide: [
+    SLUG_COL,
+    TITLE_READONLY,
+    { key: 'guideIntro', label: 'متن راهنما', width: 60 },
+    { key: 'guideWhoCanApply', label: 'چه کسانی می‌توانند (هر خط یک مورد)', width: 40 },
+    { key: 'guidePrepare', label: 'آمادگی و مدارک (هر خط یک مورد)', width: 40 },
+    { key: 'guideSteps', label: 'مراحل انجام (هر خط: عنوان | توضیح)', width: 50 },
+    { key: 'guideTips', label: 'نکته‌ها (هر خط یک مورد)', width: 44 },
+    { key: 'guideWarnings', label: 'هشدارها (هر خط یک مورد)', width: 44 },
+    { key: 'guideDurationNote', label: 'توضیح زمان انجام', width: 36 },
+    { key: 'guideCostNote', label: 'توضیح هزینه', width: 36 },
+  ],
 };
 
 const FIELD_TYPE_LABELS: Record<string, string> = {
@@ -294,6 +308,29 @@ function joinPipe(values: unknown): string {
 
 function externalItemsText(items: { title: string; amount: number }[]): string {
   return (items ?? []).map((item) => `${item.title}=${item.amount}`).join(' | ');
+}
+
+/** One guide item per line; a step carries its optional description after «|». */
+function guideLines(items: string[]): string {
+  return (items ?? []).filter(Boolean).join('\n');
+}
+function guideStepsText(steps: { title: string; description?: string }[]): string {
+  return (steps ?? []).filter((step) => step?.title).map((step) => (step.description ? `${step.title} | ${step.description}` : step.title)).join('\n');
+}
+/** Split a multi-line guide cell; tolerates a single line that uses «|» as the separator. */
+function splitGuideLines(text: string | null): string[] {
+  if (!text) return [];
+  const lines = text.includes('\n') ? text.split(/\r?\n/) : text.includes('|') ? text.split('|') : [text];
+  return lines.map((line) => line.trim()).filter(Boolean);
+}
+function splitGuideSteps(text: string | null): { title: string; description?: string }[] {
+  if (!text) return [];
+  const lines = text.includes('\n') ? text.split(/\r?\n/) : [text];
+  return lines.map((line) => line.trim()).filter(Boolean).map((line) => {
+    const [title, ...rest] = line.split('|');
+    const description = rest.join('|').trim();
+    return description ? { title: title.trim(), description } : { title: title.trim() };
+  }).filter((step) => step.title);
 }
 
 interface ExportService {
@@ -507,6 +544,19 @@ export async function buildFullServicesWorkbook(sections: SectionKey[] = [...SEC
             }, new Set(['faqQuestion', 'faqAnswer']));
           });
         }
+      } else if (section === 'guide') {
+        const guide = service.guide;
+        writeRow({
+          ...common,
+          guideIntro: guide.intro,
+          guideWhoCanApply: guideLines(guide.whoCanApply),
+          guidePrepare: guideLines(guide.prepare),
+          guideSteps: guideStepsText(guide.steps),
+          guideTips: guideLines(guide.tips),
+          guideWarnings: guideLines(guide.warnings),
+          guideDurationNote: guide.durationNote,
+          guideCostNote: guide.costNote,
+        }, new Set(['guideIntro', 'guideWhoCanApply', 'guidePrepare', 'guideSteps', 'guideTips', 'guideWarnings', 'guideDurationNote', 'guideCostNote']));
       }
     }
 
@@ -529,6 +579,7 @@ export async function buildFullServicesWorkbook(sections: SectionKey[] = [...SEC
     { text: '۸) پیش از اعمال، یک نسخهٔ پشتیبان فقط‌دیتابیس به‌صورت خودکار ساخته می‌شود.' },
     { text: '۹) انواع فیلد: متن، شماره تماس، عدد، کد ملی، تاریخ، متن طولانی، انتخاب از فهرست، تک‌انتخاب، تیک تأیید، فایل / تصویر، مبلغ (ریال)، شماره شبا، کد پستی.' },
     { text: '۱۰) انواع مرحله: اقدام کارمند، انتظار از مشتری، انتظار از سازمان، پیگیری، تحویل به مشتری.' },
+    { text: '۱۱) برگهٔ «راهنمای خدمت» یک ردیف برای هر خدمت دارد؛ در ستون‌های فهرستی هر خط یک مورد است و در ستون مراحل، هر خط «عنوان | توضیح» نوشته می‌شود.' },
   ];
   helpLines.forEach((line, index) => {
     const cell = help.getCell(index + 1, 1);
@@ -575,6 +626,8 @@ interface ParsedService {
   documents?: ServiceDTO['documents'] | null;
   workflow?: WorkflowStep[] | null;
   faq?: { question: string; answer: string }[] | null;
+  /** Partial guide edits from the guide sheet, merged over the current guide. */
+  guide?: Record<string, unknown> | null;
   rowsSeen: number;
   firstRow: number;
   sectionRows: Partial<Record<SectionKey, number[]>>;
@@ -582,7 +635,7 @@ interface ParsedService {
 
 const SECTION_LABELS: Record<SectionKey, string> = {
   base: 'اطلاعات پایه', pricing: 'قیمت و زمان', policy: 'تنظیمات و خط‌مشی', form: 'فیلدهای فرم',
-  documents: 'مدارک لازم', workflow: 'گردش کار', seo: 'سئو', faq: 'پرسش‌های متداول',
+  documents: 'مدارک لازم', workflow: 'گردش کار', seo: 'سئو', faq: 'پرسش‌های متداول', guide: 'راهنمای خدمت',
 };
 
 function normalizedHeader(text: string): string {
@@ -774,7 +827,7 @@ async function analyzeFull(buffer: Buffer): Promise<{
   const updates = new Map<string, ParsedService>();
   const perSectionRows: Record<SectionKey, Map<string, number[]>> = {
     base: new Map(), pricing: new Map(), policy: new Map(), form: new Map(),
-    documents: new Map(), workflow: new Map(), seo: new Map(), faq: new Map(),
+    documents: new Map(), workflow: new Map(), seo: new Map(), faq: new Map(), guide: new Map(),
   };
 
   const ensureService = (slug: string, row: number): ParsedService => {
@@ -1017,6 +1070,34 @@ async function analyzeFull(buffer: Buffer): Promise<{
           if (card && card !== 'summary' && card !== 'summary_large_image') pushError(r, slugRaw, 'کارت توییتر باید summary یا summary_large_image باشد.');
           else seo.twitterCard = card || 'summary_large_image';
         }
+      } else if (section === 'guide') {
+        const guide = entry.input.guide as Record<string, unknown> ?? (entry.input.guide = {});
+        const setGuideText = (key: string, field: string, max: number, label: string) => {
+          const value = readText(row, map, key);
+          if (value === null) return;
+          if (value.length > max) pushError(r, slugRaw, `${label} حداکثر ${max} کاراکتر است.`);
+          else guide[field] = value;
+        };
+        setGuideText('guideIntro', 'intro', 6000, 'متن راهنما');
+        setGuideText('guideDurationNote', 'durationNote', 500, 'توضیح زمان انجام');
+        setGuideText('guideCostNote', 'costNote', 500, 'توضیح هزینه');
+        const who = readText(row, map, 'guideWhoCanApply');
+        if (who !== null) guide.whoCanApply = splitGuideLines(who).map((item) => item.slice(0, 300)).slice(0, 15);
+        const prepare = readText(row, map, 'guidePrepare');
+        if (prepare !== null) guide.prepare = splitGuideLines(prepare).map((item) => item.slice(0, 300)).slice(0, 15);
+        const steps = readText(row, map, 'guideSteps');
+        if (steps !== null) {
+          const parsedSteps = splitGuideSteps(steps).map((step) => ({
+            title: step.title.slice(0, 200),
+            ...(step.description ? { description: step.description.slice(0, 1000) } : {}),
+          }));
+          if (parsedSteps.length > 20) pushError(r, slugRaw, 'حداکثر ۲۰ مرحله برای راهنمای خدمت مجاز است.');
+          else guide.steps = parsedSteps;
+        }
+        const tips = readText(row, map, 'guideTips');
+        if (tips !== null) guide.tips = splitGuideLines(tips).map((item) => item.slice(0, 400)).slice(0, 20);
+        const warnings = readText(row, map, 'guideWarnings');
+        if (warnings !== null) guide.warnings = splitGuideLines(warnings).map((item) => item.slice(0, 400)).slice(0, 10);
       }
     }
   }
@@ -1210,9 +1291,13 @@ async function analyzeFull(buffer: Buffer): Promise<{
     if (entry.workflow) merged.workflow = entry.workflow;
     if (entry.faq) {
       const currentSeo = (existing.seo ?? {}) as any;
-      merged.seo = { ...normalizeServiceSeo({ ...(merged.seo as any ?? {}), faq: entry.faq }), ...(merged.seo as any ?? {}) };
       // FAQ is replaced while any other SEO edits from this file win.
       merged.seo = { ...normalizeServiceSeo({ ...currentSeo, ...(entry.input.seo as any ?? {}), faq: entry.faq }) };
+    }
+    if (entry.input.guide) {
+      // Guide cells are patched over the current guide: an untouched column
+      // keeps what the office already wrote.
+      merged.guide = { ...(existing.guide as any ?? {}), ...(entry.input.guide as any) };
     }
 
     const fields = diffService(existing, merged);
@@ -1244,7 +1329,7 @@ const FIELD_LABELS: Record<string, string> = {
   paymentMethods: 'روش پرداخت', contactNotice: 'اعلان تماس', hasExternalCosts: 'هزینهٔ سازمانی',
   externalCostsNote: 'توضیح هزینهٔ سازمانی', externalCostItems: 'اقلام هزینهٔ سازمانی',
   requiresManagerApproval: 'تأیید مدیر', isPublished: 'انتشار', acceptingRequests: 'پذیرش درخواست',
-  needsReview: 'بازبینی', form: 'فیلدهای فرم', documents: 'مدارک لازم', workflow: 'گردش کار', seo: 'سئو',
+  needsReview: 'بازبینی', form: 'فیلدهای فرم', documents: 'مدارک لازم', workflow: 'گردش کار', seo: 'سئو', guide: 'راهنمای خدمت',
 };
 
 function summarize(value: unknown): string {
@@ -1284,11 +1369,15 @@ function canonicalWorkflow(value: unknown): unknown {
 function canonicalSeo(value: unknown): unknown {
   return normalizeServiceSeo(value ?? {});
 }
+function canonicalGuide(value: unknown): unknown {
+  return normalizeServiceGuide(value ?? {});
+}
 function canonicalField(key: string, value: unknown): unknown {
   if (key === 'form') return canonicalForm(value);
   if (key === 'documents') return canonicalDocuments(value);
   if (key === 'workflow') return canonicalWorkflow(value);
   if (key === 'seo') return canonicalSeo(value);
+  if (key === 'guide') return canonicalGuide(value);
   return value ?? null;
 }
 
@@ -1301,7 +1390,7 @@ function diffService(existing: ServiceDTO, merged: ServiceInput): FieldChange[] 
   for (const key of ['title', 'categoryId', 'summary', 'description', 'image', 'icon', 'tags', 'sortOrder',
     'baseFee', 'discountPercent', 'estimatedMinutes', 'urgentEnabled', 'urgentPercent', 'urgentMinutes', 'urgentCapacity',
     'coverage', 'cityIds', 'paymentMethods', 'contactNotice', 'hasExternalCosts', 'externalCostsNote', 'externalCostItems',
-    'requiresManagerApproval', 'isPublished', 'acceptingRequests', 'needsReview', 'form', 'documents', 'workflow', 'seo'] as const) {
+    'requiresManagerApproval', 'isPublished', 'acceptingRequests', 'needsReview', 'form', 'documents', 'workflow', 'seo', 'guide'] as const) {
     if ((merged as any)[key] === undefined) continue;
     add(key, (existing as any)[key], (merged as any)[key]);
   }
@@ -1343,6 +1432,9 @@ export async function applyFullServicesImport(buffer: Buffer, actor: { id: strin
     if (entry.workflow) input.workflow = entry.workflow;
     if (entry.faq) {
       input.seo = normalizeServiceSeo({ ...(existing?.seo ?? {}), ...(entry.input.seo as any ?? {}), faq: entry.faq });
+    }
+    if (entry.input.guide && existing) {
+      input.guide = { ...(existing.guide as any ?? {}), ...(entry.input.guide as any) };
     }
     if (!existing) {
       // The slug is the file's key; pass it explicitly so the created service

@@ -725,7 +725,7 @@ export async function createRequest(input: CreateRequestInput, actor?: { id: str
       discountPercent: service.discountPercent, discountCode: pricing.discountCode ?? null, estimatedMinutes: service.estimatedMinutes, estimatedDays: service.estimatedDays,
       urgentFee, urgentPercent: service.urgentPercent, urgentMinutes: service.urgentMinutes, urgentDays: service.urgentDays, coverage: service.coverage,
       form: service.form, documents: service.documents, workflow: service.workflow,
-      categoryTitle: service.categoryTitle, paymentMethods: methods,
+      categoryTitle: service.categoryTitle, paymentMethods: methods, guide: service.guide,
     },
     customer: {
       id: customer.id, fullName: customer.full_name, mobile: customer.mobile,
@@ -921,7 +921,7 @@ export async function createRequest(input: CreateRequestInput, actor?: { id: str
 export async function getRequest(requestId: string, viewer?: { actorId: string; isCustomer: boolean; canViewDocuments?: boolean; canViewEarnings?: boolean }) {
   const row = await one<any>(`
     SELECT r.*, s.title AS service_title, s.slug AS service_slug, s.workflow_steps, s.is_custom,
-           s.has_external_costs, s.external_costs_note, s.external_cost_items, s.requires_manager_approval,
+           s.guide_json, s.has_external_costs, s.external_costs_note, s.external_cost_items, s.requires_manager_approval,
            c.full_name AS customer_name, c.mobile AS customer_mobile, c.national_id AS customer_national_id,
            a.full_name AS assignee_name
     FROM requests r
@@ -986,6 +986,9 @@ export async function getRequest(requestId: string, viewer?: { actorId: string; 
     formData,
     snapshot,
     workflow: jsonParse<any>(row.snapshot, {}).service?.workflow ?? jsonParse(row.workflow_steps, []),
+    // The guide the customer saw when submitting (snapshot), falling back to
+    // the live guide for older requests created before the snapshot had one.
+    guide: jsonParse<any>(row.snapshot, {})?.service?.guide ?? jsonParse(row.guide_json, {}),
     workBucket: row.work_bucket ?? deriveBucket(row.status, stepKindOf(row.snapshot, Number(row.current_step))),
     workBucketLabel: WORK_BUCKET_LABELS[(row.work_bucket as WorkBucket) ?? deriveBucket(row.status, stepKindOf(row.snapshot, Number(row.current_step)))] ?? null,
     currentStepKind: stepKindOf(row.snapshot, Number(row.current_step)),

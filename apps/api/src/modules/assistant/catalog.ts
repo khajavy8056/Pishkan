@@ -154,7 +154,8 @@ export async function loadAssistantCatalog(customerId?: string): Promise<Assista
     publishedCatalogue({ customerId }),
     listCategories(),
   ]);
-  const activeCategories = new Map(categories.filter((category) => category.isActive).map((category) => [category.slug, category]));
+  // Empty categories (no published service) are not advertised by the assistant.
+  const activeCategories = new Map(categories.filter((category) => category.isActive && category.serviceCount > 0).map((category) => [category.slug, category]));
   const visible = services.filter((service) => {
     if (!service.categorySlug) return true;
     return activeCategories.has(service.categorySlug);
@@ -163,7 +164,7 @@ export async function loadAssistantCatalog(customerId?: string): Promise<Assista
   return {
     services: visible.map(toServiceCard),
     categories: categories
-      .filter((category) => category.isActive)
+      .filter((category) => category.isActive && category.serviceCount > 0)
       .map((category) => ({ slug: category.slug, title: category.title, serviceCount: category.serviceCount })),
     details,
     loadedAt: new Date().toISOString(),

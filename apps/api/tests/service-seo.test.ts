@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { app } from './helpers.js';
-import { backfillServiceSeo, getServiceBySlug } from '../src/modules/catalog/service.js';
+import { backfillServiceGuide, backfillServiceSeo, getServiceBySlug } from '../src/modules/catalog/service.js';
 import { SEED_SERVICE_SEO } from '../src/modules/catalog/seo/index.js';
 import { q, run, one } from '../src/db/index.js';
 
@@ -82,6 +82,33 @@ describe('service SEO metadata', () => {
     // Marker makes it a one-time repair, not work on every boot.
     expect(await backfillServiceSeo()).toBe(0);
     const marker = await one<{ value: string }>("SELECT value FROM settings WHERE key = 'internal.service_seo_v1'");
+    expect(marker?.value).toBe('true');
+  });
+
+  it('backfills the derived service guide only where the column is still empty', async () => {
+    await app();
+    // A legacy row: empty guide. An edited row: the manager's own words.
+    await run("UPDATE services SET guide_json = '{}' WHERE slug = ?", ['insurance-history']);
+    await run('UPDATE services SET guide_json = ? WHERE slug = ?', [
+      JSON.stringify({ intro: 'راهنمای دلخواه مدیر' }),
+      'fuel-card-registration',
+    ]);
+    await run("DELETE FROM settings WHERE key = 'internal.service_guide_v1'");
+
+    expect(await backfillServiceGuide()).toBeGreaterThan(0);
+
+    const repaired = await getServiceBySlug('insurance-history');
+    expect(repaired?.guide.intro).toContain('بیمه');
+    expect(repaired?.guide.prepare.length).toBeGreaterThan(0);
+    expect(repaired?.guide.steps.length).toBeGreaterThan(0);
+
+    const edited = await getServiceBySlug('fuel-card-registration');
+    expect(edited?.guide.intro).toBe('راهنمای دلخواه مدیر');
+    expect(edited?.guide.steps).toEqual([]);
+
+    // One-shot: the marker stops it from running again on the next boot.
+    expect(await backfillServiceGuide()).toBe(0);
+    const marker = await one<{ value: string }>("SELECT value FROM settings WHERE key = 'internal.service_guide_v1'");
     expect(marker?.value).toBe('true');
   });
 

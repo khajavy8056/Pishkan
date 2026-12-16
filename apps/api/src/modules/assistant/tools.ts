@@ -142,11 +142,12 @@ export function serviceDetail(ctx: AssistantContext, slug: string) {
     externalCostItems: dto.externalCostItems,
     paymentMethods: dto.paymentMethods,
     urgentDays: dto.urgentDays,
+    guide: dto.guide,
   };
 }
 
 export async function categoriesTool() {
-  return (await listCategories()).filter((category) => category.isActive).map((category) => ({
+  return (await listCategories()).filter((category) => category.isActive && category.serviceCount > 0).map((category) => ({
     slug: category.slug, title: category.title, serviceCount: category.serviceCount,
   }));
 }

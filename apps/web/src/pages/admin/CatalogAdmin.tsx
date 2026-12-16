@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Plus, Search, Trash2, ArrowUp, ArrowDown, Eye, EyeOff, AlertTriangle, Save, FolderPlus,
   ListChecks, FileText, ListOrdered, CircleDollarSign, Settings2, GripVertical, Copy, FileDown, FileUp,
-  FileSpreadsheet, HelpCircle, Lock,
+  FileSpreadsheet, HelpCircle, Lock, BookOpen,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { AppShell, PageHeader } from '../../components/shell';
@@ -53,7 +53,7 @@ export function AdminServices() {
   const [excelGuideOpen, setExcelGuideOpen] = useState(false);
   const [fullExportOpen, setFullExportOpen] = useState(false);
   const [fullSections, setFullSections] = useState<Record<string, boolean>>({
-    base: true, pricing: true, policy: true, form: true, documents: true, workflow: true, seo: true, faq: true,
+    base: true, pricing: true, policy: true, form: true, documents: true, workflow: true, seo: true, faq: true, guide: true,
   });
   const [fullSectionList, setFullSectionList] = useState<{ key: string; title: string; description: string }[]>([
     { key: 'base', title: 'اطلاعات پایه', description: 'عنوان، اسلاگ، دسته، خلاصه، توضیح، تصویر، آیکون، برچسب‌ها' },
@@ -64,6 +64,7 @@ export function AdminServices() {
     { key: 'workflow', title: 'گردش کار', description: 'مراحل انجام کار؛ هر ردیف یک مرحله' },
     { key: 'seo', title: 'سئو و متادیتا', description: 'عنوان و توضیح متا، کلیدواژه‌ها، H1 و خلاصهٔ هوش مصنوعی' },
     { key: 'faq', title: 'پرسش‌های متداول', description: 'پرسش و پاسخ‌های متداول؛ هر ردیف یک پرسش' },
+    { key: 'guide', title: 'راهنمای خدمت', description: 'راهنمای مشتری: معرفی، شرایط، آمادگی، مراحل، نکته‌ها و هشدارها' },
   ]);
 
   useEffect(() => {
@@ -523,6 +524,17 @@ const emptySeo = {
   faq: [] as { question: string; answer: string }[],
 };
 
+const emptyGuide = {
+  intro: '',
+  whoCanApply: [] as string[],
+  prepare: [] as string[],
+  steps: [] as { title: string; description?: string }[],
+  tips: [] as string[],
+  warnings: [] as string[],
+  durationNote: '',
+  costNote: '',
+};
+
 const emptyService = {
   title: '', slug: '', categoryId: '', summary: '', description: '', icon: '', image: null as string | null,
   coverage:'nationwide',cityIds:[] as string[],urgentEnabled:false,urgentPercent:25,urgentMinutes:1440,urgentUnit:'day',urgentDays:1,urgentCapacity:2,
@@ -530,6 +542,7 @@ const emptyService = {
   tags: [] as string[], contactNotice: '', isPublished: true, acceptingRequests: true, needsReview: true, sortOrder: 100,
   form: [] as FormField[], documents: [] as DocItem[], workflow: [] as WorkflowStep[],
   seo: { ...emptySeo },
+  guide: { ...emptyGuide },
 };
 
 export function AdminServiceEditor() {
@@ -544,7 +557,7 @@ export function AdminServiceEditor() {
   const [saving, setSaving] = useState(false);
   const [uploadingArtwork, setUploadingArtwork] = useState(false);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'general' | 'form' | 'documents' | 'workflow' | 'pricing' | 'seo'>('general');
+  const [tab, setTab] = useState<'general' | 'form' | 'documents' | 'workflow' | 'pricing' | 'seo' | 'guide'>('general');
 
   useEffect(() => {
     api.list<any>('/api/catalog/admin/categories').then((res) => setCategories(res.data)).catch(() => undefined);
@@ -554,6 +567,7 @@ export function AdminServiceEditor() {
       .then((res) => setService({
         ...emptyService, ...res.data,
         seo: { ...emptySeo, ...(res.data?.seo ?? {}) },
+        guide: { ...emptyGuide, ...(res.data?.guide ?? {}) },
         estimatedMinutes: Number(res.data.estimatedMinutes ?? Number(res.data.estimatedDays ?? 3) * 1440),
         estimatedUnit: durationUnitFor(Number(res.data.estimatedMinutes ?? Number(res.data.estimatedDays ?? 3) * 1440)),
         urgentMinutes: Number(res.data.urgentMinutes ?? Number(res.data.urgentDays ?? 1) * 1440),
@@ -683,6 +697,23 @@ export function AdminServiceEditor() {
     setSeo({ faq: next });
   };
 
+  const guide = { ...emptyGuide, ...(service.guide ?? {}) };
+  const setGuide = (patch: Record<string, any>) => setService((prev: any) => ({ ...prev, guide: { ...emptyGuide, ...(prev.guide ?? {}), ...patch } }));
+  const guideListText = (items: string[]) => (items ?? []).join('\n');
+  const setGuideList = (field: 'whoCanApply' | 'prepare' | 'tips' | 'warnings', value: string) =>
+    setGuide({ [field]: value.split('\n').map((line) => line.trim()).filter(Boolean) });
+  const updateGuideStep = (index: number, patch: { title?: string; description?: string }) =>
+    setGuide({ steps: (guide.steps as { title: string; description?: string }[] ?? []).map((step, i) => (i === index ? { ...step, ...patch } : step)) });
+  const addGuideStep = () => setGuide({ steps: [...(guide.steps as { title: string; description?: string }[] ?? []), { title: '', description: '' }] });
+  const removeGuideStep = (index: number) => setGuide({ steps: (guide.steps as { title: string; description?: string }[] ?? []).filter((_, i) => i !== index) });
+  const moveGuideStep = (index: number, dir: -1 | 1) => {
+    const next = [...(guide.steps as { title: string; description?: string }[] ?? [])];
+    const target = index + dir;
+    if (target < 0 || target >= next.length) return;
+    [next[index], next[target]] = [next[target], next[index]];
+    setGuide({ steps: next });
+  };
+
   if (loading) return <AppShell variant="admin"><Loading /></AppShell>;
 
   const tabs = [
@@ -692,6 +723,7 @@ export function AdminServiceEditor() {
     { key: 'workflow', label: `گردش کار (${faNum(service.workflow.length)})`, icon: <ListOrdered className="size-4" /> },
     { key: 'pricing', label: 'هزینه و پرداخت', icon: <CircleDollarSign className="size-4" /> },
     { key: 'seo', label: 'سئو (SEO)', icon: <Search className="size-4" /> },
+    { key: 'guide', label: 'راهنمای خدمت', icon: <BookOpen className="size-4" /> },
   ] as const;
 
   return (
@@ -1157,6 +1189,82 @@ export function AdminServiceEditor() {
               </Card>
             </div>
           )}
+
+          {tab === 'guide' && (
+            <div className="space-y-6">
+              <Card>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-bold text-navy-900">متن معرفی راهنما</h2>
+                    <p className="mt-1 text-[11px] leading-6 text-navy-500">
+                      این بخش در صفحهٔ عمومی خدمت، در اپ اندروید (تب «راهنما») و در پنل کارشناس نمایش داده می‌شود.
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-4 space-y-4">
+                  <Field label="متن راهنما" hint="توضیح روان برای مشتری: این خدمت برای چیست و چه نتیجه‌ای دارد.">
+                    <Textarea rows={5} value={guide.intro} onChange={(e) => setGuide({ intro: e.target.value })} maxLength={6000} placeholder="این خدمت برای…" />
+                  </Field>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="چه کسانی می‌توانند (هر خط یک مورد)">
+                      <Textarea rows={4} value={guideListText(guide.whoCanApply)} onChange={(e) => setGuideList('whoCanApply', e.target.value)} placeholder="افراد دارای…" />
+                    </Field>
+                    <Field label="آمادگی و مدارک (هر خط یک مورد)">
+                      <Textarea rows={4} value={guideListText(guide.prepare)} onChange={(e) => setGuideList('prepare', e.target.value)} placeholder="کد ملی، شمارهٔ…" />
+                    </Field>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="نکته‌ها (هر خط یک مورد)">
+                      <Textarea rows={4} value={guideListText(guide.tips)} onChange={(e) => setGuideList('tips', e.target.value)} />
+                    </Field>
+                    <Field label="هشدارها (هر خط یک مورد)">
+                      <Textarea rows={4} value={guideListText(guide.warnings)} onChange={(e) => setGuideList('warnings', e.target.value)} />
+                    </Field>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="توضیح زمان انجام">
+                      <Input value={guide.durationNote} onChange={(e) => setGuide({ durationNote: e.target.value })} maxLength={500} />
+                    </Field>
+                    <Field label="توضیح هزینه">
+                      <Input value={guide.costNote} onChange={(e) => setGuide({ costNote: e.target.value })} maxLength={500} />
+                    </Field>
+                  </div>
+                </div>
+              </Card>
+
+              <Card>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <h2 className="text-sm font-bold text-navy-900">مراحل انجام کار</h2>
+                  <Button size="sm" variant="ghost" onClick={addGuideStep}><Plus className="size-4" /> افزودن مرحله</Button>
+                </div>
+                <div className="mt-4 space-y-3">
+                  {(guide.steps ?? []).map((step: any, index: number) => (
+                    <div key={index} className="rounded-2xl border border-line p-4">
+                      <div className="mb-3 flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-navy-700">مرحله {faNum(index + 1)}</span>
+                        <div className="flex items-center gap-1">
+                          <button type="button" className="rounded-lg p-1.5 text-navy-500 hover:bg-surface-3" onClick={() => moveGuideStep(index, -1)} aria-label="بالا"><ArrowUp className="size-4" /></button>
+                          <button type="button" className="rounded-lg p-1.5 text-navy-500 hover:bg-surface-3" onClick={() => moveGuideStep(index, 1)} aria-label="پایین"><ArrowDown className="size-4" /></button>
+                          <button type="button" className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50" onClick={() => removeGuideStep(index)} aria-label="حذف"><Trash2 className="size-4" /></button>
+                        </div>
+                      </div>
+                      <div className="space-y-3">
+                        <Field label="عنوان مرحله">
+                          <Input value={step.title ?? ''} onChange={(e) => updateGuideStep(index, { title: e.target.value })} maxLength={200} />
+                        </Field>
+                        <Field label="توضیح مرحله (اختیاری)">
+                          <Textarea rows={2} value={step.description ?? ''} onChange={(e) => updateGuideStep(index, { description: e.target.value })} maxLength={1000} />
+                        </Field>
+                      </div>
+                    </div>
+                  ))}
+                  {(guide.steps ?? []).length === 0 && (
+                    <p className="rounded-xl bg-surface-3 px-4 py-6 text-center text-xs text-navy-500">هنوز مرحله‌ای برای راهنما ثبت نشده است.</p>
+                  )}
+                </div>
+              </Card>
+            </div>
+          )}
         </div>
 
         <div className="space-y-4">
@@ -1205,7 +1313,7 @@ export function AdminServiceEditor() {
 
 const FULL_SECTION_LABELS: Record<string, string> = {
   base: 'اطلاعات پایه', pricing: 'قیمت و زمان', policy: 'تنظیمات و خط‌مشی', form: 'فیلدهای فرم',
-  documents: 'مدارک لازم', workflow: 'گردش کار', seo: 'سئو', faq: 'پرسش‌های متداول',
+  documents: 'مدارک لازم', workflow: 'گردش کار', seo: 'سئو', faq: 'پرسش‌های متداول', guide: 'راهنمای خدمت',
 };
 
 function FullImportPreview({ preview }: { preview: any }) {

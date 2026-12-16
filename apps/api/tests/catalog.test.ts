@@ -9,7 +9,10 @@ describe('service catalogue', () => {
   it('exposes the default services in their categories', async () => {
     const server = await app();
     const categories = await request(server).get('/api/public/categories');
-    expect(categories.body.data).toHaveLength(24);
+    // 24 seeded categories, one of which («گواهی‌ها») has no published service
+    // yet: public surfaces hide empty categories until a service is added.
+    expect(categories.body.data).toHaveLength(23);
+    expect(categories.body.data.every((category: any) => category.serviceCount > 0)).toBe(true);
     const services = await request(server).get('/api/public/services?pageSize=100');
     expect(services.body.meta.total).toBe(284);
   });
@@ -65,8 +68,10 @@ describe('service catalogue', () => {
     const longIcon = `/uploads/public/${'a'.repeat(85)}.webp`;
     await request(server).patch(`/api/catalog/categories/${category.body.data.id}`).set('Cookie', admin.cookie)
       .send({ icon: longIcon, image: '/uploads/public/category.webp', color: '#3a4b5c' }).expect(200);
-    const publicCategories = await request(server).get('/api/public/categories').expect(200);
-    expect(publicCategories.body.data.find((item: any) => item.id === category.body.data.id)).toMatchObject({
+    // The new category has no service yet, so public surfaces hide it — the
+    // admin list is where its artwork and colour are checked.
+    const adminCategories = await request(server).get('/api/catalog/admin/categories').set('Cookie', admin.cookie).expect(200);
+    expect(adminCategories.body.data.find((item: any) => item.id === category.body.data.id)).toMatchObject({
       icon: longIcon, image: '/uploads/public/category.webp', color: '#3a4b5c',
     });
 

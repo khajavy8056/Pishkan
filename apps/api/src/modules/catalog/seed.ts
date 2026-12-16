@@ -5,6 +5,7 @@ import { DEFAULT_ROLES, allPermissions } from '../../lib/permissions.js';
 import { ensureSettingDefaults } from '../settings/service.js';
 import { SEED_CATEGORIES, SEED_SERVICES, SEED_EXPENSE_CATEGORIES } from './seed-data.js';
 import { SEED_SERVICE_SEO } from './seo/index.js';
+import { normalizeServiceGuide, type ServiceGuide } from './service.js';
 import { DEFAULT_SERVICE_ICONS } from './default-icons.js';
 
 export interface SeedOptions {
@@ -37,6 +38,43 @@ async function buildSearchText(title: string, summary: string, description: stri
   const seoKeywords = Array.isArray(seo?.keywords) ? seo.keywords : [];
   const faqQuestions = Array.isArray(seo?.faq) ? seo.faq.map((f: any) => f?.question || '') : [];
   return [title, summary, description, ...tags, seo?.focusKeyword || '', seo?.metaTitle || '', seo?.metaDescription || '', seo?.aiSummary || '', ...seoKeywords, ...faqQuestions].filter(Boolean).join(' ').toLowerCase();
+}
+
+/**
+ * The seeded «راهنمای خدمت» of a service, derived from facts the catalogue
+ * already holds. Every word is grounded: the title, the documents the office
+ * listed, the workflow it runs and the fee it charges. A service whose manager
+ * later edits the guide keeps their text — seeding never rewrites a row.
+ */
+export function seedGuideFor(svc: (typeof SEED_SERVICES)[number]): ServiceGuide {
+  const documents = Array.isArray(svc.documents) ? svc.documents : [];
+  const requiredDocs = documents.filter((doc: any) => doc.required).map((doc: any) => String(doc.title));
+  const optionalDocs = documents.filter((doc: any) => !doc.required).map((doc: any) => String(doc.title));
+  const prepare = [
+    ...(requiredDocs.length ? [`مدارک الزامی: ${requiredDocs.join('، ')}`] : []),
+    ...(optionalDocs.length ? [`مدارک کمکی (اختیاری): ${optionalDocs.join('، ')}`] : []),
+    'تصویر یا اسکن مدارک باید خوانا و کامل باشد؛ در صورت نیاز از پشت و روی کارت عکس بگیرید.',
+  ];
+  const steps = (Array.isArray(svc.workflow) ? svc.workflow : [])
+    .map((step: any) => ({ title: String(step.title ?? '').trim(), ...(step.description ? { description: String(step.description).trim() } : {}) }))
+    .filter((step) => step.title);
+  const feeNote = svc.baseFee > 0
+    ? 'هزینهٔ نمایش‌داده‌شده حق‌الزحمهٔ دفتر است و پس از بررسی مدارک نهایی می‌شود.'
+    : 'هزینهٔ این خدمت توافقی است و پس از بررسی مدارک توسط کارشناس اعلام می‌شود.';
+  const days = Number(svc.estimatedDays) > 0 ? Number(svc.estimatedDays) : 1;
+  return normalizeServiceGuide({
+    intro: `${svc.title}: ${svc.summary}\n\n${svc.description}`,
+    whoCanApply: [],
+    prepare,
+    steps,
+    tips: [
+      'پیش از ثبت، شمارهٔ تماس و اطلاعات هویتی خود را در پروفایل کامل کنید تا کمبود اطلاعات روند کار را کند نکند.',
+      'پس از ثبت، وضعیت پرونده و هر درخواست مدرک را در بخش «درخواست‌های من» پیگیری کنید.',
+    ],
+    warnings: [],
+    durationNote: `زمان تقریبی انجام این خدمت حدود ${days} روز کاری است و با انتخاب «انجام فوری» می‌توانید مدت آن را کوتاه‌تر کنید.`,
+    costNote: feeNote,
+  });
 }
 
 export async function seedCatalog(log: (m: string) => void = () => undefined) {
@@ -91,8 +129,8 @@ export async function seedCatalog(log: (m: string) => void = () => undefined) {
     await run(
       `INSERT INTO services (id, category_id, slug, title, summary, description, icon, image, form_schema, documents,
         workflow_steps, base_fee, discount_percent, estimated_days, estimated_minutes, payment_methods, tags, search_text,
-        contact_notice, is_published, accepting_requests, is_custom, sort_order, needs_review, created_at, updated_at, has_external_costs, seo_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 1, 1, 0, ?, 1, ?, ?, ?, ?)`,
+        contact_notice, is_published, accepting_requests, is_custom, sort_order, needs_review, created_at, updated_at, has_external_costs, seo_json, guide_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 1, 1, 0, ?, 1, ?, ?, ?, ?, ?)`,
       [
         id('svc'), categoryId, svc.slug, svc.title, svc.summary, svc.description, DEFAULT_SERVICE_ICONS[svc.slug] ?? svc.icon,
         INDIVIDUAL_SERVICE_ARTWORK[svc.slug]?.image ?? SEED_CATEGORIES.find((category) => category.slug === svc.category)?.image?.replace('/images/categories/', '/images/services/').replace(/\.svg$/, '.png') ?? null,
@@ -100,7 +138,7 @@ export async function seedCatalog(log: (m: string) => void = () => undefined) {
         svc.baseFee, svc.estimatedDays, svc.estimatedDays * 1440, jsonStringify(svc.paymentMethods ?? ['online', 'wallet']),
         jsonStringify(svc.tags), searchText,
         svc.contactNotice ?? 'هزینه و زمان نمایش‌داده‌شده نمونه است و پس از بررسی مدارک تأیید می‌شود.',
-        index, ts, ts, hasExternalCosts, jsonStringify(seo),
+        index, ts, ts, hasExternalCosts, jsonStringify(seo), jsonStringify(seedGuideFor(svc)),
       ],
     );
     services += 1;
@@ -346,8 +384,9 @@ export async function runSeed(options: SeedOptions = {}) {
   await seedCatalog(log);
   // Same one-shot repair the production boot runs: rows seeded before the
   // authored SEO blocks existed receive them here too.
-  const { backfillServiceSeo } = await import('./service.js');
+  const { backfillServiceSeo, backfillServiceGuide } = await import('./service.js');
   await backfillServiceSeo(log);
+  await backfillServiceGuide(log);
   const adminId = await ensureAdmin(options.admin, log);
   if (options.withDemo) await seedDemo(log);
   return { adminId };

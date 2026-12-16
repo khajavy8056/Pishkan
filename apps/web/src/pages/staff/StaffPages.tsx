@@ -15,7 +15,7 @@ import {
   StatusBadge, Switch, Textarea, useToast,
 } from '../../components/ui';
 import { api, ApiFailure } from '../../lib/api';
-import { faDate, faDateTime, faNum, relative, rial, STATUS_LABELS } from '../../lib/format';
+import { faDate, faDateTime, faNum, relative, requestAmount, rial, STATUS_LABELS } from '../../lib/format';
 import { useAuth } from '../../lib/auth';
 import { formatDuration, STEP_KIND_LABELS, useSite } from '../../lib/site';
 import { JalaliDateField } from '../../components/JalaliDateField';
@@ -580,7 +580,7 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
                 {request.estimatedCompletionAt && <span className="text-xs text-navy-500">برآورد پایان: {faDate(request.estimatedCompletionAt)}</span>}
                 {request.deadlineAt && <span className="text-xs font-medium text-rose-700">مهلت قطعی: {faDate(request.deadlineAt)}</span>}
               </div>
-              {user?.roleCode !== 'technical_lead' && <span className="text-sm font-bold text-navy-900">{rial(request.total)}</span>}
+              {user?.roleCode !== 'technical_lead' && <span className="text-sm font-bold text-navy-900">{requestAmount(request.total)}</span>}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {request.workBucket && <Badge tone={BUCKET_TONES[request.workBucket] ?? 'default'}>{BUCKET_LABELS[request.workBucket] ?? request.workBucket}</Badge>}

@@ -200,7 +200,7 @@ class _RequestsTabState extends State<RequestsTab> {
           const SizedBox(width: 4),
           Text(faDate(request.createdAt), style: TextStyle(fontSize: 11.5, color: context.inkMuted)),
           const Spacer(),
-          Text(faMoney(request.total), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: PishkanColors.primary)),
+          Text(faPayable(request.total), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: PishkanColors.primary)),
         ]),
         const SizedBox(height: 10),
         StageProgressBar(progress: caseProgress(status: request.status, workBucket: request.workBucket)),

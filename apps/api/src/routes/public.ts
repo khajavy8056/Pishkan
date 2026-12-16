@@ -227,7 +227,9 @@ publicRouter.get('/bootstrap', asyncRoute(async (req, res) => {
   // maintenance enforcement and the watchdog are server-side and unaffected.
   res.setHeader('cache-control', 'private, max-age=30, stale-while-revalidate=60');
   const settings = await publicSettings();
-  const categories = await listCategories();
+  // A category with no published service is an empty shelf: public surfaces
+  // hide it until the office adds a service to it. Admin screens still list it.
+  const categories = (await listCategories()).filter((category) => category.serviceCount > 0);
   const [popular, newest] = await Promise.all([
     listServices({ onlyPublic: true, pageSize: 8, customerId: req.auth?.user.id }),
     listServices({ onlyPublic: true, pageSize: 6, sort: 'newest', customerId: req.auth?.user.id }),
@@ -276,7 +278,7 @@ publicRouter.get('/settings', asyncRoute(async (_req, res) => {
 }));
 
 publicRouter.get('/categories', asyncRoute(async (_req, res) => {
-  res.json({ ok: true, data: await listCategories() });
+  res.json({ ok: true, data: (await listCategories()).filter((category) => category.serviceCount > 0) });
 }));
 
 publicRouter.get('/services', asyncRoute(async (req, res) => {

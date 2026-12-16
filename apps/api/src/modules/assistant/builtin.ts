@@ -302,7 +302,7 @@ function previewText(draft: AssistantDraft): string {
   const pending = draft.documents.filter((document) => document.required && !document.attachment);
   if (attached.length) lines.push(`• مدارک پیوست‌شده: ${attached.map((document) => document.title).join('، ')}`);
   if (pending.length) lines.push(`• مدارکی که باید بارگذاری کنید: ${pending.map((document) => document.title).join('، ')}`);
-  if (draft.urgentEnabled) lines.push('• انجام فوری: در صورت درخواست، با ٪ هزینه بیشتر امکان‌پذیر است.');
+  if (draft.urgentEnabled) lines.push('• انجام فوری: در صورت درخواست، با هزینهٔ بیشتر و تحویل سریع‌تر امکان‌پذیر است.');
   lines.push('', 'اگر همه‌چیز درست است، دکمهٔ «تأیید و ثبت درخواست» را بزنید یا بنویسید «تأیید می‌کنم». تا آن زمان هیچ درخواستی ثبت نمی‌شود.');
   return lines.join('\n');
 }

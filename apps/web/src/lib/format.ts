@@ -20,6 +20,15 @@ export function servicePrice(value: number | null | undefined): string {
   return amount > 0 ? rial(amount) : 'توافقی';
 }
 
+/**
+ * A request's own total for display. A zero total is a service with no office
+ * fee (or a fully discounted one): the case is «بدون پرداخت», not «۰ ریال».
+ */
+export function requestAmount(value: number | null | undefined): string {
+  const amount = Number(value ?? 0);
+  return amount > 0 ? rial(amount) : 'بدون پرداخت';
+}
+
 export function toman(value: number | null | undefined): string {
   if (value === null || value === undefined) return '—';
   return `${Math.round(Number(value) / 10).toLocaleString('fa-IR')} تومان`;
@@ -97,6 +106,7 @@ export const STATUS_STYLES: Record<string, string> = {
   paid: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
   partially_paid: 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
   unpaid: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200',
+  not_required: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
   issued: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200',
   void: 'bg-slate-100 text-slate-500 ring-1 ring-slate-200',
   pending: 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
@@ -148,6 +158,7 @@ export const STATUS_LABELS: Record<string, string> = {
   paid: 'پرداخت‌شده',
   partially_paid: 'پرداخت جزئی',
   unpaid: 'پرداخت‌نشده',
+  not_required: 'بدون پرداخت',
   issued: 'صادرشده',
   draft: 'پیش‌نویس',
   void: 'لغوشده',
