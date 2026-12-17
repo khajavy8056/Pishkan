@@ -307,6 +307,18 @@ PY
   _probe "/services/insurance-history" >/dev/null
   _line "/services/insurance-history <h1> count: $(grep -o '<h1' "${tmp}/body" 2>/dev/null | wc -l | tr -d ' ') faq=$(grep -c '<h3>' "${tmp}/body" 2>/dev/null || true)"
 
+  say "--- day-one audit follow-up: title, schemas, security.txt, deferred SW ---"
+  _probe "/" >/dev/null
+  _htitle="$(grep -o '<title>[^<]*</title>' "${tmp}/body" 2>/dev/null | sed 's/<[^>]*>//g')"
+  _line "homepage title: ${_htitle} (chars: $(node -e 'console.log(String(process.argv[1] ?? "").length)' "${_htitle}" 2>/dev/null || echo '?'))"
+  _line "homepage BreadcrumbList=$(grep -c '"@type":"BreadcrumbList"' "${tmp}/body" 2>/dev/null || true) FAQPage-with-name=$(grep -c '"@type":"FAQPage","@id":"[^"]*","name"' "${tmp}/body" 2>/dev/null || true)"
+  _probe "/blog" >/dev/null
+  _line "blog ItemList=$(grep -c '"@type":"ItemList"' "${tmp}/body" 2>/dev/null || true)"
+  _probe "/assistant" >/dev/null
+  _line "assistant SoftwareApplication=$(grep -c '"@type":"SoftwareApplication"' "${tmp}/body" 2>/dev/null || true)"
+  _line "security.txt: $(curl -s -m 8 -o /dev/null -w '%{http_code} %{content_type}' "${base}/.well-known/security.txt" 2>/dev/null || echo curl-failed)"
+  _line "registerSW deferred: $(grep -o 'registerSW\.js[^>]*defer' /opt/pishkan/current/apps/web/dist/index.html 2>/dev/null | head -1 || true)$(grep -c 'registerSW' /opt/pishkan/current/apps/web/dist/index.html 2>/dev/null | grep -q '^0$' && echo not-in-html || true)"
+
   say "--- origin vs edge (debug: who answers /services?) ---"
   # Direct-to-origin (bypasses Cloudflare) versus the public edge, so a
   # discrepancy points at nginx instead of a Cloudflare rule or cache.
