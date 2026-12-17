@@ -50,38 +50,58 @@ describe('notification gate with browser permission already granted', () => {
     expect(window.sessionStorage.getItem('pishkan.notifGate.sessionDismissed')).toBe('1');
   });
 
-  it('does not show an activation/permission prompt when system permission is allowed but device registration fails', async () => {
+  it('stays completely quiet when the silent background repair cannot register the device', async () => {
     vi.stubGlobal('Notification', { permission: 'granted' });
     push.currentPushState.mockResolvedValue('unsubscribed');
     push.enablePush.mockResolvedValue('error');
 
     renderGate();
 
-    expect(await screen.findByText('اتصال اعلان نیاز به ترمیم دارد')).toBeTruthy();
-    expect(screen.getByText(/اجازهٔ مرورگر برقرار است/)).toBeTruthy();
+    // The recurring amber card is gone: a failed silent repair retries on the
+    // next load instead of nagging on every one.
+    await waitFor(() => expect(push.enablePush).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('status', { name: 'وضعیت اعلان‌های این دستگاه' })).toBeNull();
     expect(screen.queryByRole('dialog', { name: 'فعال‌سازی اعلان‌ها' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'تلاش دوباره' })).toBeTruthy();
-    expect(push.enablePush).toHaveBeenCalledTimes(1);
   });
 
-  it('explains that the manager must enable server push when the retry cannot repair a disabled system setting', async () => {
+  it('stays quiet about a transient status-check failure on load', async () => {
     vi.stubGlobal('Notification', { permission: 'granted' });
-    push.currentPushState.mockResolvedValue('unsubscribed');
-    push.enablePush.mockResolvedValueOnce('error').mockResolvedValueOnce('server-off');
+    push.currentPushState.mockResolvedValue('unknown');
 
     renderGate();
-    fireEvent.click(await screen.findByRole('button', { name: 'تلاش دوباره' }));
+
+    await waitFor(() => expect(push.currentPushState).toHaveBeenCalledTimes(1));
+    expect(push.enablePush).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('status', { name: 'وضعیت اعلان‌های این دستگاه' })).toBeNull();
+  });
+
+  it('still explains that the manager must enable server push when the silent check finds it disabled', async () => {
+    vi.stubGlobal('Notification', { permission: 'granted' });
+    push.currentPushState.mockResolvedValue('unsubscribed');
+    push.enablePush.mockResolvedValue('server-off');
+
+    renderGate();
 
     expect(await screen.findByText('ارسال اعلان در تنظیمات سامانه خاموش است')).toBeTruthy();
     expect(screen.getByText(/مدیر سامانه باید آن را فعال کند/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'تلاش دوباره' })).toBeNull();
   });
 
-  it('explains an actual browser push-service failure and keeps the retry above floating widgets', async () => {
-    vi.stubGlobal('Notification', { permission: 'granted' });
-    push.currentPushState.mockResolvedValue('unsubscribed');
+  it('explains an actual browser push-service failure after an explicit activation and keeps the retry above floating widgets', async () => {
+    const notification = { permission: 'default' as NotificationPermission };
+    vi.stubGlobal('Notification', notification);
+    push.currentPushState.mockResolvedValue('default');
     push.enablePush.mockResolvedValue('push-service-unavailable');
+
     renderGate();
+    await screen.findByRole('status', { name: 'وضعیت اعلان‌های این دستگاه' });
+    // The user grants the permission from the browser UI, then returns to the
+    // page: the resume handler activates explicitly and reports the failure.
+    notification.permission = 'granted';
+    fireEvent.focus(window);
+
     expect(await screen.findByText(/مرورگر نتوانست به سرویس اعلان دستگاه متصل شود/)).toBeTruthy();
     const alert = screen.getByRole('alert');
     expect(alert.className).toContain('z-[45]');
@@ -126,16 +146,23 @@ describe('notification gate with browser permission already granted', () => {
   });
 
   it('retries registration without asking for browser permission again', async () => {
-    vi.stubGlobal('Notification', { permission: 'granted' });
-    push.currentPushState.mockResolvedValue('unsubscribed');
+    vi.stubGlobal('Notification', { permission: 'default' });
+    push.currentPushState.mockResolvedValue('default');
     push.enablePush.mockResolvedValueOnce('error').mockResolvedValueOnce('subscribed');
 
     renderGate();
-    const retry = await screen.findByRole('button', { name: 'تلاش دوباره' });
-    fireEvent.click(retry);
+    // First attempt fails while the browser permission is still 'default':
+    // the card stays in its neutral prompt state — no dialog, no alert.
+    fireEvent.click(await screen.findByRole('button', { name: 'فعال‌سازی' }));
+    await waitFor(() => expect(push.enablePush).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('dialog', { name: 'فعال‌سازی اعلان‌ها' })).toBeNull();
 
+    // The retry uses the very same in-page button — the browser permission
+    // prompt is never requested a second time — and the card clears on success.
+    fireEvent.click(screen.getByRole('button', { name: 'فعال‌سازی' }));
     await waitFor(() => expect(push.enablePush).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'وضعیت اعلان‌های این دستگاه' })).toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('dialog', { name: 'فعال‌سازی اعلان‌ها' })).toBeNull();
   });
 });

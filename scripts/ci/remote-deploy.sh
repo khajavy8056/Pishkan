@@ -163,12 +163,157 @@ action_install() {
   return "$rc"
 }
 
+# --- SEO/HTTP live probes (report-only) --------------------------------------
+# Run on the VPS itself (it can reach the public domain) and print a compact
+# before/after table into the deploy report: status codes, TTFB/total time and
+# the ZERO-series acceptance checks. Strictly observational — a failing probe
+# never fails the deploy.
+seo_probe_domain() {
+  local domain="$1"
+  if [ -z "$domain" ]; then
+    domain="$(grep -E '^DOMAIN=' "${CONFIG_DIR}/deploy.conf" 2>/dev/null | tail -1 | cut -d= -f2- || true)"
+  fi
+  printf '%s' "$domain"
+}
+
+run_seo_probes() {
+  local phase="$1" domain="$2"
+  domain="$(seo_probe_domain "$domain")"
+  if [ -z "$domain" ]; then say "seo-probes[$phase]: no domain configured — skipped"; return 0; fi
+  if ! command -v curl >/dev/null 2>&1; then say "seo-probes[$phase]: curl unavailable — skipped"; return 0; fi
+  local base="https://${domain}"
+  local tmp; tmp="$(mktemp -d)"
+  say "===== SEO live probes ($phase) — ${domain} ====="
+
+  # $1=path $2=extra curl args… → prints "code ttfb total" and keeps the body.
+  _probe() {
+    local path="$1"; shift
+    curl -s -m 8 -o "${tmp}/body" -w '%{http_code} %{time_starttransfer} %{time_total}' "$@" "${base}${path}" 2>/dev/null || printf '000 0 0'
+  }
+  _line() { say "  $1"; }
+
+  local paths="/ /services /blog /assistant /download /legal"
+  local p metrics code ttfb total
+
+  say "--- GET pages (code | TTFB s | total s; target TTFB < 0.500) ---"
+  for p in $paths; do
+    metrics="$(_probe "$p")"
+    code="${metrics%% *}"; ttfb="$(printf '%s' "$metrics" | awk '{print $2}')"; total="$(printf '%s' "$metrics" | awk '{print $3}')"
+    _line "GET ${p} → code=${code} ttfb=${ttfb}s total=${total}s"
+  done
+
+  say "--- HEAD pages (code | total s) — expect no 103, no 520 ---"
+  for p in $paths; do
+    metrics="$(curl -s -I -m 8 -o /dev/null -w '%{http_code} %{time_total}' "${base}${p}" 2>/dev/null || printf '000 0')"
+    _line "HEAD ${p} → code=${metrics%% *} total=$(printf '%s' "$metrics" | awk '{print $2}')s"
+  done
+  local hints
+  hints="$(curl -sv -m 8 -o /dev/null "${base}/" 2>&1 | grep -c '103 Early Hints' || true)"
+  _line "HTTP 103 Early Hints observed on /: ${hints} (expect 0)"
+
+  say "--- category pages (from live sitemap) + duplicate-title guard ---"
+  local cats cat c t
+  # Only /services?category=… entries — the sitemap also lists /blog?category=….
+  cats="$(curl -s -m 8 "${base}/sitemap.xml" 2>/dev/null | grep -o 'services?category=[^<&"]*' | sort -u || true)"
+  local cat_count=0 dup_count=0
+  for cat in $cats; do
+    cat_count=$((cat_count + 1))
+    metrics="$(_probe "/services?${cat}")"
+    code="${metrics%% *}"; ttfb="$(printf '%s' "$metrics" | awk '{print $2}')"
+    t="$(grep -o '<title>[^<]*</title>' "${tmp}/body" 2>/dev/null | head -1 || true)"
+    if printf '%s' "$t" | grep -q 'خدمات خدمات\|خدمات سایر خدمات'; then
+      dup_count=$((dup_count + 1))
+      _line "GET /services?${cat} → code=${code} ttfb=${ttfb}s DUP-TITLE: ${t}"
+    else
+      _line "GET /services?${cat} → code=${code} ttfb=${ttfb}s ok ${t}"
+    fi
+  done
+  _line "categories probed: ${cat_count}, duplicate «خدمات خدمات» titles: ${dup_count} (expect 0)"
+
+  say "--- ZERO-06: full vehicle-services ItemList coverage ---"
+  _probe "/services?category=vehicle-services" >/dev/null
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - "${tmp}/body" <<'PY' 2>/dev/null || _line "ItemList parse failed"
+import json, re, sys
+html = open(sys.argv[1], encoding='utf-8', errors='replace').read()
+found = False
+for block in re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S):
+    try:
+        data = json.loads(block)
+    except Exception:
+        continue
+    for node in data.get('@graph', [data]) if isinstance(data, dict) else []:
+        if isinstance(node, dict) and node.get('@type') == 'ItemList':
+            print(f"  ItemList «{node.get('name', '')}» items={len(node.get('itemListElement', []))}")
+            found = True
+if not found:
+    print("  ItemList: MISSING")
+PY
+  fi
+
+  say "--- ZERO-04: real 404 + noindex + live brand on unknown URLs ---"
+  for p in "/services/non-existent-slug-xyz" "/blog/non-existent-slug-xyz" "/random-not-found-404"; do
+    metrics="$(_probe "$p")"
+    code="${metrics%% *}"
+    local robots brand
+    robots="$(grep -o 'name="robots" content="[^"]*"' "${tmp}/body" 2>/dev/null | head -1 || true)"
+    brand="$(grep -o '<title>[^<]*</title>' "${tmp}/body" 2>/dev/null | head -1 || true)"
+    _line "GET ${p} → code=${code} ${robots} ${brand}"
+  done
+
+  say "--- ZERO-08B/08A: register noindex, sitemap hygiene, manifest MIME ---"
+  metrics="$(_probe "/register")"
+  _line "GET /register → code=${metrics%% *} $(grep -o 'name="robots" content="[^"]*"' "${tmp}/body" 2>/dev/null | head -1 || true)"
+  local login_in_sitemap
+  login_in_sitemap="$(curl -s -m 8 "${base}/sitemap.xml" 2>/dev/null | grep -cE '<loc>[^<]*/(login|register)</loc>' || true)"
+  _line "/login|/register entries in sitemap.xml: ${login_in_sitemap} (expect 0)"
+  _line "manifest Content-Type: $(curl -sI -m 8 "${base}/manifest.webmanifest" 2>/dev/null | grep -i '^content-type:' | tr -d '\r' || echo MISSING)"
+
+  say "--- ZERO-03: www → apex single-hop 301 ---"
+  for p in "http://www.${domain}/" "https://www.${domain}/services"; do
+    local loc
+    loc="$(curl -sI -m 8 "$p" 2>/dev/null | grep -iE '^(HTTP/|location:)' | tr -d '\r' | tr '\n' ' ' || true)"
+    _line "HEAD ${p} → ${loc:-no-response}"
+  done
+
+  say "--- real entry pages stay 200 ---"
+  for p in /login /register /app /staff /admin /api/health; do
+    metrics="$(_probe "$p")"
+    _line "GET ${p} → code=${metrics%% *}"
+  done
+
+  say "--- ZERO-01/05: homepage structured data + semantic body ---"
+  _probe "/" >/dev/null
+  for token in '"@type":"Organization"' alternateName '"@type":"WebSite"' SearchAction '"@type":"FAQPage"' 'rel="canonical"'; do
+    if grep -q "$token" "${tmp}/body" 2>/dev/null; then _line "homepage has ${token}: yes"; else _line "homepage has ${token}: NO"; fi
+  done
+  _line "homepage <h1> count: $(grep -o '<h1' "${tmp}/body" 2>/dev/null | wc -l | tr -d ' ')"
+  _line "homepage crawlable <a href=\"/services…: $(grep -o 'href="/services[^"]*"' "${tmp}/body" 2>/dev/null | wc -l | tr -d ' ')"
+
+  say "--- ZERO-05: semantic body on catalogue and a service page ---"
+  _probe "/services" >/dev/null
+  _line "/services <h1> count: $(grep -o '<h1' "${tmp}/body" 2>/dev/null | wc -l | tr -d ' ') links=$(grep -o 'href="/services/[^"]*"' "${tmp}/body" 2>/dev/null | wc -l | tr -d ' ')"
+  _probe "/services/insurance-history" >/dev/null
+  _line "/services/insurance-history <h1> count: $(grep -o '<h1' "${tmp}/body" 2>/dev/null | wc -l | tr -d ' ') faq=$(grep -c '<h3>' "${tmp}/body" 2>/dev/null || true)"
+
+  rm -rf "$tmp"
+  say "===== end SEO probes ($phase) ====="
+}
+
 # --- update ------------------------------------------------------------------
 action_update() {
-  local ref="$1"
+  local ref="$1" domain="${2:-}"
   require_cli
   [ -n "$ref" ] || die "update requires a full commit SHA (the workflow passes github.sha automatically)."
-  pishkan update --ref "$ref"
+  run_seo_probes BEFORE "$domain"
+  local rc=0
+  pishkan update --ref "$ref" || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    run_seo_probes AFTER "$domain"
+  else
+    say "seo-probes[AFTER]: update failed (rc=$rc) — skipped"
+  fi
+  return "$rc"
 }
 
 # --- provision-tls -------------------------------------------------------------
@@ -318,7 +463,7 @@ dispatch_action() {
   local action="$1" domain="$2" email="$3" force="$4" ref="$5" branch="$6"
   case "$action" in
     install)       action_install "$domain" "$email" "$force" "$ref" "$branch" ;;
-    update)        action_update "$ref" ;;
+    update)        action_update "$ref" "$domain" ;;
     doctor)        require_cli; pishkan doctor ;;
     status)        require_cli; pishkan status ;;
     provision-tls) action_provision_tls "$domain" "$email" ;;

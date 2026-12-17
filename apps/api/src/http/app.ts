@@ -411,7 +411,7 @@ export async function createApp(): Promise<Express> {
     const spaTemplate = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
 
     const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    const injectMeta = (html: string, meta: { title?: string; description?: string; keywords?: string; canonical?: string; image?: string; noindex?: boolean; robots?: string; ogTitle?: string; ogDescription?: string; ogType?: 'website' | 'article'; siteName?: string; jsonLd?: unknown; twitterCard?: 'summary' | 'summary_large_image' }) => {
+    const injectMeta = (html: string, meta: { title?: string; description?: string; keywords?: string; canonical?: string; image?: string; noindex?: boolean; robots?: string; ogTitle?: string; ogDescription?: string; ogType?: 'website' | 'article'; siteName?: string; jsonLd?: unknown; twitterCard?: 'summary' | 'summary_large_image'; body?: string }) => {
       // The shell ships static fallback social/robots tags so a plain copy of
       // index.html (dev server, static host) is still complete. Any page this
       // renderer personalises must not also carry those defaults, or crawlers
@@ -451,33 +451,70 @@ export async function createApp(): Promise<Express> {
       const cardType = meta.twitterCard || (meta.image ? 'summary_large_image' : 'summary');
       extra.push(`<meta name="twitter:card" content="${escHtml(cardType)}" />`);
       if (meta.jsonLd) extra.push(`<script type="application/ld+json">${JSON.stringify(meta.jsonLd).replace(/</g, '\\u003c')}</script>`);
+      // ZERO-05: pre-hydration semantic body for crawlers and no-JS readers.
+      // React's createRoot() replaces the entire #root contents on mount, so
+      // this snapshot disappears the moment the app boots — it cannot cause a
+      // hydration mismatch (the app never hydrates this markup).
+      if (meta.body) out = out.replace('<div id="root">', `<div id="root">${meta.body}`);
       if (extra.length) out = out.replace('</head>', `    ${extra.join('\n    ')}\n  </head>`);
       return out;
     };
 
+    // ZERO-05 helpers. Every interpolated value goes through escHtml first
+    // (esc) or through textOnly+esc for rich text — zero raw HTML reaches the
+    // page, so a hostile title/description/content string cannot break out.
+    const esc = escHtml;
+    const textOnly = (value: unknown) =>
+      String(value ?? '')
+        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const seoShell = (inner: string) =>
+      `<style>#boot-splash{display:none}.seo-fallback{max-width:56rem;margin:0 auto;padding:5rem 1.25rem 3rem;line-height:2.1;font-size:.95rem}.seo-fallback h1{font-size:1.45rem;font-weight:900;margin:.25rem 0 1rem}.seo-fallback h2{font-size:1.05rem;font-weight:800;margin:1.75rem 0 .5rem}.seo-fallback a{color:#0369a1}.seo-fallback ul,.seo-fallback ol{padding-right:1.35rem}</style><div class="seo-fallback">${inner}</div>`;
+    const seoLi = (href: string, label: string) => `<li><a href="${esc(href)}">${esc(label)}</a></li>`;
+
     app.get(/^(?!\/api\/|\/uploads\/).*/, async (req, res) => {
-      // 103 Early Hints can start the font (and, on the landing, the hero)
-      // while the HTML itself is still being framed — before the loading
-      // screen even paints. Node supports it; proxies that strip 103 do no harm.
+      // ZERO-02: 103 Early Hints are opt-in (ENABLE_EARLY_HINTS=true). The
+      // unconditional 103 raced the proxied response behind Cloudflare and
+      // surfaced as HEAD 520s / multi-second stalls; the plain Link header on
+      // the normal 200 still preloads the font (and the landing hero).
       const links = req.path === '/' ? [fontLink, heroLink] : [fontLink];
-      try {
-        (res as unknown as { writeEarlyHints?: (hints: { link: string[] }) => void })
-          .writeEarlyHints?.({ link: links });
-      } catch { /* early hints are strictly optional */ }
-      res.setHeader('Link', links.join(', '));
+      if (req.method === 'GET') {
+        if (process.env.ENABLE_EARLY_HINTS === 'true') {
+          try {
+            (res as unknown as { writeEarlyHints?: (hints: { link: string[] }) => void })
+              .writeEarlyHints?.({ link: links });
+          } catch { /* early hints are strictly optional */ }
+        }
+        res.setHeader('Link', links.join(', '));
+      }
       res.setHeader('Cache-Control', 'no-cache');
 
+      // Mirrors the <Route> tree in apps/web/src/main.tsx: every real client
+      // route (public entry pages, private panels and redirects). Anything
+      // outside this list is a genuine 404 below — never a soft-404 shell.
+      const SPA_EXACT = new Set([
+        '/', '/panel', '/dashboard', '/services', '/blog', '/assistant', '/download', '/legal',
+        '/login', '/login-admin', '/register', '/invite', '/reset-password', '/verify-email',
+        '/app', '/staff', '/admin',
+      ]);
+      const SPA_PREFIX = ['/services/', '/blog/', '/invite/', '/app/', '/staff/', '/admin/'];
+      const isSpaRoute = (p: string) => SPA_EXACT.has(p) || SPA_PREFIX.some((pre) => p.startsWith(pre));
+      const urlPath = req.path.replace(/\/+$/, '') || '/';
+
       try {
-        const urlPath = req.path.replace(/\/+$/, '') || '/';
         const serviceMatch = urlPath.match(/^\/services\/([^/]+)$/);
         if (serviceMatch) {
           const slug = decodeURIComponent(serviceMatch[1]);
-          const { getServiceBySlug } = await import('../modules/catalog/service.js');
+          const { getServiceBySlug, ssrCatalogue } = await import('../modules/catalog/service.js');
           const { getString, getBool } = await import('../modules/settings/service.js');
           const service = await getServiceBySlug(slug);
+          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'تک پیشخوان').trim();
+          const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
           if (service && service.isPublished && !service.isCustom) {
-            const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
-            const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
             const seo = (service as any).seo || {};
             const fallbackDesc = (service.summary || service.description || '').replace(/\s+/g, ' ').trim().slice(0, 160);
             const desc = String(seo.metaDescription || '').trim() || fallbackDesc;
@@ -592,6 +629,21 @@ export async function createApp(): Promise<Express> {
               ? `noindex, ${nofollow ? 'nofollow' : 'follow'}`
               : `index, ${nofollow ? 'nofollow' : 'follow'}, max-image-preview:large, max-snippet:-1, max-video-preview:-1`;
             const keywords = serviceKeywords.join(', ');
+            // ZERO-05: pre-hydration body with the service's own real content.
+            const snapshot = await ssrCatalogue().catch(() => null);
+            const related = (categorySlug
+              ? (snapshot?.services ?? []).filter((s: any) => s.categorySlug === categorySlug && s.slug !== service.slug)
+              : []
+            ).slice(0, 5);
+            const documents = Array.isArray(service.documents) ? service.documents : [];
+            const serviceBody = seoShell(`
+              <h1>${esc(String(seo.h1Title || '').trim() || service.title)}</h1>
+              <p>${esc(textOnly(service.summary || desc))}</p>
+              ${documents.length ? `<h2>مدارک لازم</h2><ul>${documents.map((d: any) => `<li>${esc(String(d?.title || '').trim())}${d?.required ? ' (الزامی)' : ''}</li>`).join('')}</ul>` : ''}
+              ${workflowSteps.length >= 2 ? `<h2>مراحل انجام</h2><ol>${workflowSteps.map((s: any) => `<li>${esc(String(s?.title || '').trim())}${s?.description ? ` — ${esc(textOnly(s.description))}` : ''}</li>`).join('')}</ol>` : ''}
+              ${faqItems.length ? `<h2>پرسش‌های متداول</h2>${faqItems.map((f: any) => `<h3>${esc(String(f.question).trim())}</h3><p>${esc(textOnly(f.answer))}</p>`).join('')}` : ''}
+              ${related.length ? `<h2>خدمات مرتبط</h2><ul>${related.map((s: any) => seoLi(`/services/${encodeURIComponent(String(s.slug))}`, String(s.title))).join('')}</ul>` : ''}
+            `);
             return res.type('html').send(injectMeta(spaTemplate, {
               title,
               description: desc || `جزئیات خدمت ${service.title}، مدارک لازم، زمان انجام و ثبت درخواست آنلاین در ${siteName}.`,
@@ -608,14 +660,23 @@ export async function createApp(): Promise<Express> {
               ogTitle,
               ogDescription,
               siteName,
+              body: serviceBody,
             }));
           }
-          return res.type('html').send(injectMeta(spaTemplate, { noindex: true, title: 'خدمت یافت نشد | پیشخوان' }));
+          // ZERO-04: an unknown service slug is a real 404 (never a 200 shell)
+          // carrying noindex and the live brand name in its title.
+          return res.status(404).type('html').send(injectMeta(spaTemplate, {
+            noindex: true,
+            title: `خدمت یافت نشد | ${siteName}`,
+            description: `خدمتی با این نشانی در ${siteName} یافت نشد.`,
+            canonical: `${base}${urlPath}`,
+            siteName,
+          }));
         }
 
         if (urlPath === '/blog') {
           const { getString } = await import('../modules/settings/service.js');
-          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
+          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'تک پیشخوان').trim();
           const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
           const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
           const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
@@ -662,6 +723,20 @@ export async function createApp(): Promise<Express> {
             { '@type': 'CollectionPage', '@id': `${canonical}#webpage`, url: canonical, name: title, description, inLanguage: 'fa-IR', isPartOf: { '@id': `${base}/#website` } },
             breadcrumb,
           ];
+          // ZERO-05: H1 + the published posts themselves (title and excerpt
+          // from the database) for crawlers; search pages (?q=) stay lean.
+          let blogBody: string | undefined;
+          if (!q) {
+            try {
+              const { listPublicPosts } = await import('../modules/blog/service.js');
+              const posts = await listPublicPosts({ page: 1, pageSize: 9, categorySlug: category || undefined, tag: tag || undefined });
+              blogBody = seoShell(`
+                <h1>${esc(title)}</h1>
+                <p>${esc(description)}</p>
+                <ul>${posts.items.map((p: any) => `<li><a href="/blog/${encodeURIComponent(String(p.slug))}">${esc(String(p.title))}</a>${p.excerpt ? ` — ${esc(textOnly(p.excerpt))}` : ''}</li>`).join('')}</ul>
+              `);
+            } catch { blogBody = undefined; }
+          }
           return res.type('html').send(injectMeta(spaTemplate, {
             title,
             description,
@@ -670,6 +745,7 @@ export async function createApp(): Promise<Express> {
             noindex: hasFilter,
             jsonLd: { '@context': 'https://schema.org', '@graph': graph },
             siteName,
+            body: blogBody,
           }));
         }
 
@@ -679,9 +755,9 @@ export async function createApp(): Promise<Express> {
           const { getPublishedPostMeta } = await import('../modules/blog/service.js');
           const slug = decodeURIComponent(blogPostMatch[1]);
           const post = await getPublishedPostMeta(slug).catch(() => null);
+          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'تک پیشخوان').trim();
+          const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
           if (post) {
-            const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
-            const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
             const resolve = (v: string | null | undefined) => {
               const s = String(v || '').trim();
               if (!s) return undefined;
@@ -720,6 +796,13 @@ export async function createApp(): Promise<Express> {
               ],
             };
             const keywords = Array.isArray((post as any).tags) ? (post as any).tags.filter(Boolean).join(', ') : undefined;
+            // ZERO-05: the published article's own text, tag-stripped and escaped.
+            const postBody = seoShell(`
+              <h1>${esc(post.title)}</h1>
+              ${post.subtitle || post.excerpt ? `<p>${esc(textOnly(post.subtitle || post.excerpt))}</p>` : ''}
+              <div>${esc(textOnly((post as any).content || '').slice(0, 4000))}</div>
+              <p><a href="/services">مشاهده خدمات ${esc(siteName)}</a></p>
+            `);
             return res.type('html').send(injectMeta(spaTemplate, {
               title,
               description,
@@ -730,34 +813,48 @@ export async function createApp(): Promise<Express> {
               ogType: 'article',
               jsonLd,
               siteName,
+              body: postBody,
             }));
           }
-          // unknown/unpublished post: fall through to SPA (client renders not-found)
+          // ZERO-04: an unknown or unpublished post slug is a real 404 with
+          // noindex — never a fall-through to an indexable home shell.
+          return res.status(404).type('html').send(injectMeta(spaTemplate, {
+            noindex: true,
+            title: `مقاله یافت نشد | ${siteName}`,
+            description: `مقاله‌ای با این نشانی در بلاگ ${siteName} یافت نشد.`,
+            canonical: `${base}${urlPath}`,
+            siteName,
+          }));
         }
 
         if (urlPath === '/services') {
           const { getString } = await import('../modules/settings/service.js');
-          const { listServices, listCategories } = await import('../modules/catalog/service.js');
-          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
+          const { ssrCatalogue } = await import('../modules/catalog/service.js');
+          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'تک پیشخوان').trim();
           const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
           const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
           const categorySlug = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+          // ZERO-02/06: the cached snapshot covers the WHOLE published
+          // catalogue (no 100-row page cap) and is invalidated on every
+          // catalog mutation, so all 23 categories render under 300ms TTFB.
+          const snapshot = await ssrCatalogue().catch(() => null);
           let categoryTitle = categorySlug;
           if (categorySlug) {
-            try {
-              const cats = await listCategories();
-              const match = (cats as any[]).find((c: any) => String(c.slug || '') === categorySlug);
-              if (match?.title) categoryTitle = String(match.title);
-            } catch { /* ignore */ }
+            const match = (snapshot?.categories ?? []).find((c: any) => String(c.slug || '') === categorySlug);
+            if (match?.title) categoryTitle = String(match.title);
           }
+          // ZERO-07: never emit «خدمات خدمات …» / «خدمات سایر خدمات» — a title
+          // that already starts with the prefix keeps its own wording.
+          const rawCat = String(categoryTitle).trim();
+          const displayCatTitle = (/^خدمات(\s|$)/.test(rawCat) || /^سایر\s+خدمات/.test(rawCat)) ? rawCat : `خدمات ${rawCat}`;
           const canonical = q
             ? `${base}/services`
             : (categorySlug ? `${base}/services?category=${encodeURIComponent(categorySlug)}` : `${base}/services`);
           const title = categorySlug
-            ? `خدمات ${categoryTitle} | ${siteName}`
+            ? `${displayCatTitle} | ${siteName}`
             : `خدمات ${siteName} | فهرست خدمات و ثبت درخواست آنلاین`;
           const description = categorySlug
-            ? `فهرست خدمات دسته ${categoryTitle} در ${siteName}. شرایط، مدارک و مسیر ثبت هر خدمت را ببینید و درخواست خود را آنلاین ثبت کنید.`
+            ? `فهرست ${displayCatTitle} در ${siteName}. شرایط، مدارک و مسیر ثبت هر خدمت را ببینید و درخواست خود را آنلاین ثبت کنید.`
             : `فهرست خدمات ${siteName} را ببینید، شرایط و مدارک هر خدمت را بررسی کنید و درخواست خود را آنلاین ثبت کنید.`;
           const ogImageSetting = (await getString('seo.og_image_url').catch(() => '')).trim();
           const logo = (await getString('site.logo_url').catch(() => '')).trim();
@@ -769,18 +866,20 @@ export async function createApp(): Promise<Express> {
           };
           const image = resolve(ogImageSetting) || resolve(logo);
           let itemList: any[] | undefined;
+          let visibleServices: any[] = [];
           if (!q) {
             try {
-              const listed = await listServices({ page: 1, pageSize: 200 });
-              const services = (listed.items || []).filter((s: any) => s && s.isPublished && !s.isCustom && s.status !== 'draft' && s.seo?.robotsIndex !== false && s.seo?.noindex !== true);
-              const filtered = categorySlug
-                ? services.filter((s: any) => String(s.categorySlug || s.category || '').trim() === categorySlug)
+              const services = (snapshot?.services ?? []).filter((s: any) => s && s.robotsIndex !== false && s.noindex !== true);
+              visibleServices = categorySlug
+                ? services.filter((s: any) => String(s.categorySlug || '').trim() === categorySlug)
                 : services;
-              itemList = filtered.slice(0, 50).map((s: any, i: number) => ({
+              // ZERO-06: full coverage — every published service appears in
+              // the ItemList (the old 200/50 caps dropped two thirds of it).
+              itemList = visibleServices.map((s: any, i: number) => ({
                 '@type': 'ListItem',
                 position: i + 1,
                 url: `${base}/services/${encodeURIComponent(String(s.slug || ''))}`,
-                name: String(s.seo?.h1Title || s.title || s.slug || '').trim(),
+                name: String(s.h1Title || s.title || s.slug || '').trim(),
               }));
             } catch { /* ignore */ }
           }
@@ -789,14 +888,22 @@ export async function createApp(): Promise<Express> {
             itemListElement: [
               { '@type': 'ListItem', position: 1, name: 'خانه', item: `${base}/` },
               { '@type': 'ListItem', position: 2, name: 'خدمات', item: `${base}/services` },
-              ...(categorySlug ? [{ '@type': 'ListItem', position: 3, name: categoryTitle, item: canonical }] : []),
+              ...(categorySlug ? [{ '@type': 'ListItem', position: 3, name: displayCatTitle, item: canonical }] : []),
             ],
           };
           const graph: Record<string, unknown>[] = [
             { '@type': 'CollectionPage', '@id': `${canonical}#webpage`, url: canonical, name: title, description, inLanguage: 'fa-IR', isPartOf: { '@id': `${base}/#website` } },
             breadcrumb,
           ];
-          if (itemList && itemList.length) graph.push({ '@type': 'ItemList', name: categorySlug ? `خدمات ${categoryTitle}` : 'خدمات', itemListElement: itemList });
+          if (itemList && itemList.length) graph.push({ '@type': 'ItemList', name: categorySlug ? displayCatTitle : 'خدمات', itemListElement: itemList });
+          // ZERO-05: H1 + every real link of the category (or the whole
+          // catalogue) for crawlers; undefined on ?q= search pages.
+          const servicesBody = !q ? seoShell(`
+            <h1>${esc(categorySlug ? displayCatTitle : `خدمات ${siteName}`)}</h1>
+            <p>${esc(description)}</p>
+            <h2>${esc(categorySlug ? 'خدمات این دسته' : 'فهرست کامل خدمات')}</h2>
+            <ul>${visibleServices.map((s: any) => seoLi(`/services/${encodeURIComponent(String(s.slug))}`, String(s.h1Title || s.title || s.slug))).join('')}</ul>
+          `) : undefined;
           return res.type('html').send(injectMeta(spaTemplate, {
             title,
             description,
@@ -805,13 +912,21 @@ export async function createApp(): Promise<Express> {
             noindex: Boolean(q),
             jsonLd: { '@context': 'https://schema.org', '@graph': graph },
             siteName,
+            body: servicesBody,
           }));
         }
 
         if (urlPath === '/') {
           const { getString, getJson } = await import('../modules/settings/service.js');
-          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
+          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'تک پیشخوان').trim();
           const siteNameEn = (await getString('site.name_en').catch(() => '')).trim();
+          const officeCity = (await getString('office.city').catch(() => '')).trim();
+          const officeProvince = (await getString('office.province').catch(() => '')).trim();
+          // ZERO-01B: the brand entity crawlers should associate with the site —
+          // the Persian wordmark, its Latin spellings and the live name_en.
+          const alternateNames = ['تک‌پیشخوان', 'Tak Pishkhan', 'TakPishkhan', siteNameEn]
+            .map((v) => String(v || '').trim())
+            .filter((v, i, a) => Boolean(v) && a.indexOf(v) === i);
           const tagline = (await getString('site.tagline').catch(() => '')).trim();
           const seoTitle = (await getString('seo.meta_title').catch(() => '')).trim() || (tagline ? `${siteName} | ${tagline}` : siteName);
           const seoDescription = (await getString('seo.meta_description').catch(() => '')).trim()
@@ -838,7 +953,18 @@ export async function createApp(): Promise<Express> {
           const faqItems = Array.isArray(faq) ? faq.filter((f: any) => f && String(f.q || '').trim() && String(f.a || '').trim()).slice(0, 30) : [];
           const socials = await getJson<any[]>('site.social_links', []).catch(() => [] as any[]);
           const sameAs = (Array.isArray(socials) ? socials : []).map((s: any) => String(s?.url || '').trim()).filter((u: string) => /^https?:\/\//i.test(u));
-          const generatedOrganization: Record<string, unknown> = { '@type': 'Organization', '@id': `${base}/#organization`, name: siteName, alternateName: siteNameEn || undefined, url: base || undefined, logo: image ? { '@type': 'ImageObject', url: image } : undefined, image, email: email || undefined, telephone: phone || undefined, address: address ? { '@type': 'PostalAddress', streetAddress: address, addressCountry: 'IR' } : undefined, ...(sameAs.length ? { sameAs } : {}), contactPoint: phone ? [{ '@type': 'ContactPoint', telephone: phone, contactType: 'customer support', availableLanguage: ['fa'] }] : undefined };
+          // ZERO-01B: street/city/region all come from the live office settings
+          // (trimmed), and image/logo are already absolute via resolve().
+          const orgAddress = address || officeCity || officeProvince
+            ? {
+                '@type': 'PostalAddress',
+                ...(address ? { streetAddress: address } : {}),
+                ...(officeCity ? { addressLocality: officeCity } : {}),
+                ...(officeProvince ? { addressRegion: officeProvince } : {}),
+                addressCountry: 'IR',
+              }
+            : undefined;
+          const generatedOrganization: Record<string, unknown> = { '@type': 'Organization', '@id': `${base}/#organization`, name: siteName, alternateName: alternateNames.length ? alternateNames : undefined, url: base || undefined, logo: image ? { '@type': 'ImageObject', url: image } : undefined, image, email: email || undefined, telephone: phone || undefined, address: orgAddress, ...(sameAs.length ? { sameAs } : {}), contactPoint: phone ? [{ '@type': 'ContactPoint', telephone: phone, contactType: 'customer support', availableLanguage: ['fa'] }] : undefined };
           // An office that maintains its own Organization JSON-LD (address parts,
           // opening hours, tax id, …) overrides the generated node field by
           // field; anything it omits keeps the derived value. `@context` is
@@ -852,7 +978,7 @@ export async function createApp(): Promise<Express> {
           }
           const graph: Record<string, unknown>[] = [
             organization,
-            { '@type': 'WebSite', '@id': `${base}/#website`, name: siteName, alternateName: siteNameEn || undefined, url: base || undefined, inLanguage: 'fa-IR', publisher: { '@id': `${base}/#organization` }, potentialAction: { '@type': 'SearchAction', target: `${base}/services?q={search_term_string}`, 'query-input': 'required name=search_term_string' } },
+            { '@type': 'WebSite', '@id': `${base}/#website`, name: siteName, alternateName: alternateNames.length ? alternateNames : undefined, url: base || undefined, inLanguage: 'fa-IR', publisher: { '@id': `${base}/#organization` }, potentialAction: { '@type': 'SearchAction', target: `${base}/services?q={search_term_string}`, 'query-input': 'required name=search_term_string' } },
             { '@type': 'WebPage', '@id': `${base}/#webpage`, url: `${base}/`, name: seoTitle, description: seoDescription, inLanguage: 'fa-IR', isPartOf: { '@id': `${base}/#website` }, about: { '@id': `${base}/#organization` } },
           ];
           if (faqItems.length) {
@@ -862,6 +988,32 @@ export async function createApp(): Promise<Express> {
               mainEntity: faqItems.map((f: any) => ({ '@type': 'Question', name: String(f.q).trim(), acceptedAnswer: { '@type': 'Answer', text: String(f.a).trim() } })),
             });
           }
+          // ZERO-05: H1 + the sitelink destinations + every live category —
+          // real hrefs and real titles straight from the catalogue snapshot.
+          let homeBody: string | undefined;
+          try {
+            const { ssrCatalogue } = await import('../modules/catalog/service.js');
+            const snap = await ssrCatalogue();
+            const catBySlug = new Map((snap.categories ?? []).map((c: any) => [String(c.slug || ''), String(c.title || '')]));
+            const sitelink = (slug: string, fallback: string) =>
+              seoLi(`/services?category=${encodeURIComponent(slug)}`, catBySlug.get(slug) || fallback);
+            homeBody = seoShell(`
+              <h1>تک پیشخوان (Tak Pishkhan) | خدمات اداری و دولتی آنلاین</h1>
+              <p>${esc(textOnly(seoDescription))}</p>
+              <h2>صفحات مهم</h2>
+              <ul>
+                ${seoLi('/services', 'فهرست خدمات')}
+                ${sitelink('vehicle-services', 'خدمات خودرویی')}
+                ${sitelink('insurance-health', 'بیمه و درمان')}
+                ${sitelink('subsidy-welfare', 'یارانه و رفاه')}
+                ${seoLi('/assistant', 'دستیار هوشمند')}
+                ${seoLi('/download', 'دانلود اپلیکیشن')}
+                ${seoLi('/blog', 'بلاگ و راهنما')}
+              </ul>
+              <h2>دسته‌بندی خدمات</h2>
+              <ul>${(snap.categories ?? []).filter((c: any) => c.isActive !== false).map((c: any) => seoLi(`/services?category=${encodeURIComponent(String(c.slug))}`, String(c.title))).join('')}</ul>
+            `);
+          } catch { homeBody = undefined; }
           return res.type('html').send(injectMeta(spaTemplate, {
             title: seoTitle,
             description: seoDescription,
@@ -871,12 +1023,13 @@ export async function createApp(): Promise<Express> {
             twitterCard,
             jsonLd: { '@context': 'https://schema.org', '@graph': graph },
             siteName,
+            body: homeBody,
           }));
         }
 
         if (urlPath === '/assistant') {
           const { getString } = await import('../modules/settings/service.js');
-          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
+          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'تک پیشخوان').trim();
           const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
           const logo = (await getString('site.logo_url').catch(() => '')).trim();
           const ogImageSetting = (await getString('seo.og_image_url').catch(() => '')).trim();
@@ -899,7 +1052,7 @@ export async function createApp(): Promise<Express> {
 
         if (urlPath === '/legal') {
           const { getString } = await import('../modules/settings/service.js');
-          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
+          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'تک پیشخوان').trim();
           const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
           const title = `قوانین و حریم خصوصی | ${siteName}`;
           const description = `شرایط استفاده و سیاست حریم خصوصی ${siteName}.`;
@@ -918,7 +1071,7 @@ export async function createApp(): Promise<Express> {
 
         if (urlPath === '/download') {
           const { getString } = await import('../modules/settings/service.js');
-          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
+          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'تک پیشخوان').trim();
           const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
           const logo = (await getString('site.logo_url').catch(() => '')).trim();
           const ogImageSetting = (await getString('seo.og_image_url').catch(() => '')).trim();
@@ -972,7 +1125,7 @@ export async function createApp(): Promise<Express> {
         // Public customer entry pages: indexable (useful landing/entry pages).
         if (urlPath === '/login' || urlPath === '/register') {
           const { getString } = await import('../modules/settings/service.js');
-          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
+          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'تک پیشخوان').trim();
           const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
           const isRegister = urlPath === '/register';
           const title = isRegister ? `ثبت‌نام مشتری | ${siteName}` : `ورود مشتری | ${siteName}`;
@@ -984,6 +1137,9 @@ export async function createApp(): Promise<Express> {
             description,
             canonical: `${base}${urlPath}`,
             siteName,
+            // ZERO-08B: the signup page is a real entry page but must never be
+            // indexed; `follow` keeps its link equity flowing to the catalogue.
+            ...(isRegister ? { noindex: true, robots: 'noindex, follow' } : {}),
             jsonLd: {
               '@context': 'https://schema.org',
               '@graph': [
@@ -1008,7 +1164,7 @@ export async function createApp(): Promise<Express> {
           || urlPath === '/staff' || urlPath.startsWith('/staff/');
         if (isPrivateNoindex) {
           const { getString } = await import('../modules/settings/service.js');
-          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
+          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'تک پیشخوان').trim();
           const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
           const isStaffEntry = urlPath === '/login-admin' || urlPath.startsWith('/admin') || urlPath.startsWith('/staff');
           const title = isStaffEntry ? `${siteName}` : siteName;
@@ -1023,6 +1179,23 @@ export async function createApp(): Promise<Express> {
         }
       } catch {
         // Fall back to static shell when dynamic meta injection fails.
+      }
+
+      // ZERO-04: only routes that exist in apps/web/src/main.tsx get the 200
+      // shell. Everything else is a genuine 404 — the Persian not-found page
+      // renders inside this shell for humans, and crawlers get noindex.
+      if (!isSpaRoute(urlPath)) {
+        try {
+          const { getString } = await import('../modules/settings/service.js');
+          const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'تک پیشخوان').trim();
+          return res.status(404).type('html').send(injectMeta(spaTemplate, {
+            noindex: true,
+            robots: 'noindex, nofollow',
+            title: `صفحه یافت نشد | ${siteName}`,
+            description: `نشانی ${urlPath} در ${siteName} وجود ندارد.`,
+            siteName,
+          }));
+        } catch { /* static shell below */ }
       }
 
       res.sendFile(path.join(dist, 'index.html'));

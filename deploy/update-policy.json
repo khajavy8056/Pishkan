@@ -1,4 +1,4 @@
 {
   "mode": "online",
-  "reason": "Online-safe payment and expert-SLA update: migration 081 adds the payment client-platform field; 082 uses portable CASE expressions and driver-specific JSON updates, bounds service durations, and revises only generated guide notes. No incompatible schema change or offline conversion; builds, nginx preflight and a pre-update backup precede activation."
+  "reason": "Zero-day SEO release for takpishkhan.com: app.ts gains server-rendered homepage/service/catalogue/blog bodies and JSON-LD (public SSR layer only — API routes, auth/OTP/MFA, idempotency, uploads, wallet and the Zarinpal callback are untouched), unknown URLs get real branded 404s, blog.ts drops /login and /register from staticPaths, a 120s catalogue read cache invalidates on edits, Nginx proxies the homepage to the API, adds a single-hop www→apex 301 and the manifest MIME type, and remote-deploy runs report-only live SEO probes before and after. No new migration and no incompatible schema change; builds, nginx preflight and a pre-update backup precede activation."
 }

@@ -247,7 +247,7 @@ export function LandingFooter() {
             ) : null}
           </div>
 
-          <div className="grid grid-cols-2 gap-6 sm:grid-cols-3 lg:col-span-7">
+          <div className="grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-4 lg:col-span-7">
             <div>
               <h3 className="mb-3 text-xs font-black tracking-wider text-lp-shell-text">دسترسی سریع</h3>
               <ul className="space-y-2">
@@ -295,6 +295,49 @@ export function LandingFooter() {
                 <li>
                   <Link to="/legal" className="footer-link">
                     شرایط و حریم خصوصی
+                  </Link>
+                </li>
+              </ul>
+            </div>
+
+            {/* ZERO-10: crawlable deep links into the six busiest categories
+                plus the official introduction page — real Sitelinks targets. */}
+            <div>
+              <h3 className="mb-3 text-xs font-black tracking-wider text-lp-shell-text">دسته‌بندی‌های پرکاربرد</h3>
+              <ul className="space-y-2">
+                <li>
+                  <Link to="/" className="footer-link">
+                    معرفی تک پیشخوان
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/services?category=vehicle-services" className="footer-link">
+                    خدمات خودرویی
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/services?category=insurance-health" className="footer-link">
+                    بیمه، سلامت و تأمین اجتماعی
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/services?category=subsidy-welfare" className="footer-link">
+                    یارانه، کالابرگ و امور حمایتی
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/services?category=banking-services" className="footer-link">
+                    خدمات بانکی و وام
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/services?category=judicial-services" className="footer-link">
+                    خدمات قضایی و دادگستری
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/services?category=tax-services" className="footer-link">
+                    خدمات مالیاتی
                   </Link>
                 </li>
               </ul>

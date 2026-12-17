@@ -107,7 +107,7 @@ paymentsRouter.get('/sandbox/:paymentId', asyncRoute(async (req, res) => {
   res.setHeader('content-type', 'text/html; charset=utf-8');
   res.send(`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>شبیه‌ساز درگاه پرداخت — پیشکان</title>
+<title>شبیه‌ساز درگاه پرداخت — تک پیشخوان</title>
 <style>
  body{font-family:system-ui,Tahoma,sans-serif;background:#0b1f3a;color:#0f172a;margin:0;display:grid;place-items:center;min-height:100vh}
  .card{background:#fff;border-radius:20px;padding:28px;max-width:420px;width:92%;box-shadow:0 20px 60px rgba(0,0,0,.35)}
