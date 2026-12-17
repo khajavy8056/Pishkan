@@ -2377,7 +2377,9 @@ verify_shell_or_holding() {
   local url="$1" label="$2"
   if maintenance_snippet_on; then
     local code
-    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$url" 2>/dev/null || true)"
+    # Follow redirects: www hostnames 301 to the apex by design, and the
+    # holding page lives there — a bare 301 here would be a false alarm.
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -L --max-redirs 5 "$url" 2>/dev/null || true)"
     if [ "$code" = "503" ]; then
       ok "${label} (maintenance mode — holding page, HTTP 503 as expected)"
       return 0

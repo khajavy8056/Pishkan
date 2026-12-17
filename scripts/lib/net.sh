@@ -167,9 +167,11 @@ verify_url() {
 }
 
 # verify_api_health <url> <label>
+# Follows redirects: www hostnames now 301 to the apex domain by design
+# (single-hop canonical), so the check must evaluate the final response.
 verify_api_health() {
   local url="$1" label="$2" body
-  body="$(curl -fsS --max-time 10 "$url" 2>/dev/null || true)"
+  body="$(curl -fsS --max-time 10 -L --max-redirs 5 "$url" 2>/dev/null || true)"
   if printf '%s' "$body" | grep -q '"status"'; then
     ok "${label}"
     return 0
