@@ -316,6 +316,22 @@ PY
   _line "edge /services +bypass: $(curl -sI --max-time 8 -H "Cookie: pishkan_maintenance_bypass=${bypass_code:-}" "${base}/services" 2>/dev/null | tr -d '\r' | tr '\n' '|' || echo no-response)"
   _line "edge /services cache: $(curl -sI --max-time 8 -H "Cookie: pishkan_maintenance_bypass=${bypass_code:-}" "${base}/services" 2>/dev/null | grep -iE '^(cf-cache-status|age|cf-edge-cache):' | tr -d '\r' | tr '\n' ' ' || echo none)"
 
+  say "--- web root contents (debug: does a route-named entry shadow the SPA?) ---"
+  local web_roots r entry
+  web_roots="$(grep -hE '^[[:space:]]*root ' /etc/nginx/sites-enabled/*.conf 2>/dev/null | awk '{print $2}' | tr -d ';' | sort -u || true)"
+  for r in $web_roots; do
+    _line "root=${r}"
+    _line "  entries: $(ls -1 "$r" 2>/dev/null | head -40 | tr '\n' ' ')"
+    for entry in services blog login app staff admin assistant download legal; do
+      if [ -e "${r}/${entry}" ]; then
+        _line "  /${entry} → $([ -d "${r}/${entry}" ] && echo DIRECTORY || echo FILE): $(ls -ld "${r}/${entry}" 2>/dev/null | awk '{print $1, $3, $4, $5, $6, $7, $8, $9}')"
+        [ -d "${r}/${entry}" ] && _line "    inside: $(ls -1 "${r}/${entry}" 2>/dev/null | head -5 | tr '\n' ' ')"
+      fi
+    done
+  done
+  _line "edge /services/ (trailing slash): $(curl -sI --max-time 8 -H "Cookie: pishkan_maintenance_bypass=${bypass_code:-}" "${base}/services/" 2>/dev/null | head -1 | tr -d '\r' || echo no-response)"
+  _line "edge /index.html: $(curl -sI --max-time 8 -H "Cookie: pishkan_maintenance_bypass=${bypass_code:-}" "${base}/index.html" 2>/dev/null | head -1 | tr -d '\r' || echo no-response)"
+
   rm -rf "$tmp"
   say "===== end SEO probes ($phase) ====="
 }
