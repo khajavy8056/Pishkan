@@ -185,10 +185,17 @@ run_seo_probes() {
   local tmp; tmp="$(mktemp -d)"
   say "===== SEO live probes ($phase) — ${domain} ====="
 
+  # During an update the maintenance gate holds the public site. The probes
+  # run as root, so carry the owner bypass cookie (stored in the root-only
+  # snippet) and measure the real pages instead of the holding page.
+  local bypass=() bypass_code
+  bypass_code="$(grep -oE '[0-9]{6}' /etc/nginx/snippets/pishkan-maintenance.conf 2>/dev/null | head -1 || true)"
+  if [ -n "$bypass_code" ]; then bypass=(-H "Cookie: pishkan_maintenance_bypass=${bypass_code}"); fi
+
   # $1=path $2=extra curl args… → prints "code ttfb total" and keeps the body.
   _probe() {
     local path="$1"; shift
-    curl -s -m 8 -o "${tmp}/body" -w '%{http_code} %{time_starttransfer} %{time_total}' "$@" "${base}${path}" 2>/dev/null || printf '000 0 0'
+    curl -s -m 8 -o "${tmp}/body" -w '%{http_code} %{time_starttransfer} %{time_total}' "$@" "${bypass[@]}" "${base}${path}" 2>/dev/null || printf '000 0 0'
   }
   _line() { say "  $1"; }
 
@@ -201,24 +208,27 @@ run_seo_probes() {
     code="${metrics%% *}"; ttfb="$(printf '%s' "$metrics" | awk '{print $2}')"; total="$(printf '%s' "$metrics" | awk '{print $3}')"
     _line "GET ${p} → code=${code} ttfb=${ttfb}s total=${total}s"
   done
+  if [ "${code:-}" = "503" ]; then
+    _line "⚠ homepage answered 503 — the maintenance gate is up and the bypass cookie did not apply; the page checks below are unreliable"
+  fi
 
   say "--- HEAD pages (code | total s) — expect no 103, no 520 ---"
   for p in $paths; do
-    metrics="$(curl -s -I -m 8 -o /dev/null -w '%{http_code} %{time_total}' "${base}${p}" 2>/dev/null || printf '000 0')"
+    metrics="$(curl -s -I -m 8 -o /dev/null -w '%{http_code} %{time_total}' "${bypass[@]}" "${base}${p}" 2>/dev/null || printf '000 0')"
     _line "HEAD ${p} → code=${metrics%% *} total=$(printf '%s' "$metrics" | awk '{print $2}')s"
   done
   local hints
-  hints="$(curl -sv -m 8 -o /dev/null "${base}/" 2>&1 | grep -c '103 Early Hints' || true)"
+  hints="$(curl -sv -m 8 -o /dev/null "${bypass[@]}" "${base}/" 2>&1 | grep -c '103 Early Hints' || true)"
   _line "HTTP 103 Early Hints observed on /: ${hints} (expect 0)"
 
   say "--- category pages (from live sitemap) + duplicate-title guard ---"
   local cats cat c t
-  # Only /services?category=… entries — the sitemap also lists /blog?category=….
-  cats="$(curl -s -m 8 "${base}/sitemap.xml" 2>/dev/null | grep -o 'services?category=[^<&"]*' | sort -u || true)"
+  # Full /services?category=… paths only — the sitemap also lists /blog?category=….
+  cats="$(curl -s -m 8 "${bypass[@]}" "${base}/sitemap.xml" 2>/dev/null | grep -o '/services?category=[^<&"]*' | sed 's|^/||' | sort -u || true)"
   local cat_count=0 dup_count=0
   for cat in $cats; do
     cat_count=$((cat_count + 1))
-    metrics="$(_probe "/services?${cat}")"
+    metrics="$(_probe "/${cat}")"
     code="${metrics%% *}"; ttfb="$(printf '%s' "$metrics" | awk '{print $2}')"
     t="$(grep -o '<title>[^<]*</title>' "${tmp}/body" 2>/dev/null | head -1 || true)"
     if printf '%s' "$t" | grep -q 'خدمات خدمات\|خدمات سایر خدمات'; then
@@ -265,14 +275,14 @@ PY
   metrics="$(_probe "/register")"
   _line "GET /register → code=${metrics%% *} $(grep -o 'name="robots" content="[^"]*"' "${tmp}/body" 2>/dev/null | head -1 || true)"
   local login_in_sitemap
-  login_in_sitemap="$(curl -s -m 8 "${base}/sitemap.xml" 2>/dev/null | grep -cE '<loc>[^<]*/(login|register)</loc>' || true)"
+  login_in_sitemap="$(curl -s -m 8 "${bypass[@]}" "${base}/sitemap.xml" 2>/dev/null | grep -cE '<loc>[^<]*/(login|register)</loc>' || true)"
   _line "/login|/register entries in sitemap.xml: ${login_in_sitemap} (expect 0)"
-  _line "manifest Content-Type: $(curl -sI -m 8 "${base}/manifest.webmanifest" 2>/dev/null | grep -i '^content-type:' | tr -d '\r' || echo MISSING)"
+  _line "manifest Content-Type: $(curl -sI -m 8 "${bypass[@]}" "${base}/manifest.webmanifest" 2>/dev/null | grep -i '^content-type:' | tr -d '\r' || echo MISSING)"
 
   say "--- ZERO-03: www → apex single-hop 301 ---"
   for p in "http://www.${domain}/" "https://www.${domain}/services"; do
     local loc
-    loc="$(curl -sI -m 8 "$p" 2>/dev/null | grep -iE '^(HTTP/|location:)' | tr -d '\r' | tr '\n' ' ' || true)"
+    loc="$(curl -sI -m 8 "${bypass[@]}" "$p" 2>/dev/null | grep -iE '^(HTTP/|location:)' | tr -d '\r' | tr '\n' ' ' || true)"
     _line "HEAD ${p} → ${loc:-no-response}"
   done
 
@@ -464,7 +474,7 @@ dispatch_action() {
   case "$action" in
     install)       action_install "$domain" "$email" "$force" "$ref" "$branch" ;;
     update)        action_update "$ref" "$domain" ;;
-    doctor)        require_cli; pishkan doctor ;;
+    doctor)        require_cli; pishkan doctor; run_seo_probes LIVE "${domain:-}" ;;
     status)        require_cli; pishkan status ;;
     provision-tls) action_provision_tls "$domain" "$email" ;;
     backup)        require_cli; pishkan backup ;;

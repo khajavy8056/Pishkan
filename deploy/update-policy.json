@@ -1,4 +1,4 @@
 {
   "mode": "online",
-  "reason": "Zero-day SEO release for takpishkhan.com: app.ts gains server-rendered homepage/service/catalogue/blog bodies and JSON-LD (public SSR layer only — API routes, auth/OTP/MFA, idempotency, uploads, wallet and the Zarinpal callback are untouched), unknown URLs get real branded 404s, blog.ts drops /login and /register from staticPaths, a 120s catalogue read cache invalidates on edits, Nginx proxies the homepage to the API, adds a single-hop www→apex 301 and the manifest MIME type, and remote-deploy runs report-only live SEO probes before and after. No new migration and no incompatible schema change; builds, nginx preflight and a pre-update backup precede activation."
+  "reason": "Zero-day SEO release: server-rendered homepage/service/catalogue/blog bodies and JSON-LD in app.ts (public SSR only — API, auth, payments and uploads untouched), real branded 404s, sitemap staticPaths fix, Nginx homepage proxy, www→apex 301 and manifest MIME, plus report-only live SEO probes. No new migration; builds, nginx preflight and backup precede activation."
 }
