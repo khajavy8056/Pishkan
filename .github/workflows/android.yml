@@ -294,7 +294,7 @@ jobs:
             gh release create "$release_tag" "$bundle" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Pishkan Android ${version_name}" \
+              --title "takpishkhan Android ${version_name}" \
               --notes "Official-signature universal APK bundle for automatic server updates. This asset is stored outside Git history."
           fi
           echo "Published pishkan-android-server.zip for $release_tag; re-running this version replaces the existing bundle."
