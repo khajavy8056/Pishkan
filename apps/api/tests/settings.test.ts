@@ -82,6 +82,19 @@ describe('admin settings', () => {
     await updateSettings({ 'site.support_notice': '', 'app.announcement': '' }, actor);
   });
 
+  it('renames the stored Latin brand word to takpishkhan and keeps a custom value', async () => {
+    await ensureSettingDefaults();
+    // An install that still carries the pre-rename default must be moved.
+    await run("UPDATE settings SET value='Pishkan' WHERE key='site.name_en'");
+    await ensureSettingDefaults();
+    expect((await one<any>("SELECT value FROM settings WHERE key='site.name_en'"))?.value).toBe('takpishkhan');
+    // A Latin name the operator typed themselves must survive the rename.
+    await updateSettings({ 'site.name_en': 'MyBrand' }, { id: 'system', name: 'test' });
+    await ensureSettingDefaults();
+    expect((await one<any>("SELECT value FROM settings WHERE key='site.name_en'"))?.value).toBe('MyBrand');
+    await run("UPDATE settings SET value='takpishkhan' WHERE key='site.name_en'");
+  });
+
   it('validates types and ranges', async () => {
     const admin = await adminSession();
     const server = await app();
