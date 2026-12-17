@@ -306,6 +306,14 @@ PY
   _probe "/services/insurance-history" >/dev/null
   _line "/services/insurance-history <h1> count: $(grep -o '<h1' "${tmp}/body" 2>/dev/null | wc -l | tr -d ' ') faq=$(grep -c '<h3>' "${tmp}/body" 2>/dev/null || true)"
 
+  say "--- origin vs edge (debug: who answers /services?) ---"
+  # Direct-to-origin (bypasses Cloudflare) versus the public edge, so a
+  # discrepancy points at nginx instead of a Cloudflare rule or cache.
+  _line "origin /services: $(curl -skI --max-time 8 --resolve "${domain}:443:127.0.0.1" "https://${domain}/services" 2>/dev/null | tr -d '\r' | head -6 | tr '\n' '|' || echo no-response)"
+  _line "origin /services title: $(curl -sk --max-time 8 --resolve "${domain}:443:127.0.0.1" "https://${domain}/services" 2>/dev/null | grep -o '<title>[^<]*' | head -1 || echo none)"
+  _line "origin / (control) status: $(curl -sk -o /dev/null -w '%{http_code}' --max-time 8 --resolve "${domain}:443:127.0.0.1" "https://${domain}/" 2>/dev/null || echo 000)"
+  _line "edge /services headers: $(curl -sI --max-time 8 "${bypass[@]}" "${base}/services" 2>/dev/null | tr -d '\r' | head -8 | tr '\n' '|' || echo no-response)"
+
   rm -rf "$tmp"
   say "===== end SEO probes ($phase) ====="
 }
