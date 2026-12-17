@@ -348,6 +348,16 @@ PY
   _line "origin /services FULL headers: $(curl -skI --max-time 8 --resolve "${domain}:443:127.0.0.1" -H "Cookie: pishkan_maintenance_bypass=${bypass_code:-}" "https://${domain}/services" 2>/dev/null | tr -d '\r' | tr '\n' '|')"
   _line "origin /favicon.ico: $(curl -sk -o /dev/null -w '%{http_code}' --max-time 8 --resolve "${domain}:443:127.0.0.1" -H "Cookie: pishkan_maintenance_bypass=${bypass_code:-}" "https://${domain}/favicon.ico" 2>/dev/null || echo 000)"
 
+  say "--- direct API on :3000 (debug: what does the app itself answer?) ---"
+  _line "api :3000 /services: $(curl -sI --max-time 5 http://127.0.0.1:3000/services 2>/dev/null | tr -d '\r' | tr '\n' '|' || echo no-response)"
+  _line "api :3000 /services body-title: $(curl -s --max-time 5 http://127.0.0.1:3000/services 2>/dev/null | grep -o '<title>[^<]*' | head -1 || echo none)"
+  _line "api :3000 / status: $(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3000/ 2>/dev/null || echo 000)"
+  _line "api :3000 /login status: $(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3000/login 2>/dev/null || echo 000)"
+  _line "port3000 owner: $(ss -ltnp 2>/dev/null | grep -F ':3000 ' | head -2 | tr '\n' '|')"
+  _line "pishkan-api active: $(systemctl is-active pishkan-api 2>/dev/null || echo unknown)"
+  _line "api env: $(grep -hE '^(PORT|NODE_ENV|APP_ENV)=' /etc/pishkan/pishkan.env 2>/dev/null | tr '\n' ' ')"
+  _line "api journal tail: $(journalctl -u pishkan-api --since '-15 min' --no-pager -q 2>/dev/null | grep -iE 'services|error|exception|stack' | tail -8 | tr '\n' '|')"
+
   rm -rf "$tmp"
   say "===== end SEO probes ($phase) ====="
 }
