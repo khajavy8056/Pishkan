@@ -332,6 +332,16 @@ PY
   _line "edge /services/ (trailing slash): $(curl -sI --max-time 8 -H "Cookie: pishkan_maintenance_bypass=${bypass_code:-}" "${base}/services/" 2>/dev/null | head -1 | tr -d '\r' || echo no-response)"
   _line "edge /index.html: $(curl -sI --max-time 8 -H "Cookie: pishkan_maintenance_bypass=${bypass_code:-}" "${base}/index.html" 2>/dev/null | head -1 | tr -d '\r' || echo no-response)"
 
+  say "--- loaded nginx routing (debug: what really handles /services?) ---"
+  local conf
+  conf="$(ls /etc/nginx/sites-enabled/*.conf 2>/dev/null | tr '\n' ' ')"
+  _line "sites-enabled: ${conf:-none}"
+  _line "server_names: $(grep -h 'server_name' /etc/nginx/sites-enabled/*.conf 2>/dev/null | sed 's/^[[:space:]]*//' | tr '\n' '|')"
+  _line "location / block: $(awk '/location \/ \{/{f=1} f{printf "%s ", $0} f&&/\}/{exit}' /etc/nginx/sites-enabled/pishkan.conf 2>/dev/null)"
+  _line "@spa block: $(awk '/location @spa/{f=1} f{printf "%s ", $0} f&&/\}/{exit}' /etc/nginx/sites-enabled/pishkan.conf 2>/dev/null)"
+  _line "upstreams: $(grep -rhE 'upstream |server 127\.0\.0\.1' /etc/nginx/sites-available/ /etc/nginx/sites-enabled/ /etc/nginx/conf.d/ 2>/dev/null | sed 's/^[[:space:]]*//' | sort -u | tr '\n' '|')"
+  _line "listeners: $(ss -ltnp 2>/dev/null | awk 'NR>1 {print $4\" ← \"$6}' | sort -u | head -20 | tr '\n' '|')"
+
   rm -rf "$tmp"
   say "===== end SEO probes ($phase) ====="
 }
