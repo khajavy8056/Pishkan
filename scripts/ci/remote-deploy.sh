@@ -358,6 +358,9 @@ PY
   _line "api env: $(grep -hE '^(PORT|NODE_ENV|APP_ENV)=' /etc/pishkan/pishkan.env 2>/dev/null | tr '\n' ' ')"
   _line "api journal tail: $(journalctl -u pishkan-api --since '-15 min' --no-pager -q 2>/dev/null | grep -iE 'services|error|exception|stack' | tail -8 | tr '\n' '|')"
 
+  say "--- verbatim live TLS vhost routing blocks ---"
+  _line "lines 245-300: $(sed -n '245,300p' /etc/nginx/sites-enabled/pishkan-tls.conf 2>/dev/null | tr '\n' '|')"
+
   rm -rf "$tmp"
   say "===== end SEO probes ($phase) ====="
 }
