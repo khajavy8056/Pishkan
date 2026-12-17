@@ -1,0 +1,294 @@
+Host key: pinned from the VPS_HOST_KEY secret (strict verification).
+── Preflight ──
+79137125492670162907
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+/dev/mapper/ubuntu--vg-ubuntu--lv   48G   20G   26G  44% /
+pishkan: INSTALLED
+── Uploading deployment script ──
+── Running action: logs ──
+SSH user is not root — escalating with sudo -n…
+=== Pishkan remote deploy: action=logs ref=3ddab63bfbde branch=main ===
+===== tmux deploy session (live status) =====
+(no running deploy session)
+last session exit code: 0
+
+===== deploy-session.log (last 120 lines — full installer output) =====
+  homepage has alternateName: yes
+  homepage has "@type":"WebSite": yes
+  homepage has SearchAction: yes
+  homepage has "@type":"FAQPage": yes
+  homepage has rel="canonical": yes
+  homepage <h1> count: 1
+  homepage crawlable <a href="/services…: 29
+--- ZERO-05: semantic body on catalogue and a service page ---
+  /services <h1> count: 1 links=0
+  /services/insurance-history <h1> count: 1 faq=0
+===== end SEO probes (BEFORE) =====
+
+[1mChecking the official Android APK[0m
+Installed official universal APK 1.0.1260 at /var/lib/pishkan/downloads/pishkan-android-latest.apk.
+
+[1mUpdating Pishkan (3ddab63bfbde1e0fa265cf73be8381149ac63c8e)[0m
+[0;34m•[0m Update running: Fetch and verify commit 3ddab63bfbde
+[0;34m•[0m Update done: Verified commit 3ddab63bfbde
+[0;34m•[0m Update policy: online — Zero-day SEO release: server-rendered homepage/service/catalogue/blog bodies and JSON-LD in app.ts (public SSR only — API, auth, payments and uploads untouched), real branded 404s, sitemap staticPaths fix, Nginx homepage proxy, www→apex 301 and manifest MIME, plus report-only live SEO probes. No new migration; builds, nginx preflight and backup precede activation.
+[0;34m•[0m Update running: Install release dependencies
+[0;34m•[0m Update done: Release dependencies installed
+[0;34m•[0m Update running: Build API and web
+[0;34m•[0m Update done: API and web builds succeeded
+[0;34m•[0m Update running: Validate target nginx configuration
+[0;34m•[0m Update done: Target nginx configuration passed preflight
+[0;34m•[0m Update running: Create pre-update backup
+[0;34m•[0m Update done: Pre-update backup completed
+[0;34m•[0m No maintenance gate: this verified release explicitly declares online-safe activation.
+[0;34m•[0m Update running: Run database migrations
+[0;34m•[0m Running migrations…
+[migrate] driver=postgres applied=0 skipped=82
+[0;34m•[0m Update done: Database migrations completed
+[0;34m•[0m Update running: Activate release and drain the API before restart
+[0;34m•[0m Activating the new version…
+[0;34m•[0m Update done: API restart completed after its active requests drained
+[0;34m•[0m Update running: Verify the new API health endpoint
+[0;34m•[0m Update done: New API passed health check
+[0;34m•[0m Active version: 1.0.1257
+[0;32m✔[0m Update completed (pinned commit 3ddab63bfbde1e0fa265cf73be8381149ac63c8e).
+[0;34m•[0m Re-applying deployment configuration on the new version…
+[0;32m✔[0m Nginx and TLS configuration aligned with the new version.
+
+[1mChecking the official Android APK[0m
+Latest official APK 1.0.1260 is not newer than installed 1.0.1260; no download needed.
+[0;34m•[0m 1 old release(s) removed (keeping the latest 5).
+[0;34m•[0m Update done: Update completed on verified commit 3ddab63bfbde
+===== SEO live probes (AFTER) — takpishkhan.com =====
+--- GET pages (code | TTFB s | total s; target TTFB < 0.500) ---
+  GET / → code=200 ttfb=0.140113s total=0.244071s
+  GET /services → code=404 ttfb=0.104543s total=0.146139s
+  GET /blog → code=404 ttfb=0.286081s total=0.342554s
+  GET /assistant → code=404 ttfb=0.099280s total=0.122034s
+  GET /download → code=404 ttfb=0.534819s total=0.571793s
+  GET /legal → code=404 ttfb=0.251691s total=0.309694s
+--- HEAD pages (code | total s) — expect no 103, no 520 ---
+  HEAD / → code=200 total=0.304298s
+  HEAD /services → code=404 total=0.271761s
+  HEAD /blog → code=404 total=0.348884s
+  HEAD /assistant → code=404 total=0.258820s
+  HEAD /download → code=404 total=0.271154s
+  HEAD /legal → code=404 total=0.410410s
+  HTTP 103 Early Hints observed on /: 0 (expect 0)
+--- category pages (from live sitemap) + duplicate-title guard ---
+  GET /services?services?category=banking-services → code=404 ttfb=0.111033s ok <title>404 Not Found</title>
+  GET /services?services?category=business-licenses → code=404 ttfb=0.091512s ok <title>404 Not Found</title>
+  GET /services?services?category=companies-institutions → code=404 ttfb=0.119480s ok <title>404 Not Found</title>
+  GET /services?services?category=consulting → code=404 ttfb=0.140157s ok <title>404 Not Found</title>
+  GET /services?services?category=electricity-services → code=404 ttfb=0.158652s ok <title>404 Not Found</title>
+  GET /services?services?category=exams-employment → code=404 ttfb=0.139435s ok <title>404 Not Found</title>
+  GET /services?services?category=gas-services → code=404 ttfb=0.130291s ok <title>404 Not Found</title>
+  GET /services?services?category=heritage-services → code=404 ttfb=0.127911s ok <title>404 Not Found</title>
+  GET /services?services?category=housing-land → code=404 ttfb=0.099045s ok <title>404 Not Found</title>
+  GET /services?services?category=insurance-health → code=404 ttfb=0.096220s ok <title>404 Not Found</title>
+  GET /services?services?category=isaar-services → code=404 ttfb=0.089204s ok <title>404 Not Found</title>
+  GET /services?services?category=judicial-services → code=404 ttfb=0.125238s ok <title>404 Not Found</title>
+  GET /services?services?category=labor-office → code=404 ttfb=0.196990s ok <title>404 Not Found</title>
+  GET /services?services?category=municipal-services → code=404 ttfb=0.107151s ok <title>404 Not Found</title>
+  GET /services?services?category=other-services → code=404 ttfb=0.141451s ok <title>404 Not Found</title>
+  GET /services?services?category=police-services → code=404 ttfb=0.158849s ok <title>404 Not Found</title>
+  GET /services?services?category=school-services → code=404 ttfb=0.100830s ok <title>404 Not Found</title>
+  GET /services?services?category=setad-services → code=404 ttfb=0.132358s ok <title>404 Not Found</title>
+  GET /services?services?category=subsidy-welfare → code=404 ttfb=0.075897s ok <title>404 Not Found</title>
+  GET /services?services?category=tax-services → code=404 ttfb=0.140203s ok <title>404 Not Found</title>
+  GET /services?services?category=university-students → code=404 ttfb=0.153032s ok <title>404 Not Found</title>
+  GET /services?services?category=vehicle-services → code=404 ttfb=0.167054s ok <title>404 Not Found</title>
+  GET /services?services?category=water-services → code=404 ttfb=0.134871s ok <title>404 Not Found</title>
+  categories probed: 23, duplicate «خدمات خدمات» titles: 0 (expect 0)
+--- ZERO-06: full vehicle-services ItemList coverage ---
+  ItemList: MISSING
+--- ZERO-04: real 404 + noindex + live brand on unknown URLs ---
+  GET /services/non-existent-slug-xyz → code=404  <title>404 Not Found</title>
+  GET /blog/non-existent-slug-xyz → code=404  <title>404 Not Found</title>
+  GET /random-not-found-404 → code=404  <title>404 Not Found</title>
+--- ZERO-08B/08A: register noindex, sitemap hygiene, manifest MIME ---
+  GET /register → code=404 
+  /login|/register entries in sitemap.xml: 0 (expect 0)
+  manifest Content-Type: content-type: application/manifest+json
+--- ZERO-03: www → apex single-hop 301 ---
+  HEAD http://www.takpishkhan.com/ → HTTP/1.1 301 Moved Permanently Location: https://www.takpishkhan.com/ 
+  HEAD https://www.takpishkhan.com/services → HTTP/2 301  location: https://takpishkhan.com/services 
+--- real entry pages stay 200 ---
+  GET /login → code=404
+  GET /register → code=404
+  GET /app → code=404
+  GET /staff → code=404
+  GET /admin → code=404
+  GET /api/health → code=200
+--- ZERO-01/05: homepage structured data + semantic body ---
+  homepage has "@type":"Organization": yes
+  homepage has alternateName: yes
+  homepage has "@type":"WebSite": yes
+  homepage has SearchAction: yes
+  homepage has "@type":"FAQPage": yes
+  homepage has rel="canonical": yes
+  homepage <h1> count: 1
+  homepage crawlable <a href="/services…: 29
+--- ZERO-05: semantic body on catalogue and a service page ---
+  /services <h1> count: 1 links=0
+  /services/insurance-history <h1> count: 1 faq=0
+===== end SEO probes (AFTER) =====
+
+===== install.log (last 150 lines) =====
+
+===== install-journal.jsonl (last 40 steps) =====
+
+===== pishkan-api service journal (last 150 lines) =====
+Dec 17 05:46:11 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:16:11.852Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=9688b722116d35b361eb4e65c113ef36 entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:46:12 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:16:12.089Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=5d014cb44321e415eb27db81bb90e3b5 entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:46:12 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:16:12.100Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=cbde8fba0776fb89213d5d82dc91bee3 entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:46:12 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:16:12.103Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=7874c25a631474fa7fa8ed3e63aa52d2 entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:46:12 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:16:12.396Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=7f5c389ddc61281f80bf4844183e92ef entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:46:12 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:16:12.398Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=58256c56af1e2063685c82cb89593cbd entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:46:12 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:16:12.446Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=1ac3f24fe52bf1b73fd67e1c2a4db0e3 entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:46:12 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:16:12.449Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=c4b89f10d4fed6e4d512f55e06f140c9 entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:46:12 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:16:12.452Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=c8d82dccc72228265dbe0b38710a2846 entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:46:12 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:16:12.491Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=62fae6ff743a81e00a8ac54cd47b145c entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:46:12 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:16:12.495Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=fe2a1bfc46de0352eec62206ade11b2b entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:46:12 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:16:12.528Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=89541638de3085cd6285b00df3de4f3f entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:46:12 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:16:12.532Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=d09ad72d7b2ae37d50ca3585eb37f216 entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:46:12 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:16:12.585Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=2369b7a1f6d7d22db4fbf5ebf7fa5dd8 entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:46:12 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:16:12.588Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=7effbd2df41b0682e2d6b7a2846d6e51 entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:46:12 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:16:12.590Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=98d1c688e1e07d44fd85f48425bc6431 entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:46:12 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:16:12.600Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=dcc2eb23332ec18c58b6d151de211deb entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:46:12 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:16:12.660Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=1337505bcb476f531f35cb7b0d866cf6 entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:46:12 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:16:12.665Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=a232ad4766c47c632ef7128964050d38 entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:47:33 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:17:33.448Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=358241c95107893e040223c1410c5e3f entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 05:47:39 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T02:17:39.390Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=25ee4cbd1bdcb20757872fc9fc3ccf99 entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 08:48:19 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T05:18:19.612Z level=WARNING method=GET route=- route_match=unmatched action=api.rejected result=failure request=1afbf24ce8b6a970ddd25d9a2a248438 entity=- code=not_found reason=- status=404 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 09:05:51 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T05:35:51.797Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=1eca5d34dcd655a56938d82314b9de9b entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 10:12:14 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T06:42:14.480Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=d260f6c66766b76ce5eeea5ec8e0f0ee entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 10:12:17 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T06:42:17.798Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=b25d1fa232e614ba3b300806e7312270 entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 10:12:19 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T06:42:19.557Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=5a5c4489c8154d587c0d886ab7578430 entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 10:12:21 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T06:42:21.343Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=ae33ad732a712c08006fe1a6d9f5c477 entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 10:13:06 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T06:43:06.779Z level=WARNING method=GET route=- route_match=unmatched action=api.rejected result=failure request=fb028e12318deb2dcd1263a81a3689e5 entity=- code=- reason=- status=404 group=api stage=- ms=2 scope=outside_transaction
+Dec 17 10:24:25 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T06:54:25.198Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=977dcb144201ccda1507777289acecc6 entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:02:31 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:32:31.683Z level=SECURITY method=GET route=/api/auth/me route_match=template action=api.rejected result=failure request=60e5da31fc3d421b6feaa50d5e113bbf entity=- code=unauthorized reason=session_missing status=401 group=auth stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:02:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:32:40.048Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=606b239217a3562117272005226fde3f entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:02:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:32:40.054Z level=SECURITY method=GET route=/api/auth/me route_match=template action=api.rejected result=failure request=1887b92ba7904c6ed085bcf91a0740a7 entity=- code=unauthorized reason=session_missing status=401 group=auth stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:03:00 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:33:00.051Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=56611383d2dd7788712fec32a7ad68e6 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:03:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:33:20.053Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=47ebccb1fef089deb8262f682a063fe8 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:03:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:33:40.058Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=266f25c2dd6101dc70c677ff11dceb32 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:04:00 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:34:00.050Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=adf37668702e50b65b067d752ca7f5f3 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:04:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:34:20.046Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=4dc715ea3437274cab0a3ec92206fadc entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:04:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:34:40.042Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=d201277447bbb3553e213616e4538ff1 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:05:00 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:35:00.092Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=129291c2d350b0b22d91a35463e4db9a entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:05:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:35:20.098Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=324b8a92ac0946c70e6d2223dc3502be entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:05:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:35:40.047Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=54d9727263f6f0f307a15cade632e91b entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:06:00 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:36:00.051Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=29581fbdb554642f822449fed0f473a0 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:06:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:36:20.047Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=157efc2cc917f2d5862e33a656e4e2ef entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:06:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:36:40.046Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=6ec0ba9bf85dcc927fa175b4bac9f1ec entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:07:00 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:37:00.058Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=53336fddc36d1c6259184952fd435c1f entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:07:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:37:20.091Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=908bec17059dcd1c631eba338b2b480f entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:07:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:37:40.049Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=ffd795244e7ecbc83abee32cc86080b2 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:08:00 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:38:00.055Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=d75199fef7c9fc916e7343fd0591ee4b entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:08:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:38:20.095Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=28c179aeb46dfed758137b95bf41c452 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:08:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:38:40.045Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=e7169b130b95b7f0a78aa079d7f73f49 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:09:00 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:39:00.048Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=4a91a575edf8f9ceb0c7ca7d0da74e76 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:09:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:39:20.045Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=1e2c1a40c69c39b2e50386d863153092 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:09:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:39:40.063Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=e470b17087129c78f98b9bd7b1576144 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:10:00 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:40:00.050Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=3cc1c418e86959bfa1ee582e16b456cf entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:10:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:40:20.041Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=1d3f35c8a9dd0abb8fb6d7115408c044 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:10:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:40:40.043Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=75378139474816b41cb91b5f0c7f6d42 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:11:00 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:41:00.039Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=4f0b5085f6bdd78a3a2935bf6fdc1be9 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:11:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:41:20.038Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=c96794bf8eb5cefbf60f68070a1ae170 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:11:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:41:40.038Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=950720d67280ae67b406e5b15fe51590 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:12:00 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:42:00.045Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=f4c856a6cf82d82b48c475927134e33d entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:12:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:42:20.039Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=260e7cbea3c35ba6aca462f6aba12fa2 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:12:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:42:40.038Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=8c8bf47deb13ff8af7d29123b7d33a33 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:13:00 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:43:00.047Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=da734d908f0857f221eb136667221587 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:13:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:43:20.050Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=c9b2acd12038ad8bd4833dc2c3502884 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:13:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:43:40.036Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=87246fdab1bc1ce5391ea9c3ea875c4d entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:14:00 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:44:00.049Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=c82c987dc6c0139abe7036fda6c357af entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:14:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:44:20.036Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=6680530a15a369d7ed7d4ca60976745d entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:14:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:44:40.037Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=8134bbea29e47bd527ba344b513268e6 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:15:00 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:45:00.037Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=c920f4b9798bc178f14190aff48499e9 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:15:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:45:20.039Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=10be198fef375cf41620b5c2ea00c041 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:15:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:45:40.106Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=31b63cec3de067fb50e2f4f5202bcb93 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:16:00 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:46:00.039Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=e63e619ee465bba677be1365e4b6f8d1 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:16:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:46:20.035Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=6f4692698e55a9e7ba00948aaf87c5f0 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:16:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T07:46:40.037Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=84a80840dea79d1d9d03d6489ec5d4fe entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 11:32:06 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:02:06.910Z level=INFO method=- route=- route_match=unmatched action=log.retention.prune result=success request=- entity=- code=- reason=- status=- group=- stage=scheduler ms=- scope=outside_transaction
+Dec 17 11:57:32 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:27:32.619Z level=WARNING method=POST route=- route_match=unmatched action=api.rejected result=failure request=f87272e468c752112c3da7ee96401f3f entity=- code=not_found reason=- status=404 group=other stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:14:05 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:44:05.984Z level=WARNING method=GET route=- route_match=unmatched action=api.rejected result=failure request=bec2624b5d39fe8b1cd9dec6321928e6 entity=- code=not_found reason=- status=404 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:16:56 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:46:56.233Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=3f7afb67a8f6920ea6b9a00e8344aed9 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:16:56 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:46:56.243Z level=SECURITY method=GET route=/api/auth/me route_match=template action=api.rejected result=failure request=4742b214fbdbdfd315ddd6dccbbec61e entity=- code=unauthorized reason=session_missing status=401 group=auth stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:16:56 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:46:56.295Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=14b7a54579ab747d21c10f9623de6abd entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:16:56 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:46:56.334Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=b19b6cb3ebb3faa0c92be88a05c5646d entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:16:56 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:46:56.349Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=535f55797604a55019cc39e9897f3c65 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:16:56 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:46:56.384Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=122a08fdebdc62fde582f58b843ea603 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:16:56 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:46:56.391Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=ba5105bc6be34b2ba0b68d96d162204f entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:16:56 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:46:56.404Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=212fabe78bd58c23d7157fdab1231f58 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:16:56 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:46:56.418Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=698a84805b0858fd8afd9041cf3c69bd entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:17:00 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:47:00.397Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=a203f408a992eb4fb9f1801f58d1b3d0 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:17:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:47:20.384Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=423d951534925f98e2ea75fbbfce79d3 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:17:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:47:40.383Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=1579a959b268ed4fdb5fcf85480e61e5 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:18:00 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:48:00.395Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=33361a7788ad9991bc37d21c065e969b entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:18:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:48:20.389Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=5e4b71afe28f499488e48481e29ecd30 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:18:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:48:40.387Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=d58c0c51ab22fb5a3b4a44bcc75da3b5 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:19:00 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:49:00.389Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=135101926b7f5e5a54618e21524c49de entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:19:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:49:20.390Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=0c1a0cb3603d05c2510410e5e6ea5717 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:19:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:49:40.394Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=e2a84ca866cac48e5039ba027f698abd entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:20:00 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:50:00.392Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=f0e5184c83f8be1f6e19d52d60077771 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:20:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:50:20.397Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=6e1ebafd885f402d0c724ba742950bf2 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:20:40 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:50:40.396Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=df697e76fcd4c0fd7cd8bb42d24c6bca entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:21:00 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:51:00.398Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=02c65c7bf647dc13251e2a8a0e5d6895 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 12:21:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T08:51:20.401Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=12397c4a552f38e0c9299cf31a40f416 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 13:00:47 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T09:30:47.761Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=d681e81dc19c2e090fc7e1f3568783b3 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 13:00:47 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T09:30:47.770Z level=SECURITY method=GET route=/api/auth/me route_match=template action=api.rejected result=failure request=16b1ea968c3519404cdaeef84a42563a entity=- code=unauthorized reason=session_missing status=401 group=auth stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 13:01:08 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T09:31:08.222Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=bb81fac18b17004037f016f6d48a51d1 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 14:41:37 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T11:11:37.939Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=cdfe346dfebebd7babcda9d928c9efab entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 14:41:37 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T11:11:37.953Z level=SECURITY method=GET route=/api/auth/me route_match=template action=api.rejected result=failure request=d2ec4602054ab883d0a6cb218540b230 entity=- code=unauthorized reason=session_missing status=401 group=auth stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 14:41:55 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T11:11:55.768Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=fcf29dace28957df131328a452c8ecc4 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 14:41:55 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T11:11:55.770Z level=SECURITY method=GET route=/api/auth/me route_match=template action=api.rejected result=failure request=7f2c6a31f6c5fef8bffef2add89b2c7c entity=- code=unauthorized reason=session_missing status=401 group=auth stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 14:41:57 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T11:11:57.858Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=112dba2062dd44782c51c757686ab830 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 14:42:59 79137125492670162907 pishkan-api[108391]: [audit] action=customer_document.create request=d412c9ee9f773ea15826cd8f27560cd3 entity=- scope=provisional
+Dec 17 14:43:08 79137125492670162907 pishkan-api[108391]: [audit] action=invoice.create request=034908e029c5bfa35b67e08cb6adccaf entity=inv_877q8s6xc6xg scope=provisional
+Dec 17 14:43:08 79137125492670162907 pishkan-api[108391]: [audit] action=customer_document.create request=034908e029c5bfa35b67e08cb6adccaf entity=- scope=provisional
+Dec 17 14:43:10 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T11:13:10.446Z level=INFO method=- route=- route_match=unmatched action=request.create result=success request=034908e029c5bfa35b67e08cb6adccaf entity=req_dbxjcsg65vyd code=- reason=- status=- group=- stage=- ms=- scope=provisional
+Dec 17 14:43:10 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T11:13:10.522Z level=WARNING method=POST route=/api/requests route_match=template action=api.slow result=success request=034908e029c5bfa35b67e08cb6adccaf entity=- code=- reason=- status=201 group=request stage=- ms=2193 scope=outside_transaction
+Dec 17 14:43:17 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T11:13:17.179Z level=WARNING method=POST route=/api/accounting/my/invoices/:id/pay route_match=template action=api.rejected result=failure request=a047170663830fda0a9dac45f879fbc2 entity=- code=bad_request reason=payment_disabled status=400 group=finance stage=payment_precheck ms=- scope=outside_transaction
+Dec 17 14:43:20 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T11:13:20.247Z level=WARNING method=POST route=/api/wallet/my/invoices/:id/pay route_match=template action=api.rejected result=failure request=4004af216a7f958c9dd5846ece588e08 entity=- code=conflict reason=insufficient_balance status=409 group=finance stage=payment_precheck ms=- scope=outside_transaction
+Dec 17 14:45:25 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T11:15:25.089Z level=SECURITY method=GET route=/api/auth/me route_match=template action=api.rejected result=failure request=accd016ddee992241e5cbc31d5e375b8 entity=- code=unauthorized reason=session_missing status=401 group=auth stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 14:45:29 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T11:15:29.645Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=f60d62ae0046e66a6b62e059b82df24e entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 14:45:44 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T11:15:44.775Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=00c35c20ae8758d72dd3940a3c9d914c entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 14:50:24 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T11:20:24.439Z level=SECURITY method=GET route=/api/auth/me route_match=template action=api.rejected result=failure request=a534c5af245fb104d39bf952ca209075 entity=- code=unauthorized reason=session_missing status=401 group=auth stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 14:50:29 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T11:20:29.368Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=ce322cbd7bdc1c25dc0ca70406756b37 entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 14:50:44 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T11:20:44.176Z level=SECURITY method=GET route=/api/support route_match=namespace action=api.rejected result=failure request=58c520e6f566754741a1ada8a753790e entity=- code=unauthorized reason=- status=401 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 17:32:06 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T14:02:06.968Z level=INFO method=- route=- route_match=unmatched action=log.retention.prune result=success request=- entity=- code=- reason=- status=- group=- stage=scheduler ms=- scope=outside_transaction
+Dec 17 20:03:26 79137125492670162907 pishkan-api[108391]: [trace] ts=2026-12-17T16:33:26.213Z level=WARNING method=GET route=/api/public/blog route_match=namespace action=api.rejected result=failure request=d6def0a5b546031abe0cedb32e334ca5 entity=- code=not_found reason=- status=404 group=api stage=api_dispatch ms=- scope=outside_transaction
+Dec 17 20:09:08 79137125492670162907 systemd[1]: Stopping pishkan-api.service - Pishkan API...
+Dec 17 20:09:08 79137125492670162907 pishkan-api[108391]: [shutdown] received SIGTERM; waiting for 0 active HTTP request(s)
+Dec 17 20:09:08 79137125492670162907 pishkan-api[108391]: [shutdown] active HTTP requests drained; closing the database
+Dec 17 20:09:08 79137125492670162907 systemd[1]: pishkan-api.service: Deactivated successfully.
+Dec 17 20:09:08 79137125492670162907 systemd[1]: Stopped pishkan-api.service - Pishkan API.
+Dec 17 20:09:08 79137125492670162907 systemd[1]: pishkan-api.service: Consumed 3min 50.288s CPU time, 246.6M memory peak, 0B memory swap peak.
+Dec 17 20:09:09 79137125492670162907 systemd[1]: Started pishkan-api.service - Pishkan API.
+Dec 17 20:09:18 79137125492670162907 pishkan-api[2411689]: [boot] catalogue: 0 categories, 0 services created
+Dec 17 20:09:18 79137125492670162907 pishkan-api[2411689]: [boot] Pishkan API 1.0.1257 listening on http://127.0.0.1:3000 (production, db=postgres)
+Dec 17 22:18:09 79137125492670162907 systemd[1]: Stopping pishkan-api.service - Pishkan API...
+Dec 17 22:18:09 79137125492670162907 pishkan-api[2411689]: [shutdown] received SIGTERM; waiting for 0 active HTTP request(s)
+Dec 17 22:18:09 79137125492670162907 pishkan-api[2411689]: [shutdown] active HTTP requests drained; closing the database
+Dec 17 22:18:10 79137125492670162907 systemd[1]: pishkan-api.service: Deactivated successfully.
+Dec 17 22:18:10 79137125492670162907 systemd[1]: Stopped pishkan-api.service - Pishkan API.
+Dec 17 22:18:10 79137125492670162907 systemd[1]: pishkan-api.service: Consumed 38.380s CPU time, 121.3M memory peak, 0B memory swap peak.
+Dec 17 22:18:10 79137125492670162907 systemd[1]: Started pishkan-api.service - Pishkan API.
+Dec 17 22:18:24 79137125492670162907 pishkan-api[2653640]: [boot] catalogue: 0 categories, 0 services created
+Dec 17 22:18:24 79137125492670162907 pishkan-api[2653640]: [boot] Pishkan API 1.0.1257 listening on http://127.0.0.1:3000 (production, db=postgres)
+Dec 17 22:49:28 79137125492670162907 systemd[1]: Stopping pishkan-api.service - Pishkan API...
+Dec 17 22:49:28 79137125492670162907 pishkan-api[2653640]: [shutdown] received SIGTERM; waiting for 0 active HTTP request(s)
+Dec 17 22:49:28 79137125492670162907 pishkan-api[2653640]: [shutdown] active HTTP requests drained; closing the database
+Dec 17 22:49:28 79137125492670162907 systemd[1]: pishkan-api.service: Deactivated successfully.
+Dec 17 22:49:28 79137125492670162907 systemd[1]: Stopped pishkan-api.service - Pishkan API.
+Dec 17 22:49:28 79137125492670162907 systemd[1]: pishkan-api.service: Consumed 18.692s CPU time, 100.1M memory peak, 0B memory swap peak.
+Dec 17 22:49:28 79137125492670162907 systemd[1]: Started pishkan-api.service - Pishkan API.
+Dec 17 22:49:37 79137125492670162907 pishkan-api[2714938]: [boot] catalogue: 0 categories, 0 services created
+Dec 17 22:49:37 79137125492670162907 pishkan-api[2714938]: [boot] Pishkan API 1.0.1257 listening on http://127.0.0.1:3000 (production, db=postgres)
+
+===== nginx error log (last 80 lines) =====
+── Cleanup ──
