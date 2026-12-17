@@ -1,0 +1,4 @@
+# RFC 9116 security contact for takpishkhan.com.
+# Replace Contact with a monitored security mailbox when the owner has one.
+Contact: https://takpishkhan.com
+Expires: 2027-12-01T00:00:00.000Z

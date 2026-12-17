@@ -300,6 +300,7 @@ PY
   _line "homepage <h1> count: $(grep -o '<h1' "${tmp}/body" 2>/dev/null | wc -l | tr -d ' ')"
   _line "homepage crawlable <a href=\"/services…: $(grep -o 'href="/services[^"]*"' "${tmp}/body" 2>/dev/null | wc -l | tr -d ' ')"
 
+  _line "homepage visible words ≈ $(sed -e 's/<[^>]*>/ /g' "${tmp}/body" 2>/dev/null | tr -s '[:space:]' ' ' | wc -w | tr -d ' ') (audit wants 300+)"
   say "--- ZERO-05: semantic body on catalogue and a service page ---"
   _probe "/services" >/dev/null
   _line "/services <h1> count: $(grep -o '<h1' "${tmp}/body" 2>/dev/null | wc -l | tr -d ' ') links=$(grep -o 'href="/services/[^"]*"' "${tmp}/body" 2>/dev/null | wc -l | tr -d ' ')"

@@ -9,6 +9,9 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
+      // Deferred so the service-worker registration never blocks first paint
+      // (the site audit flagged the synchronous head script).
+      injectRegister: 'script-defer',
       includeAssets: ['favicon.svg', 'images/**/*.svg'],
       manifest: {
         name: 'تک پیشخوان',

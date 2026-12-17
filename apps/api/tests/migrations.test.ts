@@ -143,6 +143,31 @@ describe('migration registry', () => {
     }
   });
 
+  it('shortens only the untouched 074 SEO title default into the 30–60 character audit range', () => {
+    const sql = fs.readFileSync(path.resolve(__dirname, '../migrations/083_seo_meta_title_short.sql'), 'utf8');
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, group_name TEXT NOT NULL, is_secret INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)');
+      const insert = db.prepare('INSERT INTO settings (key, value, group_name, updated_at) VALUES (?, ?, ?, ?)');
+      insert.run('seo.meta_title', 'تک پیشخوان | خدمات اداری و دولتی آنلاین، ثبت درخواست و پیگیری پرونده', 'seo', 'seeded-default');
+      insert.run('seo.meta_description', 'kept', 'seo', 'custom');
+      const value = (key: string) => db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value;
+      db.exec(sql);
+      expect(value('seo.meta_title')).toBe('تک پیشخوان | خدمات اداری و دولتی آنلاین، پیگیری پرونده');
+      expect(String(value('seo.meta_title')).length).toBeLessThanOrEqual(60);
+      expect(value('seo.meta_description')).toBe('kept');
+      // A second run is a no-op: the value no longer matches the old default.
+      db.exec(sql);
+      expect(value('seo.meta_title')).toBe('تک پیشخوان | خدمات اداری و دولتی آنلاین، پیگیری پرونده');
+      // An office that typed its own title keeps it.
+      db.prepare('UPDATE settings SET value = ? WHERE key = ?').run('عنوان دلخواه دفتر', 'seo.meta_title');
+      db.exec(sql);
+      expect(value('seo.meta_title')).toBe('عنوان دلخواه دفتر');
+    } finally {
+      db.close();
+    }
+  });
+
   it('advances only the previous Android release default to 1.0.1254 and preserves an office override', () => {
     const sql = fs.readFileSync(path.resolve(__dirname, '../migrations/073_android_release_1254.sql'), 'utf8');
     const db = new DatabaseSync(':memory:');
