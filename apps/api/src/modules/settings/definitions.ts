@@ -536,7 +536,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'guard.sms_events', group: 'guard', type: 'json', label: 'رویدادهای مشمول پیامک', hint: 'آرایه JSON از kind رویدادها؛ خالی [] یعنی همهٔ رویدادهای با شدت کافی.', default: '[]' },
 
   /* --------------------------- SEO / Enamad / Google --------------------------- */
-  { key: 'seo.meta_title', group: 'seo', type: 'text', label: 'عنوان اصلی سایت (SEO)', hint: 'خالی یعنی «نام سامانه — شعار». در تگ title و og:title صفحهٔ اصلی استفاده می‌شود.', default: 'تک پیشخوان | خدمات اداری و دولتی آنلاین، ثبت درخواست و پیگیری پرونده', public: true },
+  { key: 'seo.meta_title', group: 'seo', type: 'text', label: 'عنوان اصلی سایت (SEO)', hint: 'خالی یعنی «نام سامانه — شعار». در تگ title و og:title صفحهٔ اصلی استفاده می‌شود. (۳۰ تا ۶۰ نویسه)', default: 'تک پیشخوان | خدمات اداری و دولتی آنلاین، پیگیری پرونده', public: true },
   { key: 'seo.meta_description', group: 'seo', type: 'textarea', label: 'توضیحات متا', hint: 'خلاصهٔ ۱۵۰–۱۶ کاراکتری برای گوگل و پیش‌نمایش شبکه‌های اجتماعی.', default: 'خدمات دفتر پیشخوان دولت به‌صورت آنلاین: ثبت درخواست خدمات اداری و دولتی، بارگذاری مدارک، پیگیری شفاف پرونده و پرداخت آنلاین؛ سریع، ساده و مطمئن.', public: true },
   { key: 'seo.meta_keywords', group: 'seo', type: 'text', label: 'کلمات کلیدی متا', hint: 'جداشده با ویرگول؛ امروز اثر رتبه‌ای ندارد ولی برای برخی موتورهای داخلی مفید است.', default: 'خدمات آنلاین، دفتر پیشخوان دولت، خدمات دولتی، ثبت درخواست، پیگیری پرونده، پرداخت آنلاین، خدمات اداری', public: true },
   { key: 'seo.og_image_url', group: 'seo', type: 'text', label: 'تصویر پیش‌نمایش شبکه‌های اجتماعی', hint: 'نشانی کامل https یا مسیر داخلی؛ پیشنهاد ۱۲۰۰×۶۳۰.', default: '/images/og-cover.jpg', public: true },

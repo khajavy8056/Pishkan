@@ -63,6 +63,28 @@ describe('SPA SEO shell (ZERO-01…08)', () => {
     expect(html).toContain('href="/services?category=');
   });
 
+  it('adds the audit-recommended BreadcrumbList, FAQPage name, blog ItemList and assistant SoftwareApplication', async () => {
+    const home = await request(server).get('/').expect(200);
+    const homeNodes = jsonLdGraph(home.text);
+    const crumbs = homeNodes.find((n) => n['@type'] === 'BreadcrumbList');
+    expect(crumbs).toBeTruthy();
+    expect(crumbs?.itemListElement?.[0]?.name).toBe('خانه');
+    const homeFaq = homeNodes.find((n) => n['@type'] === 'FAQPage');
+    if (homeFaq) expect(String(homeFaq.name || '')).not.toBe('');
+
+    const assistant = await request(server).get('/assistant').expect(200);
+    expect(jsonLdGraph(assistant.text).some((n) => n['@type'] === 'SoftwareApplication')).toBe(true);
+
+    // ItemList mirrors the visible post list; only asserted once posts exist.
+    const blog = await request(server).get('/blog').expect(200);
+    const posts = await q<{ c: number }>(
+      "SELECT COUNT(*) AS c FROM blog_posts WHERE status = 'published' AND (published_at IS NULL OR published_at <= datetime('now'))",
+    );
+    if (Number(posts[0]?.c ?? 0) > 0) {
+      expect(jsonLdGraph(blog.text).some((n) => n['@type'] === 'ItemList')).toBe(true);
+    }
+  });
+
   it('never doubles the «خدمات» prefix in any category title', async () => {
     const cats = await q<{ slug: string; title: string }>(
       'SELECT slug, title FROM service_categories WHERE is_active = 1',

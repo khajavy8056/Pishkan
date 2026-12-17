@@ -90,8 +90,11 @@ export async function createApp(): Promise<Express> {
     .catch(() => '');
   const customDirectives = customCsp ? JSON.parse(customCsp) as Record<string, unknown> : null;
   const customUpgrade = customDirectives && ('upgrade-insecure-requests' in customDirectives || 'upgradeInsecureRequests' in customDirectives);
+  // Match nginx's own HSTS (pishkan-shared.conf: max-age=31536000) so the
+  // edge never sends two conflicting max-age values (was helmet's default
+  // 15552000 = 180 days, flagged by the site audit as under one year).
   const hsts = env.isProd && (await getBool('security.hsts').catch(() => true))
-    ? { maxAge: 15552000, includeSubDomains: true }
+    ? { maxAge: 31536000, includeSubDomains: true }
     : false as const;
 
   // Helmet defaults to upgrade-insecure-requests. On an HTTP LAN origin this
@@ -617,6 +620,7 @@ export async function createApp(): Promise<Express> {
               graph.push({
                 '@type': 'FAQPage',
                 '@id': `${canonical}#faq`,
+                name: `پرسش‌های متداول ${service.title}`,
                 mainEntity: faqItems.map((f: any) => ({
                   '@type': 'Question',
                   name: String(f.question).trim(),
@@ -730,6 +734,19 @@ export async function createApp(): Promise<Express> {
             try {
               const { listPublicPosts } = await import('../modules/blog/service.js');
               const posts = await listPublicPosts({ page: 1, pageSize: 9, categorySlug: category || undefined, tag: tag || undefined });
+              // Recommended schema: ItemList of the posts shown on this page.
+              if (posts.items.length) {
+                graph.push({
+                  '@type': 'ItemList',
+                  '@id': `${canonical}#list`,
+                  itemListElement: posts.items.map((p: any, i: number) => ({
+                    '@type': 'ListItem',
+                    position: i + 1,
+                    name: String(p.title),
+                    item: `${base}/blog/${encodeURIComponent(String(p.slug))}`,
+                  })),
+                });
+              }
               blogBody = seoShell(`
                 <h1>${esc(title)}</h1>
                 <p>${esc(description)}</p>
@@ -980,11 +997,15 @@ export async function createApp(): Promise<Express> {
             organization,
             { '@type': 'WebSite', '@id': `${base}/#website`, name: siteName, alternateName: alternateNames.length ? alternateNames : undefined, url: base || undefined, inLanguage: 'fa-IR', publisher: { '@id': `${base}/#organization` }, potentialAction: { '@type': 'SearchAction', target: `${base}/services?q={search_term_string}`, 'query-input': 'required name=search_term_string' } },
             { '@type': 'WebPage', '@id': `${base}/#webpage`, url: `${base}/`, name: seoTitle, description: seoDescription, inLanguage: 'fa-IR', isPartOf: { '@id': `${base}/#website` }, about: { '@id': `${base}/#organization` } },
+            { '@type': 'BreadcrumbList', itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'خانه', item: `${base}/` },
+            ] },
           ];
           if (faqItems.length) {
             graph.push({
               '@type': 'FAQPage',
               '@id': `${base}/#faq`,
+              name: `پرسش‌های متداول ${siteName}`,
               mainEntity: faqItems.map((f: any) => ({ '@type': 'Question', name: String(f.q).trim(), acceptedAnswer: { '@type': 'Answer', text: String(f.a).trim() } })),
             });
           }
@@ -1000,6 +1021,8 @@ export async function createApp(): Promise<Express> {
             homeBody = seoShell(`
               <h1>تک پیشخوان (Tak Pishkhan) | خدمات اداری و دولتی آنلاین</h1>
               <p>${esc(textOnly(seoDescription))}</p>
+              <p>درخواست خود را به‌صورت آنلاین ثبت کنید، مدارک لازم را بارگذاری کنید و وضعیت پرونده را با کد رهگیری در پنل کاربری پیگیری کنید؛ ثبت درخواست، پرداخت هزینه و پیگیری بدون مراجعه حضوری انجام می‌شود.</p>
+              <p>دسته‌بندی‌های پرکاربرد شامل خدمات خودرویی، بیمه و درمان، مالیات، شهرداری، دادگستری و اداره کار است و برای هر خدمت، مدارک لازم و مراحل انجام آن پیش از ثبت درخواست اعلام شده است.</p>
               <h2>صفحات مهم</h2>
               <ul>
                 ${seoLi('/services', 'فهرست خدمات')}
@@ -1012,6 +1035,7 @@ export async function createApp(): Promise<Express> {
               </ul>
               <h2>دسته‌بندی خدمات</h2>
               <ul>${(snap.categories ?? []).filter((c: any) => c.isActive !== false).map((c: any) => seoLi(`/services?category=${encodeURIComponent(String(c.slug))}`, String(c.title))).join('')}</ul>
+              ${faqItems.length ? `<h2>پرسش‌های متداول</h2>${faqItems.map((f: any) => `<h3>${esc(String(f.q).trim())}</h3><p>${esc(textOnly(String(f.a)))}</p>`).join('')}` : ''}
             `);
           } catch { homeBody = undefined; }
           return res.type('html').send(injectMeta(spaTemplate, {
@@ -1042,6 +1066,7 @@ export async function createApp(): Promise<Express> {
             siteName,
             jsonLd: { '@context': 'https://schema.org', '@graph': [
               { '@type': 'WebPage', '@id': `${base}/assistant#webpage`, url: `${base}/assistant`, name: title, description, inLanguage: 'fa-IR', isPartOf: { '@id': `${base}/#website` } },
+              { '@type': 'SoftwareApplication', '@id': `${base}/assistant#app`, name: `دستیار هوشمند ${siteName}`, url: `${base}/assistant`, applicationCategory: 'BusinessApplication', operatingSystem: 'Web', description, publisher: { '@type': 'Organization', name: siteName, url: base || undefined } },
               { '@type': 'BreadcrumbList', itemListElement: [
                 { '@type': 'ListItem', position: 1, name: 'خانه', item: `${base}/` },
                 { '@type': 'ListItem', position: 2, name: 'دستیار هوشمند', item: `${base}/assistant` },
@@ -1106,7 +1131,7 @@ export async function createApp(): Promise<Express> {
               { '@type': 'ListItem', position: 1, name: 'خانه', item: `${base}/` },
               { '@type': 'ListItem', position: 2, name: 'دانلود اپلیکیشن', item: canonical },
             ] },
-            { '@type': 'FAQPage', mainEntity: [
+            { '@type': 'FAQPage', name: `پرسش‌های متداول ${siteName}`, mainEntity: [
               { '@type': 'Question', name: `اپلیکیشن ${siteName} برای چه سیستم‌عاملی است؟`, acceptedAnswer: { '@type': 'Answer', text: `اپلیکیشن ${siteName} برای گوشی‌های اندروید ارائه شده است و می‌توانید آن را به‌صورت مستقیم یا از فروشگاه‌های معتبر دریافت کنید.` } },
               { '@type': 'Question', name: `با اپلیکیشن ${siteName} چه کارهایی می‌توان انجام داد؟`, acceptedAnswer: { '@type': 'Answer', text: `می‌توانید خدمات را ثبت کنید، مدارک را بارگذاری کنید، وضعیت پرونده را پیگیری کنید، اعلان‌ها را دریافت کنید و پرداخت‌ها را انجام دهید.` } },
               { '@type': 'Question', name: 'نصب مستقیم APK امن است؟', acceptedAnswer: { '@type': 'Answer', text: apkNote } },
