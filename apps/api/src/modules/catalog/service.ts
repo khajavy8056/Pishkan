@@ -553,6 +553,58 @@ export async function listCategories(options: { includeInactive?: boolean } = {}
   }));
 }
 
+/* --------------------------- SSR catalogue cache -------------------------- */
+
+/**
+ * Public catalogue snapshot for the server-rendered SEO pages (ZERO-02/06):
+ * every published, non-custom service with its indexability flags plus the
+ * active categories, cached for 120 seconds. Every mutation below calls
+ * invalidateSsrCatalogue(), so an edit in the panel is visible on the next
+ * request instead of up to two minutes later.
+ */
+export interface SsrCatalogueService {
+  slug: string;
+  title: string;
+  categorySlug: string;
+  categoryTitle: string;
+  h1Title: string;
+  robotsIndex: boolean;
+  noindex: boolean;
+}
+
+let ssrCache: { at: number; services: SsrCatalogueService[]; categories: Awaited<ReturnType<typeof listCategories>> } | null = null;
+const SSR_TTL_MS = 120_000;
+
+export function invalidateSsrCatalogue(): void {
+  ssrCache = null;
+}
+
+export async function ssrCatalogue() {
+  if (ssrCache && Date.now() - ssrCache.at < SSR_TTL_MS) return ssrCache;
+  const rows = await q<{ slug: string; title: string; seo_json?: string | null; category_slug?: string | null; category_title?: string | null }>(
+    `SELECT s.slug, s.title, s.seo_json, c.slug AS category_slug, c.title AS category_title
+       FROM services s LEFT JOIN service_categories c ON c.id = s.category_id
+      WHERE s.is_published = 1 AND s.is_custom = 0 AND s.archived_at IS NULL
+      ORDER BY s.sort_order ASC, s.title ASC`,
+  );
+  const services: SsrCatalogueService[] = rows.map((row) => {
+    let seo: any = {};
+    try { seo = row.seo_json ? JSON.parse(String(row.seo_json)) : {}; } catch { seo = {}; }
+    return {
+      slug: String(row.slug || ''),
+      title: String(row.title || ''),
+      categorySlug: String(row.category_slug || ''),
+      categoryTitle: String(row.category_title || ''),
+      h1Title: String(seo?.h1Title || '').trim(),
+      robotsIndex: seo?.robotsIndex !== false,
+      noindex: seo?.noindex === true,
+    };
+  });
+  const categories = await listCategories();
+  ssrCache = { at: Date.now(), services, categories };
+  return ssrCache;
+}
+
 /* ------------------------------ admin mutation ---------------------------- */
 
 export interface ServiceInput {
@@ -876,6 +928,7 @@ export async function createService(input: ServiceInput, actor: { id: string; na
   // the catalogue is the list, so nothing has to be maintained twice.
   await registerFieldsFromService(jsonParse<unknown[]>(jsonStringify(input.form ?? []), []), actor);
   await writeAudit({ actorId: actor.id, actorName: actor.name, action: 'service.create', entityType: 'service', entityId: serviceId, after: { title, slug }, ip: actor.ip });
+  invalidateSsrCatalogue();
   return (await getServiceById(serviceId))!;
  });
 }
@@ -948,6 +1001,7 @@ export async function updateService(serviceId: string, input: ServiceInput, acto
     after: { title, baseFee: input.baseFee ?? existing.baseFee, isPublished: input.isPublished ?? existing.isPublished },
     ip: actor.ip,
   });
+  invalidateSsrCatalogue();
   return (await getServiceById(serviceId))!;
  });
 }
@@ -963,6 +1017,7 @@ export async function archiveService(serviceId: string, actor: { id: string; nam
   }
   await run('UPDATE services SET archived_at = ?, is_published = 0, accepting_requests = 0, updated_at = ? WHERE id = ?', [nowIso(), nowIso(), serviceId]);
   await writeAudit({ actorId: actor.id, actorName: actor.name, action: 'service.archive', entityType: 'service', entityId: serviceId });
+  invalidateSsrCatalogue();
 }
 
 export async function serviceStaffIds(serviceId: string): Promise<string[]> {
@@ -985,6 +1040,7 @@ export async function createCategory(input: { title: string; description?: strin
     [categoryId, slug, title, input.description ?? null, input.icon ?? 'folder', input.color ?? '#1d4ed8', input.image ?? null, Number(input.sortOrder ?? 999), ts, ts],
   );
   await writeAudit({ actorId: actor.id, actorName: actor.name, action: 'category.create', entityType: 'category', entityId: categoryId, after: { title } });
+  invalidateSsrCatalogue();
   return categoryId;
 }
 
@@ -1006,6 +1062,7 @@ export async function updateCategory(categoryId: string, input: Record<string, u
     ],
   );
   await writeAudit({ actorId: actor.id, actorName: actor.name, action: 'category.update', entityType: 'category', entityId: categoryId });
+  invalidateSsrCatalogue();
 }
 
 /* ------------------------------ custom services --------------------------- */

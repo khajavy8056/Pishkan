@@ -7,16 +7,20 @@ import { useSite } from '../../lib/site';
 import { SiteAnnouncement } from '../SiteAnnouncement';
 import { useTheme, type ThemeMode } from '../../lib/theme';
 
+// ZERO-10: real, crawlable destinations for the Sitelinks set. The in-page
+// scroll anchors that still earn their place stay; #services became the real
+// /services link so crawlers (and users) land on the catalogue itself.
 const SECTION_LINKS = [
-  { href: '#services', label: 'خدمات' },
   { href: '#journey', label: 'مسیر ثبت' },
   { href: '#app', label: 'اپلیکیشن' },
   { href: '#faq', label: 'پرسش‌ها' },
 ] as const;
 
 const PAGE_LINKS = [
+  { to: '/services', label: 'خدمات' },
   { to: '/blog', label: 'بلاگ' },
   { to: '/assistant', label: 'دستیار هوشمند' },
+  { to: '/download', label: 'دانلود' },
 ] as const;
 
 function LandingThemeToggle({ className = '' }: { className?: string }) {
@@ -203,13 +207,6 @@ export function LandingTopNav({
                     {item.label}
                   </a>
                 ))}
-                <Link
-                  to="/services"
-                  onClick={() => setOpen(false)}
-                  className="rounded-xl px-3 py-2.5 text-sm font-semibold text-text transition hover:bg-surface-2"
-                >
-                  کاتالوگ خدمات
-                </Link>
                 {PAGE_LINKS.map((item) => (
                   <Link
                     key={item.to}

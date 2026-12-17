@@ -351,4 +351,20 @@ describe('admin settings', () => {
       expect(res.status).toBe(403);
     }
   });
+
+  it('moves a leftover pre-rename «پیشخوان» default to the live brand on boot', async () => {
+    const originalName = (await one<{ value: string }>("SELECT value FROM settings WHERE key='site.name'"))?.value ?? '';
+    const originalShort = (await one<{ value: string }>("SELECT value FROM settings WHERE key='site.short_name'"))?.value ?? '';
+    try {
+      await run("UPDATE settings SET value='پیشخوان' WHERE key IN ('site.name', 'site.short_name')");
+      await ensureSettingDefaults();
+      const name = await one<{ value: string }>("SELECT value FROM settings WHERE key='site.name'");
+      const short = await one<{ value: string }>("SELECT value FROM settings WHERE key='site.short_name'");
+      expect(name?.value).toBe('تک پیشخوان');
+      expect(short?.value).toBe('تک پیشخوان');
+    } finally {
+      await run('UPDATE settings SET value=? WHERE key=?', [originalName, 'site.name']);
+      await run('UPDATE settings SET value=? WHERE key=?', [originalShort, 'site.short_name']);
+    }
+  });
 });

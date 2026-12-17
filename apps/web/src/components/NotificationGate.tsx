@@ -49,7 +49,9 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
       // resurrect it while moving between panel routes or after a refresh.
       if (isStaffSide && readSession(STAFF_DISMISS_KEY)) { setState('ok'); return; }
       if (push === 'subscribed' || push === 'unsupported') { setState('ok'); return; }
-      if (push === 'unknown') { setFailure('server-unreachable'); setState('repair'); return; }
+      // A transient status-check failure (API timeout, flaky network) must
+      // never nag on load — the next page load simply retries the check.
+      if (push === 'unknown') { setState('ok'); return; }
       if (push === 'insecure') { setState(isStaffSide ? 'insecure' : 'ok'); return; }
       if (push === 'denied') { setState(isStaffSide ? 'denied' : 'ok'); return; }
       if (push === 'unsubscribed') {
@@ -66,8 +68,13 @@ export function NotificationGate({ kind }: { kind: 'customer' | 'staff' | 'admin
         if (result === 'unsupported') { setState('ok'); return; }
         if (result === 'insecure') { setState(isStaffSide ? 'insecure' : 'ok'); return; }
         if (result === 'denied') { setState(isStaffSide ? 'denied' : 'ok'); return; }
-        setFailure(result);
-        setState(typeof Notification !== 'undefined' && Notification.permission === 'granted' ? 'repair' : 'prompt');
+        // A silent background repair that failed stays quiet on purpose.
+        // Permission is already granted, so the amber card would only
+        // reappear on every load with nothing actionable in it (the usual
+        // cause is the device's push service being unreachable). The next
+        // load retries the registration in the background, and an explicit
+        // click below still surfaces the failure for diagnosis.
+        setState('ok');
         return;
       }
 

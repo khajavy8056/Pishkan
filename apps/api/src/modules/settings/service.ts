@@ -112,6 +112,7 @@ export async function ensureSettingDefaults(): Promise<number> {
   await migrateStoreLinks();
   await normalizeLogRetentionPolicy();
   await migrateLatinBrandName();
+  await migrateBrandNameFa();
   cache = null;
   return inserted;
 }
@@ -193,6 +194,18 @@ async function migrateLatinBrandName(): Promise<void> {
   await run(
     "UPDATE settings SET value = ?, updated_at = ? WHERE key = 'site.name_en' AND value IN ('Pishkan', 'pishkan')",
     ['takpishkhan', nowIso()],
+  );
+}
+
+/**
+ * The Persian brand word is «تک پیشخوان». Installations that still carry the
+ * pre-rename default «پیشخوان» on site.name / site.short_name are moved once;
+ * a value the operator typed themselves is never touched.
+ */
+async function migrateBrandNameFa(): Promise<void> {
+  await run(
+    "UPDATE settings SET value = ?, updated_at = ? WHERE key IN ('site.name', 'site.short_name') AND value = 'پیشخوان'",
+    ['تک پیشخوان', nowIso()],
   );
 }
 
