@@ -1,0 +1,141 @@
+Host key: pinned from the VPS_HOST_KEY secret (strict verification).
+── Preflight ──
+79137125492670162907
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+/dev/mapper/ubuntu--vg-ubuntu--lv   48G   20G   26G  44% /
+pishkan: INSTALLED
+── Uploading deployment script ──
+── Running action: doctor ──
+SSH user is not root — escalating with sudo -n…
+=== Pishkan remote deploy: action=doctor ref=d433f1d86639 branch=main ===
+
+[1mPishkan Installation Diagnostics[0m
+[0;32m✔[0m Installation detected: /opt/pishkan/releases/20261217191522
+[0;32m✔[0m Env file: /etc/pishkan/pishkan.env
+[0;32m✔[0m Env file permissions: 640
+[0;32m✔[0m APP_ENCRYPTION_KEY is set.
+[0;32m✔[0m Session cookie is restricted to HTTPS.
+[0;32m✔[0m Service pishkan-api is active.
+[0;32m✔[0m API is healthy.
+[0;32m✔[0m Database connection is up.
+[0;32m✔[0m Nginx configuration is valid.
+[0;32m✔[0m Automatic backups are enabled.
+[0;32m✔[0m Panel update permission is installed (check-update and update only).
+[0;32m✔[0m deploy.conf is valid (/etc/pishkan/deploy.conf).
+[0;32m✔[0m DNS takpishkhan.com: cloudflare
+[0;32m✔[0m Homepage loads via the domain (maintenance mode — holding page, HTTP 503 as expected)
+[0;32m✔[0m API is healthy via the domain
+[0;32m✔[0m ACME challenge path on takpishkhan.com reaches nginx (404).
+[0;32m✔[0m DNS www.takpishkhan.com: cloudflare
+[0;32m✔[0m Homepage loads via www.takpishkhan.com (maintenance mode — holding page, HTTP 503 as expected)
+[0;32m✔[0m API is healthy via www.takpishkhan.com
+[0;32m✔[0m ACME challenge path on www.takpishkhan.com reaches nginx (404).
+[0;32m✔[0m DNS omorino.ir: cloudflare
+[0;32m✔[0m Homepage loads via omorino.ir (maintenance mode — holding page, HTTP 503 as expected)
+[0;32m✔[0m API is healthy via omorino.ir
+[0;32m✔[0m ACME challenge path on omorino.ir reaches nginx (404).
+[0;32m✔[0m DNS www.omorino.ir: cloudflare
+[0;32m✔[0m Homepage loads via www.omorino.ir (maintenance mode — holding page, HTTP 503 as expected)
+[0;32m✔[0m API is healthy via www.omorino.ir
+[0;32m✔[0m ACME challenge path on www.omorino.ir reaches nginx (404).
+[0;32m✔[0m TLS certificate: 85 day(s) remaining.
+
+[0;32m✔[0m All checks passed.
+===== SEO live probes (LIVE) — takpishkhan.com =====
+--- GET pages (code | TTFB s | total s; target TTFB < 0.500) ---
+  GET / → code=200 ttfb=0.093731s total=0.150948s
+  GET /services → code=404 ttfb=0.110456s total=0.133689s
+  GET /blog → code=404 ttfb=0.070539s total=0.108267s
+  GET /assistant → code=404 ttfb=0.071395s total=0.084519s
+  GET /download → code=404 ttfb=0.093514s total=0.097074s
+  GET /legal → code=404 ttfb=0.092317s total=0.101930s
+--- HEAD pages (code | total s) — expect no 103, no 520 ---
+  HEAD / → code=200 total=0.086589s
+  HEAD /services → code=404 total=0.094351s
+  HEAD /blog → code=404 total=0.110158s
+  HEAD /assistant → code=404 total=0.096805s
+  HEAD /download → code=404 total=0.086085s
+  HEAD /legal → code=404 total=0.091601s
+  HTTP 103 Early Hints observed on /: 0 (expect 0)
+--- category pages (from live sitemap) + duplicate-title guard ---
+  GET /services?services?category=banking-services → code=404 ttfb=0.085854s ok <title>404 Not Found</title>
+  GET /services?services?category=business-licenses → code=404 ttfb=0.089768s ok <title>404 Not Found</title>
+  GET /services?services?category=companies-institutions → code=404 ttfb=0.088077s ok <title>404 Not Found</title>
+  GET /services?services?category=consulting → code=404 ttfb=0.078201s ok <title>404 Not Found</title>
+  GET /services?services?category=electricity-services → code=404 ttfb=0.122956s ok <title>404 Not Found</title>
+  GET /services?services?category=exams-employment → code=404 ttfb=0.087042s ok <title>404 Not Found</title>
+  GET /services?services?category=gas-services → code=404 ttfb=0.086965s ok <title>404 Not Found</title>
+  GET /services?services?category=heritage-services → code=404 ttfb=0.092415s ok <title>404 Not Found</title>
+  GET /services?services?category=housing-land → code=404 ttfb=0.108469s ok <title>404 Not Found</title>
+  GET /services?services?category=insurance-health → code=404 ttfb=0.113796s ok <title>404 Not Found</title>
+  GET /services?services?category=isaar-services → code=404 ttfb=0.107345s ok <title>404 Not Found</title>
+  GET /services?services?category=judicial-services → code=404 ttfb=0.064322s ok <title>404 Not Found</title>
+  GET /services?services?category=labor-office → code=404 ttfb=0.074962s ok <title>404 Not Found</title>
+  GET /services?services?category=municipal-services → code=404 ttfb=0.113680s ok <title>404 Not Found</title>
+  GET /services?services?category=other-services → code=404 ttfb=0.110437s ok <title>404 Not Found</title>
+  GET /services?services?category=police-services → code=404 ttfb=0.116761s ok <title>404 Not Found</title>
+  GET /services?services?category=school-services → code=404 ttfb=0.140944s ok <title>404 Not Found</title>
+  GET /services?services?category=setad-services → code=404 ttfb=0.079296s ok <title>404 Not Found</title>
+  GET /services?services?category=subsidy-welfare → code=404 ttfb=0.100414s ok <title>404 Not Found</title>
+  GET /services?services?category=tax-services → code=404 ttfb=0.105749s ok <title>404 Not Found</title>
+  GET /services?services?category=university-students → code=404 ttfb=0.115063s ok <title>404 Not Found</title>
+  GET /services?services?category=vehicle-services → code=404 ttfb=0.093616s ok <title>404 Not Found</title>
+  GET /services?services?category=water-services → code=404 ttfb=0.094427s ok <title>404 Not Found</title>
+  categories probed: 23, duplicate «خدمات خدمات» titles: 0 (expect 0)
+--- ZERO-06: full vehicle-services ItemList coverage ---
+  ItemList: MISSING
+--- ZERO-04: real 404 + noindex + live brand on unknown URLs ---
+  GET /services/non-existent-slug-xyz → code=404  <title>404 Not Found</title>
+  GET /blog/non-existent-slug-xyz → code=404  <title>404 Not Found</title>
+  GET /random-not-found-404 → code=404  <title>404 Not Found</title>
+--- ZERO-08B/08A: register noindex, sitemap hygiene, manifest MIME ---
+  GET /register → code=404 
+  /login|/register entries in sitemap.xml: 0 (expect 0)
+  manifest Content-Type: content-type: application/manifest+json
+--- ZERO-03: www → apex single-hop 301 ---
+  HEAD http://www.takpishkhan.com/ → HTTP/1.1 301 Moved Permanently Location: https://www.takpishkhan.com/ 
+  HEAD https://www.takpishkhan.com/services → HTTP/2 301  location: https://takpishkhan.com/services 
+--- real entry pages stay 200 ---
+  GET /login → code=404
+  GET /register → code=404
+  GET /app → code=404
+  GET /staff → code=404
+  GET /admin → code=404
+  GET /api/health → code=200
+--- ZERO-01/05: homepage structured data + semantic body ---
+  homepage has "@type":"Organization": yes
+  homepage has alternateName: yes
+  homepage has "@type":"WebSite": yes
+  homepage has SearchAction: yes
+  homepage has "@type":"FAQPage": yes
+  homepage has rel="canonical": yes
+  homepage <h1> count: 1
+  homepage crawlable <a href="/services…: 29
+--- ZERO-05: semantic body on catalogue and a service page ---
+  /services <h1> count: 1 links=0
+  /services/insurance-history <h1> count: 1 faq=0
+--- origin vs edge (debug: who answers /services?) ---
+  bypass code present: yes (6 chars)
+  origin /services +bypass: HTTP/2 404 |server: nginx|date: Thu, 17 Dec 2026 19:47:25 GMT|content-type: text/html|content-length: 146|strict-transport-security: max-age=31536000; includeSubDomains|
+  origin /services +bypass title: <title>404 Not Found
+  origin / +bypass status: 200
+  edge /services +bypass: HTTP/2 103 |link: </fonts/vazirmatn-arabic.woff2>; as=font; crossorigin; rel=preload; type=font/woff2||HTTP/2 404 |date: Thu, 17 Dec 2026 19:47:25 GMT|content-type: text/html|server: cloudflare|strict-transport-security: max-age=31536000; includeSubDomains|x-content-type-options: nosniff|x-frame-options: SAMEORIGIN|referrer-policy: strict-origin-when-cross-origin|permissions-policy: camera=(), microphone=(), geolocation=(self)|x-xss-protection: 0|content-security-policy: base-uri 'self'; object-src 'none'; frame-ancestors 'self'|cache-control: no-store|cf-cache-status: DYNAMIC|speculation-rules: "/cdn-cgi/speculation"|report-to: {"group":"cf-nel","max_age":604800,"endpoints":[{"url":"https://a.nel.cloudflare.com/report/v4?s=JgrCUV9wx%2Fx4EIZeI10gFTIE%2B9mPvOReKasOlk28dcBKcURnwWZjCwExc0agjj9KqtgqdeN4noCaL%2FQFpD8epoLX2hmRj9Xrz07Ga%2Fa9pHEG2TXTUTWr1OZrgIowT%2FNTLmg%3D"}]}|nel: {"report_to":"cf-nel","success_fraction":0.0,"max_age":604800}|cf-ray: a6b87083ea83d145-CDG|alt-svc: h3=":443"; ma=86400|server-timing: earlyhints||
+  edge /services cache: cf-cache-status: DYNAMIC 
+--- web root contents (debug: does a route-named entry shadow the SPA?) ---
+  root=/opt/pishkan/current/apps/web/dist
+    entries: app-stories assets boot-splash.css favicon.ico favicon.svg fonts icons images index.html maintenance.flag maintenance.html manifest.webmanifest push-sw.js registerSW.js sw.js theme-bootstrap.js workbox-abeb32eb.js 
+  root=/var/www/letsencrypt
+    entries: 
+  edge /services/ (trailing slash): HTTP/2 404 
+  edge /index.html: HTTP/2 200 
+--- loaded nginx routing (debug: what really handles /services?) ---
+  sites-enabled: /etc/nginx/sites-enabled/pishkan.conf /etc/nginx/sites-enabled/pishkan-shared.conf /etc/nginx/sites-enabled/pishkan-tls.conf /etc/nginx/sites-enabled/pishkan-webmail.conf 
+  server_names: server_name takpishkhan.com www.takpishkhan.com omorino.ir www.omorino.ir;|#   server_name     every hostname this site answers to (space separated)|server_name takpishkhan.com www.takpishkhan.com omorino.ir www.omorino.ir;|server_name mail.takpishkhan.com;|server_name mail.takpishkhan.com;|
+  location / block: #   location / { try_files $uri $uri/ @spa; } 
+  @spa block: 
+  upstreams: server 127.0.0.1:3000;|upstream pishkan_api {|
+awk: cmd. line:1: NR>1 {print $4\" ← \"$6}
+awk: cmd. line:1:               ^ backslash not last character on line
+  listeners: 
+===== end SEO probes (LIVE) =====
+── Cleanup ──
