@@ -1,0 +1,203 @@
+Host key: pinned from the VPS_HOST_KEY secret (strict verification).
+── Preflight ──
+79137125492670162907
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+/dev/mapper/ubuntu--vg-ubuntu--lv   48G   20G   26G  44% /
+pishkan: INSTALLED
+── Uploading deployment script ──
+── Running action: update ──
+SSH user is not root — escalating with sudo -n…
+=== Pishkan remote deploy: action=update ref=3ddab63bfbde branch=main ===
+Started tmux session 'pishkan-deploy' — it survives SSH disconnects.
+┌────────────────────────────────────────────────────────────────┐
+│ Watching the install live from PuTTY (concurrently):            │
+│   tmux attach -r -t pishkan-deploy   ← read-only (safe)         │
+│   tmux attach -t pishkan-deploy      ← watch + interact         │
+│ Detach without stopping the install:  Ctrl-b then d             │
+└────────────────────────────────────────────────────────────────┘
+===== SEO live probes (BEFORE) — takpishkhan.com =====
+--- GET pages (code | TTFB s | total s; target TTFB < 0.500) ---
+  GET / → code=200 ttfb=0.189487s total=0.189707s
+  GET /services → code=404 ttfb=0.080992s total=0.106729s
+  GET /blog → code=404 ttfb=0.068365s total=0.068536s
+  GET /assistant → code=404 ttfb=0.075768s total=0.098666s
+  GET /download → code=404 ttfb=0.091519s total=0.124810s
+  GET /legal → code=404 ttfb=0.082493s total=0.189522s
+--- HEAD pages (code | total s) — expect no 103, no 520 ---
+  HEAD / → code=200 total=0.139556s
+  HEAD /services → code=404 total=0.142948s
+  HEAD /blog → code=404 total=0.078349s
+  HEAD /assistant → code=404 total=0.157750s
+  HEAD /download → code=404 total=0.102780s
+  HEAD /legal → code=404 total=0.147467s
+  HTTP 103 Early Hints observed on /: 0 (expect 0)
+--- category pages (from live sitemap) + duplicate-title guard ---
+  GET /services?services?category=banking-services → code=404 ttfb=0.067952s ok <title>404 Not Found</title>
+  GET /services?services?category=business-licenses → code=404 ttfb=0.114261s ok <title>404 Not Found</title>
+  GET /services?services?category=companies-institutions → code=404 ttfb=0.075331s ok <title>404 Not Found</title>
+  GET /services?services?category=consulting → code=404 ttfb=0.078844s ok <title>404 Not Found</title>
+  GET /services?services?category=electricity-services → code=404 ttfb=0.122939s ok <title>404 Not Found</title>
+  GET /services?services?category=exams-employment → code=404 ttfb=0.079383s ok <title>404 Not Found</title>
+  GET /services?services?category=gas-services → code=404 ttfb=0.084387s ok <title>404 Not Found</title>
+  GET /services?services?category=heritage-services → code=404 ttfb=0.109999s ok <title>404 Not Found</title>
+  GET /services?services?category=housing-land → code=404 ttfb=0.095105s ok <title>404 Not Found</title>
+  GET /services?services?category=insurance-health → code=404 ttfb=0.098074s ok <title>404 Not Found</title>
+  GET /services?services?category=isaar-services → code=404 ttfb=0.075728s ok <title>404 Not Found</title>
+  GET /services?services?category=judicial-services → code=404 ttfb=0.109789s ok <title>404 Not Found</title>
+  GET /services?services?category=labor-office → code=404 ttfb=0.082338s ok <title>404 Not Found</title>
+  GET /services?services?category=municipal-services → code=404 ttfb=0.096785s ok <title>404 Not Found</title>
+  GET /services?services?category=other-services → code=404 ttfb=0.099177s ok <title>404 Not Found</title>
+  GET /services?services?category=police-services → code=404 ttfb=0.115317s ok <title>404 Not Found</title>
+  GET /services?services?category=school-services → code=404 ttfb=0.097950s ok <title>404 Not Found</title>
+  GET /services?services?category=setad-services → code=404 ttfb=0.068698s ok <title>404 Not Found</title>
+  GET /services?services?category=subsidy-welfare → code=404 ttfb=0.075113s ok <title>404 Not Found</title>
+  GET /services?services?category=tax-services → code=404 ttfb=0.084602s ok <title>404 Not Found</title>
+  GET /services?services?category=university-students → code=404 ttfb=0.135565s ok <title>404 Not Found</title>
+  GET /services?services?category=vehicle-services → code=404 ttfb=0.113312s ok <title>404 Not Found</title>
+  GET /services?services?category=water-services → code=404 ttfb=0.086324s ok <title>404 Not Found</title>
+  categories probed: 23, duplicate «خدمات خدمات» titles: 0 (expect 0)
+--- ZERO-06: full vehicle-services ItemList coverage ---
+  ItemList: MISSING
+--- ZERO-04: real 404 + noindex + live brand on unknown URLs ---
+  GET /services/non-existent-slug-xyz → code=404  <title>404 Not Found</title>
+  GET /blog/non-existent-slug-xyz → code=404  <title>404 Not Found</title>
+  GET /random-not-found-404 → code=404  <title>404 Not Found</title>
+--- ZERO-08B/08A: register noindex, sitemap hygiene, manifest MIME ---
+  GET /register → code=404 
+  /login|/register entries in sitemap.xml: 0 (expect 0)
+  manifest Content-Type: content-type: application/manifest+json
+--- ZERO-03: www → apex single-hop 301 ---
+  HEAD http://www.takpishkhan.com/ → HTTP/1.1 301 Moved Permanently Location: https://www.takpishkhan.com/ 
+  HEAD https://www.takpishkhan.com/services → HTTP/2 301  location: https://takpishkhan.com/services 
+--- real entry pages stay 200 ---
+  GET /login → code=404
+  GET /register → code=404
+  GET /app → code=404
+  GET /staff → code=404
+  GET /admin → code=404
+  GET /api/health → code=200
+--- ZERO-01/05: homepage structured data + semantic body ---
+  homepage has "@type":"Organization": yes
+  homepage has alternateName: yes
+  homepage has "@type":"WebSite": yes
+  homepage has SearchAction: yes
+  homepage has "@type":"FAQPage": yes
+  homepage has rel="canonical": yes
+  homepage <h1> count: 1
+  homepage crawlable <a href="/services…: 29
+--- ZERO-05: semantic body on catalogue and a service page ---
+  /services <h1> count: 1 links=0
+  /services/insurance-history <h1> count: 1 faq=0
+===== end SEO probes (BEFORE) =====
+
+[1mChecking the official Android APK[0m
+Installed official universal APK 1.0.1260 at /var/lib/pishkan/downloads/pishkan-android-latest.apk.
+
+[1mUpdating Pishkan (3ddab63bfbde1e0fa265cf73be8381149ac63c8e)[0m
+[0;34m•[0m Update running: Fetch and verify commit 3ddab63bfbde
+[0;34m•[0m Update done: Verified commit 3ddab63bfbde
+[0;34m•[0m Update policy: online — Zero-day SEO release: server-rendered homepage/service/catalogue/blog bodies and JSON-LD in app.ts (public SSR only — API, auth, payments and uploads untouched), real branded 404s, sitemap staticPaths fix, Nginx homepage proxy, www→apex 301 and manifest MIME, plus report-only live SEO probes. No new migration; builds, nginx preflight and backup precede activation.
+[0;34m•[0m Update running: Install release dependencies
+[0;34m•[0m Update done: Release dependencies installed
+[0;34m•[0m Update running: Build API and web
+[0;34m•[0m Update done: API and web builds succeeded
+[0;34m•[0m Update running: Validate target nginx configuration
+[0;34m•[0m Update done: Target nginx configuration passed preflight
+[0;34m•[0m Update running: Create pre-update backup
+[0;34m•[0m Update done: Pre-update backup completed
+[0;34m•[0m No maintenance gate: this verified release explicitly declares online-safe activation.
+[0;34m•[0m Update running: Run database migrations
+[0;34m•[0m Running migrations…
+[migrate] driver=postgres applied=0 skipped=82
+[0;34m•[0m Update done: Database migrations completed
+[0;34m•[0m Update running: Activate release and drain the API before restart
+[0;34m•[0m Activating the new version…
+[0;34m•[0m Update done: API restart completed after its active requests drained
+[0;34m•[0m Update running: Verify the new API health endpoint
+[0;34m•[0m Update done: New API passed health check
+[0;34m•[0m Active version: 1.0.1257
+[0;32m✔[0m Update completed (pinned commit 3ddab63bfbde1e0fa265cf73be8381149ac63c8e).
+[0;34m•[0m Re-applying deployment configuration on the new version…
+[0;32m✔[0m Nginx and TLS configuration aligned with the new version.
+
+[1mChecking the official Android APK[0m
+Latest official APK 1.0.1260 is not newer than installed 1.0.1260; no download needed.
+[0;34m•[0m 1 old release(s) removed (keeping the latest 5).
+[0;34m•[0m Update done: Update completed on verified commit 3ddab63bfbde
+===== SEO live probes (AFTER) — takpishkhan.com =====
+--- GET pages (code | TTFB s | total s; target TTFB < 0.500) ---
+  GET / → code=200 ttfb=0.140113s total=0.244071s
+  GET /services → code=404 ttfb=0.104543s total=0.146139s
+  GET /blog → code=404 ttfb=0.286081s total=0.342554s
+  GET /assistant → code=404 ttfb=0.099280s total=0.122034s
+  GET /download → code=404 ttfb=0.534819s total=0.571793s
+  GET /legal → code=404 ttfb=0.251691s total=0.309694s
+--- HEAD pages (code | total s) — expect no 103, no 520 ---
+  HEAD / → code=200 total=0.304298s
+  HEAD /services → code=404 total=0.271761s
+  HEAD /blog → code=404 total=0.348884s
+  HEAD /assistant → code=404 total=0.258820s
+  HEAD /download → code=404 total=0.271154s
+  HEAD /legal → code=404 total=0.410410s
+  HTTP 103 Early Hints observed on /: 0 (expect 0)
+--- category pages (from live sitemap) + duplicate-title guard ---
+  GET /services?services?category=banking-services → code=404 ttfb=0.111033s ok <title>404 Not Found</title>
+  GET /services?services?category=business-licenses → code=404 ttfb=0.091512s ok <title>404 Not Found</title>
+  GET /services?services?category=companies-institutions → code=404 ttfb=0.119480s ok <title>404 Not Found</title>
+  GET /services?services?category=consulting → code=404 ttfb=0.140157s ok <title>404 Not Found</title>
+  GET /services?services?category=electricity-services → code=404 ttfb=0.158652s ok <title>404 Not Found</title>
+  GET /services?services?category=exams-employment → code=404 ttfb=0.139435s ok <title>404 Not Found</title>
+  GET /services?services?category=gas-services → code=404 ttfb=0.130291s ok <title>404 Not Found</title>
+  GET /services?services?category=heritage-services → code=404 ttfb=0.127911s ok <title>404 Not Found</title>
+  GET /services?services?category=housing-land → code=404 ttfb=0.099045s ok <title>404 Not Found</title>
+  GET /services?services?category=insurance-health → code=404 ttfb=0.096220s ok <title>404 Not Found</title>
+  GET /services?services?category=isaar-services → code=404 ttfb=0.089204s ok <title>404 Not Found</title>
+  GET /services?services?category=judicial-services → code=404 ttfb=0.125238s ok <title>404 Not Found</title>
+  GET /services?services?category=labor-office → code=404 ttfb=0.196990s ok <title>404 Not Found</title>
+  GET /services?services?category=municipal-services → code=404 ttfb=0.107151s ok <title>404 Not Found</title>
+  GET /services?services?category=other-services → code=404 ttfb=0.141451s ok <title>404 Not Found</title>
+  GET /services?services?category=police-services → code=404 ttfb=0.158849s ok <title>404 Not Found</title>
+  GET /services?services?category=school-services → code=404 ttfb=0.100830s ok <title>404 Not Found</title>
+  GET /services?services?category=setad-services → code=404 ttfb=0.132358s ok <title>404 Not Found</title>
+  GET /services?services?category=subsidy-welfare → code=404 ttfb=0.075897s ok <title>404 Not Found</title>
+  GET /services?services?category=tax-services → code=404 ttfb=0.140203s ok <title>404 Not Found</title>
+  GET /services?services?category=university-students → code=404 ttfb=0.153032s ok <title>404 Not Found</title>
+  GET /services?services?category=vehicle-services → code=404 ttfb=0.167054s ok <title>404 Not Found</title>
+  GET /services?services?category=water-services → code=404 ttfb=0.134871s ok <title>404 Not Found</title>
+  categories probed: 23, duplicate «خدمات خدمات» titles: 0 (expect 0)
+--- ZERO-06: full vehicle-services ItemList coverage ---
+  ItemList: MISSING
+--- ZERO-04: real 404 + noindex + live brand on unknown URLs ---
+  GET /services/non-existent-slug-xyz → code=404  <title>404 Not Found</title>
+  GET /blog/non-existent-slug-xyz → code=404  <title>404 Not Found</title>
+  GET /random-not-found-404 → code=404  <title>404 Not Found</title>
+--- ZERO-08B/08A: register noindex, sitemap hygiene, manifest MIME ---
+  GET /register → code=404 
+  /login|/register entries in sitemap.xml: 0 (expect 0)
+  manifest Content-Type: content-type: application/manifest+json
+--- ZERO-03: www → apex single-hop 301 ---
+  HEAD http://www.takpishkhan.com/ → HTTP/1.1 301 Moved Permanently Location: https://www.takpishkhan.com/ 
+  HEAD https://www.takpishkhan.com/services → HTTP/2 301  location: https://takpishkhan.com/services 
+--- real entry pages stay 200 ---
+  GET /login → code=404
+  GET /register → code=404
+  GET /app → code=404
+  GET /staff → code=404
+  GET /admin → code=404
+  GET /api/health → code=200
+--- ZERO-01/05: homepage structured data + semantic body ---
+  homepage has "@type":"Organization": yes
+  homepage has alternateName: yes
+  homepage has "@type":"WebSite": yes
+  homepage has SearchAction: yes
+  homepage has "@type":"FAQPage": yes
+  homepage has rel="canonical": yes
+  homepage <h1> count: 1
+  homepage crawlable <a href="/services…: 29
+--- ZERO-05: semantic body on catalogue and a service page ---
+  /services <h1> count: 1 links=0
+  /services/insurance-history <h1> count: 1 faq=0
+===== end SEO probes (AFTER) =====
+
+=== deploy session finished (exit 0) ===
+── Cleanup ──
