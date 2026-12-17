@@ -361,6 +361,13 @@ PY
   say "--- verbatim live TLS vhost routing blocks ---"
   _line "lines 245-300: $(sed -n '245,300p' /etc/nginx/sites-enabled/pishkan-tls.conf 2>/dev/null | tr '\n' '|')"
 
+  say "--- live maintenance snippet + Host-header experiment ---"
+  _line "snippet: $(tr '\n' '|' < /etc/nginx/snippets/pishkan-maintenance.conf 2>/dev/null || echo missing)"
+  _line "snippet marker: $(grep -c 'PISHAKN-MAINTENANCE: ON' /etc/nginx/snippets/pishkan-maintenance.conf 2>/dev/null || echo 0)"
+  _line "api with Host=takpishkhan.com /services: $(curl -sI --max-time 5 -H 'Host: takpishkhan.com' http://127.0.0.1:3000/services 2>/dev/null | head -1 | tr -d '\r' || echo no-response)"
+  _line "api with X-Forwarded-Host /services: $(curl -sI --max-time 5 -H 'Host: takpishkhan.com' -H 'X-Forwarded-Host: takpishkhan.com' -H 'X-Forwarded-Proto: https' http://127.0.0.1:3000/services 2>/dev/null | head -1 | tr -d '\r' || echo no-response)"
+  _line "api with bypass-cookie /services: $(curl -sI --max-time 5 -H 'Cookie: pishkan_maintenance_bypass=${bypass_code:-}' http://127.0.0.1:3000/services 2>/dev/null | head -1 | tr -d '\r' || echo no-response)"
+
   rm -rf "$tmp"
   say "===== end SEO probes ($phase) ====="
 }
