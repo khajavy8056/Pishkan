@@ -111,6 +111,7 @@ export async function ensureSettingDefaults(): Promise<number> {
   await migrateLegacyPaymentSettings();
   await migrateStoreLinks();
   await normalizeLogRetentionPolicy();
+  await migrateLatinBrandName();
   cache = null;
   return inserted;
 }
@@ -181,6 +182,18 @@ async function normalizeLogRetentionPolicy(): Promise<void> {
     if (Number.isFinite(n) && n === 7) continue;
     await run('UPDATE settings SET value = ?, updated_at = ? WHERE key = ?', ['7', ts, key]);
   }
+}
+
+/**
+ * The Latin brand word changed with the domain: Pishkan → takpishkhan. Move
+ * only the old default so a custom Latin name an operator typed is preserved.
+ * Idempotent — the WHERE clause never matches the new value.
+ */
+async function migrateLatinBrandName(): Promise<void> {
+  await run(
+    "UPDATE settings SET value = ?, updated_at = ? WHERE key = 'site.name_en' AND value IN ('Pishkan', 'pishkan')",
+    ['takpishkhan', nowIso()],
+  );
 }
 
 /* --------------------------------- read API -------------------------------- */

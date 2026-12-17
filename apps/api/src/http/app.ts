@@ -811,6 +811,7 @@ export async function createApp(): Promise<Express> {
         if (urlPath === '/') {
           const { getString, getJson } = await import('../modules/settings/service.js');
           const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'پیشخوان').trim();
+          const siteNameEn = (await getString('site.name_en').catch(() => '')).trim();
           const tagline = (await getString('site.tagline').catch(() => '')).trim();
           const seoTitle = (await getString('seo.meta_title').catch(() => '')).trim() || (tagline ? `${siteName} | ${tagline}` : siteName);
           const seoDescription = (await getString('seo.meta_description').catch(() => '')).trim()
@@ -837,7 +838,7 @@ export async function createApp(): Promise<Express> {
           const faqItems = Array.isArray(faq) ? faq.filter((f: any) => f && String(f.q || '').trim() && String(f.a || '').trim()).slice(0, 30) : [];
           const socials = await getJson<any[]>('site.social_links', []).catch(() => [] as any[]);
           const sameAs = (Array.isArray(socials) ? socials : []).map((s: any) => String(s?.url || '').trim()).filter((u: string) => /^https?:\/\//i.test(u));
-          const generatedOrganization: Record<string, unknown> = { '@type': 'Organization', '@id': `${base}/#organization`, name: siteName, url: base || undefined, logo: image ? { '@type': 'ImageObject', url: image } : undefined, image, email: email || undefined, telephone: phone || undefined, address: address ? { '@type': 'PostalAddress', streetAddress: address, addressCountry: 'IR' } : undefined, ...(sameAs.length ? { sameAs } : {}), contactPoint: phone ? [{ '@type': 'ContactPoint', telephone: phone, contactType: 'customer support', availableLanguage: ['fa'] }] : undefined };
+          const generatedOrganization: Record<string, unknown> = { '@type': 'Organization', '@id': `${base}/#organization`, name: siteName, alternateName: siteNameEn || undefined, url: base || undefined, logo: image ? { '@type': 'ImageObject', url: image } : undefined, image, email: email || undefined, telephone: phone || undefined, address: address ? { '@type': 'PostalAddress', streetAddress: address, addressCountry: 'IR' } : undefined, ...(sameAs.length ? { sameAs } : {}), contactPoint: phone ? [{ '@type': 'ContactPoint', telephone: phone, contactType: 'customer support', availableLanguage: ['fa'] }] : undefined };
           // An office that maintains its own Organization JSON-LD (address parts,
           // opening hours, tax id, …) overrides the generated node field by
           // field; anything it omits keeps the derived value. `@context` is
@@ -851,7 +852,7 @@ export async function createApp(): Promise<Express> {
           }
           const graph: Record<string, unknown>[] = [
             organization,
-            { '@type': 'WebSite', '@id': `${base}/#website`, name: siteName, url: base || undefined, inLanguage: 'fa-IR', publisher: { '@id': `${base}/#organization` }, potentialAction: { '@type': 'SearchAction', target: `${base}/services?q={search_term_string}`, 'query-input': 'required name=search_term_string' } },
+            { '@type': 'WebSite', '@id': `${base}/#website`, name: siteName, alternateName: siteNameEn || undefined, url: base || undefined, inLanguage: 'fa-IR', publisher: { '@id': `${base}/#organization` }, potentialAction: { '@type': 'SearchAction', target: `${base}/services?q={search_term_string}`, 'query-input': 'required name=search_term_string' } },
             { '@type': 'WebPage', '@id': `${base}/#webpage`, url: `${base}/`, name: seoTitle, description: seoDescription, inLanguage: 'fa-IR', isPartOf: { '@id': `${base}/#website` }, about: { '@id': `${base}/#organization` } },
           ];
           if (faqItems.length) {
@@ -1030,7 +1031,7 @@ export async function createApp(): Promise<Express> {
     app.get('/', (_req, res) => {
       res.status(200).json({
         ok: true,
-        message: 'Pishkan API is running. Build the web app (npm run build) to serve the UI from this server.',
+        message: 'takpishkhan API is running. Build the web app (npm run build) to serve the UI from this server.',
         docs: '/api/health',
       });
     });
