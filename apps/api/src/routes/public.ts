@@ -4,6 +4,8 @@ import { asyncRoute } from '../http/middleware.js';
 import { getBool, getString, publicSettings } from '../modules/settings/service.js';
 import { getFile, resolveStoragePath } from '../modules/media/service.js';
 import { getServiceBySlug, listCategories, listServices, searchServices } from '../modules/catalog/service.js';
+import { timedServiceWindow } from '../modules/catalog/timed-services.js';
+import { listTimedServices } from '../modules/catalog/timed-services.js';
 import { one } from '../db/index.js';
 import { param } from '../http/params.js';
 import { hasPermission } from '../lib/permissions.js';
@@ -281,6 +283,18 @@ publicRouter.get('/categories', asyncRoute(async (_req, res) => {
   res.json({ ok: true, data: (await listCategories()).filter((category) => category.serviceCount > 0) });
 }));
 
+publicRouter.get('/timed-services', asyncRoute(async (req, res) => {
+  const audience = req.query.audience === 'app' ? 'app' : 'web';
+  res.setHeader('Cache-Control', 'no-store');
+  // One live display switch controls both landing surfaces. Keep the endpoint
+  // authoritative so cached clients and the website's polling rail agree.
+  if (!(await getBool('landing.timed_services_enabled'))) {
+    res.json({ ok: true, data: [] });
+    return;
+  }
+  res.json({ ok: true, data: await listTimedServices({ audience }) });
+}));
+
 publicRouter.get('/services', asyncRoute(async (req, res) => {
   const result = await listServices({
     onlyPublic: true,
@@ -308,12 +322,18 @@ publicRouter.get('/services/:slug', asyncRoute(async (req, res) => {
   if (service.isCustom && !isCustomOwner && !canViewPrivateCustom) {
     return res.status(404).json({ ok: false, error: { code: 'not_found', message: 'خدمت یافت نشد.' } });
   }
+  const timed = await timedServiceWindow(service.id);
+  const now = Date.now();
+  const preRegistration = Boolean(timed && timed.enabled && !timed.archived_at
+    && timed.show_before_start && now < Date.parse(timed.starts_at) && now < Date.parse(timed.ends_at));
   res.json({
     ok: true,
     data: {
       ...service,
       acceptingRequests: service.acceptingRequests && (await getBool('services.accepting_requests')),
       showPrices: await getBool('services.show_prices_publicly'),
+      preRegistration,
+      preRegistrationUntil: preRegistration ? timed.starts_at : null,
     },
   });
 }));

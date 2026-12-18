@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/format.dart';
@@ -15,6 +17,7 @@ import '../widgets/category_card.dart';
 import '../widgets/home_announcement.dart';
 import '../widgets/popular_services.dart';
 import '../widgets/screen_header.dart';
+import '../widgets/timed_services_rail.dart';
 import '../widgets/widgets.dart';
 import 'assistant.dart';
 import 'documents.dart';
@@ -44,16 +47,51 @@ class _HomeTabState extends State<HomeTab> {
   AppConfig? _config;
   List<AppBanner> _banners = [];
   List<CatalogService> _services = [];
+  List<TimedService> _timedServices = [];
   List<ServiceCategory> _categories = [];
   Map<String, dynamic> _achievements = {};
   List<ServiceRequestSummary> _recent = [];
   bool _loadingServices = true;
+  Timer? _displaySettingsPoll;
+  bool _refreshingDisplaySettings = false;
 
   @override
   void initState() {
     super.initState();
     _load();
+    // Display switches are remote configuration, not APK features. Polling the
+    // public config lets an already-installed app hide/show the deadline rail
+    // after an admin change without requiring a restart or app-store release.
+    _displaySettingsPoll = Timer.periodic(const Duration(minutes: 1), (_) => unawaited(_refreshDisplaySettings()));
     fetchMe().then((_) { if (mounted) setState(() {}); }).catchError((_) {});
+  }
+
+  @override
+  void dispose() {
+    _displaySettingsPoll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refreshDisplaySettings() async {
+    if (_refreshingDisplaySettings) return;
+    _refreshingDisplaySettings = true;
+    try {
+      final latest = await fetchAppConfig(allowCache: false);
+      if (latest == null || !mounted) return;
+      final wasEnabled = _config?.timedServicesEnabled ?? true;
+      setState(() {
+        _config = latest;
+        if (!latest.timedServicesEnabled) _timedServices = [];
+      });
+      if (latest.timedServicesEnabled && !wasEnabled) {
+        final items = await fetchTimedServices();
+        if (mounted) setState(() => _timedServices = items);
+      }
+    } catch (_) {
+      // Keep the last known display policy while the server is unreachable.
+    } finally {
+      _refreshingDisplaySettings = false;
+    }
   }
 
   Future<void> _load() async {
@@ -74,6 +112,7 @@ class _HomeTabState extends State<HomeTab> {
       fetchServices().then((services) {
         if (mounted) setState(() { _services = services; _loadingServices = false; });
       }).catchError((_) { if (mounted) setState(() => _loadingServices = false); }),
+      fetchTimedServices().then((items) { if (mounted) setState(() => _timedServices = items); }),
       fetchCategories().then((categories) {
         if (mounted) setState(() => _categories = categories);
       }).catchError((_) {}),
@@ -126,6 +165,17 @@ class _HomeTabState extends State<HomeTab> {
   /// it to the one resolver that knows how to turn a destination into a route.
   Future<void> _openBanner(AppBanner banner) =>
       openBannerDestination(context, banner, loadServices: () async => _services.isNotEmpty ? _services : await fetchServices());
+
+  Future<void> _openTimedService(TimedService item) async {
+    if (item.status == 'ended') return;
+    try {
+      final service = await fetchServiceDetail(item.slug);
+      if (!mounted) return;
+      await Navigator.push(context, fadeThroughRoute(ServiceDetailScreen(service: service)));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('دریافت اطلاعات خدمت ممکن نشد.')));
+    }
+  }
 
   String get _firstName {
     final name = asStr((session.user ?? const {})['fullName']).trim();
@@ -208,6 +258,10 @@ class _HomeTabState extends State<HomeTab> {
                   onOpenBanner: _openBanner,
                   height: sizes.s(186),
                 ),
+                if ((_config?.timedServicesEnabled ?? true) && _timedServices.isNotEmpty) ...[
+                  SizedBox(height: sizes.s(14)),
+                  TimedServicesRail(items: _timedServices, onTap: _openTimedService, onViewAll: () => widget.onOpenTab(1)),
+                ],
                 SizedBox(height: sizes.s(16)),
                 _sectionTitle('دسترسی سریع'),
                 SizedBox(height: sizes.s(8)),

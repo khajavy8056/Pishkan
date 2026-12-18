@@ -42,6 +42,7 @@ export async function appConfig() {
     announcementLink: await getString('broadcast.app_link'),
     announcementButton: await getString('broadcast.app_button'),
     bannersEnabled: await getBool('app.banners_enabled'),
+    timedServicesEnabled: await getBool('landing.timed_services_enabled'),
     supportPhone: (await getString('maintenance.support_phone')) || '',
     serverVersion: env.version,
     maintenance: await getBool('maintenance.mode'),

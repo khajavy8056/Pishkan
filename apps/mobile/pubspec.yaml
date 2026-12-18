@@ -63,6 +63,7 @@ flutter:
     # a banner that reuses a service thumbnail looks like a catalogue row
     # with a headline on it.
     - assets/banners/
+    - assets/timed_services/
   fonts:
     - family: Vazirmatn
       fonts:

@@ -1,0 +1,122 @@
+/* Timed services — inspired by the supplied reference: colorful deadline chip, luminous icon ring, crisp title and compact action. */
+.timed-services-section { position: relative; isolation: isolate; }
+.timed-services-section::before { content: ''; position: absolute; z-index: -1; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 8% 18%, rgb(14 165 233 / .08), transparent 32%), radial-gradient(ellipse at 92% 36%, rgb(99 102 241 / .07), transparent 30%); }
+.timed-section-kicker { display: inline-flex; align-items: center; gap: .45rem; color: #256078; font-size: .76rem; font-weight: 850; }
+.timed-section-kicker svg { color: #5b63d3; }
+.timed-section-title { margin-top: .45rem; color: #102039; font-size: clamp(1.65rem, 2.3vw, 2.1rem); font-weight: 950; letter-spacing: -.035em; line-height: 1.25; }
+.timed-section-description { margin-top: .42rem; color: #58677c; font-size: .9rem; line-height: 1.8; }
+.timed-live-indicator { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid #d5e0e9; border-radius: 999px; padding: .42rem .65rem; background: rgb(255 255 255 / .82); color: #334155; font-size: .62rem; font-weight: 800; }
+.timed-live-indicator-dot { width: 8px; height: 8px; border-radius: 50%; background: #16a879; box-shadow: 0 0 0 3px rgb(22 168 121 / .13); }
+
+.timed-services-grid { display: grid; grid-template-columns: repeat(var(--timed-count, 5), minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); gap: 1rem; align-items: stretch; }
+.timed-service-card {
+  --timed-accent: #e45677; --timed-secondary: #ffad66; --timed-ink: #334f8c;
+  min-width: 0; overflow: hidden; display: flex; flex-direction: column; border: 1px solid color-mix(in srgb, var(--timed-accent) 20%, #dce5ee);
+  border-radius: 1.4rem; background: linear-gradient(155deg, #fff, color-mix(in srgb, var(--timed-accent) 4%, #fff) 100%);
+  box-shadow: 0 7px 20px rgb(35 53 93 / .09), 0 1px 2px rgb(35 53 93 / .05);
+  color: inherit; text-decoration: none; transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+}
+.timed-service-card:hover { transform: translateY(-4px); border-color: color-mix(in srgb, var(--timed-accent) 45%, #dce5ee); box-shadow: 0 12px 26px rgb(35 53 93 / .13); }
+.timed-service-card:focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
+.timed-service-card.is-scheduled { --timed-accent: #7864d7; --timed-secondary: #44bcd3; --timed-ink: #55449f; }
+.timed-service-card.is-ended { --timed-accent: #8290a4; --timed-secondary: #b7c0cb; --timed-ink: #536176; opacity: .88; }
+
+.timed-card-art { position: relative; isolation: isolate; display: grid; place-items: center; min-height: 190px; padding: 3.05rem .65rem .85rem; overflow: hidden; background: radial-gradient(ellipse at 50% 58%, color-mix(in srgb, var(--timed-accent) 13%, transparent), transparent 63%), linear-gradient(145deg, color-mix(in srgb, var(--timed-accent) 8%, #fff), color-mix(in srgb, var(--timed-secondary) 10%, #f2f5fb)); }
+.timed-card-art::after { content: ''; position: absolute; z-index: -1; inset: 0; pointer-events: none; opacity: .48; background: radial-gradient(circle at 15% 25%, #fff 0 1px, transparent 2px), radial-gradient(circle at 83% 72%, #fff 0 1px, transparent 2px); }
+.timed-card-test-badge { position: absolute; z-index: 3; top: 10px; inset-inline-end: 10px; border: 1px solid #f2d78e; border-radius: 999px; padding: .28rem .48rem; background: #fff5d6; color: #805b13; font-size: .58rem; font-weight: 850; }
+
+/* Timer badge + progress ring + service artwork. No photo is layered beneath the ring. */
+.timed-dial { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: .68rem; width: 100%; }
+.timed-dial-kicker { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; max-width: 100%; min-height: 1.7rem; border: 1px solid color-mix(in srgb, var(--timed-accent) 28%, #fff); border-radius: 999px; padding: .27rem .65rem; background: color-mix(in srgb, var(--timed-accent) 11%, #fff); box-shadow: 0 2px 7px rgb(25 43 75 / .07); color: var(--timed-ink); font-size: .65rem; font-weight: 900; line-height: 1.1; text-align: center; white-space: nowrap; }
+.timed-dial-kicker::before { content: ''; width: 6px; height: 6px; flex: 0 0 auto; border-radius: 50%; background: var(--timed-accent); }
+.timed-dial-ring { width: clamp(90px, 8.8vw, 112px); aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%; padding: 5px; background: conic-gradient(from -90deg, var(--timed-accent) 0deg, var(--timed-secondary) var(--timed-progress), rgb(255 255 255 / .82) var(--timed-progress) 360deg); box-shadow: 0 0 0 4px color-mix(in srgb, var(--timed-accent) 13%, transparent), 0 7px 17px color-mix(in srgb, var(--timed-accent) 21%, transparent); }
+.timed-dial-image { width: 100%; height: 100%; display: grid; place-items: center; overflow: hidden; border: 3px solid rgb(255 255 255 / .94); border-radius: 50%; background: #f8fbff; }
+.timed-dial-image img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.timed-dial.is-ended .timed-dial-ring { filter: grayscale(.7); }
+
+.timed-card-content { position: relative; z-index: 1; display: flex; flex: 1; flex-direction: column; padding: .65rem .85rem .9rem; text-align: center; }
+.timed-card-content::before { content: ''; height: 2px; margin: -.65rem -.85rem .65rem; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--timed-accent) 38%, #fff), transparent); }
+.timed-card-content h3 { margin: 0; min-height: 2.55rem; color: #15253c; font-size: .9rem; font-weight: 900; line-height: 1.35rem; }
+.timed-card-content > p { margin: .12rem 0 .5rem; min-height: 2rem; color: #64748b; font-size: .68rem; line-height: 1.08rem; }
+.timed-card-deadline { display: flex; align-items: center; justify-content: center; gap: .35rem; color: #526176; font-size: .63rem; font-weight: 750; }
+.timed-card-source { display: inline-block; margin-top: 5px; color: #087766; font-size: .6rem; font-weight: 750; }
+.timed-card-live-caption { display: flex; justify-content: center; align-items: center; gap: .35rem; margin-top: .45rem; color: #526176; font-size: .6rem; font-weight: 750; }
+.timed-live-dot { width: 6px; height: 6px; flex: 0 0 auto; border-radius: 50%; background: #18a985; }
+.timed-card-live-caption.is-scheduled .timed-live-dot { background: #7465d8; }
+.timed-card-live-caption.is-ended .timed-live-dot { background: #94a3b8; }
+.timed-card-action { display: flex; align-items: center; justify-content: center; gap: .38rem; margin-top: auto; padding-top: .62rem; color: var(--timed-ink); font-size: .7rem; font-weight: 900; }
+
+/* Keep the full collection on one desktop row; dense sets scale down gracefully. */
+.timed-services-grid.has-many { gap: .55rem; }
+.timed-services-grid.has-many .timed-card-art { min-height: 174px; padding-inline: .4rem; }
+.timed-services-grid.has-many .timed-dial-ring { width: clamp(72px, 7vw, 92px); }
+.timed-services-grid.has-many .timed-dial-kicker { padding-inline: .42rem; font-size: .56rem; }
+.timed-services-grid.has-many .timed-card-content { padding-inline: .5rem; }
+.timed-services-grid.has-many .timed-card-content::before { margin-inline: -.5rem; }
+.timed-services-grid.is-dense { gap: .3rem; }
+.timed-services-grid.is-dense .timed-service-card { border-radius: .95rem; }
+.timed-services-grid.is-dense .timed-card-art { min-height: 152px; padding: 2.8rem .2rem .55rem; }
+.timed-services-grid.is-dense .timed-dial { gap: .48rem; }
+.timed-services-grid.is-dense .timed-dial-kicker { min-height: 1.4rem; padding-inline: .3rem; font-size: .48rem; }
+.timed-services-grid.is-dense .timed-dial-ring { width: clamp(58px, 5.5vw, 74px); padding: 4px; }
+.timed-services-grid.is-dense .timed-dial-image { border-width: 2px; }
+.timed-services-grid.is-dense .timed-card-test-badge { top: 5px; inset-inline-end: 5px; padding: .18rem .25rem; font-size: .43rem; }
+.timed-services-grid.is-dense .timed-card-content { padding: .4rem .25rem .55rem; }
+.timed-services-grid.is-dense .timed-card-content::before { margin: -.4rem -.25rem .4rem; }
+.timed-services-grid.is-dense .timed-card-content h3 { min-height: 1.9rem; font-size: .6rem; line-height: .9rem; overflow-wrap: anywhere; }
+.timed-services-grid.is-dense .timed-card-content > p, .timed-services-grid.is-dense .timed-card-deadline,
+.timed-services-grid.is-dense .timed-card-source, .timed-services-grid.is-dense .timed-card-live-caption { display: none; }
+.timed-services-grid.is-dense .timed-card-action { gap: .1rem; padding-top: .35rem; font-size: .52rem; white-space: nowrap; }
+.timed-services-grid.is-dense .timed-card-action svg { width: 10px; }
+
+.dark .timed-section-kicker, [data-theme="dark"] .timed-section-kicker { color: #a5d8e7; }
+.dark .timed-section-title, [data-theme="dark"] .timed-section-title { color: #f1f5f9; }
+.dark .timed-section-description, [data-theme="dark"] .timed-section-description { color: #b8c4d4; }
+.dark .timed-live-indicator, [data-theme="dark"] .timed-live-indicator { border-color: #334155; background: #152238; color: #dbe6f2; }
+.dark .timed-service-card, [data-theme="dark"] .timed-service-card { border-color: #2b3b53; background: linear-gradient(155deg, #18263d, #111e32); box-shadow: 0 8px 22px rgb(0 0 0 / .22); }
+.dark .timed-card-art, [data-theme="dark"] .timed-card-art { background: radial-gradient(ellipse at 50% 58%, color-mix(in srgb, var(--timed-accent) 18%, transparent), transparent 63%), linear-gradient(145deg, #202d43, #202943 60%, #28283f); }
+.dark .timed-dial-kicker, [data-theme="dark"] .timed-dial-kicker { border-color: color-mix(in srgb, var(--timed-accent) 40%, #293750); background: color-mix(in srgb, var(--timed-accent) 18%, #17243a); color: #e5edf8; }
+.dark .timed-card-content h3, [data-theme="dark"] .timed-card-content h3 { color: #edf3fb; }
+.dark .timed-card-content > p, .dark .timed-card-deadline, .dark .timed-card-live-caption,
+[data-theme="dark"] .timed-card-content > p, [data-theme="dark"] .timed-card-deadline, [data-theme="dark"] .timed-card-live-caption { color: #b6c2d2; }
+.dark .timed-card-source, [data-theme="dark"] .timed-card-source { color: #5eead4; }
+
+@media (max-width: 1100px) { .timed-card-art { min-height: 182px; } }
+@media (max-width: 700px) {
+  .timed-services-grid, .timed-services-grid.has-many, .timed-services-grid.is-dense {
+    display: flex; flex-flow: row nowrap; direction: rtl; justify-content: flex-start; align-items: stretch;
+    gap: .72rem; overflow-x: auto; overflow-y: hidden; overscroll-behavior-inline: contain;
+    touch-action: pan-x pan-y; scroll-snap-type: inline mandatory; scroll-padding-inline: .4rem;
+    padding: .65rem .35rem 1rem; -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin; scrollbar-color: #a4afc1 #e9edf3;
+  }
+  .timed-services-grid::-webkit-scrollbar { height: 5px; }
+  .timed-services-grid::-webkit-scrollbar-track { border-radius: 99px; background: #e9edf3; }
+  .timed-services-grid::-webkit-scrollbar-thumb { border-radius: 99px; background: #a4afc1; }
+  .timed-service-card, .timed-services-grid.has-many .timed-service-card, .timed-services-grid.is-dense .timed-service-card { flex: 0 0 clamp(148px, 42vw, 194px); scroll-snap-align: start; }
+  .timed-card-art, .timed-services-grid.has-many .timed-card-art, .timed-services-grid.is-dense .timed-card-art { min-height: 173px; padding: 2.85rem .5rem .7rem; }
+  .timed-dial-ring, .timed-services-grid.has-many .timed-dial-ring, .timed-services-grid.is-dense .timed-dial-ring { width: 92px; padding: 5px; }
+  .timed-dial-kicker, .timed-services-grid.is-dense .timed-dial-kicker { min-height: 1.62rem; padding-inline: .5rem; font-size: .6rem; }
+  .timed-services-grid.is-dense .timed-dial { gap: .62rem; }
+  .timed-card-test-badge, .timed-services-grid.is-dense .timed-card-test-badge { top: 8px; inset-inline-end: 8px; padding: .24rem .38rem; font-size: .5rem; }
+  .timed-card-content, .timed-services-grid.is-dense .timed-card-content { padding: .58rem .5rem .72rem; }
+  .timed-card-content::before, .timed-services-grid.is-dense .timed-card-content::before { margin: -.58rem -.5rem .55rem; }
+  .timed-card-content h3, .timed-services-grid.is-dense .timed-card-content h3 { min-height: 2.2rem; font-size: .77rem; line-height: 1.1rem; }
+  .timed-card-content > p, .timed-services-grid.is-dense .timed-card-content > p { display: block; min-height: 1.7rem; margin: .08rem 0 .42rem; font-size: .6rem; line-height: 1rem; }
+  .timed-card-deadline, .timed-services-grid.is-dense .timed-card-deadline { display: flex; font-size: .55rem; }
+  .timed-card-source, .timed-services-grid.is-dense .timed-card-source { display: inline-block; font-size: .54rem; }
+  .timed-card-live-caption, .timed-services-grid.is-dense .timed-card-live-caption { display: flex; font-size: .53rem; }
+  .timed-card-action, .timed-services-grid.is-dense .timed-card-action { gap: .3rem; padding-top: .55rem; font-size: .63rem; }
+  .timed-card-action svg, .timed-services-grid.is-dense .timed-card-action svg { width: 14px; }
+  .timed-section-description { max-width: 34rem; font-size: .82rem; }
+  .dark .timed-services-grid, [data-theme="dark"] .timed-services-grid { scrollbar-color: #64748b #1e293b; }
+  .dark .timed-services-grid::-webkit-scrollbar-track, [data-theme="dark"] .timed-services-grid::-webkit-scrollbar-track { background: #1e293b; }
+  .dark .timed-services-grid::-webkit-scrollbar-thumb, [data-theme="dark"] .timed-services-grid::-webkit-scrollbar-thumb { background: #64748b; }
+}
+@media (max-width: 370px) {
+  .timed-services-grid, .timed-services-grid.has-many, .timed-services-grid.is-dense { gap: .52rem; }
+  .timed-service-card, .timed-services-grid.has-many .timed-service-card, .timed-services-grid.is-dense .timed-service-card { flex-basis: 44vw; }
+  .timed-dial-kicker, .timed-services-grid.is-dense .timed-dial-kicker { padding-inline: .35rem; font-size: .54rem; }
+}
+@media (hover: none) { .timed-service-card:hover { transform: none; box-shadow: 0 7px 20px rgb(35 53 93 / .09), 0 1px 2px rgb(35 53 93 / .05); } }
+@media (prefers-reduced-motion: reduce) { .timed-service-card { transition: none; } }

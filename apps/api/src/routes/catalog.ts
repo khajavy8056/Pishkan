@@ -21,6 +21,7 @@ import type { Request, Response } from 'express';
 import { renderArtworkPng } from '../modules/catalog/artwork-render.js';
 import { deletePreset, formFieldSchema, listPresets, savePreset } from '../modules/catalog/presets.js';
 import { buildServicesWorkbook, applyServicesImport, previewServicesImport } from '../modules/catalog/pricing-excel.js';
+import { archiveTimedService, listTimedServices, saveTimedService } from '../modules/catalog/timed-services.js';
 import {
   applyFullServicesImport, buildFullServicesWorkbook, parseSections, previewFullServicesImport,
   SECTION_KEYS, SECTION_META,
@@ -84,6 +85,35 @@ catalogRouter.get('/artwork/category/:file', asyncRoute(async (req, res) => send
 catalogRouter.get('/artwork/:file', asyncRoute(async (req, res) => sendArtwork(req, res, false)));
 
 catalogRouter.use(requireAuth);
+
+catalogRouter.get('/admin/timed-services', requirePermission('services.view'), asyncRoute(async (_req, res) => {
+  ok(res, await listTimedServices({ admin: true }));
+}));
+catalogRouter.put('/admin/timed-services/:serviceId', requirePermission('services.edit'), asyncRoute(async (req, res) => {
+  const body = z.object({
+    title: z.string().max(180), shortDescription: z.string().max(500).optional(), description: z.string().max(5000).optional(),
+    startsAt: z.string().min(1), endsAt: z.string().min(1), order: z.number().int().min(1).max(15).optional(),
+    priority: z.number().int().min(1).max(10000).optional(), showWeb: z.boolean().optional(), showApp: z.boolean().optional(),
+    showBeforeStart: z.boolean().optional(), showAfterEnd: z.boolean().optional(), image: z.string().max(1000).nullable().optional(),
+    icon: z.string().max(1000).nullable().optional(), actionLabel: z.string().max(80).optional(), statusText: z.string().max(100).optional(),
+    timerFormat: z.enum(['days_hours_minutes_seconds','days_hours','hours_minutes']).optional(), appearance: z.record(z.string(), z.unknown()).optional(),
+    webImageUrl: z.string().max(1000).nullable().optional(), appImageUrl: z.string().max(1000).nullable().optional(),
+    app3dImageUrl: z.string().max(1000).nullable().optional(), sourceUrl: z.string().max(1000).nullable().optional(),
+    sourceTitle: z.string().max(240).optional(), verifiedAt: z.string().nullable().optional(),
+    verificationStatus: z.enum(['unverified','verified']).optional(), isTestData: z.boolean().optional(), enabled: z.boolean().optional(),
+  }).parse(req.body);
+  const serviceId = param(req, 'serviceId');
+  await saveTimedService(serviceId, body, req.auth!.user.id);
+  await writeAudit({ actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'timed_service.save', entityType: 'service', entityId: serviceId, after: body, ip: req.ip });
+  ok(res, (await listTimedServices({ admin: true })).find((item) => item.serviceId === serviceId));
+}));
+catalogRouter.delete('/admin/timed-services/:serviceId', requirePermission('services.edit'), asyncRoute(async (req, res) => {
+  const serviceId = param(req, 'serviceId');
+  await archiveTimedService(serviceId);
+  await writeAudit({ actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'timed_service.archive', entityType: 'service', entityId: serviceId, ip: req.ip });
+  ok(res, { archived: true });
+}));
+
 catalogRouter.post('/cities', requirePermission('services.edit'), asyncRoute(async (req,res) => {
   const body=z.object({name:z.string().min(2).max(80),province:z.string().min(2).max(80)}).parse(req.body);
   const cityId=id('city');
