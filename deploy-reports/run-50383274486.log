@@ -1,0 +1,173 @@
+Host key: pinned from the VPS_HOST_KEY secret (strict verification).
+── Preflight ──
+79137125492670162907
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+/dev/mapper/ubuntu--vg-ubuntu--lv   48G   20G   26G  44% /
+pishkan: INSTALLED
+── Uploading deployment script ──
+── Running action: doctor ──
+SSH user is not root — escalating with sudo -n…
+=== Pishkan remote deploy: action=doctor ref=b039ba7b562e branch=main ===
+
+[1mPishkan Installation Diagnostics[0m
+[0;32m✔[0m Installation detected: /opt/pishkan/releases/20261218202658
+[0;32m✔[0m Env file: /etc/pishkan/pishkan.env
+[0;32m✔[0m Env file permissions: 640
+[0;32m✔[0m APP_ENCRYPTION_KEY is set.
+[0;32m✔[0m Session cookie is restricted to HTTPS.
+[0;32m✔[0m Service pishkan-api is active.
+[0;32m✔[0m API is healthy.
+[0;32m✔[0m Database connection is up.
+[0;32m✔[0m Nginx configuration is valid.
+[0;32m✔[0m Automatic backups are enabled.
+[0;32m✔[0m Panel update permission is installed (check-update and update only).
+[0;32m✔[0m deploy.conf is valid (/etc/pishkan/deploy.conf).
+[0;32m✔[0m DNS takpishkhan.com: cloudflare
+[0;32m✔[0m Homepage loads via the domain
+[0;32m✔[0m API is healthy via the domain
+[0;32m✔[0m ACME challenge path on takpishkhan.com reaches nginx (404).
+[0;32m✔[0m DNS www.takpishkhan.com: cloudflare
+[0;32m✔[0m Homepage loads via www.takpishkhan.com
+[0;32m✔[0m API is healthy via www.takpishkhan.com
+[0;32m✔[0m ACME challenge path on www.takpishkhan.com reaches nginx (404).
+[0;32m✔[0m DNS omorino.ir: cloudflare
+[0;32m✔[0m Homepage loads via omorino.ir
+[0;32m✔[0m API is healthy via omorino.ir
+[0;32m✔[0m ACME challenge path on omorino.ir reaches nginx (404).
+[0;32m✔[0m DNS www.omorino.ir: cloudflare
+[0;32m✔[0m Homepage loads via www.omorino.ir
+[0;32m✔[0m API is healthy via www.omorino.ir
+[0;32m✔[0m ACME challenge path on www.omorino.ir reaches nginx (404).
+[0;32m✔[0m TLS certificate: 84 day(s) remaining.
+
+[0;32m✔[0m All checks passed.
+===== SEO live probes (LIVE) — takpishkhan.com =====
+--- GET pages (code | TTFB s | total s; target TTFB < 0.500) ---
+  GET / → code=200 ttfb=0.105537s total=0.122420s
+  GET /services → code=200 ttfb=0.172936s total=0.179749s
+  GET /blog → code=200 ttfb=0.117253s total=0.193229s
+  GET /assistant → code=200 ttfb=0.164982s total=0.188903s
+  GET /download → code=200 ttfb=0.122700s total=0.123230s
+  GET /legal → code=200 ttfb=0.128831s total=0.129072s
+--- HEAD pages (code | total s) — expect no 103, no 520 ---
+  HEAD / → code=200 total=0.182150s
+  HEAD /services → code=200 total=0.145421s
+  HEAD /blog → code=200 total=0.111754s
+  HEAD /assistant → code=200 total=0.154043s
+  HEAD /download → code=200 total=0.202647s
+  HEAD /legal → code=200 total=0.234770s
+  HTTP 103 Early Hints observed on /: 0 (expect 0)
+--- category pages (from live sitemap) + duplicate-title guard ---
+  GET /services?category=banking-services → code=200 ttfb=0.250264s ok <title>خدمات بانکی و وام | تک پیشخوان</title>
+  GET /services?category=business-licenses → code=200 ttfb=0.239812s ok <title>خدمات پروانه کسب و مجوزها | تک پیشخوان</title>
+  GET /services?category=companies-institutions → code=200 ttfb=0.200517s ok <title>خدمات شرکت‌ها و مؤسسات | تک پیشخوان</title>
+  GET /services?category=consulting → code=200 ttfb=0.111935s ok <title>خدمات مشاوره تخصصی | تک پیشخوان</title>
+  GET /services?category=electricity-services → code=200 ttfb=0.136621s ok <title>خدمات برق | تک پیشخوان</title>
+  GET /services?category=exams-employment → code=200 ttfb=0.115535s ok <title>خدمات سازمان سنجش و استخدامی | تک پیشخوان</title>
+  GET /services?category=gas-services → code=200 ttfb=0.295511s ok <title>خدمات گاز | تک پیشخوان</title>
+  GET /services?category=heritage-services → code=200 ttfb=0.138145s ok <title>خدمات میراث فرهنگی | تک پیشخوان</title>
+  GET /services?category=housing-land → code=200 ttfb=0.074429s ok <title>خدمات مسکن و زمین | تک پیشخوان</title>
+  GET /services?category=insurance-health → code=200 ttfb=0.069773s ok <title>خدمات بیمه، سلامت و تأمین اجتماعی | تک پیشخوان</title>
+  GET /services?category=isaar-services → code=200 ttfb=0.133285s ok <title>خدمات سامانه ایثار | تک پیشخوان</title>
+  GET /services?category=judicial-services → code=200 ttfb=0.104001s ok <title>خدمات قضایی و دادگستری | تک پیشخوان</title>
+  GET /services?category=labor-office → code=200 ttfb=0.260255s ok <title>خدمات اداره کار و روابط کار | تک پیشخوان</title>
+  GET /services?category=municipal-services → code=200 ttfb=0.133291s ok <title>خدمات شهرداری | تک پیشخوان</title>
+  GET /services?category=other-services → code=200 ttfb=0.092787s ok <title>سایر خدمات | تک پیشخوان</title>
+  GET /services?category=police-services → code=200 ttfb=0.081676s ok <title>خدمات پلیس و نظام وظیفه | تک پیشخوان</title>
+  GET /services?category=school-services → code=200 ttfb=0.224302s ok <title>خدمات دانش‌آموزی | تک پیشخوان</title>
+  GET /services?category=setad-services → code=200 ttfb=0.132776s ok <title>خدمات سامانه ستاد | تک پیشخوان</title>
+  GET /services?category=subsidy-welfare → code=200 ttfb=0.314913s ok <title>خدمات یارانه، کالابرگ و امور حمایتی | تک پیشخوان</title>
+  GET /services?category=tax-services → code=200 ttfb=0.209002s ok <title>خدمات مالیاتی | تک پیشخوان</title>
+  GET /services?category=university-students → code=200 ttfb=0.574244s ok <title>خدمات دانشجویی | تک پیشخوان</title>
+  GET /services?category=vehicle-services → code=200 ttfb=0.535511s ok <title>خدمات خودرویی | تک پیشخوان</title>
+  GET /services?category=water-services → code=200 ttfb=0.264265s ok <title>خدمات آب و فاضلاب | تک پیشخوان</title>
+  categories probed: 23, duplicate «خدمات خدمات» titles: 0 (expect 0)
+--- ZERO-06: full vehicle-services ItemList coverage ---
+  ItemList «خدمات خودرویی» items=32
+--- ZERO-04: real 404 + noindex + live brand on unknown URLs ---
+  GET /services/non-existent-slug-xyz → code=404 name="robots" content="noindex, nofollow" <title>خدمت یافت نشد | تک پیشخوان</title>
+  GET /blog/non-existent-slug-xyz → code=404 name="robots" content="noindex, nofollow" <title>مقاله یافت نشد | تک پیشخوان</title>
+  GET /random-not-found-404 → code=404 name="robots" content="noindex, nofollow" <title>صفحه یافت نشد | تک پیشخوان</title>
+--- ZERO-08B/08A: register noindex, sitemap hygiene, manifest MIME ---
+  GET /register → code=200 name="robots" content="noindex, follow"
+  /login|/register entries in sitemap.xml: 0 (expect 0)
+  manifest Content-Type: content-type: application/manifest+json
+--- ZERO-03: www → apex single-hop 301 ---
+  HEAD http://www.takpishkhan.com/ → HTTP/1.1 301 Moved Permanently Location: https://www.takpishkhan.com/ 
+  HEAD https://www.takpishkhan.com/services → HTTP/2 301  location: https://takpishkhan.com/services 
+--- real entry pages stay 200 ---
+  GET /login → code=200
+  GET /register → code=200
+  GET /app → code=200
+  GET /staff → code=200
+  GET /admin → code=200
+  GET /api/health → code=200
+--- ZERO-01/05: homepage structured data + semantic body ---
+  homepage has "@type":"Organization": yes
+  homepage has alternateName: yes
+  homepage has "@type":"WebSite": yes
+  homepage has SearchAction: yes
+  homepage has "@type":"FAQPage": yes
+  homepage has rel="canonical": yes
+  homepage <h1> count: 1
+  homepage crawlable <a href="/services…: 29
+  homepage visible words ≈ 589 (audit wants 300+)
+--- ZERO-05: semantic body on catalogue and a service page ---
+  /services <h1> count: 1 links=290
+  /services/insurance-history <h1> count: 1 faq=1
+--- day-one audit follow-up: title, schemas, security.txt, deferred SW ---
+  homepage title: تک پیشخوان | خدمات اداری و دولتی آنلاین، پیگیری پرونده (chars: 54)
+  homepage BreadcrumbList=1 FAQPage-with-name=1
+  blog ItemList=0
+  assistant SoftwareApplication=1
+  security.txt: 200 text/plain
+  registerSW deferred: registerSW.js" defer
+--- origin vs edge (debug: who answers /services?) ---
+  bypass code present: no
+  origin /services +bypass: HTTP/2 200 |server: nginx|date: Fri, 18 Dec 2026 20:37:05 GMT|content-type: text/html; charset=utf-8|content-length: 91625|vary: Accept-Encoding|
+  origin /services +bypass title: <title>خدمات تک پیشخوان | فهرست خدمات و ثبت درخواست آنلاین
+  origin / +bypass status: 200
+  edge /services +bypass: HTTP/2 103 |link: </fonts/vazirmatn-arabic.woff2>; as=font; crossorigin; rel=preload; type=font/woff2||HTTP/2 200 |date: Fri, 18 Dec 2026 20:37:05 GMT|content-type: text/html; charset=utf-8|server: cloudflare|vary: Accept-Encoding|vary: Accept-Encoding|content-security-policy: default-src 'self';base-uri 'self';font-src 'self' data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: blob: https://trustseal.enamad.ir https://logo.enamad.ir;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline';upgrade-insecure-requests;connect-src 'self'; frame-src https://trustseal.enamad.ir|content-security-policy: base-uri 'self'; object-src 'none'; frame-ancestors 'self'|cross-origin-opener-policy: same-origin|cross-origin-resource-policy: same-origin|origin-agent-cluster: ?1|referrer-policy: strict-origin-when-cross-origin|referrer-policy: strict-origin-when-cross-origin|strict-transport-security: max-age=31536000; includeSubDomains|strict-transport-security: max-age=31536000; includeSubDomains|x-content-type-options: nosniff|x-content-type-options: nosniff|x-dns-prefetch-control: off|x-download-options: noopen|x-frame-options: SAMEORIGIN|x-frame-options: SAMEORIGIN|x-permitted-cross-domain-policies: none|x-xss-protection: 0|x-xss-protection: 0|permissions-policy: geolocation=(self), camera=(self), microphone=()|permissions-policy: camera=(), microphone=(), geolocation=(self)|cache-control: no-cache|cache-control: no-store|x-request-id: ce5c28ad10acae104825630ebf6e3a69|cf-cache-status: DYNAMIC|speculation-rules: "/cdn-cgi/speculation"|report-to: {"group":"cf-nel","max_age":604800,"endpoints":[{"url":"https://a.nel.cloudflare.com/report/v4?s=YJAgIZ5v7tbp%2FhX41v%2BK9pduP677Huf%2BVWlZVa210YDoU4YhDW0pieQIIiiQ4f0qGMWIEPZIrtutdEakvKdjpIvAqRUOwC43%2BQgKi9SDn3KAPi0Jibw%2FE%2FXSgL03yiozVOg%3D"}]}|nel: {"report_to":"cf-nel","success_fraction":0.0,"max_age":604800}|cf-ray: a6c0f6a7afd7d092-CDG|alt-svc: h3=":443"; ma=86400|server-timing: earlyhints||
+  edge /services cache: cf-cache-status: DYNAMIC 
+--- web root contents (debug: does a route-named entry shadow the SPA?) ---
+  root=/opt/pishkan/current/apps/web/dist
+    entries: app-stories assets boot-splash.css desktop-mode-bootstrap.js favicon.ico favicon.svg fonts icons images index.html maintenance.html manifest.webmanifest push-sw.js registerSW.js sw.js theme-bootstrap.js workbox-98f7a950.js 
+  root=/var/www/letsencrypt
+    entries: 
+  edge /services/ (trailing slash): HTTP/2 200 
+  edge /index.html: HTTP/2 200 
+--- loaded nginx routing (debug: what really handles /services?) ---
+  sites-enabled: /etc/nginx/sites-enabled/pishkan.conf /etc/nginx/sites-enabled/pishkan-shared.conf /etc/nginx/sites-enabled/pishkan-tls.conf /etc/nginx/sites-enabled/pishkan-webmail.conf 
+  server_names: server_name takpishkhan.com www.takpishkhan.com omorino.ir www.omorino.ir;|#   server_name     every hostname this site answers to (space separated)|server_name takpishkhan.com www.takpishkhan.com omorino.ir www.omorino.ir;|server_name mail.takpishkhan.com;|server_name mail.takpishkhan.com;|
+  location / block: #   location / { try_files $uri $uri/ @spa; } 
+  @spa block: 
+  upstreams: server 127.0.0.1:3000;|upstream pishkan_api {|
+awk: cmd. line:1: NR>1 {print $4\" <- \"$6}
+awk: cmd. line:1:               ^ backslash not last character on line
+  listeners: 
+  tls locations (line:kind): 84:    location ^~ /.well-known/acme-challenge/ |92:    location = /api/health |96:    location = /api/health/live |110:    location ~ ^/api/auth/(login|customer/login|staff/login|register|otp/[^/]+|password/reset[^/]*(/[^/]+)?|mfa/verify|mfa/recovery/(request|prove))/?$ |118:    location /api/ |127:    location /uploads/ |141:    location ~ ^/downloads/\. |145:    location /downloads/ |156:    location /assets/ |165:    location = /sw.js |173:    location = /manifest.webmanifest |202:    location = /maintenance.html |222:    location = /maintenance-mode |231:    location = /robots.txt |237:    location = /sitemap.xml |252:    location = / |267:    location / |280:    location @spa |289:    location ~ /\.(?!well-known) |
+  tls has location = / : 1
+  tls has location / : 1
+  tls has @spa : 1
+  origin /services FULL headers: HTTP/2 200 |server: nginx|date: Fri, 18 Dec 2026 20:37:07 GMT|content-type: text/html; charset=utf-8|content-length: 91625|vary: Accept-Encoding|content-security-policy: default-src 'self';base-uri 'self';font-src 'self' data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: blob: https://trustseal.enamad.ir https://logo.enamad.ir;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline';upgrade-insecure-requests;connect-src 'self'; frame-src https://trustseal.enamad.ir|cross-origin-opener-policy: same-origin|cross-origin-resource-policy: same-origin|origin-agent-cluster: ?1|referrer-policy: strict-origin-when-cross-origin|strict-transport-security: max-age=31536000; includeSubDomains|x-content-type-options: nosniff|x-dns-prefetch-control: off|x-download-options: noopen|x-frame-options: SAMEORIGIN|x-permitted-cross-domain-policies: none|x-xss-protection: 0|permissions-policy: geolocation=(self), camera=(self), microphone=()|cache-control: no-cache|x-request-id: 32c754cfc5c26478a061aca2e5fd32dc|etag: W/"165e9-VC9c3DSk98clMm2SUCsR6qulCEs"|vary: Accept-Encoding|strict-transport-security: max-age=31536000; includeSubDomains|x-content-type-options: nosniff|x-frame-options: SAMEORIGIN|referrer-policy: strict-origin-when-cross-origin|permissions-policy: camera=(), microphone=(), geolocation=(self)|x-xss-protection: 0|content-security-policy: base-uri 'self'; object-src 'none'; frame-ancestors 'self'|cache-control: no-store||
+  origin /favicon.ico: 200
+--- direct API on :3000 (debug: what does the app itself answer?) ---
+  api :3000 /services: HTTP/1.1 200 OK|Content-Security-Policy: default-src 'self';base-uri 'self';font-src 'self' data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: blob: https://trustseal.enamad.ir https://logo.enamad.ir;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline';connect-src 'self'; frame-src https://trustseal.enamad.ir|Cross-Origin-Opener-Policy: same-origin|Cross-Origin-Resource-Policy: same-origin|Origin-Agent-Cluster: ?1|Referrer-Policy: strict-origin-when-cross-origin|Strict-Transport-Security: max-age=31536000; includeSubDomains|X-Content-Type-Options: nosniff|X-DNS-Prefetch-Control: off|X-Download-Options: noopen|X-Frame-Options: SAMEORIGIN|X-Permitted-Cross-Domain-Policies: none|X-XSS-Protection: 0|Permissions-Policy: geolocation=(self), camera=(self), microphone=()|Cache-Control: no-cache|X-Request-Id: c44df133abb9bc8b466461f2fa3bbc73|Content-Type: text/html; charset=utf-8|Content-Length: 91027|ETag: W/"16393-+pX7BJHRLvvZQi3Vuq3PNgWvZvs"|Vary: Accept-Encoding|Date: Fri, 18 Dec 2026 20:37:07 GMT|Connection: keep-alive|Keep-Alive: timeout=5||
+  api :3000 /services body-title: <title>خدمات تک پیشخوان | فهرست خدمات و ثبت درخواست آنلاین
+  api :3000 / status: 200
+  api :3000 /login status: 200
+  port3000 owner: LISTEN 0      511        127.0.0.1:3000       0.0.0.0:*    users:(("node",pid=1373430,fd=25))                                                                                                                 |
+  pishkan-api active: active
+  api env: NODE_ENV=production PORT=3000 
+  api journal tail: Dec 19 00:04:23 79137125492670162907 pishkan-api[1373430]: [boot] catalogue: 0 categories, 5 services created|
+--- verbatim live TLS vhost routing blocks ---
+  lines 245-300:     # the previous site (or skip the holding page) after a switch. Hashed|    # assets under /assets/ stay immutably cached — they carry their own URL.|    # ZERO-01: the homepage is server-rendered by the API too — canonical,|    # Organization/WebSite/SearchAction/FAQPage JSON-LD and the semantic body|    # are injected from the live settings, exactly like every other @spa|    # route. Previously only the static shell was served here, so crawlers|    # never saw the homepage's structured data.|    location = / {|        # add_header at this level replaces server-level headers on older nginx.|        include /etc/nginx/snippets/pishkan-static-security.conf;|        include /etc/nginx/snippets/pishkan-maintenance.conf;|        add_header Cache-Control "no-store" always;|        proxy_pass http://pishkan_api;|        include /etc/nginx/snippets/pishkan-proxy.conf;|    }||    # A route that is not a real file (everything except `/` and the static|    # files under the web root) is handed to the API instead of nginx's|    # `index.html` so the server-side title/description/JSON-LD injection for|    # /services, /blog and /services/:slug runs for crawlers as well. The|    # named location below carries the same headers because add_header in a|    # `location /` block is not inherited by a proxy location.|    location / {|        # add_header at this level replaces server-level headers on older nginx.|        include /etc/nginx/snippets/pishkan-static-security.conf;|        include /etc/nginx/snippets/pishkan-maintenance.conf;|        add_header Cache-Control "no-store" always;|        try_files $uri $uri/ @spa;|    }||    # Server-rendered SPA shell (dynamic meta injection). The API serves the|    # same dist/index.html with per-route <title>, description, canonical,|    # Open Graph and JSON-LD injected from the live settings. It answers|    # no-store itself; the maintenance gate was already enforced in the|    # request location that named this one.|    location @spa {|        # add_header at this level replaces server-level headers on older nginx.|        include /etc/nginx/snippets/pishkan-static-security.conf;|        add_header Cache-Control "no-store" always;|        proxy_pass http://pishkan_api;|        include /etc/nginx/snippets/pishkan-proxy.conf;|    }||    # Never expose dotfiles (ACME is handled above).|    location ~ /\.(?!well-known) {|        deny all;|    }|}|
+--- live maintenance snippet + Host-header experiment ---
+  snippet: # PISHAKN-MAINTENANCE: OFF|# Managed by `pishkan maintenance` — do not edit by hand.|# The gate is disabled on purpose; this file intentionally contains no directives.|
+  snippet marker: 0
+0
+  api with Host=takpishkhan.com /services: HTTP/1.1 200 OK
+  api with X-Forwarded-Host /services: HTTP/1.1 200 OK
+  api with bypass-cookie /services: HTTP/1.1 200 OK
+===== end SEO probes (LIVE) =====
+── Cleanup ──
