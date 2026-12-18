@@ -1,0 +1,21 @@
+Host key: pinned from the VPS_HOST_KEY secret (strict verification).
+── Preflight ──
+79137125492670162907
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+/dev/mapper/ubuntu--vg-ubuntu--lv   48G   21G   25G  46% /
+pishkan: INSTALLED
+── Uploading deployment script ──
+── Running action: restart-api ──
+SSH user is not root — escalating with sudo -n…
+=== Pishkan remote deploy: action=restart-api ref=1036baa47e57 branch=main ===
+===== restart-api: unstick pishkan-api =====
+ending stuck deploy session 'pishkan-deploy' (releases the update lock)
+bounding TimeoutStopSec=infinity → 60s in the installed unit
+service state 'deactivating' — sending SIGKILL to end the stuck drain
+starting pishkan-api…
+service state: active
+local health: OK
+public health: https://takpishkhan.com/api/health → code=200
+public home:   https://takpishkhan.com/ → code=200
+===== restart-api complete =====
+── Cleanup ──
