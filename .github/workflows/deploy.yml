@@ -37,6 +37,7 @@ on:
           - backup
           - report
           - logs
+          - restart-api
           - reset
           - agent
       request_id:

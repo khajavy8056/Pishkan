@@ -53,8 +53,8 @@ die() { printf '✖ %s\n' "$*" >&2; exit 1; }
 validate_inputs() {
   local action="$1" domain="$2" email="$3" force="$4" ref="$5" branch="$6"
   case "$action" in
-    install|update|doctor|status|provision-tls|backup|report|logs|reset|mail-install|mail-status) ;;
-    *) die "unknown action '$action' (allowed: install update doctor status provision-tls backup report logs reset mail-install mail-status)" ;;
+    install|update|doctor|status|provision-tls|backup|report|logs|restart-api|reset|mail-install|mail-status) ;;
+    *) die "unknown action '$action' (allowed: install update doctor status provision-tls backup report logs restart-api reset mail-install mail-status)" ;;
   esac
   if [ -n "$domain" ] && ! [[ "$domain" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}$ ]]; then
     die "invalid domain '$domain' — expected e.g. office.example.ir, without scheme or path"
@@ -544,6 +544,81 @@ action_mail_status() {
   pishkan-mail dns || true
 }
 
+# Recover from a stop job that never completes. A request whose socket never
+# closes (half-open TCP) can pin the graceful drain forever; with an unbounded
+# TimeoutStopSec that left the service "deactivating" for hours, blocked every
+# future update behind the update lock, and hung each deploy step while it
+# followed the stuck tmux session. This ends the stuck session, bounds the stop
+# timeout, SIGKILLs the draining process and starts a clean one.
+action_restart_api() {
+  local domain="$1"
+  say "===== restart-api: unstick pishkan-api ====="
+
+  # 1) A deploy session parked inside `systemctl restart` holds the update lock.
+  if tmux has-session -t "$SESSION_NAME" 2>/dev/null; then
+    say "ending stuck deploy session '$SESSION_NAME' (releases the update lock)"
+    tmux kill-session -t "$SESSION_NAME" 2>/dev/null || true
+    sleep 1
+  fi
+
+  # 2) Bound the stop timeout. Prefer the release's shipped unit file when it
+  #    already differs; otherwise normalise the legacy unbounded value.
+  local unit="/etc/systemd/system/pishkan-api.service"
+  local release_unit="/opt/pishkan/current/deploy/systemd/pishkan-api.service"
+  if [ -f "$release_unit" ] && ! cmp -s "$release_unit" "$unit" 2>/dev/null; then
+    say "installing the release's pishkan-api.service (bounded stop timeout)"
+    install -m 0644 "$release_unit" "$unit"
+    systemctl daemon-reload
+  elif grep -q '^TimeoutStopSec=infinity' "$unit" 2>/dev/null; then
+    say "bounding TimeoutStopSec=infinity → 60s in the installed unit"
+    sed -i 's/^TimeoutStopSec=.*/TimeoutStopSec=60s/' "$unit"
+    systemctl daemon-reload
+  fi
+
+  # 3) If systemd is stuck stopping the API, SIGKILL the draining process —
+  #    the bounded stop timeout would have done this already.
+  local state; state="$(systemctl is-active pishkan-api 2>/dev/null || true)"
+  if [ "$state" != "active" ]; then
+    say "service state '${state:-unknown}' — sending SIGKILL to end the stuck drain"
+    systemctl kill -s SIGKILL pishkan-api 2>/dev/null || true
+    sleep 2
+  fi
+
+  # 4) Fresh process (systemd completes the stop job, then starts cleanly).
+  say "starting pishkan-api…"
+  systemctl start pishkan-api 2>/dev/null || true
+  local i
+  for i in $(seq 1 24); do
+    state="$(systemctl is-active pishkan-api 2>/dev/null || true)"
+    [ "$state" = "active" ] && break
+    sleep 5
+  done
+  state="$(systemctl is-active pishkan-api 2>/dev/null || true)"
+  say "service state: $state"
+  [ "$state" = "active" ] || die "pishkan-api did not reach the active state"
+
+  # 5) Local health first, then the public edge.
+  local ok=0
+  for i in $(seq 1 24); do
+    if curl -fsS --max-time 3 "http://127.0.0.1:3000/api/health" >/dev/null 2>&1; then ok=1; break; fi
+    sleep 5
+  done
+  [ "$ok" = 1 ] || die "local /api/health did not come up"
+  say "local health: OK"
+
+  local host; host="$(seo_probe_domain "$domain")"
+  if [ -n "$host" ]; then
+    local code
+    code="$(curl -s -m 8 -o /dev/null -w '%{http_code}' "https://${host}/api/health" 2>/dev/null || printf '000')"
+    say "public health: https://${host}/api/health → code=${code}"
+    [ "$code" = "200" ] || die "public /api/health did not return 200"
+    code="$(curl -s -m 8 -o /dev/null -w '%{http_code}' "https://${host}/" 2>/dev/null || printf '000')"
+    say "public home:   https://${host}/ → code=${code}"
+    [ "$code" = "200" ] || die "public homepage did not return 200"
+  fi
+  say "===== restart-api complete ====="
+}
+
 dispatch_action() {
   local action="$1" domain="$2" email="$3" force="$4" ref="$5" branch="$6"
   case "$action" in
@@ -555,6 +630,7 @@ dispatch_action() {
     backup)        require_cli; pishkan backup ;;
     report)        print_report ;;
     logs)          action_logs ;;
+    restart-api)   action_restart_api "${domain:-}" ;;
     reset)         action_reset "$force" ;;
     mail-install)  action_mail_install "$domain" ;;
     mail-status)   action_mail_status ;;
