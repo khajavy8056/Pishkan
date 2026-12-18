@@ -131,7 +131,13 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
               Row(children: [
                 IconMedallion(artwork: art, size: 46),
                 const SizedBox(width: 10),
-                Expanded(child: Text(service.title, maxLines: 2, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: context.ink))),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(service.title, maxLines: 2, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: context.ink)),
+                  if (service.preRegistration) ...[
+                    const SizedBox(height: 4),
+                    const Text('پیش‌ثبت‌نام', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF9D174D))),
+                  ],
+                ])),
               ]),
               if (service.subtitle.isNotEmpty) ...[
                 const SizedBox(height: 6),
@@ -255,6 +261,14 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
 
   Widget _description() {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (service.preRegistration) ...[
+        SoftCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('پیش‌ثبت‌نام فعال است', style: TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF9D174D))),
+          const SizedBox(height: 5),
+          Text('اطلاعات، مدارک و پرداخت را اکنون تکمیل کنید. پرونده تا زمان شروع خدمت از صف اجرا جدا می‌ماند و پس از شروع به روال عادی می‌رود${service.preRegistrationUntil.isEmpty ? '' : ' · شروع ${faDate(service.preRegistrationUntil)}'}.', style: TextStyle(height: 1.8, fontSize: 12, color: context.ink)),
+        ])),
+        const SizedBox(height: 12),
+      ],
       Text(
         service.displayDescription.isNotEmpty ? service.displayDescription : 'توضیحات تکمیلی این خدمت را می‌توانید از کارشناسان دفتر بپرسید.',
         style: TextStyle(height: 2, fontSize: 13.5, color: context.ink),
@@ -505,7 +519,7 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
 
   Widget _actionBar() {
     final sizes = context.sizes;
-    final open = service.acceptingRequests;
+    final open = service.acceptingRequests || service.preRegistration;
     return Container(
       padding: EdgeInsets.fromLTRB(sizes.gutter, sizes.s(10), sizes.gutter, sizes.s(12)),
       decoration: BoxDecoration(
@@ -537,7 +551,7 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
               name: 'service-start',
               autostart: true,
               child: PlushButton(
-                label: open ? 'ثبت درخواست' : 'پذیرش موقتاً بسته است',
+                label: service.preRegistration ? 'پیش‌ثبت‌نام' : open ? 'ثبت درخواست' : 'پذیرش موقتاً بسته است',
                 arrow: open,
                 onPressed: open ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => RequestFormScreen(service: service))) : null,
               ),

@@ -72,6 +72,19 @@ Future<List<AppBanner>> fetchBanners() async {
   }
 }
 
+/// Public deadline services are content, not app code. The newest list is fetched
+/// on home-screen load; cached public content is only a network-failure fallback.
+Future<List<TimedService>> fetchTimedServices() async {
+  try {
+    final data = await api.getData('/api/public/timed-services', query: {'audience': 'app'});
+    await JsonCache.put('timed-services', data);
+    return asMapList(data).map(TimedService.fromJson).toList();
+  } catch (_) {
+    final cached = await JsonCache.get('timed-services');
+    return cached == null ? const [] : asMapList(cached.value).map(TimedService.fromJson).toList();
+  }
+}
+
 /// Register this install for the admin usage statistics. Fire-and-forget:
 /// any failure is invisible to the customer.
 Future<void> registerDevice() async {

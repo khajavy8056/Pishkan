@@ -284,6 +284,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> with WidgetsB
         const SizedBox(height: 10),
         _metaRow(Icons.tag_outlined, 'کد پیگیری', faDigits(detail.trackingCode)),
         _metaRow(Icons.calendar_month_outlined, 'تاریخ ثبت', faDate(detail.createdAt, withTime: true)),
+        if (detail.preRegistration) _metaRow(Icons.event_available_rounded, 'وضعیت', 'پیش‌ثبت‌نام تا ${detail.preRegistrationUntil.isEmpty ? 'زمان شروع' : faDate(detail.preRegistrationUntil)}'),
         if (detail.currentStepTitle.isNotEmpty) _metaRow(Icons.timeline_rounded, 'مرحلهٔ فعلی', detail.currentStepTitle),
         if (detail.nextStepTitle.isNotEmpty) _metaRow(Icons.next_plan_outlined, 'مرحلهٔ بعد', detail.nextStepTitle),
         if (detail.estimatedCompletionAt.isNotEmpty) _metaRow(Icons.schedule_rounded, 'زمان تقریبی تکمیل', faDate(detail.estimatedCompletionAt)),

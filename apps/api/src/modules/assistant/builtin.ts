@@ -1027,7 +1027,6 @@ export async function builtinRespond(input: BuiltinInput): Promise<BuiltinResult
       if (match.hasExternalCosts) {
         reply += '\n\n⚠️ در حین انجام، مبالغی بابت هزینهٔ سازمان (مثل حق بیمه یا عوارض) ممکن است لازم شود که جزو حق‌الزحمهٔ دفتر نیست و جداگانه فاکتور می‌شود.';
       }
-      reply += '\n\nاین مبلغ نمونه است و هزینهٔ نهایی پس از بررسی مدارک اعلام می‌شود.';
       followUps.push('چه مدارکی لازم دارد؟', 'برای من ثبت کن');
       actions.push(action('link', `open-${match.slug}`, 'صفحهٔ خدمت', `/app/services/${match.slug}`));
       return finish();

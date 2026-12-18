@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Plus, Search, Trash2, ArrowUp, ArrowDown, Eye, EyeOff, AlertTriangle, Save, FolderPlus,
   ListChecks, FileText, ListOrdered, CircleDollarSign, Settings2, GripVertical, Copy, FileDown, FileUp,
-  FileSpreadsheet, HelpCircle, Lock, BookOpen,
+  FileSpreadsheet, HelpCircle, Lock, BookOpen, CalendarClock,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { AppShell, PageHeader } from '../../components/shell';
@@ -533,24 +533,46 @@ const emptyService = {
   guide: { ...emptyGuide },
 };
 
+const emptyTimedService = { title: '', shortDescription: '', description: '', startsAt: '', endsAt: '', order: 1, priority: 100, showWeb: true, showApp: true, showBeforeStart: true, showAfterEnd: true, enabled: true, image: '', icon: '', webImageUrl: '', appImageUrl: '', app3dImageUrl: '', sourceUrl: '', sourceTitle: '', verificationStatus: 'unverified', isTestData: true, actionLabel: 'ثبت درخواست', statusText: '', timerFormat: 'days_hours_minutes_seconds', appearance: { activeColor: '#00d9ff', scheduledColor: '#a855f7', endedColor: '#94a3b8', lightBackground: '#edfbff', darkBackground: '#07152b', circleSize: 94, ringWidth: 6 } };
+const localDateTime = (value?: string) => {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date);
+  const part = (type: string) => parts.find((entry) => entry.type === type)?.value ?? '00';
+  return `${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`;
+};
+const tehranIso = (value: string) => new Date(`${value}:00+03:30`).toISOString();
+
 export function AdminServiceEditor() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { notify } = useToast();
   const isNew = !id || id === 'new';
   const [service, setService] = useState<any>(emptyService);
+  const [timedEnabled, setTimedEnabled] = useState(false);
+  const [timedRecord, setTimedRecord] = useState(false);
+  const [timed, setTimed] = useState<any>({ ...emptyTimedService });
   const [categories, setCategories] = useState<any[]>([]);
   const [cities,setCities]=useState<any[]>([]);
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
   const [uploadingArtwork, setUploadingArtwork] = useState(false);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'general' | 'form' | 'documents' | 'workflow' | 'pricing' | 'seo' | 'guide'>('general');
+  const [tab, setTab] = useState<'general' | 'form' | 'documents' | 'workflow' | 'pricing' | 'seo' | 'guide' | 'timed'>('general');
 
   useEffect(() => {
     api.list<any>('/api/catalog/admin/categories').then((res) => setCategories(res.data)).catch(() => undefined);
     api.get<{data:any[]}>('/api/public/cities').then(r=>setCities(r.data)).catch(()=>notify('دریافت شهرها ناموفق بود','error'));
     if (isNew) return;
+    api.get<{ data: any[] }>('/api/catalog/admin/timed-services').then((res) => {
+      const item = res.data.find((entry: any) => entry.serviceId === id);
+      if (item) {
+        setTimedRecord(true);
+        setTimedEnabled(!item.archived);
+        setTimed({ ...emptyTimedService, ...item, startsAt: localDateTime(item.startsAt), endsAt: localDateTime(item.endsAt), appearance: { ...emptyTimedService.appearance, ...(item.appearance ?? {}) } });
+      }
+    }).catch(() => undefined);
     api.get<{ data: any }>(`/api/catalog/admin/services/${id}`)
       .then((res) => setService({
         ...emptyService, ...res.data,
@@ -592,15 +614,33 @@ export function AdminServiceEditor() {
       delete payload.finalFee;
       delete payload.isCustom;
       delete payload.ownerCustomerId;
+      if (timedEnabled && (!timed.startsAt || !timed.endsAt || new Date(tehranIso(timed.startsAt)) >= new Date(tehranIso(timed.endsAt)))) {
+        throw new Error('برای خدمت زمان‌دار، تاریخ شروع و پایان معتبر را وارد کنید.');
+      }
+      let serviceId = id ?? '';
       if (isNew) {
         // Let the API estimate expert effort from the number of fields, documents and workflow steps.
         delete payload.estimatedMinutes;
         delete payload.urgentMinutes;
         const res = await api.post<{ data: any }>('/api/catalog/services', payload);
-        notify('خدمت ایجاد شد.', 'success');
-        navigate(`/admin/services/${res.data.id}`, { replace: true });
+        serviceId = res.data.id;
       } else {
         await api.patch(`/api/catalog/services/${id}`, payload);
+      }
+      if (timedEnabled) {
+        await api.put(`/api/catalog/admin/timed-services/${serviceId}`, {
+          ...timed, startsAt: tehranIso(timed.startsAt), endsAt: tehranIso(timed.endsAt),
+          image: timed.image || null, icon: timed.icon || null,
+        });
+        setTimedRecord(true);
+      } else if (!isNew && timedRecord) {
+        await api.delete(`/api/catalog/admin/timed-services/${serviceId}`);
+        setTimedRecord(false);
+      }
+      if (isNew) {
+        notify(timedEnabled ? 'خدمت و زمان‌بندی آن ایجاد شد.' : 'خدمت ایجاد شد.', 'success');
+        navigate(`/admin/services/${serviceId}`, { replace: true });
+      } else {
         notify('تغییرات ذخیره شد.', 'success');
       }
     } catch (err) {
@@ -711,6 +751,7 @@ export function AdminServiceEditor() {
     { key: 'pricing', label: 'هزینه و پرداخت', icon: <CircleDollarSign className="size-4" /> },
     { key: 'seo', label: 'سئو (SEO)', icon: <Search className="size-4" /> },
     { key: 'guide', label: 'راهنمای خدمت', icon: <BookOpen className="size-4" /> },
+    ...(timedEnabled ? [{ key: 'timed' as const, label: 'تنظیمات خدمات زمان‌دار', icon: <CalendarClock className="size-4" /> }] : []),
   ] as const;
 
   return (
@@ -772,9 +813,55 @@ export function AdminServiceEditor() {
                     hint="کارت خدمت دیده می‌شود ولی امکان ثبت درخواست وجود ندارد." />
                   <Switch checked={service.needsReview} onChange={(v) => set({ needsReview: v })} label="هزینه/شرایط نمونه است"
                     hint="در UI برچسب «نیازمند تأیید» نمایش داده می‌شود." />
+                  <Switch checked={timedEnabled} onChange={(v) => { setTimedEnabled(v); if (v && !timed.title) setTimed({ ...timed, title: service.title || '' });  }} label="این خدمت دارای مهلت زمانی مشخص است"
+                    hint="خدمت زمان‌دار به همین خدمت، فرم، مدارک، قیمت و مسیر ثبت درخواست متصل می‌ماند." />
                 </div>
               </div>
             </Card>
+          )}
+
+          {tab === 'timed' && (
+            <div className="space-y-4">
+              <Card>
+                <div className="mb-4 flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-950"><CalendarClock className="size-5" /></span><div><h2 className="font-bold text-navy-900 dark:text-white">تنظیمات عمومی و زمان‌بندی</h2><p className="text-xs text-navy-500">زمان ذخیره‌شده با مرجع سرور محاسبه می‌شود؛ منطقهٔ زمانی نمایش Asia/Tehran است.</p></div></div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="عنوان نمایشی کارت" required><Input value={timed.title} onChange={(e) => setTimed({ ...timed, title: e.target.value })} /></Field>
+                  <Field label="متن دکمه اقدام"><Input value={timed.actionLabel} onChange={(e) => setTimed({ ...timed, actionLabel: e.target.value })} /></Field>
+                  <Field label="توضیح کوتاه"><Input value={timed.shortDescription} maxLength={500} onChange={(e) => setTimed({ ...timed, shortDescription: e.target.value })} /></Field>
+                  <Field label="وضعیت دلخواه (اختیاری)"><Input value={timed.statusText} onChange={(e) => setTimed({ ...timed, statusText: e.target.value })} placeholder="مثلاً مهلت ثبت‌نام" /></Field>
+                  <Field label="شروع (ساعت تهران)" required><Input type="datetime-local" value={timed.startsAt} onChange={(e) => setTimed({ ...timed, startsAt: e.target.value })} dir="ltr" /></Field>
+                  <Field label="پایان (ساعت تهران)" required><Input type="datetime-local" value={timed.endsAt} onChange={(e) => setTimed({ ...timed, endsAt: e.target.value })} dir="ltr" /></Field>
+                  <Field label="اولویت نمایش"><Input type="number" min={1} max={10000} value={timed.priority} onChange={(e) => setTimed({ ...timed, priority: Number(e.target.value) })} /></Field>
+                  <Field label="ترتیب نمایش (۱ تا ۱۵)"><Input type="number" min={1} max={15} value={timed.order} onChange={(e) => setTimed({ ...timed, order: Number(e.target.value) })} /></Field>
+                  <Field label="فرمت تایمر"><Select value={timed.timerFormat} onChange={(e) => setTimed({ ...timed, timerFormat: e.target.value })} options={[{ value: 'days_hours_minutes_seconds', label: 'روز، ساعت، دقیقه و ثانیه' }, { value: 'days_hours', label: 'روز و ساعت' }, { value: 'hours_minutes', label: 'ساعت و دقیقه' }]} /></Field>
+                  <Field label="تصویر کارت وب"><Input value={timed.webImageUrl || timed.image} dir="ltr" onChange={(e) => setTimed({ ...timed, webImageUrl: e.target.value, image: e.target.value })} placeholder="/images/timed-services/example.webp" /></Field>
+                  <Field label="تصویر اپ (WebP)" hint="نشانی نسبی API، مانند /timed-artwork/example.webp"><Input value={timed.appImageUrl} dir="ltr" onChange={(e) => setTimed({ ...timed, appImageUrl: e.target.value })} placeholder="/timed-artwork/example.webp" /></Field>
+                  <Field label="تصویر سه‌بعدی اپ (اختیاری)"><Input value={timed.app3dImageUrl} dir="ltr" onChange={(e) => setTimed({ ...timed, app3dImageUrl: e.target.value })} placeholder="نشانی عمومی" /></Field>
+                  <Field label="آیکون اختصاصی"><Input value={timed.icon} dir="ltr" onChange={(e) => setTimed({ ...timed, icon: e.target.value })} placeholder="نشانی آیکون" /></Field>
+                  <Field label="منبع رسمی/معتبر مهلت"><Input value={timed.sourceUrl} dir="ltr" onChange={(e) => setTimed({ ...timed, sourceUrl: e.target.value })} placeholder="https://..." /></Field>
+                  <Field label="عنوان منبع"><Input value={timed.sourceTitle} onChange={(e) => setTimed({ ...timed, sourceTitle: e.target.value })} placeholder="نام نهاد یا اطلاعیه" /></Field>
+                  <Field label="وضعیت تأیید"><Select value={timed.verificationStatus} onChange={(e) => setTimed({ ...timed, verificationStatus: e.target.value, isTestData: e.target.value !== 'verified' })} options={[{ value: 'unverified', label: 'تأییدنشده (فقط دادهٔ آزمایشی)' }, { value: 'verified', label: 'تأیید منبع رسمی' }]} /></Field>
+                  <label className="flex items-center gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100"><input type="checkbox" checked={Boolean(timed.isTestData)} disabled={timed.verificationStatus !== 'verified'} onChange={(e) => setTimed({ ...timed, isTestData: e.target.checked })} />این رکورد دادهٔ آزمایشی است؛ برچسب برای کاربران نمایش داده می‌شود. تأییدنشده‌ها همیشه آزمایشی می‌مانند.</label>
+                  <Field label="توضیحات کامل"><Textarea value={timed.description} className="min-h-24" onChange={(e) => setTimed({ ...timed, description: e.target.value })} /></Field>
+                </div>
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <label className="flex items-center gap-2 rounded-xl bg-surface-2 p-3 text-sm"><input type="checkbox" checked={Boolean(timed.enabled)} onChange={(e) => setTimed({ ...timed, enabled: e.target.checked })} />فعال بودن برنامهٔ زمانی و پذیرش درخواست در مهلت</label>
+                  {([['showWeb', 'نمایش در وب'], ['showApp', 'نمایش در اپ'], ['showBeforeStart', 'نمایش قبل از شروع'], ['showAfterEnd', 'نمایش پس از پایان']] as const).map(([key, label]) => <label key={key} className="flex items-center gap-2 rounded-xl bg-surface-2 p-3 text-sm"><input type="checkbox" checked={Boolean(timed[key])} onChange={(e) => setTimed({ ...timed, [key]: e.target.checked })} />{label}</label>)}
+                </div>
+              </Card>
+              <Card>
+                <h2 className="mb-1 font-bold text-navy-900 dark:text-white">طراحی وب و اپلیکیشن</h2><p className="mb-4 text-xs text-navy-500">تنظیمات نمایشی به‌صورت داده از API به کلاینت‌ها می‌رسد؛ تغییر محتوا نیازمند انتشار نسخهٔ جدید اپ نیست.</p>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {([['activeColor','رنگ حلقه/وضعیت فعال'],['scheduledColor','رنگ شروع‌نشده'],['endedColor','رنگ پایان‌یافته'],['lightBackground','پس‌زمینهٔ Light'],['darkBackground','پس‌زمینهٔ Dark']] as const).map(([key, label]) => <Field key={key} label={label}><div className="flex items-center gap-2"><input type="color" value={timed.appearance?.[key] ?? '#4f8ff7'} onChange={(e) => setTimed({ ...timed, appearance: { ...timed.appearance, [key]: e.target.value } })} className="size-10 rounded-lg border-0 bg-transparent" /><code className="text-xs">{timed.appearance?.[key]}</code></div></Field>)}
+                  <Field label="اندازه دایره (پیکسل)"><Input type="number" min={56} max={140} value={timed.appearance?.circleSize ?? 84} onChange={(e) => setTimed({ ...timed, appearance: { ...timed.appearance, circleSize: Math.max(56, Math.min(140, Number(e.target.value))) } })} /></Field>
+                  <Field label="ضخامت حلقه زمان"><Input type="number" min={2} max={12} value={timed.appearance?.ringWidth ?? 4} onChange={(e) => setTimed({ ...timed, appearance: { ...timed.appearance, ringWidth: Math.max(2, Math.min(12, Number(e.target.value))) } })} /></Field>
+                </div>
+                <div className="mt-5 flex items-center gap-4 rounded-2xl border border-line bg-surface-2 p-4" style={{ background: timed.appearance?.lightBackground }}>
+                  <img src={timed.image || timed.icon || service.image || service.icon || '/images/services/other.png'} alt="پیش‌نمایش خدمت" className="size-16 rounded-full border-4 object-cover shadow-lg" style={{ borderColor: timed.appearance?.activeColor }} />
+                  <div><strong>{timed.title || service.title || 'عنوان خدمت'}</strong><p className="text-sm">{timed.shortDescription || 'توضیح کوتاه خدمت'}</p><span className="text-xs font-bold" style={{ color: timed.appearance?.activeColor }}>۳ روز و ۱۲ ساعت باقی‌مانده</span></div>
+                </div>
+              </Card>
+            </div>
           )}
 
           {tab === 'form' && (

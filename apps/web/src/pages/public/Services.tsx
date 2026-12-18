@@ -887,13 +887,18 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
               {service.image && <img src={service.image} alt={`تصویر خدمت ${service.title}`} fetchPriority="high" decoding="async" className="mb-4 h-44 w-full rounded-2xl object-cover sm:h-56" />}
               <div className="flex flex-wrap items-center gap-2">
                 <span className="flex items-center gap-2"><CategoryIcon name={service.icon} className="size-7" /><span className="badge bg-brand-50 text-accent">{service.categoryTitle ?? 'خدمت'}</span></span>
-                {service.needsReview && (
-                  <span className="badge bg-amber-50 text-amber-800">
-                    <AlertTriangle className="size-3.5" /> هزینه و شرایط نمونه است
-                  </span>
-                )}
               </div>
-              <h1 className="mt-3 text-2xl font-bold text-navy-900">{(service.seo?.h1Title || '').trim() || service.title}</h1>
+              <h1 className="mt-3 flex flex-wrap items-center gap-2 text-2xl font-bold text-navy-900">
+                {(service.seo?.h1Title || '').trim() || service.title}
+                {service.preRegistration && <span className="badge bg-fuchsia-100 text-fuchsia-800 ring-1 ring-fuchsia-200">پیش‌ثبت‌نام</span>}
+              </h1>
+              {service.preRegistration && (
+                <div role="status" className="mt-4 rounded-2xl border border-fuchsia-200 bg-gradient-to-l from-fuchsia-50 via-white to-cyan-50 p-4 text-sm leading-7 text-fuchsia-950 shadow-sm">
+                  <p className="font-bold">پیش‌ثبت‌نام فعال است</p>
+                  <p>فرم، مدارک و پرداخت را اکنون تکمیل کنید. پرونده تا زمان آغاز خدمت در صف اجرا قرار نمی‌گیرد و در شروع به‌صورت خودکار وارد روند عادی می‌شود.</p>
+                  {service.preRegistrationUntil && <p className="mt-1 text-xs font-semibold">زمان شروع: {new Date(service.preRegistrationUntil).toLocaleString('fa-IR')}</p>}
+                </div>
+              )}
               <p className="mt-2 text-sm leading-8 text-navy-600">{service.description || service.summary}</p>
               {(service.tags?.length ?? 0) > 0 && (
                 <div className="mt-3 flex flex-wrap gap-1.5" aria-label="برچسب‌ها">
@@ -1023,7 +1028,7 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
                   <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-md shadow-brand-600/30">
                     <LogIn className="size-5" />
                   </span>
-                  ثبت درخواست این خدمت
+                  {service.preRegistration ? 'پیش‌ثبت‌نام این خدمت' : 'ثبت درخواست این خدمت'}
                 </h2>
 
                 <div className="mt-4 space-y-2 rounded-xl bg-surface-3 p-4 text-xs text-navy-600">
@@ -1038,7 +1043,7 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
                   </p>
                 )}
 
-                {!service.acceptingRequests ? (
+                {!service.acceptingRequests && !service.preRegistration ? (
                   <div className="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-900 ring-1 ring-amber-200">
                     پذیرش این خدمت موقتاً متوقف شده است. برای اطلاع از زمان فعال‌سازی با دفتر تماس بگیرید.
                   </div>
@@ -1077,7 +1082,11 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
               </div>
             ) : (
             <form onSubmit={submit} data-tour="request-form" className="card card-pad sticky top-24">
-              <h2 className="font-bold text-navy-900">ثبت درخواست</h2>
+              <h2 className="flex items-center gap-2 font-bold text-navy-900">
+                {service.preRegistration ? 'پیش‌ثبت‌نام خدمت' : 'ثبت درخواست'}
+                {service.preRegistration && <span className="badge bg-fuchsia-100 text-fuchsia-800">پیش‌ثبت‌نام</span>}
+              </h2>
+              {service.preRegistration && <p className="mt-2 rounded-lg bg-fuchsia-50 px-3 py-2 text-xs leading-6 text-fuchsia-900">با تکمیل فرم و پرداخت، پرونده تا زمان شروع خدمت نگه‌داری می‌شود و اکنون برای کارشناس ارسال نمی‌شود.</p>}
               <p className="mt-1 text-xs leading-6 text-navy-500">فیلدها و مدارک ستاره‌دار الزامی هستند.</p>
 
               {user?.kind === 'customer' && autofill && (

@@ -37,6 +37,7 @@ class AppConfig {
         announcementLink = _str(json['announcementLink']),
         announcementButton = _str(json['announcementButton']),
         bannersEnabled = json['bannersEnabled'] != false,
+        timedServicesEnabled = json['timedServicesEnabled'] != false,
         supportPhone = _str(json['supportPhone']),
         maintenance = _bool(json['maintenance']);
 
@@ -58,6 +59,7 @@ class AppConfig {
   final String announcementLink;
   final String announcementButton;
   final bool bannersEnabled;
+  final bool timedServicesEnabled;
   final String supportPhone;
   final bool maintenance;
 }
@@ -205,6 +207,35 @@ class DocumentRequirement {
   final String documentType;
 }
 
+class TimedService {
+  TimedService.fromJson(this.raw)
+      : serviceId = _str(raw['serviceId']),
+        slug = _str(raw['slug']),
+        title = _str(raw['title']),
+        description = _str(raw['shortDescription']),
+        imageUrl = _str(raw['image']).isNotEmpty ? _str(raw['image']) : _str(raw['icon']),
+        status = _str(raw['status']),
+        startsAt = DateTime.tryParse(_str(raw['startsAt'])),
+        endsAt = DateTime.tryParse(_str(raw['endsAt'])),
+        serverNow = DateTime.tryParse(_str(raw['serverNow'])) ?? DateTime.now().toUtc(),
+        remainingMs = _num(raw['remainingMs']).toInt(),
+        progress = _num(raw['progress']).toDouble();
+
+  final Map<String, dynamic> raw;
+  final String serviceId;
+  final String slug;
+  final String title;
+  final String description;
+  final String imageUrl;
+  final String status;
+  final DateTime? startsAt;
+  final DateTime? endsAt;
+  final DateTime serverNow;
+  final int remainingMs;
+  final double progress;
+  Map<String, dynamic> get appearance => _map(raw['appearance']);
+}
+
 class CatalogService {
   /// A card for a service the assistant suggested: enough to open the real
   /// detail screen, which then fetches the full record by slug.
@@ -283,6 +314,8 @@ class CatalogService {
   final num urgentFee;
   final bool featured;
   final bool acceptingRequests;
+  bool get preRegistration => _bool(raw['preRegistration']);
+  String get preRegistrationUntil => _str(raw['preRegistrationUntil']);
   final bool hasExternalCosts;
   final String externalCostsNote;
   final String contactNotice;
@@ -469,6 +502,8 @@ class RequestDetail {
   final num total;
   final String paymentMethod;
   final String paymentStatus;
+  bool get preRegistration => _bool(raw['preRegistration']);
+  String get preRegistrationUntil => _str(raw['preRegistrationUntil']);
   final String createdAt;
   final String completedAt;
   final String estimatedCompletionAt;

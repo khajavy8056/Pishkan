@@ -272,7 +272,7 @@ export function CustomerDashboard() {
                 >
                   <CategoryArt name={request.categoryIcon ?? request.serviceIcon} color={request.categoryColor} className="size-12 rounded-[1rem] transition group-hover:scale-105" glyphClassName="size-6" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-bold text-navy-900">{request.serviceTitle}</span>
+                    <span className="block truncate text-sm font-bold text-navy-900">{request.serviceTitle}{request.preRegistration && <span className="ms-2 badge bg-fuchsia-100 text-fuchsia-800">پیش‌ثبت‌نام</span>}</span>
                     <span className="mt-0.5 block text-[11px] text-navy-500">{faDateTime(request.createdAt)} • کد پیگیری {request.trackingCode}</span>
                   </span>
                   <StatusBadge status={request.status} label={request.statusLabel} />
@@ -652,6 +652,7 @@ export function CustomerRequestDetail() {
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge status={request.status} label={request.statusLabel} />
                 <StatusBadge status={request.paymentStatus} />
+                {request.preRegistration && <span className="badge bg-fuchsia-100 text-fuchsia-800 ring-1 ring-fuchsia-200">پیش‌ثبت‌نام تا {request.preRegistrationUntil ? faDate(request.preRegistrationUntil) : 'زمان شروع'}</span>}
                 {request.estimatedCompletionAt && <span className="text-xs text-navy-500">برآورد پایان: {faDate(request.estimatedCompletionAt)}</span>}
                 {request.deadlineAt && <span className="text-xs font-medium text-rose-700">مهلت قطعی: {faDate(request.deadlineAt)}</span>}
               </div>

@@ -11,10 +11,10 @@ import { CustomerPhoneFirstFlow } from '../../components/auth/CustomerPhoneFirst
 import { LandingTopNav } from '../../components/landing/LandingTopNav';
 import { LandingPreloader } from '../../components/landing/LandingPreloader';
 import { LandingHero } from '../../components/landing/LandingHero';
+import { TimedServicesSection } from '../../components/landing/TimedServicesSection';
 import {
   LandingCategoryRail,
   LandingServicesSection,
-  LandingTicker,
 } from '../../components/landing/LandingServices';
 import { LandingStatsBand } from '../../components/landing/LandingStatsBand';
 import { LandingJourney } from '../../components/landing/LandingJourney';
@@ -170,7 +170,7 @@ export function HomePage() {
 
         <main id="main-content">
           <LandingHero />
-          <LandingTicker />
+          <TimedServicesSection />
           <LandingCategoryRail />
           <LandingServicesSection />
           <LandingStatsBand />

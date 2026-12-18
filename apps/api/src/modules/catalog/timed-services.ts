@@ -1,0 +1,170 @@
+import { one, q, run, nowIso } from '../../db/index.js';
+import { badRequest, conflict, notFound } from '../../http/errors.js';
+
+export type TimedStatus = 'scheduled' | 'active' | 'ended' | 'archived';
+
+export function statusFor(row: { archived_at?: string | null; starts_at: string; ends_at: string }, now = Date.now()): TimedStatus {
+  if (row.archived_at) return 'archived';
+  const start = Date.parse(row.starts_at);
+  const end = Date.parse(row.ends_at);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 'ended';
+  if (now < start) return 'scheduled';
+  if (now >= end) return 'ended';
+  return 'active';
+}
+
+function toDto(row: any, now = Date.now()) {
+  let appearance: Record<string, unknown> = {};
+  try { appearance = JSON.parse(row.appearance_json || '{}'); } catch { /* tolerate older malformed settings */ }
+  return {
+    serviceId: row.service_id,
+    slug: row.slug,
+    title: row.display_title,
+    serviceTitle: row.service_title,
+    shortDescription: row.short_description,
+    description: row.full_description,
+    startsAt: row.starts_at,
+    endsAt: row.ends_at,
+    timeZone: 'Asia/Tehran',
+    priority: Number(row.priority),
+    order: Number(row.display_order),
+    showWeb: Boolean(row.show_web),
+    showApp: Boolean(row.show_app),
+    showBeforeStart: Boolean(row.show_before_start),
+    showAfterEnd: Boolean(row.show_after_end),
+    image: row.image_url || row.service_image || null,
+    webImageUrl: row.web_image_url || row.image_url || row.service_image || null,
+    appImageUrl: row.app_image_url || row.image_url || row.service_image || null,
+    app3dImageUrl: row.app_3d_image_url || null,
+    sourceUrl: row.source_url || null,
+    sourceTitle: row.source_title || '',
+    verifiedAt: row.verified_at || null,
+    verificationStatus: row.verification_status || 'unverified',
+    isTestData: Boolean(row.is_test_data),
+    icon: row.icon_url || row.service_icon || null,
+    actionLabel: row.action_label,
+    statusText: row.status_text,
+    timerFormat: row.timer_format,
+    appearance,
+    enabled: Boolean(row.enabled),
+    archived: Boolean(row.archived_at),
+    status: statusFor(row, now),
+    serverNow: new Date(now).toISOString(),
+    remainingMs: Math.max(0, (statusFor(row, now) === 'scheduled' ? Date.parse(row.starts_at) : Date.parse(row.ends_at)) - now),
+    progress: statusFor(row, now) === 'ended' ? 0 : Math.max(0, Math.min(1,
+      (Date.parse(row.ends_at) - now) / Math.max(1, Date.parse(row.ends_at) - Date.parse(row.starts_at)))),
+  };
+}
+
+const selectRows = `SELECT t.*, s.slug, s.title AS service_title, s.image AS service_image, s.icon AS service_icon,
+  s.is_published, s.accepting_requests, s.archived_at AS service_archived_at
+  FROM timed_services t JOIN services s ON s.id=t.service_id`;
+
+export function selectTimedServiceCards<T extends { status: TimedStatus; showBeforeStart: boolean; showAfterEnd: boolean; endsAt: string; priority: number; order: number }>(mapped: T[]): T[] {
+  const eligible = mapped.filter((item) => item.status === 'active' || (item.status === 'scheduled' && item.showBeforeStart))
+    .sort((a, b) => (a.status === b.status ? 0 : a.status === 'active' ? -1 : 1) || a.priority - b.priority || a.order - b.order);
+  const ended = mapped.filter((item) => item.status === 'ended' && item.showAfterEnd)
+    // Newer expiry dates stay in the visible history; the oldest ended card is
+    // the first one displaced as a newly published service enters the rail.
+    .sort((a, b) => Date.parse(b.endsAt) - Date.parse(a.endsAt) || a.priority - b.priority || a.order - b.order);
+  const desired = Math.min(15, Math.max(5, eligible.length));
+  return [...eligible.slice(0, 15), ...ended.slice(0, Math.max(0, desired - eligible.length))];
+}
+
+export async function listTimedServices(options: { audience?: 'web' | 'app'; admin?: boolean } = {}) {
+  const where: string[] = [];
+  if (!options.admin) {
+    where.push('t.enabled=1', 't.archived_at IS NULL', 's.is_published=1', 's.archived_at IS NULL',
+      process.env.NODE_ENV === 'production'
+        ? "(t.verification_status='verified' AND t.is_test_data=0)"
+        : "(t.verification_status='verified' OR t.is_test_data=1)");
+    if (options.audience === 'app') where.push('t.show_app=1');
+    else where.push('t.show_web=1');
+  }
+  const rows = await q<any>(`${selectRows}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY t.priority ASC, t.display_order ASC, t.created_at DESC`);
+  const now = Date.now();
+  const mapped = rows.map((row) => toDto(row, now));
+  if (options.admin) return mapped;
+  const audienceMapped = mapped.map((item) => ({ ...item, image: options.audience === 'app' ? (item.appImageUrl || item.image) : (item.webImageUrl || item.image) }));
+  return selectTimedServiceCards(audienceMapped);
+}
+
+const cleanText = (value: unknown, max: number, fallback = '') => String(value ?? fallback).trim().slice(0, max);
+
+export async function saveTimedService(serviceId: string, input: any, actorId: string) {
+  const service = await one<any>('SELECT id FROM services WHERE id=?', [serviceId]);
+  if (!service) throw notFound('خدمت اصلی یافت نشد. ابتدا خدمت را در کاتالوگ ایجاد کنید.');
+  const start = new Date(input.startsAt);
+  const end = new Date(input.endsAt);
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || start >= end) {
+    throw badRequest('بازهٔ شروع و پایان معتبر نیست؛ پایان باید بعد از شروع باشد.');
+  }
+  const order = Math.max(1, Math.min(15, Math.trunc(Number(input.order) || 1)));
+  const priority = Math.max(1, Math.min(10000, Math.trunc(Number(input.priority) || 100)));
+  const timerFormat = ['days_hours_minutes_seconds', 'days_hours', 'hours_minutes'].includes(input.timerFormat)
+    ? input.timerFormat : 'days_hours_minutes_seconds';
+  const now = nowIso();
+  const existing = await one<any>('SELECT service_id FROM timed_services WHERE service_id=?', [serviceId]);
+  const enabled = input.enabled === false ? 0 : 1;
+  const verificationStatus = input.verificationStatus === 'verified' ? 'verified' : 'unverified';
+  const sourceUrl = cleanText(input.sourceUrl, 1000) || null;
+  if (verificationStatus === 'verified' && sourceUrl) {
+    try { if (new URL(sourceUrl).protocol !== 'https:') throw new Error('https required'); }
+    catch { throw badRequest('منبع تأییدشده باید نشانی HTTPS معتبر داشته باشد.'); }
+  }
+  const suppliedVerifiedAt = input.verifiedAt ? new Date(input.verifiedAt) : null;
+  if (suppliedVerifiedAt && !Number.isFinite(suppliedVerifiedAt.getTime())) throw badRequest('زمان تأیید معتبر نیست.');
+  const verifiedAt = verificationStatus === 'verified' && sourceUrl ? (suppliedVerifiedAt?.toISOString() ?? now) : null;
+  if (verificationStatus === 'verified' && !sourceUrl) throw badRequest('برای تأیید رسمی، نشانی منبع معتبر الزامی است.');
+  const values = [
+    cleanText(input.title, 180), cleanText(input.shortDescription, 500), cleanText(input.description, 5000),
+    start.toISOString(), end.toISOString(), order, priority,
+    input.showWeb === false ? 0 : 1, input.showApp === false ? 0 : 1,
+    input.showBeforeStart === false ? 0 : 1, input.showAfterEnd === false ? 0 : 1,
+    cleanText(input.image, 1000) || null, cleanText(input.icon, 1000) || null,
+    cleanText(input.actionLabel, 80, 'ثبت درخواست') || 'ثبت درخواست', cleanText(input.statusText, 100),
+    timerFormat, JSON.stringify(input.appearance && typeof input.appearance === 'object' ? input.appearance : {}),
+    cleanText(input.webImageUrl, 1000) || cleanText(input.image, 1000) || null, cleanText(input.appImageUrl, 1000) || null,
+    cleanText(input.app3dImageUrl, 1000) || null, sourceUrl, cleanText(input.sourceTitle, 240), verifiedAt, verificationStatus, input.isTestData === false && verificationStatus === 'verified' ? 0 : 1, now,
+  ];
+  if (!values[0]) throw badRequest('عنوان نمایشی الزامی است.');
+  if (existing) {
+    await run(`UPDATE timed_services SET enabled=?, display_title=?, short_description=?, full_description=?, starts_at=?, ends_at=?, 
+      display_order=?, priority=?, show_web=?, show_app=?, show_before_start=?, show_after_end=?, image_url=?, icon_url=?,
+      action_label=?, status_text=?, timer_format=?, appearance_json=?, web_image_url=?, app_image_url=?, app_3d_image_url=?, source_url=?, source_title=?, verified_at=?, verification_status=?, is_test_data=?, archived_at=NULL, updated_at=? WHERE service_id=?`, [enabled, ...values, serviceId]);
+  } else {
+    await run(`INSERT INTO timed_services(service_id,enabled,display_title,short_description,full_description,starts_at,ends_at,display_order,priority,
+      show_web,show_app,show_before_start,show_after_end,image_url,icon_url,action_label,status_text,timer_format,appearance_json,
+      web_image_url,app_image_url,app_3d_image_url,source_url,source_title,verified_at,verification_status,is_test_data,created_at,updated_at)
+      VALUES(?,?, ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [serviceId, enabled, ...values, now]);
+  }
+  return { serviceId, updatedBy: actorId };
+}
+
+export async function archiveTimedService(serviceId: string) {
+  const result = await run('UPDATE timed_services SET archived_at=?, updated_at=? WHERE service_id=?', [nowIso(), nowIso(), serviceId]);
+  if (!result.changes) throw notFound('خدمت زمان‌دار یافت نشد.');
+}
+
+/** Current request window for a scheduled service; client clocks are irrelevant. */
+export async function timedServiceWindow(serviceId: string) {
+  return one<any>('SELECT enabled,starts_at,ends_at,archived_at,show_before_start FROM timed_services WHERE service_id=?', [serviceId]);
+}
+
+/** Enforced on server for both price quotes and request creation; client clocks are irrelevant. */
+export async function assertTimedServiceOpen(serviceId: string, allowPreRegistration = false): Promise<string | null> {
+  const row = await timedServiceWindow(serviceId);
+  if (!row) return null;
+  const now = Date.now();
+  const startsAt = Date.parse(row.starts_at);
+  if (!row.enabled || row.archived_at || now >= Date.parse(row.ends_at)) {
+    throw conflict(now >= Date.parse(row.ends_at)
+      ? 'مهلت ثبت درخواست این خدمت پایان یافته است.'
+      : 'ثبت درخواست این خدمت موقتاً غیرفعال است.');
+  }
+  if (now < startsAt) {
+    if (allowPreRegistration && row.show_before_start) return new Date(startsAt).toISOString();
+    throw conflict('ثبت درخواست این خدمت هنوز آغاز نشده است.');
+  }
+  return null;
+}

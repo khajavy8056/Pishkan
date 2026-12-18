@@ -161,6 +161,7 @@ export async function detectConditions(): Promise<{ detections: Detection[]; che
   // 7. unassigned cases older than an hour
   const unassigned = await one<{ c: number }>(
     `SELECT COUNT(*) AS c FROM requests WHERE assigned_to IS NULL
+     AND pre_registration_until IS NULL
      AND status NOT IN ('completed','cancelled','rejected') AND created_at < ?`, [minutesAgo(60)],
   );
   checks.unassignedRequests = Number(unassigned?.c ?? 0);

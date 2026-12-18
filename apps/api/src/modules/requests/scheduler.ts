@@ -7,7 +7,7 @@ import { safeErrorText } from '../../lib/safe-log.js';
  * manager is looking at the screen. The timer is unref'd so it never blocks
  * shutdown, and a running guard prevents overlapping sweeps.
  */
-import { followUpReminderSweep, forceAssignSweep } from './service.js';
+import { followUpReminderSweep, forceAssignSweep, releaseTimedPreRegistrations } from './service.js';
 import { logEvent } from '../logging/service.js';
 
 const INTERVAL_MS = () => {
@@ -25,7 +25,8 @@ export function startAssignmentScheduler() {
   const tick = () => {
     if (running) return;
     running = true;
-    forceAssignSweep()
+    releaseTimedPreRegistrations()
+      .then(() => forceAssignSweep())
       .then((result) => {
         lastResult = { at: new Date().toISOString(), assigned: result.assigned.length, checked: result.checked };
       })

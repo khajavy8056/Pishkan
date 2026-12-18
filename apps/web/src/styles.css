@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import './styles/landing.css';
+@import './styles/timed-services.css';
 
 /* Vazirmatn Variable — served from /fonts (stable URLs so the browser can
    preload the Arabic subset before CSS; see index.html). SIL OFL 1.1, see
