@@ -147,11 +147,11 @@ class NotifierService {
   // v3: v2 channels went out with the barely-audible sounds, and Android
   // keeps a channel's sound forever — so rather than argue with the phone's
   // memory, the loud chimes get fresh ids.
-  static const _requestsChannel = 'pishkan_requests_v3';
-  static const _messagesChannel = 'pishkan_messages_v3';
-  static const _announcementChannel = 'pishkan_stories_v3';
-  static const _invoiceChannel = 'pishkan_invoices_v3';
-  static const _generalChannel = 'pishkan_general_v3';
+  static const _requestsChannel = 'pishkan_requests_v4';
+  static const _messagesChannel = 'pishkan_messages_v4';
+  static const _announcementChannel = 'pishkan_stories_v4';
+  static const _invoiceChannel = 'pishkan_invoices_v4';
+  static const _generalChannel = 'pishkan_general_v4';
 
   static String? _pendingLaunchPayload;
 
@@ -198,11 +198,11 @@ class NotifierService {
         .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     if (android == null) return;
     const channels = <(String, String, String, String)>[
-      (_requestsChannel, 'تغییرات پرونده‌ها', 'مرحلهٔ تازهٔ درخواست‌ها همراه نوار پیشرفت', 'notice_soft'),
-      (_messagesChannel, 'پیام‌ها', 'پاسخ‌های گفتگو و تیکت پشتیبانی', 'message_soft'),
-      (_announcementChannel, 'اطلاعیه‌ها و بنرها', 'بنر و اطلاعیهٔ تازهٔ دفتر', 'notice_soft'),
-      (_invoiceChannel, 'فاکتورها', 'فاکتورها و وضعیت پرداخت', 'invoice_soft'),
-      (_generalChannel, 'اطلاع‌رسانی سامانه', 'اعلان‌های عمومی تک پیشخوان', 'notice_soft'),
+      (_requestsChannel, 'تغییرات پرونده‌ها', 'مرحلهٔ تازهٔ درخواست‌ها همراه نوار پیشرفت', 'notify_warm_rise'),
+      (_messagesChannel, 'پیام‌ها', 'پاسخ‌های گفتگو و تیکت پشتیبانی', 'notify_warm_rise'),
+      (_announcementChannel, 'اطلاعیه‌ها و بنرها', 'بنر و اطلاعیهٔ تازهٔ دفتر', 'notify_warm_rise'),
+      (_invoiceChannel, 'فاکتورها', 'فاکتورها و وضعیت پرداخت', 'notify_warm_rise'),
+      (_generalChannel, 'اطلاع‌رسانی سامانه', 'اعلان‌های عمومی تک پیشخوان', 'notify_warm_rise'),
     ];
     for (final (id, name, description, sound) in channels) {
       await android.createNotificationChannel(AndroidNotificationChannel(
@@ -401,11 +401,11 @@ class NotifierService {
     final tag = event.notificationTag(session.serverUrl, session.userId);
     final notificationId = await _notificationId(tag);
     final (channelId, channelName, channelDescription, sound) = switch ((event.isBanner, event.isMessage, event.isInvoice, event.requestId != null)) {
-      (true, _, _, _) => (_announcementChannel, 'اطلاعیه‌ها و بنرها', 'بنر و اطلاعیهٔ تازهٔ دفتر', 'notice_soft'),
-      (_, true, _, _) => (_messagesChannel, 'پیام‌ها', 'پاسخ‌های گفتگو و تیکت پشتیبانی', 'message_soft'),
-      (_, _, true, _) => (_invoiceChannel, 'فاکتورها', 'فاکتورها و وضعیت پرداخت', 'invoice_soft'),
-      (_, _, _, true) => (_requestsChannel, 'تغییرات پرونده‌ها', 'مرحلهٔ تازهٔ درخواست‌ها همراه نوار پیشرفت', 'notice_soft'),
-      _ => (_generalChannel, 'اطلاع‌رسانی سامانه', 'اعلان‌های عمومی تک پیشخوان', 'notice_soft'),
+      (true, _, _, _) => (_announcementChannel, 'اطلاعیه‌ها و بنرها', 'بنر و اطلاعیهٔ تازهٔ دفتر', 'notify_warm_rise'),
+      (_, true, _, _) => (_messagesChannel, 'پیام‌ها', 'پاسخ‌های گفتگو و تیکت پشتیبانی', 'notify_warm_rise'),
+      (_, _, true, _) => (_invoiceChannel, 'فاکتورها', 'فاکتورها و وضعیت پرداخت', 'notify_warm_rise'),
+      (_, _, _, true) => (_requestsChannel, 'تغییرات پرونده‌ها', 'مرحلهٔ تازهٔ درخواست‌ها همراه نوار پیشرفت', 'notify_warm_rise'),
+      _ => (_generalChannel, 'اطلاع‌رسانی سامانه', 'اعلان‌های عمومی تک پیشخوان', 'notify_warm_rise'),
     };
     final progressValue = event.progress == null ? 0 : (event.progress! * 100).round();
     final bodyText = event.progress == null

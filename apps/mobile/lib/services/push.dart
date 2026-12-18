@@ -226,12 +226,26 @@ class PushService {
     String? fetched;
     var fetchFailed = false;
     try {
-      fetched = await _channel.invokeMethod<String>('getToken');
+      // The native side has its own20s watchdog; this cap is the Dart-side
+      // backstop so a stranded platform call can never freeze registration.
+      fetched = await _channel
+          .invokeMethod<String>('getToken')
+          .timeout(const Duration(seconds: 25));
     } catch (error) {
       // A broken platform channel is itself a finding; keep going with the
-      // remembered token, but remember why the fresh fetch failed.
+      // remembered token, but remember why the fresh fetch failed — as the
+      // sentence the customer will see, not a stack string.
       fetchFailed = true;
-      await _rememberError(error);
+      final String message;
+      if (error is TimeoutException) {
+        message = 'دریافت توکن فایربیس بیش از حد طول کشید.';
+      } else if (error is PlatformException) {
+        final text = error.message?.trim() ?? '';
+        message = text.isNotEmpty ? text : error.code;
+      } else {
+        message = error.toString();
+      }
+      await _rememberError(message);
     }
     if (fetched != null && fetched.isNotEmpty) {
       _token = fetched;

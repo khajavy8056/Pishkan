@@ -8,7 +8,7 @@ import '../core/format.dart';
 import '../core/motion.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
-import '../services/notifier.dart' show AppPrefs;
+import '../services/notifier.dart' show AppPrefs, NotifierService;
 import '../services/experts.dart';
 import '../services/push.dart';
 import '../services/services.dart';
@@ -58,6 +58,15 @@ class _LoginScreenState extends State<LoginScreen> {
     _code.addListener(_onCodeChanged);
     session.addListener(_refreshBiometric);
     _refreshBiometric();
+    // First run of a fresh install lands here before any account exists, so
+    // this is the earliest honest moment to ask for the notification
+    // permission — the office requirement is that the dialog appears on
+    // install/first open, not only after sign-in. Android shows the system
+    // dialog once per install; HomeShell asks again for upgrades that keep
+    // the session.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(NotifierService.requestPermission());
+    });
   }
 
   Future<void> _loadConfig() async {

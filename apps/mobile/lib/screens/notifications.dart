@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
@@ -7,6 +9,7 @@ import '../core/theme.dart';
 import '../models/models.dart';
 import '../services/services.dart';
 import '../services/notifier.dart';
+import '../services/push.dart';
 import '../widgets/notification_card.dart';
 import '../widgets/widgets.dart';
 import 'notification_route.dart';
@@ -136,6 +139,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       ),
       body: Column(
         children: [
+          const _PushStatusTile(),
           if (_loading)
             const Expanded(child: LoadingView())
           else if (_error != null)
@@ -225,5 +229,118 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       if (unread)
         Positioned(top: 10, left: 10, child: UnreadPip()),
     ]);
+  }
+}
+
+/// One compact row: is THIS phone registered, and if not, why + one tap to
+/// retry. The admin panel's «هیچ گوشی ثبت‌شده‌ای ندارد» must be explainable
+/// from the phone itself — this is the sentence that makes it so.
+class _PushStatusTile extends StatefulWidget {
+  const _PushStatusTile();
+
+  @override
+  State<_PushStatusTile> createState() => _PushStatusTileState();
+}
+
+class _PushStatusTileState extends State<_PushStatusTile> {
+  int? _count;
+  String? _reason;
+  bool _busy = false;
+  bool _unreachable = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final count = await fetchPushDeviceCount();
+      String? reason;
+      if (count == 0) {
+        reason = await PushService.lastError();
+      }
+      if (!mounted) return;
+      setState(() {
+        _count = count;
+        _reason = reason;
+      });
+    } catch (_) {
+      // Offline or not signed in: say so plainly instead of spinning forever.
+      if (!mounted) return;
+      setState(() {
+        _count = null;
+        _unreachable = true;
+      });
+    }
+  }
+
+  Future<void> _retry() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    await PushService.refreshToken();
+    await _load();
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final registered = (_count ?? 0) > 0;
+    final String subtitle;
+    if (_count == null && _unreachable) {
+      subtitle = 'بررسی وضعیت ممکن نشد؛ اتصال اینترنت را بررسی کنید.';
+    } else if (_count == null) {
+      subtitle = 'در حال بررسی وضعیت این گوشی…';
+    } else if (registered) {
+      subtitle = 'این گوشی برای دریافت اعلان ثبت شده است.';
+    } else {
+      final reason = _reason?.trim() ?? '';
+      subtitle = reason.isEmpty ? 'این گوشی هنوز برای دریافت اعلان ثبت نشده است.' : reason;
+    }
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: context.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: context.hairline),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            registered ? Icons.notifications_active_rounded : Icons.notifications_none_rounded,
+            size: 20,
+            color: registered ? context.brand : context.inkMuted,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'وضعیت اعلان این گوشی',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: context.ink),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(fontSize: 11, color: context.inkMuted, height: 1.35),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          if (!registered)
+            TextButton(
+              onPressed: _busy ? null : _retry,
+              child: _busy
+                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('ثبت دوباره', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+            ),
+        ],
+      ),
+    );
   }
 }

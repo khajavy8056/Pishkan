@@ -49,9 +49,12 @@ function CountdownDial({ card, time }: { card: TimedCard; time: LiveCountdown })
   const scheduled = time.status === 'scheduled';
   const pad = (value: number) => faNum(String(value).padStart(2, '0'));
   const clock = `${pad(time.hours)}:${pad(time.minutes)}:${pad(time.seconds)}`;
+  const hm = `${pad(time.hours)}:${pad(time.minutes)}`;
   const progress = ended ? 0 : Math.round(time.progress * 360);
+  // Days alone go stale for a whole day; the hours:minutes pair keeps the chip
+  // visibly alive — the reference rail's «۱۵ روز باقیمانده», with a clock.
   const badge = ended ? 'مهلت تمام شد' : time.days > 0
-    ? `${faNum(time.days)} روز ${scheduled ? 'تا شروع' : 'مانده'}`
+    ? `${faNum(time.days)} روز و ${hm} ${scheduled ? 'تا شروع' : 'مانده'}`
     : `${clock} ${scheduled ? 'تا شروع' : 'مانده'}`;
   return <div className={`timed-dial ${ended ? 'is-ended' : scheduled ? 'is-scheduled' : 'is-active'}`}
     role="timer" aria-label={ended ? 'مهلت پایان یافته' : `${scheduled ? 'شروع در' : 'زمان باقی‌مانده'} ${faNum(time.days)} روز، ${pad(time.hours)} ساعت، ${pad(time.minutes)} دقیقه و ${pad(time.seconds)} ثانیه`}>
@@ -62,7 +65,7 @@ function CountdownDial({ card, time }: { card: TimedCard; time: LiveCountdown })
   </div>;
 }
 
-function TimedCardView({ card, index, dense }: { card: TimedCard; index: number; dense: boolean }) {
+function TimedCardView({ card, index }: { card: TimedCard; index: number }) {
   const time = useCountdown(card);
   const ended = time.status === 'ended';
   const scheduled = time.status === 'scheduled';
@@ -98,16 +101,11 @@ function TimedCardView({ card, index, dense }: { card: TimedCard; index: number;
     </div>
     <div className="timed-card-content">
       <h3>{card.title}</h3>
-      <p>{card.shortDescription || card.serviceTitle}</p>
-      <div className="timed-card-deadline"><CalendarClock size={15} /> <span>پایان: {faDate(card.endsAt)}</span></div>
-      {card.verificationStatus === 'verified' && card.sourceUrl && <span className="timed-card-source" title={card.sourceUrl}>منبع: {card.sourceTitle || 'اطلاعیه رسمی'}</span>}
-      <div className={`timed-card-live-caption ${ended ? 'is-ended' : scheduled ? 'is-scheduled' : 'is-active'}`}>
-        <span className="timed-live-dot" />{ended ? 'این مهلت به پایان رسیده' : scheduled ? 'شمارش معکوس تا شروع' : 'در حال اجرا · شمارش تا پایان'}
-      </div>
-      <span className="timed-card-action">{ended ? 'مشاهده جزئیات' : card.actionLabel || 'ثبت درخواست'} <ArrowLeft size={16} /></span>
+      <div className="timed-card-deadline"><CalendarClock size={13} /> <span>پایان: {faDate(card.endsAt)}</span></div>
+      <span className="timed-card-action">{ended ? 'مشاهده جزئیات' : card.actionLabel || 'ثبت درخواست'} <ArrowLeft size={14} /></span>
     </div>
   </>;
-  const className = `timed-service-card ${ended ? 'is-ended' : scheduled ? 'is-scheduled' : 'is-active'} ${dense ? 'is-dense' : ''}`;
+  const className = `timed-service-card ${ended ? 'is-ended' : scheduled ? 'is-scheduled' : 'is-active'}`;
   const tiltWithPointer = (event: React.PointerEvent<HTMLAnchorElement>) => {
     if (event.pointerType !== 'mouse') return;
     const rect = event.currentTarget.getBoundingClientRect();
@@ -149,9 +147,10 @@ export function TimedServicesSection() {
         </div>
         <div className="timed-live-indicator"><span className="timed-live-indicator-dot" /><Hourglass size={16} /> تایمر زنده · تغییر خودکار وضعیت</div>
       </div>
-      <div className={`timed-services-grid ${items.length > 5 ? 'has-many' : ''} ${items.length > 8 ? 'is-dense' : ''}`}
-        style={{ '--timed-count': items.length } as React.CSSProperties} role="group" aria-label="فهرست افقی خدمات زمان‌دار؛ برای دیدن موردهای بیشتر لمس و بکشید">
-        {items.map((card, index) => <TimedCardView key={card.serviceId} card={card} index={index} dense={items.length > 8} />)}
+      {/* One rail at every width — mobile and desktop wear the same compact
+          cards as the app reference: badge, ring, title, deadline, action. */}
+      <div className="timed-services-grid" role="group" aria-label="فهرست افقی خدمات زمان‌دار؛ برای دیدن موردهای بیشتر لمس و بکشید">
+        {items.map((card, index) => <TimedCardView key={card.serviceId} card={card} index={index} />)}
       </div>
     </div>
   </section>;

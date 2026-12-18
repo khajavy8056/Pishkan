@@ -407,11 +407,12 @@ describe('landing page', () => {
     expect(section).toContain('now < start ? \'scheduled\' : now >= end ? \'ended\' : \'active\'');
     expect(section).toContain('timed-dial-kicker');
     expect(section).toContain('timed-dial-image');
-    expect(section).toContain('روز ${scheduled ? \'تا شروع\' : \'مانده\'}');
+    expect(section).toContain('روز و ${hm} ${scheduled ? \'تا شروع\' : \'مانده\'}');
     expect(section).toContain('timeZone: \'Asia/Tehran\'');
     expect(section).toContain('card.isTestData');
     const timedStyles = fs.readFileSync(path.resolve(__dirname, '../src/styles/timed-services.css'), 'utf8');
-    expect(timedStyles).toContain('grid-template-columns: repeat(var(--timed-count, 5)');
+    // One compact card size at every width — the rail is the layout, not a grid.
+    expect(timedStyles).toContain('flex: 0 0 clamp(');
     expect(timedStyles).toContain('flex-flow: row nowrap');
     expect(timedStyles).toContain('scroll-snap-type: inline mandatory');
     expect(timedStyles).toContain('conic-gradient(from -90deg, var(--timed-accent)');
