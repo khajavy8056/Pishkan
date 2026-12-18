@@ -113,6 +113,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _poll();
       _refreshUnread();
+      // Returning to the foreground is the cheapest moment to re-bind this
+      // phone: a token fetched late (no Google reachable on first run) or a
+      // row the server pruned while we were away heals here, without waiting
+      // for the next cold start.
+      unawaited(PushService.refreshToken());
       return;
     }
   }

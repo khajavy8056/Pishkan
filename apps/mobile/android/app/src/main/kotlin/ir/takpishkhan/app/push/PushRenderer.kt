@@ -44,11 +44,11 @@ import kotlin.math.roundToInt
  *   home screen.
  */
 object PushRenderer {
-    const val CHANNEL_STAGE = "pishkan_requests_v3"
-    const val CHANNEL_MESSAGE = "pishkan_messages_v3"
-    const val CHANNEL_INVOICE = "pishkan_invoices_v3"
-    const val CHANNEL_ANNOUNCE = "pishkan_stories_v3"
-    const val CHANNEL_GENERAL = "pishkan_general_v3"
+    const val CHANNEL_STAGE = "pishkan_requests_v4"
+    const val CHANNEL_MESSAGE = "pishkan_messages_v4"
+    const val CHANNEL_INVOICE = "pishkan_invoices_v4"
+    const val CHANNEL_ANNOUNCE = "pishkan_stories_v4"
+    const val CHANNEL_GENERAL = "pishkan_general_v4"
 
     private const val ACCENT = 0xFF1D4ED8.toInt()
 
@@ -95,6 +95,11 @@ object PushRenderer {
         "pishkan_stories_v2", "pishkan_general_v2",
         "pishkan_requests_v2_silent", "pishkan_messages_v2_silent", "pishkan_invoices_v2_silent",
         "pishkan_stories_v2_silent", "pishkan_general_v2_silent",
+        // v3 carried the old `notice_soft`/`message_soft`/`invoice_soft` sounds;
+        // Android never lets a channel's sound change after creation, so the
+        // office's own notification sound arrives with the v4 channels.
+        "pishkan_requests_v3", "pishkan_messages_v3", "pishkan_invoices_v3",
+        "pishkan_stories_v3", "pishkan_general_v3",
     )
 
     private fun retireLegacyChannels(manager: NotificationManager) {
@@ -111,12 +116,15 @@ object PushRenderer {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         retireLegacyChannels(manager)
+        // One sound for every ping the app can make: the office-approved
+        // `notify_warm_rise` raw resource, independent of the system default
+        // notification sound the customer may have set.
         val definitions = listOf(
-            Triple(CHANNEL_STAGE, "تغییرات پرونده‌ها", "notice_soft"),
-            Triple(CHANNEL_MESSAGE, "پیام‌ها", "message_soft"),
-            Triple(CHANNEL_INVOICE, "فاکتورها", "invoice_soft"),
-            Triple(CHANNEL_ANNOUNCE, "اطلاعیه‌ها و بنرها", "notice_soft"),
-            Triple(CHANNEL_GENERAL, "اطلاع‌رسانی سامانه", "notice_soft"),
+            Triple(CHANNEL_STAGE, "تغییرات پرونده‌ها", "notify_warm_rise"),
+            Triple(CHANNEL_MESSAGE, "پیام‌ها", "notify_warm_rise"),
+            Triple(CHANNEL_INVOICE, "فاکتورها", "notify_warm_rise"),
+            Triple(CHANNEL_ANNOUNCE, "اطلاعیه‌ها و بنرها", "notify_warm_rise"),
+            Triple(CHANNEL_GENERAL, "اطلاع‌رسانی سامانه", "notify_warm_rise"),
         )
         for ((id, name, sound) in definitions) {
             val attrs = AudioAttributes.Builder()
@@ -332,10 +340,43 @@ object PushBridge {
                             // polling without an error dialog.
                             result.success(null)
                         } else {
-                            com.google.firebase.messaging.FirebaseMessaging.getInstance().token
-                                .addOnCompleteListener { task ->
-                                    result.success(if (task.isSuccessful) task.result else null)
+                            // A failed or silent fetch must reach the customer as
+                            // a sentence, not as a mystery: the Dart side stores
+                            // the message in pishkan.push.lastError and the
+                            // «اعلان‌ها» screen shows it. The20s watchdog exists
+                            // because a Play Services call that never answers
+                            // would otherwise strand the Dart future forever and
+                            // registration would silently never run.
+                            val replied = java.util.concurrent.atomic.AtomicBoolean(false)
+                            val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                            val watchdog = Runnable {
+                                if (replied.compareAndSet(false, true)) {
+                                    result.error("TOKEN_TIMEOUT", "دریافت توکن فایربیس بیش از حد طول کشید.", null)
                                 }
+                            }
+                            handler.postDelayed(watchdog, 20_000)
+                            try {
+                                com.google.firebase.messaging.FirebaseMessaging.getInstance().token
+                                    .addOnCompleteListener { task ->
+                                        handler.removeCallbacks(watchdog)
+                                        if (!replied.compareAndSet(false, true)) return@addOnCompleteListener
+                                        if (task.isSuccessful) {
+                                            result.success(task.result)
+                                        } else {
+                                            result.error(
+                                                "TOKEN_FAILED",
+                                                task.exception?.message
+                                                    ?: "توکن فایربیس از گوگل دریافت نشد.",
+                                                null,
+                                            )
+                                        }
+                                    }
+                            } catch (e: Exception) {
+                                handler.removeCallbacks(watchdog)
+                                if (replied.compareAndSet(false, true)) {
+                                    result.error("NOT_INITIALISED", e.message ?: "Firebase در دسترس نیست.", null)
+                                }
+                            }
                         }
                     }
                     else -> result.notImplemented()

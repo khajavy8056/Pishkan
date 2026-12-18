@@ -658,6 +658,13 @@ Future<void> registerPushDevice({
   });
 }
 
+/// How many devices are registered for the current account (0 = this phone
+/// never made it, or the server pruned the row).
+Future<int> fetchPushDeviceCount() async {
+  final data = await api.getData('/api/push/devices/status');
+  return (data['devices'] as num?)?.toInt() ?? 0;
+}
+
 /// Stop pushing to this device for the current account (called on sign-out).
 Future<void> unregisterPushDevice(String token) async {
   // Token goes in the query string: the app's DELETE helper cannot carry a body.
