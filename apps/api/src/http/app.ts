@@ -376,6 +376,8 @@ export async function createApp(): Promise<Express> {
   ];
   const dist = candidates.find((candidate) => fs.existsSync(path.join(candidate, 'index.html'))) ?? null;
   const uploadsPublic = path.join(env.uploadDir, 'public');
+  const timedArtwork = [path.resolve(process.cwd(), 'apps/api/public/timed-services'), path.resolve(process.cwd(), 'public/timed-services'), path.resolve(moduleDir, '../../public/timed-services')].find((candidate) => fs.existsSync(candidate));
+  if (timedArtwork) app.use('/timed-artwork', express.static(timedArtwork, { maxAge: '7d', fallthrough: true }));
 
   if (fs.existsSync(uploadsPublic)) {
     app.use('/uploads/public', express.static(uploadsPublic, { maxAge: '7d', fallthrough: true }));

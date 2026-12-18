@@ -95,6 +95,8 @@ export interface Service {
   externalCostItems?: { title: string; amount: number }[];
   isPublished: boolean;
   acceptingRequests: boolean;
+  preRegistration?: boolean;
+  preRegistrationUntil?: string | null;
   isCustom: boolean;
   ownerCustomerId: string | null;
   needsReview: boolean;

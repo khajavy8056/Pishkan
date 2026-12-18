@@ -419,6 +419,10 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
     final service = widget.service;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _serviceChip(),
+      if (widget.service.preRegistration) ...[
+        const SizedBox(height: 10),
+        SoftCard(child: Text('پیش‌ثبت‌نام: با تکمیل فرم و پرداخت، پرونده تا زمان شروع خدمت در صف اجرا قرار نمی‌گیرد و در شروع به روند عادی می‌رود.', style: TextStyle(fontSize: 12, height: 1.8, color: context.ink))),
+      ],
       const SectionTitle(title: 'اطّلاعات درخواست'),
       if (service.formFields.isNotEmpty) Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: _loadingAutofill ? null : _fillFromProfile, icon: Icon(Icons.person_outline_rounded), label: Text(_loadingAutofill ? 'در حال دریافت…' : 'استفاده از اطلاعات پروفایل خودم'))),
       if (service.formFields.isEmpty)
@@ -761,7 +765,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
           child: TourAnchor(
             name: 'request-submit',
             child: PlushButton(
-            label: _step == 2 ? 'ثبت نهایی درخواست' : 'مرحلهٔ بعد',
+            label: _step == 2 ? (widget.service.preRegistration ? 'ثبت پیش‌ثبت‌نام' : 'ثبت نهایی درخواست') : 'مرحلهٔ بعد',
             arrow: _step < 2,
             icon: _step == 2 ? Icons.check_circle_rounded : null,
             loading: _submitting,

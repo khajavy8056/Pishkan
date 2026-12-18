@@ -7,6 +7,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -76,6 +77,43 @@ const STYLES = fs.readFileSync(path.resolve(__dirname, '../src/styles.css'), 'ut
 const LANDING_STYLES = fs.readFileSync(path.resolve(__dirname, '../src/styles/landing.css'), 'utf8');
 
 describe('landing page', () => {
+  it('uses a desktop-width viewport when a touch phone explicitly requests Desktop site', () => {
+    const html = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf8');
+    const bootstrap = fs.readFileSync(path.resolve(__dirname, '../public/desktop-mode-bootstrap.js'), 'utf8');
+    expect(html.indexOf('name="viewport"')).toBeLessThan(html.indexOf('/desktop-mode-bootstrap.js'));
+
+    let mobileViewport = 'width=device-width, initial-scale=1, viewport-fit=cover';
+    let desktopRequested = '';
+    const mobileContext = {
+      document: {
+        querySelector: () => ({ setAttribute: (_name: string, value: string) => { mobileViewport = value; } }),
+        documentElement: { setAttribute: (_name: string, value: string) => { desktopRequested = value; } },
+      },
+      navigator: { maxTouchPoints: 5, userAgent: 'Mozilla/5.0 (Linux; Android 15) Mobile', userAgentData: { mobile: false } },
+      window: { screen: { width: 412 }, innerWidth: 412 },
+    };
+    vm.runInNewContext(bootstrap, mobileContext);
+    expect(mobileViewport).toContain('width=1024');
+    expect(desktopRequested).toBe('true');
+
+    mobileViewport = 'width=device-width, initial-scale=1, viewport-fit=cover';
+    desktopRequested = '';
+    mobileContext.navigator.userAgentData.mobile = true;
+    vm.runInNewContext(bootstrap, mobileContext);
+    expect(mobileViewport).toBe('width=device-width, initial-scale=1, viewport-fit=cover');
+    expect(desktopRequested).toBe('');
+  });
+
+  it('keeps the timed-service illustrations relevant and synchronized across web and app delivery', () => {
+    const subjects = ['car-call', 'kalabargah', 'recruitment', 'sejam', 'teacher-appeal'];
+    for (const subject of subjects) {
+      const webArt = fs.readFileSync(path.resolve(__dirname, `../public/images/timed-services/${subject}.webp`));
+      const appArt = fs.readFileSync(path.resolve(__dirname, `../../api/public/timed-services/${subject}.webp`));
+      expect(webArt.byteLength, `${subject} illustration should be a full-quality image`).toBeGreaterThan(15_000);
+      expect(appArt.equals(webArt), `${subject} app and web art should match`).toBe(true);
+    }
+  });
+
   it('shows the branded home loader instead of an alarming pre-app network warning', () => {
     const html = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf8');
     const splashCss = fs.readFileSync(path.resolve(__dirname, '../public/boot-splash.css'), 'utf8');
@@ -145,12 +183,9 @@ describe('landing page', () => {
   it('keeps near-fold artwork eager and defers card images to avoid flooding mobile decode', async () => {
     const { container } = renderAt('/', <HomePage />);
     await waitFor(() => expect(container.querySelector('.svc-card img')).toBeTruthy());
-    const tickerImages = container.querySelectorAll('.ticker-item img');
     const categoryImages = container.querySelectorAll('.cat-card img');
     const serviceImages = container.querySelectorAll('.svc-card img');
-    expect(tickerImages.length).toBeGreaterThan(0);
     expect(categoryImages.length + serviceImages.length).toBeGreaterThan(0);
-    tickerImages.forEach((image) => expect(image.getAttribute('loading')).toBe('eager'));
     categoryImages.forEach((image) => expect(image.getAttribute('loading')).toBe('eager'));
     serviceImages.forEach((image) => {
       expect(image.getAttribute('loading')).toBe('lazy');
@@ -360,9 +395,30 @@ describe('landing page', () => {
     expect(LANDING_STYLES).toContain('--svc-tint');
   });
 
-  it('renders the category ticker as a single horizontal marquee track', async () => {
-    const { container } = renderAt('/', <HomePage />);
-    await waitFor(() => expect(container.querySelector('.ticker-wrap .ticker-track .ticker-item')).toBeTruthy());
+  it('places the timed-services section between the hero and category rail instead of the homepage ticker', () => {
+    const home = fs.readFileSync(path.resolve(__dirname, '../src/pages/public/Home.tsx'), 'utf8');
+    expect(home.indexOf('<LandingHero />')).toBeLessThan(home.indexOf('<TimedServicesSection />'));
+    expect(home.indexOf('<TimedServicesSection />')).toBeLessThan(home.indexOf('<LandingCategoryRail />'));
+    expect(home).not.toContain('<LandingTicker />');
+    const section = fs.readFileSync(path.resolve(__dirname, '../src/components/landing/TimedServicesSection.tsx'), 'utf8');
+    expect(section).toContain('/api/public/timed-services');
+    expect(section).toContain('<h2 className="timed-section-title">مهلت‌های مهم</h2>');
+    expect(section).toContain('function CountdownDial');
+    expect(section).toContain('now < start ? \'scheduled\' : now >= end ? \'ended\' : \'active\'');
+    expect(section).toContain('timed-dial-kicker');
+    expect(section).toContain('timed-dial-image');
+    expect(section).toContain('روز ${scheduled ? \'تا شروع\' : \'مانده\'}');
+    expect(section).toContain('timeZone: \'Asia/Tehran\'');
+    expect(section).toContain('card.isTestData');
+    const timedStyles = fs.readFileSync(path.resolve(__dirname, '../src/styles/timed-services.css'), 'utf8');
+    expect(timedStyles).toContain('grid-template-columns: repeat(var(--timed-count, 5)');
+    expect(timedStyles).toContain('flex-flow: row nowrap');
+    expect(timedStyles).toContain('scroll-snap-type: inline mandatory');
+    expect(timedStyles).toContain('conic-gradient(from -90deg, var(--timed-accent)');
+    expect(timedStyles).toContain('.timed-dial-kicker');
+    expect(timedStyles).toContain('font-size: .62rem; font-weight: 800;');
+    expect(timedStyles).not.toContain('.timed-card-backdrop');
+    expect(timedStyles).toContain('[data-theme=\"dark\"] .timed-service-card');
   });
 
   /**

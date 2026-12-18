@@ -6,6 +6,7 @@ import { env } from '../../env.js';
 import { badRequest, conflict, forbidden, notFound } from '../../http/errors.js';
 import { getBool, getNumber, getString } from '../settings/service.js';
 import { getServiceById, finalFee, type ServiceDTO } from '../catalog/service.js';
+import { assertTimedServiceOpen } from '../catalog/timed-services.js';
 import { createInvoice } from '../accounting/service.js';
 import { writeAudit } from '../audit/service.js';
 import { assertWalletUsable } from '../wallet/service.js';
@@ -134,6 +135,7 @@ export interface RequestRow {
   total: number;
   payment_method: string;
   payment_status: string;
+  pre_registration_until?: string | null;
   current_step: number;
   due_at: string | null;
   estimated_completion_at: string | null;
@@ -364,6 +366,7 @@ export async function autoAssign(requestId: string): Promise<string | null> {
   if (!(await getBool('services.auto_assign'))) return null;
   const request = await one<RequestRow>('SELECT * FROM requests WHERE id = ?', [requestId]);
   if (!request || request.assigned_to) return null;
+  if (request.pre_registration_until) return null;
   const service = await getServiceById(request.service_id);
   if (!service) return null;
   const rule = await one<any>('SELECT strategy FROM assignment_rules WHERE service_id = ? AND is_active = 1', [service.id]);
@@ -633,6 +636,7 @@ export async function createRequest(input: CreateRequestInput, actor?: { id: str
   }
   const service = await getServiceById(input.serviceId);
   if (!service) throw notFound('خدمت یافت نشد.');
+  const preRegistrationUntil = await assertTimedServiceOpen(service.id, true);
   if (!service.acceptingRequests) { setDiagnosticReason('service_not_accepting'); throw conflict('این خدمت در حال حاضر درخواست نمی‌پذیرد.'); }
   if (service.archivedAt) { setDiagnosticReason('service_archived'); throw conflict('این خدمت بایگانی شده است.'); }
   if (service.isCustom && service.ownerCustomerId !== input.customerId) throw forbidden('این خدمت اختصاصی برای شما نیست.');
@@ -709,11 +713,11 @@ export async function createRequest(input: CreateRequestInput, actor?: { id: str
   const ts = nowIso();
   const estimatedMinutes = input.priority === 'high' ? service.urgentMinutes : service.estimatedMinutes;
   const createdAtMs = Date.now();
-  const estimatedCompletionAt = new Date(createdAtMs + estimatedMinutes * 60_000).toISOString();
+  const estimatedCompletionAt = preRegistrationUntil ? null : new Date(createdAtMs + estimatedMinutes * 60_000).toISOString();
   // The request leaves the open pool when this moment passes. The ratio is
   // frozen here so changing the setting later cannot move an existing request.
   const forceRatio = Math.min(100, Math.max(1, await getNumber('workforce.force_assign_ratio')));
-  const forceAssignAt = (await getBool('workforce.force_assign_enabled'))
+  const forceAssignAt = !preRegistrationUntil && (await getBool('workforce.force_assign_enabled'))
     ? new Date(createdAtMs + estimatedMinutes * 60_000 * (forceRatio / 100)).toISOString()
     : null;
 
@@ -726,6 +730,7 @@ export async function createRequest(input: CreateRequestInput, actor?: { id: str
       urgentFee, urgentPercent: service.urgentPercent, urgentMinutes: service.urgentMinutes, urgentDays: service.urgentDays, coverage: service.coverage,
       form: service.form, documents: service.documents, workflow: service.workflow,
       categoryTitle: service.categoryTitle, paymentMethods: methods, guide: service.guide,
+      preRegistration: Boolean(preRegistrationUntil), preRegistrationUntil,
     },
     customer: {
       id: customer.id, fullName: customer.full_name, mobile: customer.mobile,
@@ -744,11 +749,11 @@ export async function createRequest(input: CreateRequestInput, actor?: { id: str
     }
     await db.run(
       `INSERT INTO requests (id, tracking_code, customer_id, service_id, assigned_to, status, priority, form_data, snapshot,
-        fee, discount, total, payment_method, payment_status, current_step, due_at, estimated_completion_at, force_assign_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, NULL, 'new', ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?)`,
+        fee, discount, total, payment_method, payment_status, current_step, due_at, estimated_completion_at, force_assign_at, pre_registration_until, created_at, updated_at)
+       VALUES (?, ?, ?, ?, NULL, 'new', ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?)`,
       [requestId, trackingCode, input.customerId, service.id, input.priority === 'high' ? 'high' : 'normal',
         jsonStringify(formData), jsonStringify(snapshot), fee, discount, total, method, paymentStatus,
-        estimatedCompletionAt, forceAssignAt, ts, ts],
+        estimatedCompletionAt, forceAssignAt, preRegistrationUntil, ts, ts],
     );
     await db.run(
       `INSERT INTO request_events (id, request_id, actor_id, actor_name, type, message, to_status, metadata, visible_to_customer, created_at)
@@ -851,11 +856,10 @@ export async function createRequest(input: CreateRequestInput, actor?: { id: str
       actor: { id: input.customerId, name: actor?.name ?? customer.full_name } });
   }
 
-  const assignedTo = await autoAssign(requestId);
-  // The customer is notified by the HTTP layer (with SMS). When nobody was
-  // auto-assigned, the office roles must hear about the case so it cannot be
-  // silently lost in the open pool.
-  if (!assignedTo) {
+  const assignedTo = preRegistrationUntil ? null : await autoAssign(requestId);
+  // A pre-registration is deliberately silent to the execution queue until its
+  // start timestamp. The scheduler releases it and notifies/assigns it then.
+  if (!assignedTo && !preRegistrationUntil) {
     await notifyRole(['super_admin', 'manager'], {
       title: 'درخواست جدید در صف بررسی',
       sms: { eventCode: 'queue_unassigned', variables: { notice: 'ثبت شد' } },
@@ -1008,6 +1012,8 @@ export async function getRequest(requestId: string, viewer?: { actorId: string; 
     total: Number(row.total),
     paymentMethod: row.payment_method,
     paymentStatus: row.payment_status,
+    preRegistration: Boolean(row.pre_registration_until),
+    preRegistrationUntil: row.pre_registration_until ?? null,
     currentStep: Number(row.current_step),
     dueAt: row.due_at,
     deadlineAt: row.due_at,
@@ -1074,6 +1080,7 @@ export async function listRequests(opts: ListRequestsOptions = {}) {
   const args: any[] = [];
 
   if (opts.customerId) { where.push('r.customer_id = ?'); args.push(opts.customerId); }
+  else where.push('r.pre_registration_until IS NULL');
   if (opts.assignedTo) { where.push('r.assigned_to = ?'); args.push(opts.assignedTo); }
   if (opts.unassigned) where.push('r.assigned_to IS NULL');
   if (opts.serviceId) { where.push('r.service_id = ?'); args.push(opts.serviceId); }
@@ -1126,6 +1133,8 @@ export async function listRequests(opts: ListRequestsOptions = {}) {
       earnings: earningsMap.get(r.id) ?? null,
       total: Number(r.total),
       paymentStatus: r.payment_status,
+      preRegistration: Boolean(r.pre_registration_until),
+      preRegistrationUntil: r.pre_registration_until ?? null,
       dueAt: r.due_at,
       deadlineAt: r.due_at,
       estimatedCompletionAt: r.estimated_completion_at,
@@ -1172,6 +1181,9 @@ export async function changeStatus(
   if (!request) throw notFound('درخواست یافت نشد.');
   const from = request.status;
   if (from === toStatus) return getRequest(requestId);
+  if (request.pre_registration_until && !['cancelled', 'rejected'].includes(toStatus)) {
+    throw conflict('پیش‌ثبت‌نام تا زمان شروع خدمت و تکمیل پرداخت وارد روند رسیدگی نمی‌شود.');
+  }
 
   const allowed = ALLOWED_TRANSITIONS[from] ?? [];
   if (!allowed.includes(toStatus)) {
@@ -1429,6 +1441,7 @@ export async function assignRequest(requestId: string, staffId: string | null, a
     await run('UPDATE requests SET updated_at=updated_at WHERE id=?', [requestId]);
     const request = await one<RequestRow>('SELECT * FROM requests WHERE id = ?', [requestId]);
     if (!request) throw notFound('درخواست یافت نشد.');
+    if (staffId && request.pre_registration_until) throw conflict('پروندهٔ پیش‌ثبت‌نام تا زمان شروع و تکمیل پرداخت قابل ارجاع نیست.');
     if (request.assigned_to === staffId) return getRequest(requestId);
     if (staffId) {
       const staff = await one<any>(
@@ -1769,6 +1782,7 @@ export { addHours };
 /** One server pricing path for quote, request snapshot and invoice. All amounts are integer IRR. */
 export async function quoteRequest(serviceId: string, customerId: string, priority = 'normal', discountCode?: string) {
  const service = await getServiceById(serviceId);
+ const preRegistrationUntil = service ? await assertTimedServiceOpen(serviceId, true) : null;
  if (!service || (!service.isPublished && !service.isCustom) || !service.acceptingRequests || (service.isCustom && service.ownerCustomerId !== customerId)) throw notFound('این خدمت قابل درخواست نیست.');
  await requireCompleteProfile(customerId);
  await requireCoverage(serviceId,customerId);
@@ -1786,7 +1800,7 @@ export async function quoteRequest(serviceId: string, customerId: string, priori
  const tax = Math.round((afterServiceDiscount - codeDiscount) * await getNumber('accounting.tax_percent') / 100);
  const active = await one<any>("SELECT COUNT(*) AS c FROM requests WHERE service_id=? AND priority='high' AND status NOT IN ('completed','cancelled','rejected')",[serviceId]);
  const estimatedMinutes=priority==='high'?service.urgentMinutes:service.estimatedMinutes;
- return {baseFee:service.baseFee,discount,codeDiscount,discountCode:codePreview ? {code:codePreview.code,title:codePreview.title,amount:codePreview.amount} : null,urgentFee,tax,total:afterServiceDiscount-codeDiscount+tax,currency:'IRR',estimatedMinutes,estimatedDays:Math.ceil(estimatedMinutes/1440),urgentAvailable:service.urgentEnabled && service.urgentCapacity>Number(active?.c),quotedAt:nowIso()};
+ return {baseFee:service.baseFee,discount,codeDiscount,discountCode:codePreview ? {code:codePreview.code,title:codePreview.title,amount:codePreview.amount} : null,urgentFee,tax,total:afterServiceDiscount-codeDiscount+tax,currency:'IRR',estimatedMinutes,estimatedDays:Math.ceil(estimatedMinutes/1440),urgentAvailable:service.urgentEnabled && service.urgentCapacity>Number(active?.c),preRegistration:Boolean(preRegistrationUntil),preRegistrationUntil,quotedAt:nowIso()};
 }
 
 /**
@@ -1809,6 +1823,7 @@ export async function eligibleQueue(staffId: string, options: { managerMode?: bo
      FROM requests r JOIN services s ON s.id = r.service_id
      LEFT JOIN service_categories cat ON cat.id = s.category_id
      WHERE r.assigned_to IS NULL AND r.status IN ('new','under_review')
+       AND r.pre_registration_until IS NULL
        AND NOT EXISTS (SELECT 1 FROM request_declines dc WHERE dc.request_id = r.id AND dc.user_id = ?)
      ORDER BY CASE r.priority WHEN 'high' THEN 0 ELSE 1 END, r.created_at ASC LIMIT 200`,
     [staffId],
@@ -2011,6 +2026,10 @@ export async function claimRequest(requestId: string, staffId: string, name: str
         outcome = { result: 'invalid', reason: 'request not found' };
         throw notFound('پرونده یافت نشد.');
       }
+      if (r.pre_registration_until) {
+        outcome = { result: 'conflict', reason: 'pre-registration is not open yet' };
+        throw conflict('این پرونده پیش‌ثبت‌نام است و تا زمان شروع خدمت قابل پذیرش نیست.');
+      }
       if (r.assigned_to) {
         const other = await one<any>('SELECT full_name FROM users WHERE id=?', [r.assigned_to]);
         outcome = { result: 'conflict', reason: `already assigned to ${other?.full_name ?? r.assigned_to}` };
@@ -2095,6 +2114,52 @@ export async function claimAttempts(requestId: string) {
   );
 }
 
+/** Release paid/submitted pre-registrations exactly once when their service opens. */
+export async function releaseTimedPreRegistrations(options: { now?: Date; limit?: number } = {}) {
+  const now = options.now ?? new Date();
+  const at = now.toISOString();
+  const rows = await q<any>(
+    `SELECT r.id, r.customer_id, r.tracking_code, r.pre_registration_until, r.snapshot, r.priority,
+            s.title AS service_title, s.estimated_minutes
+     FROM requests r JOIN services s ON s.id=r.service_id
+     WHERE r.pre_registration_until IS NOT NULL AND r.pre_registration_until <= ?
+       AND r.payment_status IN ('paid','not_required')
+       AND r.assigned_to IS NULL AND r.status IN ('new','under_review')
+     ORDER BY r.pre_registration_until ASC LIMIT ?`, [at, options.limit ?? 100],
+  );
+  let released = 0;
+  for (const request of rows) {
+    const startMs = Date.parse(request.pre_registration_until);
+    const serviceSnapshot = jsonParse<any>(request.snapshot, {})?.service ?? {};
+    const estimate = Math.max(1, Number(request.priority === 'high' ? serviceSnapshot.urgentMinutes : serviceSnapshot.estimatedMinutes) || Number(request.estimated_minutes) || 1);
+    const completeAt = new Date(startMs + estimate * 60_000).toISOString();
+    const ratio = Math.min(100, Math.max(1, await getNumber('workforce.force_assign_ratio')));
+    const forceAt = (await getBool('workforce.force_assign_enabled'))
+      ? new Date(startMs + estimate * 60_000 * ratio / 100).toISOString() : null;
+    const changed = await run(
+      `UPDATE requests SET pre_registration_until=NULL, estimated_completion_at=?, force_assign_at=?, updated_at=?
+       WHERE id=? AND pre_registration_until IS NOT NULL AND pre_registration_until <= ?`,
+      [completeAt, forceAt, at, request.id, at],
+    );
+    if (!changed.changes) continue;
+    released += 1;
+    await addEvent({
+      requestId: request.id, type: 'pre_registration_started', actorId: 'system', actorName: getSystemName(),
+      message: 'زمان خدمت فرا رسید؛ پیش‌ثبت‌نام به درخواست عادی تبدیل و وارد صف رسیدگی شد.',
+      metadata: { startedAt: request.pre_registration_until }, visibleToCustomer: true,
+    }).catch(() => undefined);
+    await notifyUser(request.customer_id, {
+      title: 'خدمت پیش‌ثبت‌نام‌شده آغاز شد',
+      body: `خدمت «${request.service_title}» آغاز شده و پروندهٔ شما وارد روند عادی رسیدگی شد.`,
+      kind: 'success', link: `/app/requests/${request.id}`,
+      idempotencyKey: `pre-registration-started:${request.id}`,
+    }).catch(() => undefined);
+    const assigned = await autoAssign(request.id).catch(() => null);
+    if (!assigned) await announceOpenCase(request.id, 'created').catch(() => undefined);
+  }
+  return { released, checked: rows.length };
+}
+
 /**
  * Forced assignment of requests nobody accepted.
  *
@@ -2113,6 +2178,7 @@ export async function forceAssignSweep(options: { now?: Date; limit?: number } =
   const rows = await q<any>(
     `SELECT * FROM requests
      WHERE assigned_to IS NULL AND status IN ('new','under_review')
+       AND pre_registration_until IS NULL
        AND COALESCE(force_assign_at, estimated_completion_at) IS NOT NULL
        AND COALESCE(force_assign_at, estimated_completion_at) <= ?
      ORDER BY COALESCE(force_assign_at, estimated_completion_at) ASC LIMIT ?`,

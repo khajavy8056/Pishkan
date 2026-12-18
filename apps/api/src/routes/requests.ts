@@ -238,8 +238,10 @@ requestsRouter.post('/',
 
     if (request) {
       await notifyUser(customerId, {
-        title: 'درخواست شما ثبت شد',
-        body: `شماره پیگیری ${request.trackingCode} — ${request.serviceTitle}`,
+        title: request.preRegistration ? 'پیش‌ثبت‌نام شما ثبت شد' : 'درخواست شما ثبت شد',
+        body: request.preRegistration
+          ? `پیش‌ثبت‌نام «${request.serviceTitle}» با شماره پیگیری ${request.trackingCode} ثبت شد. پرونده تا زمان شروع و تکمیل پرداخت در صف اجرا قرار نمی‌گیرد.`
+          : `شماره پیگیری ${request.trackingCode} — ${request.serviceTitle}`,
         kind: 'success',
         link: `/app/requests/${request.id}`,
         idempotencyKey: `request:${request.id}:created`,
