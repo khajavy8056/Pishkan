@@ -1,34 +1,61 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:shamsi_date/shamsi_date.dart';
 
 import '../core/format.dart';
 import '../models/models.dart';
 import '../services/services.dart' show api;
 
-class TimedServicesRail extends StatelessWidget {
+/// Five cards fit a phone screen side by side — the page width of the rail —
+/// so the dot row under the rail counts pages of this size.
+const _cardsPerPage = 5;
+
+/// «۳۱ آذر» — day and month only, the deadline label under each card title.
+String _shortFaDate(DateTime date) {
+  final jalali = Jalali.fromDateTime(date);
+  return faDigits('${jalali.day} ${jalaliMonthNames[jalali.month - 1]}');
+}
+
+class TimedServicesRail extends StatefulWidget {
   const TimedServicesRail({super.key, required this.items, required this.onTap, this.onViewAll});
   final List<TimedService> items;
   final ValueChanged<TimedService> onTap;
   final VoidCallback? onViewAll;
 
   @override
+  State<TimedServicesRail> createState() => _TimedServicesRailState();
+}
+
+class _TimedServicesRailState extends State<TimedServicesRail> {
+  final PageController _pages = PageController();
+  int _page = 0;
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final pageCount = math.max(1, (widget.items.length / _cardsPerPage).ceil());
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(
         padding: const EdgeInsetsDirectional.only(bottom: 11, start: 2, end: 2),
         child: Row(children: [
-          Container(width: 4, height: 20, decoration: BoxDecoration(color: theme.colorScheme.primary, borderRadius: BorderRadius.circular(8))),
+          Icon(Icons.schedule_rounded, size: 19, color: theme.colorScheme.primary),
           const SizedBox(width: 8),
           Text('مهلت‌های مهم', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900)),
           const Spacer(),
-          if (onViewAll != null)
+          if (widget.onViewAll != null)
             Material(
               color: theme.colorScheme.primary.withOpacity(.12),
               borderRadius: BorderRadius.circular(24),
               child: InkWell(
-                onTap: () => onViewAll?.call(),
+                onTap: () => widget.onViewAll?.call(),
                 borderRadius: BorderRadius.circular(24),
                 child: Padding(
                   padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 12, 6),
@@ -43,24 +70,57 @@ class TimedServicesRail extends StatelessWidget {
         ]),
       ),
       SizedBox(
-        height: 144,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          reverse: true,
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsetsDirectional.only(start: 2, end: 2, bottom: 3),
-          itemCount: items.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 13),
-          itemBuilder: (context, index) => _TimedBubble(item: items[index], onTap: () => onTap(items[index])),
+        height: 150,
+        child: PageView.builder(
+          controller: _pages,
+          itemCount: pageCount,
+          onPageChanged: (page) => setState(() => _page = page),
+          itemBuilder: (context, page) {
+            final start = page * _cardsPerPage;
+            final chunk = widget.items.skip(start).take(_cardsPerPage).toList();
+            return LayoutBuilder(builder: (context, constraints) {
+              final slot = constraints.maxWidth / _cardsPerPage;
+              return Row(children: [
+                for (final item in chunk)
+                  SizedBox(
+                    width: slot,
+                    child: Center(
+                      child: SizedBox(
+                        width: math.max(84.0, slot - 10),
+                        child: _TimedBubble(item: item, slotWidth: slot, onTap: () => widget.onTap(item)),
+                      ),
+                    ),
+                  ),
+              ]);
+            });
+          },
         ),
       ),
+      if (pageCount > 1)
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 8),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            for (var i = 0; i < pageCount; i++)
+              Container(
+                width: i == _page ? 8 : 6,
+                height: i == _page ? 8 : 6,
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: i == _page ? const Color(0xff14b8a6) : theme.colorScheme.outlineVariant,
+                ),
+              ),
+          ]),
+        ),
+      Divider(height: 1, thickness: .5, color: theme.colorScheme.outlineVariant.withOpacity(.55)),
     ]);
   }
 }
 
 class _TimedBubble extends StatefulWidget {
-  const _TimedBubble({required this.item, required this.onTap});
+  const _TimedBubble({required this.item, required this.slotWidth, required this.onTap});
   final TimedService item;
+  final double slotWidth;
   final VoidCallback onTap;
 
   @override
@@ -100,23 +160,37 @@ class _TimedBubbleState extends State<_TimedBubble> {
       return Color(raw.replaceFirst('#', '').length <= 6 ? 0xff000000 | value : value);
     }
     final accent = _ended ? parse('endedColor', const Color(0xff9aa6b7)) : _scheduled
-        ? parse('scheduledColor', const Color(0xffa855f7))
-        : parse('activeColor', const Color(0xff00d9ff));
+        ? parse('scheduledColor', const Color(0xffa855f7)) : parse('activeColor', const Color(0xff00d9ff));
     final pulse = _syncedNow.second.isEven ? .34 : .56;
-    final diameter = (appearance['circleSize'] is num ? (appearance['circleSize'] as num).toDouble() : 78.0).clamp(62.0, 112.0).toDouble();
+    // The reference layout: a ~86px bubble inside a ~130px slot. The admin's
+    // circleSize still wins, but never wider than the slot allows.
+    final wanted = (appearance['circleSize'] is num ? (appearance['circleSize'] as num).toDouble() : 78.0).clamp(62.0, 112.0).toDouble();
+    final diameter = math.min(wanted, math.max(56.0, widget.slotWidth - 44));
     final ring = (appearance['ringWidth'] is num ? (appearance['ringWidth'] as num).toDouble() : 4.0).clamp(2.0, 10.0).toDouble();
     final hours = remaining.inHours;
     final timerFormat = item.raw['timerFormat']?.toString() ?? 'days_hours_minutes_seconds';
     final compactClock = '${faDigits(hours)}:${faDigits(remaining.inMinutes.remainder(60).toString().padLeft(2, '0'))}:${faDigits(remaining.inSeconds.remainder(60).toString().padLeft(2, '0'))}';
-    final timer = _ended ? 'پایان مهلت' : _scheduled ? 'شروع در ${faDigits(remaining.inDays)} روز و $compactClock'
-        : timerFormat == 'days_hours' ? '${faDigits(remaining.inDays)} روز و ${faDigits(hours % 24)} ساعت'
-        : timerFormat == 'hours_minutes' ? '${faDigits(hours)} ساعت و ${faDigits(remaining.inMinutes.remainder(60))} دقیقه'
-        : remaining.inDays > 0 ? '${faDigits(remaining.inDays)} روز و $compactClock' : compactClock;
+    final days = remaining.inDays;
+    // «روز باقیمانده» unless the admin chose a clock-only timer format or the
+    // deadline is inside the current day — then the ticking clock shows.
+    final clockPill = days == 0 || timerFormat == 'hours_minutes';
+    // The pill above the ring, exactly like the reference: countdown wording.
+    final pill = _ended
+        ? 'پایان مهلت'
+        : _scheduled
+            ? (days > 0 ? 'شروع در ${faDigits(days)} روز' : 'شروع $compactClock')
+            : (clockPill ? compactClock : '${faDigits(days)} روز باقیمانده');
+    // The line under the title is the target date, like the reference.
+    final deadlineLine = _ended
+        ? (end != null ? 'پایان ${_shortFaDate(end)}' : 'پایان‌یافته')
+        : _scheduled
+            ? (start != null ? 'شروع ${_shortFaDate(start)}' : 'شروع‌نشده')
+            : (end != null ? 'تا ${_shortFaDate(end)}' : '');
     final bg = parse(Theme.of(context).brightness == Brightness.dark ? 'darkBackground' : 'lightBackground', Theme.of(context).colorScheme.surface);
 
-    return SizedBox(width: (diameter + 16).clamp(91.0, 128.0).toDouble(), child: Semantics(
+    return Semantics(
       button: true,
-      label: '${item.title}، $timer',
+      label: '${item.title}، $pill',
       child: InkWell(
         onTap: widget.onTap,
         borderRadius: BorderRadius.circular(20),
@@ -147,14 +221,13 @@ class _TimedBubbleState extends State<_TimedBubble> {
                             ? Icon(Icons.schedule_rounded, size: 30, color: accent)
                             : Image.asset('assets/timed_services/$asset', fit: BoxFit.cover,
                                 errorBuilder: (_, _, _) => Icon(Icons.schedule_rounded, size: 30, color: accent));
-                      })),
+                      }))),
               if (_ended) Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(color: Colors.black.withOpacity(.28), shape: BoxShape.circle))),
-              // Keep the service artwork readable in the centre; the deadline
-              // is a small pill at the edge of the coloured countdown ring.
+              // Countdown pill at the top edge of the ring.
               Positioned(
                 top: 3,
                 child: Container(
-                  constraints: const BoxConstraints(maxWidth: 82),
+                  constraints: const BoxConstraints(maxWidth: 96),
                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                   decoration: BoxDecoration(
                     color: _ended ? const Color(0xff64748b) : Color.alphaBlend(Colors.black.withOpacity(.34), accent),
@@ -162,7 +235,7 @@ class _TimedBubbleState extends State<_TimedBubble> {
                     boxShadow: [BoxShadow(color: Colors.black.withOpacity(.25), blurRadius: 5, offset: const Offset(0, 2))],
                   ),
                   child: Text(
-                    _ended ? 'پایان‌یافته' : _scheduled ? 'شروع در ${faDigits(remaining.inDays)} روز' : remaining.inDays > 0 ? '${faDigits(remaining.inDays)} روز مانده' : compactClock,
+                    pill,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
@@ -181,10 +254,10 @@ class _TimedBubbleState extends State<_TimedBubble> {
           Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(fontSize: 10.5, fontWeight: FontWeight.w800, color: _ended ? Theme.of(context).colorScheme.onSurfaceVariant : null)),
           const SizedBox(height: 2),
-          Text(_ended ? 'پایان‌یافته' : _scheduled ? 'شروع‌نشده' : 'در حال اجرا', maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
+          Text(deadlineLine, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(fontSize: 9, fontWeight: FontWeight.w900, color: accent)),
         ]),
       ),
-    ));
+    );
   }
 }

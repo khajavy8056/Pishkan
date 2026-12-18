@@ -1,5 +1,6 @@
 // Seeded service pictograms shared by web and native clients.
 export const DEFAULT_SERVICE_ICONS: Record<string, string> = {
+  "teacher-qualification-appeal": "🎓",
   "social-security-receipt": "🧾",
   "social-security-records-objection": "⚠️",
   "insurance-history": "📋",

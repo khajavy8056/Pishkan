@@ -2153,6 +2153,9 @@ export async function releaseTimedPreRegistrations(options: { now?: Date; limit?
       body: `خدمت «${request.service_title}» آغاز شده و پروندهٔ شما وارد روند عادی رسیدگی شد.`,
       kind: 'success', link: `/app/requests/${request.id}`,
       idempotencyKey: `pre-registration-started:${request.id}`,
+      // In-app only: the office already hears about the release through the
+      // queue announcement below, so no paid SMS is triggered here.
+      sms: undefined,
     }).catch(() => undefined);
     const assigned = await autoAssign(request.id).catch(() => null);
     if (!assigned) await announceOpenCase(request.id, 'created').catch(() => undefined);

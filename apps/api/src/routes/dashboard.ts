@@ -92,10 +92,13 @@ dashboardRouter.get('/summary', asyncRoute(async (req, res) => {
     [since],
   );
   const byStatus = await q<{ status: string; c: number }>(
-    `SELECT status, COUNT(*) AS c FROM requests GROUP BY status`,
+    `SELECT status, COUNT(*) AS c FROM requests
+     WHERE NOT (pre_registration_until IS NOT NULL AND status IN ('new','under_review'))
+     GROUP BY status`,
   );
   const unassigned = await one<{ c: number }>(
-    `SELECT COUNT(*) AS c FROM requests WHERE assigned_to IS NULL AND status NOT IN ('completed','cancelled','rejected')`,
+    `SELECT COUNT(*) AS c FROM requests WHERE assigned_to IS NULL
+     AND pre_registration_until IS NULL AND status NOT IN ('completed','cancelled','rejected')`,
   );
   const pendingDocs = await one<{ c: number }>(`SELECT
     (SELECT COUNT(*) FROM request_documents WHERE status='pending') +

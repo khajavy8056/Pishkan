@@ -323,7 +323,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'services.default_payment_methods', group: 'services', type: 'json', label: 'روش‌های پرداخت پیش‌فرض خدمات', hint: 'آرایه JSON از online, cash, pos, transfer', default: '["online","cash","pos"]' },
   { key: 'services.default_estimated_days', group: 'services', type: 'number', label: 'زمان تخمینی پیش‌فرض (روز کاری)', default: 3, min: 1, max: 90 },
   { key: 'services.show_prices_publicly', group: 'services', type: 'boolean', label: 'نمایش هزینه‌ها در کاتالوگ عمومی', default: bool(true), public: true },
-  { key: 'services.catalog_notice', group: 'services', type: 'textarea', label: 'یادداشت بالای کاتالوگ خدمات', hint: 'برای اعلام «هزینه‌ها نمونه و نیازمند تأیید است».', default: 'هزینه‌ها و شرایط نمایش‌داده‌شده نمونه هستند و هزینه نهایی پس از بررسی مدارک اعلام می‌شود.', public: true },
+  { key: 'services.catalog_notice', group: 'services', type: 'textarea', label: 'یادداشت بالای کاتالوگ خدمات', hint: 'توضیح کوتاه بالای فهرست خدمات؛ اطلاعات هر خدمت قطعی و نهایی است.', default: 'فهرست خدمات را ببینید، شرایط و مدارک هر خدمت را بررسی کنید و درخواست خود را آنلاین ثبت کنید.', public: true },
 
   /* ------------------------------- accounting ------------------------------ */
   { key: 'accounting.online_payment_enabled', group: 'payments', type: 'boolean', label: 'پرداخت آنلاین (تنظیم قدیمی)', hint: 'برای سازگاری داده‌های نصب قبلی نگه داشته شده؛ مدیریت پرداخت از گروه «درگاه‌های پرداخت» انجام می‌شود.', default: bool(false), hidden: true },

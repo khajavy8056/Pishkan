@@ -887,11 +887,6 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
               {service.image && <img src={service.image} alt={`تصویر خدمت ${service.title}`} fetchPriority="high" decoding="async" className="mb-4 h-44 w-full rounded-2xl object-cover sm:h-56" />}
               <div className="flex flex-wrap items-center gap-2">
                 <span className="flex items-center gap-2"><CategoryIcon name={service.icon} className="size-7" /><span className="badge bg-brand-50 text-accent">{service.categoryTitle ?? 'خدمت'}</span></span>
-                {service.needsReview && (
-                  <span className="badge bg-amber-50 text-amber-800">
-                    <AlertTriangle className="size-3.5" /> هزینه و شرایط نمونه است
-                  </span>
-                )}
               </div>
               <h1 className="mt-3 flex flex-wrap items-center gap-2 text-2xl font-bold text-navy-900">
                 {(service.seo?.h1Title || '').trim() || service.title}

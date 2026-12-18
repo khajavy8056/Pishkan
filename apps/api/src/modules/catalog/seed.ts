@@ -59,8 +59,8 @@ export function seedGuideFor(svc: (typeof SEED_SERVICES)[number]): ServiceGuide 
     .map((step: any) => ({ title: String(step.title ?? '').trim(), ...(step.description ? { description: String(step.description).trim() } : {}) }))
     .filter((step) => step.title);
   const feeNote = svc.baseFee > 0
-    ? 'هزینهٔ نمایش‌داده‌شده حق‌الزحمهٔ دفتر است و پس از بررسی مدارک نهایی می‌شود.'
-    : 'هزینهٔ این خدمت توافقی است و پس از بررسی مدارک توسط کارشناس اعلام می‌شود.';
+    ? 'هزینهٔ اعلام‌شده حق‌الزحمهٔ دفتر است.'
+    : 'هزینهٔ این خدمت توافقی است و پیش از شروع کار توسط کارشناس اعلام می‌شود.';
   const days = Number(svc.estimatedDays) > 0 ? Number(svc.estimatedDays) : 1;
   return normalizeServiceGuide({
     intro: `${svc.title}: ${svc.summary}\n\n${svc.description}`,
@@ -137,8 +137,8 @@ export async function seedCatalog(log: (m: string) => void = () => undefined) {
         jsonStringify(svc.form), jsonStringify(svc.documents), jsonStringify(svc.workflow),
         svc.baseFee, 0, svc.estimatedDays, Math.min(200, 60 + Math.max(0, Number(svc.estimatedDays) - 1) * 5), 1, 30, 1, Math.round(15 + ((Math.min(200, 60 + Math.max(0, Number(svc.estimatedDays) - 1) * 5) - 60) / 140) * 15), 5, jsonStringify(svc.paymentMethods ?? ['online', 'wallet']),
         jsonStringify(svc.tags), searchText,
-        svc.contactNotice ?? 'هزینه و زمان نمایش‌داده‌شده نمونه است و پس از بررسی مدارک تأیید می‌شود.',
-        1, 1, 0, index, 1, ts, ts, hasExternalCosts, jsonStringify(seo), jsonStringify(seedGuideFor(svc)),
+        svc.contactNotice ?? '',
+        1, 1, 0, index, 0, ts, ts, hasExternalCosts, jsonStringify(seo), jsonStringify(seedGuideFor(svc)),
       ],
     );
     services += 1;

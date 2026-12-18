@@ -75,7 +75,7 @@ export async function healthSnapshot() {
     one<{ c: number }>('SELECT COUNT(*) AS c FROM sessions WHERE revoked_at IS NULL AND expires_at > ? AND last_seen_at >= ?',
       [now, new Date(Date.now() - 15 * 60_000).toISOString()]),
     one<{ c: number; last: string | null }>('SELECT COUNT(*) AS c, MAX(applied_at) AS last FROM schema_migrations'),
-    q<any>("SELECT status, COUNT(*) AS c FROM requests WHERE status NOT IN ('completed','cancelled','rejected') GROUP BY status"),
+    q<any>("SELECT status, COUNT(*) AS c FROM requests WHERE status NOT IN ('completed','cancelled','rejected') AND NOT (pre_registration_until IS NOT NULL AND status IN ('new','under_review')) GROUP BY status"),
     one<{ c: number }>(`SELECT (SELECT COUNT(*) FROM request_documents WHERE status='pending') +
       (SELECT COUNT(*) FROM customer_documents WHERE status='pending') AS c`),
   ]);
@@ -282,7 +282,7 @@ export async function chartData(params: { from?: string; to?: string; bucket?: B
       [from, to], bucket),
     dbSeries(`SELECT ${sqlBucketExpr} AS k, COUNT(*) AS v FROM requests WHERE status IN ('cancelled','rejected') AND updated_at >= ? AND updated_at <= ? GROUP BY k ORDER BY k`,
       [from, to], bucket),
-    dbSeries(`SELECT ${sqlBucketExpr} AS k, COUNT(*) AS v FROM requests WHERE assigned_to IS NULL AND status NOT IN ('completed','cancelled','rejected') AND created_at >= ? AND created_at <= ? GROUP BY k ORDER BY k`,
+    dbSeries(`SELECT ${sqlBucketExpr} AS k, COUNT(*) AS v FROM requests WHERE assigned_to IS NULL AND pre_registration_until IS NULL AND status NOT IN ('completed','cancelled','rejected') AND created_at >= ? AND created_at <= ? GROUP BY k ORDER BY k`,
       [from, to], bucket),
     dbSeries(`SELECT ${sqlBucketExpr} AS k, COALESCE(SUM(amount),0) AS v FROM payments WHERE status='confirmed' AND purpose='invoice' AND COALESCE(paid_at, created_at) >= ? AND COALESCE(paid_at, created_at) <= ? GROUP BY k ORDER BY k`,
       [from, to], bucket),

@@ -74,7 +74,6 @@ function ServiceCardView({ service, onRequest }: { service: AssistantServiceCard
         <span className="inline-flex items-center gap-1"><Clock3 className="size-3" />زمان تخمینی: {formatDuration(service.estimatedMinutes, service.estimatedDays)}</span>
         {service.categoryTitle && <span>{service.categoryTitle}</span>}
         {service.urgentEnabled && <Badge tone="info">فوری {faNum(service.urgentPercent ?? 0)}٪</Badge>}
-        {service.needsReview && <Badge tone="default">نیازمند بررسی</Badge>}
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <span className="text-[10px] text-navy-500">

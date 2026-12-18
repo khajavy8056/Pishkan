@@ -14,7 +14,7 @@ describe('service catalogue', () => {
     expect(categories.body.data).toHaveLength(23);
     expect(categories.body.data.every((category: any) => category.serviceCount > 0)).toBe(true);
     const services = await request(server).get('/api/public/services?pageSize=100');
-    expect(services.body.meta.total).toBe(284);
+    expect(services.body.meta.total).toBe(285);
   });
 
   it('serves distinct individual default art and preserves admin custom artwork', async () => {
@@ -36,8 +36,8 @@ describe('service catalogue', () => {
       expect(service.form.length).toBeGreaterThan(0);
       expect(Array.isArray(service.documents)).toBe(true);
       expect(service.workflow.length).toBeGreaterThan(1);
-      // seeded data is flagged as needing official confirmation
-      expect(service.needsReview).toBe(true);
+      // seeded catalogue data is final: no sample/review marker on public cards
+      expect(service.needsReview).toBe(false);
     }
   });
 
