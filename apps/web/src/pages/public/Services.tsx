@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   Search, ArrowLeft, Clock, FileText, CheckCircle2, AlertTriangle, UploadCloud, Wallet,
   ListOrdered, ChevronLeft, ShieldCheck, Info, TicketPercent, UserRoundCheck, X,
-  Landmark, LogIn,
+  Landmark, LogIn, BellRing,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { PublicLayout } from '../../components/public-layout';
@@ -370,6 +370,28 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
   const [codeMessage, setCodeMessage] = useState('');
   const [codeBusy, setCodeBusy] = useState(false);
   const [autofillOpen, setAutofillOpen] = useState(false);
+  // «خبرم کن»: an expired deadline keeps its page (SEO and reference), and the
+  // customer leaves their interest here so the next window announces itself.
+  const [watching, setWatching] = useState(false);
+  const timedEnded = service?.timedStatus === 'ended';
+  useEffect(() => { setWatching(Boolean(service?.watching)); }, [service]);
+  const toggleWatch = async () => {
+    if (!service) return;
+    if (!user) { navigate(`/login?next=${encodeURIComponent(`/services/${service.slug}`)}`); return; }
+    try {
+      if (watching) {
+        await api.delete(`/api/public/timed-services/${service.id}/watch`);
+        setWatching(false);
+        notify('اطلاع‌رسانی «خبرم کن» لغو شد.', 'info');
+      } else {
+        await api.post(`/api/public/timed-services/${service.id}/watch`);
+        setWatching(true);
+        notify('ثبت شد؛ به‌محض بازشدن دوبارهٔ این فرصت برایتان پیام می‌فرستیم.', 'success');
+      }
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'ثبت «خبرم کن» ممکن نشد؛ دوباره تلاش کنید.', 'error');
+    }
+  };
   const [autofill, setAutofill] = useState<{ values: Record<string, string>; entries: { key: string; label: string; value: string }[]; missing: { key: string; label: string }[] } | null>(null);
   const [autofillPicked, setAutofillPicked] = useState<Record<string, boolean>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -891,7 +913,15 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
               <h1 className="mt-3 flex flex-wrap items-center gap-2 text-2xl font-bold text-navy-900">
                 {(service.seo?.h1Title || '').trim() || service.title}
                 {service.preRegistration && <span className="badge bg-fuchsia-100 text-fuchsia-800 ring-1 ring-fuchsia-200">پیش‌ثبت‌نام</span>}
+                {timedEnded && <span className="badge bg-rose-100 text-rose-800 ring-1 ring-rose-200">مهلت پایان یافته</span>}
               </h1>
+              {timedEnded && (
+                <div role="status" className="mt-4 rounded-2xl border border-rose-200 bg-gradient-to-l from-rose-50 via-white to-amber-50 p-4 text-sm leading-7 text-rose-950 shadow-sm">
+                  <p className="font-bold">مهلت ثبت این خدمت پایان یافته است</p>
+                  <p>این صفحه برای اطلاع و پیگیری باقی می‌ماند؛ اگر فرصت دوبارهای برای این خدمت باز شود، با «خبرم کن» برایتان پیام می‌فرستیم.</p>
+                  {service.timedEndsAt && <p className="mt-1 text-xs font-semibold">پایان مهلت: {new Date(service.timedEndsAt).toLocaleString('fa-IR')}</p>}
+                </div>
+              )}
               {service.preRegistration && (
                 <div role="status" className="mt-4 rounded-2xl border border-fuchsia-200 bg-gradient-to-l from-fuchsia-50 via-white to-cyan-50 p-4 text-sm leading-7 text-fuchsia-950 shadow-sm">
                   <p className="font-bold">پیش‌ثبت‌نام فعال است</p>
@@ -926,8 +956,8 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
                 </div>
                 <div className="rounded-xl bg-surface-3 p-4">
                   <p className="text-[11px] text-navy-500">وضعیت پذیرش</p>
-                  <p className={clsx('mt-1 font-bold', service.acceptingRequests ? 'text-emerald-700' : 'text-amber-700')}>
-                    {service.acceptingRequests ? 'پذیرش درخواست فعال' : 'موقتاً غیرفعال'}
+                  <p className={clsx('mt-1 font-bold', timedEnded ? 'text-rose-700' : service.acceptingRequests ? 'text-emerald-700' : 'text-amber-700')}>
+                    {timedEnded ? 'مهلت ثبت پایان یافته' : service.acceptingRequests ? 'پذیرش درخواست فعال' : 'موقتاً غیرفعال'}
                   </p>
                 </div>
               </div>
@@ -1043,7 +1073,27 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
                   </p>
                 )}
 
-                {!service.acceptingRequests && !service.preRegistration ? (
+                {timedEnded ? (
+                  <div className="mt-4">
+                    <div className="rounded-xl bg-rose-50 p-3 text-xs leading-6 text-rose-900 ring-1 ring-rose-200">
+                      ثبت درخواست در این مهلت بسته شده است؛ صفحه برای اطلاع و پیگیری باقی می‌ماند.
+                    </div>
+                    {/* No data-tour anchor: the tour catalogue has no step for
+                        the callback button, and an orphan anchor fails the
+                        client-contract test on purpose. */}
+                    <button type="button" onClick={toggleWatch} className="btn-primary btn-lg mt-3 w-full">
+                      {watching
+                        ? <><CheckCircle2 className="size-5" /> «خبرم کن» ثبت شد؛ پیام می‌دهیم</>
+                        : <><BellRing className="size-5" /> خبرم کن وقتی دوباره فعال شد</>}
+                    </button>
+                    {!user && (
+                      <p className="mt-2 text-center text-[11px] leading-5 text-navy-500">
+                        برای دریافت پیام، وارد حساب کاربری‌تان شوید؛ اگر وارد نشده‌اید{' '}
+                        <Link to={`/login?next=${encodeURIComponent(`/services/${service.slug}`)}`} className="font-bold text-accent hover:underline">از اینجا وارد شوید</Link>.
+                      </p>
+                    )}
+                  </div>
+                ) : !service.acceptingRequests && !service.preRegistration ? (
                   <div className="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-900 ring-1 ring-amber-200">
                     پذیرش این خدمت موقتاً متوقف شده است. برای اطلاع از زمان فعال‌سازی با دفتر تماس بگیرید.
                   </div>
@@ -1079,6 +1129,37 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
                   <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-emerald-700" />
                   مدارک و اطلاعات شما فقط برای کارشناس مسئول پرونده قابل مشاهده است.
                 </p>
+              </div>
+            ) : timedEnded ? (
+              /* In-app panel: a closed deadline must not render the request
+                 form at all — the page stays for reading and «خبرم کن» takes
+                 over, exactly like the public showcase above. */
+              <div className="card card-pad sticky top-24">
+                <h2 className="flex items-center gap-2 font-bold text-navy-900">
+                  <Clock className="size-5 text-rose-600" />
+                  مهلت ثبت این خدمت پایان یافته
+                  <span className="badge bg-rose-100 text-rose-800">مهلت تمام شده</span>
+                </h2>
+                <div className="mt-4 rounded-xl bg-rose-50 p-3 text-xs leading-6 text-rose-900 ring-1 ring-rose-200">
+                  ثبت درخواست در این مهلت بسته شده است؛ صفحه برای اطلاع و پیگیری باقی می‌ماند.
+                  {service.timedEndsAt && <> پایان مهلت: {new Date(service.timedEndsAt).toLocaleString('fa-IR')}.</>}
+                </div>
+                <button type="button" onClick={toggleWatch} className="btn-primary btn-lg mt-4 w-full">
+                  {watching
+                    ? <><CheckCircle2 className="size-5" /> «خبرم کن» ثبت شد؛ پیام می‌دهیم</>
+                    : <><BellRing className="size-5" /> خبرم کن وقتی دوباره فعال شد</>}
+                </button>
+                {!user && (
+                  <p className="mt-3 text-center text-[11px] leading-5 text-navy-500">
+                    برای دریافت پیام، وارد حساب کاربری‌تان شوید؛ اگر وارد نشده‌اید{' '}
+                    <Link to={`/login?next=${encodeURIComponent(`/app/services/${service.slug}`)}`} className="font-bold text-accent hover:underline">از اینجا وارد شوید</Link>.
+                  </p>
+                )}
+                {user && user.kind !== 'customer' && (
+                  <p className="mt-3 text-[11px] leading-5 text-navy-400">
+                    پیگیری و اطلاع‌رسانی خدمت‌های زمان‌دار ویژهٔ حساب مشترکی است.
+                  </p>
+                )}
               </div>
             ) : (
             <form onSubmit={submit} data-tour="request-form" className="card card-pad sticky top-24">

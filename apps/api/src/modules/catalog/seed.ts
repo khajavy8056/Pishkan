@@ -5,6 +5,8 @@ import { DEFAULT_ROLES, allPermissions } from '../../lib/permissions.js';
 import { ensureSettingDefaults } from '../settings/service.js';
 import { SEED_CATEGORIES, SEED_SERVICES, SEED_EXPENSE_CATEGORIES } from './seed-data.js';
 import { SEED_SERVICE_SEO } from './seo/index.js';
+import { announceTimedServiceCreated, statusFor } from './timed-services.js';
+import { TIMED_DEADLINE_WINDOWS } from './seed-new/timed-deadline-services.js';
 import { normalizeServiceGuide, type ServiceGuide } from './service.js';
 import { DEFAULT_SERVICE_ICONS } from './default-icons.js';
 
@@ -75,6 +77,49 @@ export function seedGuideFor(svc: (typeof SEED_SERVICES)[number]): ServiceGuide 
     durationNote: `زمان تقریبی انجام این خدمت حدود ${days} روز کاری است و با انتخاب «انجام فوری» می‌توانید مدت آن را کوتاه‌تر کنید.`,
     costNote: feeNote,
   });
+}
+
+/**
+ * Attach the «مهلت‌های مهم» rail windows to their catalogue services.
+ *
+ * Insert-only: once a window exists it belongs to the administrator, so a
+ * re-seed never clobbers dates the office moved. A window that is still open
+ * (or yet to start) announces itself to every customer on first install —
+ * that is the whole point of a limited opportunity — while windows that are
+ * already over are kept silent and only display in the rail's history.
+ */
+async function syncTimedDeadlineServices(log: (m: string) => void = () => undefined) {
+  const ts = nowIso();
+  let windows = 0;
+  for (const window of TIMED_DEADLINE_WINDOWS) {
+    const service = await one<{ id: string }>('SELECT id FROM services WHERE slug = ?', [window.slug]);
+    if (!service) continue;
+    const existing = await one('SELECT service_id FROM timed_services WHERE service_id = ?', [service.id]);
+    if (existing) continue;
+    await run(
+      `INSERT INTO timed_services (service_id, enabled, display_title, short_description, full_description,
+        starts_at, ends_at, display_order, priority, show_web, show_app, show_before_start, show_after_end,
+        image_url, icon_url, action_label, status_text, timer_format, appearance_json,
+        web_image_url, app_image_url, source_url, source_title, verified_at, verification_status,
+        is_test_data, created_at, updated_at)
+       VALUES (?, 1, ?, ?, '', ?, ?, ?, ?, 1, 1, 1, 1, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'verified', 0, ?, ?)
+       ON CONFLICT(service_id) DO NOTHING`,
+      [
+        service.id, window.title, window.shortDescription, window.startsAt, window.endsAt, window.order, window.priority,
+        window.image, window.actionLabel, window.statusText, window.timerFormat, JSON.stringify(window.appearance),
+        window.image, window.image, window.sourceUrl, window.sourceTitle, ts, ts, ts,
+      ],
+    );
+    windows += 1;
+    const status = statusFor({ starts_at: window.startsAt, ends_at: window.endsAt });
+    if (status === 'active' || status === 'scheduled') {
+      await announceTimedServiceCreated({
+        serviceId: service.id, slug: window.slug, title: window.title,
+        startsAt: window.startsAt, endsAt: window.endsAt, status,
+      });
+    }
+  }
+  if (windows) log(`catalogue: ${windows} timed deadline windows attached`);
 }
 
 export async function seedCatalog(log: (m: string) => void = () => undefined) {
@@ -165,6 +210,7 @@ export async function seedCatalog(log: (m: string) => void = () => undefined) {
   }
 
   log(`catalogue: ${categories} categories, ${services} services created`);
+  await syncTimedDeadlineServices(log);
   return { categories, services };
 }
 

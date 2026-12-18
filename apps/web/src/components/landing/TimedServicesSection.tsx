@@ -9,6 +9,8 @@ type TimedCard = {
   startsAt: string; endsAt: string; serverNow: string; image?: string | null; icon?: string | null; actionLabel: string;
   statusText: string; status: 'scheduled' | 'active' | 'ended'; timerFormat: string; isTestData?: boolean;
   sourceUrl?: string | null; sourceTitle?: string; verificationStatus?: string;
+  /** Per-service palette from the admin window; falls back to the shared ring colors. */
+  appearance?: Record<string, unknown>;
 };
 const faDate = (date: string) => new Intl.DateTimeFormat('fa-IR', { dateStyle: 'long', timeZone: 'Asia/Tehran' }).format(new Date(date));
 
@@ -72,8 +74,22 @@ function TimedCardView({ card, index, dense }: { card: TimedCard; index: number;
     ['#8658d8', '#bd4bc9', '#56358d'],
     ['#22a884', '#54c77a', '#17634d'],
   ];
-  const [accent, secondary, ink] = ended ? ['#94a3b8', '#cbd5e1', '#475569']
-    : scheduled ? ['#8658d8', '#bd4bc9', '#56358d'] : colors[index % colors.length]!;
+  // A window may carry its own themed palette (set when the deadline was
+  // configured); it wins so each service wears colors that fit its subject,
+  // while the shared ring colors remain the fallback for everything else.
+  const appearance = card.appearance ?? {};
+  const hex = (key: string, fallback: string) => {
+    const value = appearance[key];
+    return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback;
+  };
+  const themed: [string, string, string] = [
+    hex('activeColor', colors[index % colors.length]![0]),
+    hex('secondaryColor', colors[index % colors.length]![1]),
+    hex('inkColor', colors[index % colors.length]![2]),
+  ];
+  const [accent, secondary, ink] = ended ? [hex('endedColor', '#94a3b8'), '#cbd5e1', '#475569']
+    : scheduled ? [hex('scheduledColor', '#8658d8'), hex('secondaryColor', '#bd4bc9'), hex('inkColor', '#56358d')]
+      : themed;
   const cardStyle = { '--timed-accent': accent, '--timed-secondary': secondary, '--timed-ink': ink } as React.CSSProperties;
   const content = <>
     <div className="timed-card-art" style={cardStyle}>

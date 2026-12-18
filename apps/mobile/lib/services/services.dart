@@ -457,6 +457,19 @@ Future<CatalogService> fetchServiceDetail(String slug) async {
   }
 }
 
+/// «خبرم کن»: keep a customer's interest in a closed deadline so the next
+/// window can announce itself with an in-app push. Server-side, one row per
+/// (service, customer) — repeating the call is a no-op, not a duplicate.
+Future<bool> watchTimedService(String serviceId) async {
+  final data = await api.postData('/api/public/timed-services/$serviceId/watch');
+  return asBool(asMap(data)['watching']);
+}
+
+Future<bool> unwatchTimedService(String serviceId) async {
+  final data = await api.deletePayload('/api/public/timed-services/$serviceId/watch');
+  return asBool(asMap(data)['watching']);
+}
+
 /// Server is the source of truth for the final payable amount.
 Future<Map<String, dynamic>> fetchQuote(String serviceId, {String priority = 'normal', String discountCode = ''}) async {
   final data = await api.postData('/api/requests/quote', body: {

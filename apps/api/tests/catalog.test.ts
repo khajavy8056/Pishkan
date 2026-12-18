@@ -14,7 +14,7 @@ describe('service catalogue', () => {
     expect(categories.body.data).toHaveLength(23);
     expect(categories.body.data.every((category: any) => category.serviceCount > 0)).toBe(true);
     const services = await request(server).get('/api/public/services?pageSize=100');
-    expect(services.body.meta.total).toBe(285);
+    expect(services.body.meta.total).toBe(290);
   });
 
   it('serves distinct individual default art and preserves admin custom artwork', async () => {

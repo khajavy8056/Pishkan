@@ -285,5 +285,10 @@ export const DEFAULT_SERVICE_ICONS: Record<string, string> = {
   "driving-license-status-inquiry": "🪪",
   "tax-consultant-registration": "🖊️",
   "tax-debt-inquiry": "🔎",
-  "business-license-amendment": "📝"
+  "business-license-amendment": "📝",
+  "kalabarg-removal-appeal": "🧺",
+  "sejam-adalat-dividend": "💰",
+  "ikco-draw-results-inquiry": "🏆",
+  "bahman-draw-results-inquiry": "🎟️",
+  "vat-seasonal-declaration": "📊"
 };

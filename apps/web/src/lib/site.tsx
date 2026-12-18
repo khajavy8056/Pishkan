@@ -97,6 +97,12 @@ export interface Service {
   acceptingRequests: boolean;
   preRegistration?: boolean;
   preRegistrationUntil?: string | null;
+  /** Server-derived deadline window: the page stays public after `ended`, registration does not. */
+  timedStatus?: 'scheduled' | 'active' | 'ended' | null;
+  timedStartsAt?: string | null;
+  timedEndsAt?: string | null;
+  /** The signed-in customer's «خبرم کن» subscription for this window. */
+  watching?: boolean;
   isCustom: boolean;
   ownerCustomerId: string | null;
   needsReview: boolean;

@@ -1,5 +1,7 @@
 import { one, q, run, nowIso } from '../../db/index.js';
+import { id } from '../../lib/crypto.js';
 import { badRequest, conflict, notFound } from '../../http/errors.js';
+import { notifyUser } from '../notifications/service.js';
 
 export type TimedStatus = 'scheduled' | 'active' | 'ended' | 'archived';
 
@@ -92,7 +94,7 @@ export async function listTimedServices(options: { audience?: 'web' | 'app'; adm
 const cleanText = (value: unknown, max: number, fallback = '') => String(value ?? fallback).trim().slice(0, max);
 
 export async function saveTimedService(serviceId: string, input: any, actorId: string) {
-  const service = await one<any>('SELECT id FROM services WHERE id=?', [serviceId]);
+  const service = await one<any>('SELECT id, slug, title FROM services WHERE id=?', [serviceId]);
   if (!service) throw notFound('خدمت اصلی یافت نشد. ابتدا خدمت را در کاتالوگ ایجاد کنید.');
   const start = new Date(input.startsAt);
   const end = new Date(input.endsAt);
@@ -138,7 +140,106 @@ export async function saveTimedService(serviceId: string, input: any, actorId: s
       web_image_url,app_image_url,app_3d_image_url,source_url,source_title,verified_at,verification_status,is_test_data,created_at,updated_at)
       VALUES(?,?, ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [serviceId, enabled, ...values, now]);
   }
+  // A window that is not already over deserves attention: a brand-new limited
+  // opportunity is pushed to every customer, and everyone who pressed
+  // «خبرم کن» on an expired card hears that the service is back. Re-saving an
+  // unchanged window re-notifies nobody (the watcher rows remember which end
+  // date they were last told about).
+  const windowStatus = statusFor({ starts_at: start.toISOString(), ends_at: end.toISOString() });
+  if (enabled && (windowStatus === 'active' || windowStatus === 'scheduled')) {
+    if (!existing) {
+      await announceTimedServiceCreated({
+        serviceId, slug: service.slug, title: values[0] as string, startsAt: start.toISOString(), endsAt: end.toISOString(), status: windowStatus,
+      });
+    }
+    await notifyTimedWatchers({
+      serviceId, slug: service.slug, title: values[0] as string, startsAt: start.toISOString(), endsAt: end.toISOString(), status: windowStatus,
+    });
+  }
   return { serviceId, updatedBy: actorId };
+}
+
+const faLongDate = (value: string) => {
+  try { return new Intl.DateTimeFormat('fa-IR', { dateStyle: 'long', timeZone: 'Asia/Tehran' }).format(new Date(value)); }
+  catch { return ''; }
+};
+
+/**
+ * Push a brand-new limited-time opportunity to every active customer so a
+ * deadline nobody opened the app for still reaches their tray. In-app notice
+ * plus native push only — a marketing-style blast must never spend SMS.
+ */
+export async function announceTimedServiceCreated(input: {
+  serviceId: string; slug: string; title: string; startsAt: string; endsAt: string; status: 'scheduled' | 'active';
+}): Promise<number> {
+  const customers = await q<{ id: string }>("SELECT id FROM users WHERE kind='customer' AND status='active'");
+  const when = input.status === 'scheduled'
+    ? `از ${faLongDate(input.startsAt)} تا ${faLongDate(input.endsAt)}`
+    : `تا ${faLongDate(input.endsAt)}`;
+  for (const customer of customers) {
+    await notifyUser(customer.id, {
+      title: `فرصت محدود جدید: ${input.title}`,
+      body: `ثبت درخواست ${input.title} ${when} باز است؛ شمارش معکوس در صفحهٔ اصلی وب و اپ در جریان است.`,
+      kind: 'info',
+      link: `/services/${input.slug}`,
+      idempotencyKey: `timed-created:${input.serviceId}:${input.endsAt}:${customer.id}`,
+      // Push-only: the office hears about new windows through the rail itself.
+      sms: undefined,
+    }).catch(() => undefined);
+  }
+  return customers.length;
+}
+
+/** Tell everyone who asked to be told when this service becomes available again. */
+export async function notifyTimedWatchers(input: {
+  serviceId: string; slug: string; title: string; startsAt: string; endsAt: string; status: 'scheduled' | 'active';
+}): Promise<number> {
+  const watchers = await q<{ customer_id: string }>(
+    `SELECT customer_id FROM timed_service_watchers
+     WHERE service_id = ? AND (last_notified_ends_at IS NULL OR last_notified_ends_at <> ?)`,
+    [input.serviceId, input.endsAt],
+  );
+  if (!watchers.length) return 0;
+  for (const watcher of watchers) {
+    await notifyUser(watcher.customer_id, {
+      title: `خبری که خواستید: ${input.title}`,
+      body: input.status === 'scheduled'
+        ? `${input.title} به‌زودی باز می‌شود؛ ${faLongDate(input.startsAt)} آغاز و تا ${faLongDate(input.endsAt)} پذیرش دارد.`
+        : `${input.title} دوباره فعال شد؛ تا ${faLongDate(input.endsAt)} فرصت ثبت دارید.`,
+      kind: input.status === 'active' ? 'success' : 'info',
+      link: `/services/${input.slug}`,
+      idempotencyKey: `timed-watch:${input.serviceId}:${input.endsAt}:${watcher.customer_id}`,
+      // In-app + push only; this is a personal callback, not a paid channel.
+      sms: undefined,
+    }).catch(() => undefined);
+  }
+  await run(
+    `UPDATE timed_service_watchers SET last_notified_ends_at = ?
+     WHERE service_id = ? AND (last_notified_ends_at IS NULL OR last_notified_ends_at <> ?)`,
+    [input.endsAt, input.serviceId, input.endsAt],
+  );
+  return watchers.length;
+}
+
+/** «خبرم کن» — keep the customer's interest across the dead window. */
+export async function watchTimedService(serviceId: string, customerId: string) {
+  const timed = await one('SELECT service_id FROM timed_services WHERE service_id=?', [serviceId]);
+  if (!timed) throw notFound('خدمت زمان‌دار یافت نشد.');
+  await run(
+    `INSERT INTO timed_service_watchers (id, service_id, customer_id, created_at)
+     VALUES (?, ?, ?, ?) ON CONFLICT(service_id, customer_id) DO NOTHING`,
+    [id('watch'), serviceId, customerId, nowIso()],
+  );
+}
+
+export async function unwatchTimedService(serviceId: string, customerId: string) {
+  await run('DELETE FROM timed_service_watchers WHERE service_id=? AND customer_id=?', [serviceId, customerId]);
+}
+
+export async function isTimedServiceWatched(serviceId: string, customerId?: string): Promise<boolean> {
+  if (!customerId) return false;
+  const row = await one('SELECT 1 AS watching FROM timed_service_watchers WHERE service_id=? AND customer_id=?', [serviceId, customerId]);
+  return Boolean(row);
 }
 
 export async function archiveTimedService(serviceId: string) {

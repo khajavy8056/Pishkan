@@ -26,7 +26,7 @@ import { heritageServicesSeo } from './heritage-services.js';
 /**
  * One flat map keyed by service slug. Category files are purely organisational:
  * a slug that appears in two files would be a content bug, which the catalogue
- * tests catch (284 services ↔ 284 entries, no duplicate keys).
+ * tests catch (one entry per authored slug, no duplicate keys).
  */
 export const SEED_SERVICE_SEO: ServiceSeoMap = {
   ...insuranceHealthSeo,
