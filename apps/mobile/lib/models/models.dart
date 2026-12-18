@@ -316,6 +316,13 @@ class CatalogService {
   final bool acceptingRequests;
   bool get preRegistration => _bool(raw['preRegistration']);
   String get preRegistrationUntil => _str(raw['preRegistrationUntil']);
+  /// Server-derived deadline window; after `ended` the page stays open for
+  /// reading but registration is closed and «خبرم کن» takes over.
+  String get timedStatus => _str(raw['timedStatus']);
+  String get timedStartsAt => _str(raw['timedStartsAt']);
+  String get timedEndsAt => _str(raw['timedEndsAt']);
+  bool get watching => _bool(raw['watching']);
+  bool get timedEnded => timedStatus == 'ended';
   final bool hasExternalCosts;
   final String externalCostsNote;
   final String contactNotice;

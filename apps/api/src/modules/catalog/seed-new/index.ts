@@ -10,6 +10,7 @@ import { electricityServicesServices } from './electricity-services.js';
 import { vehicleServicesNew } from './vehicle-services.js';
 import { taxServicesNew } from './tax-services.js';
 import { businessLicensesNew } from './business-licenses.js';
+import { timedDeadlineServices } from './timed-deadline-services.js';
 
 /**
  * The Book3 catalogue import: services that arrived as a CSV price list
@@ -31,4 +32,5 @@ export const NEW_SEED_SERVICES: SeedService[] = [
   ...vehicleServicesNew,
   ...taxServicesNew,
   ...businessLicensesNew,
+  ...timedDeadlineServices,
 ];

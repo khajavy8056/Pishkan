@@ -167,7 +167,8 @@ class _HomeTabState extends State<HomeTab> {
       openBannerDestination(context, banner, loadServices: () async => _services.isNotEmpty ? _services : await fetchServices());
 
   Future<void> _openTimedService(TimedService item) async {
-    if (item.status == 'ended') return;
+    // Ended cards open too: the detail page keeps its SEO value, explains the
+    // closed deadline and offers «خبرم کن» for the next window.
     try {
       final service = await fetchServiceDetail(item.slug);
       if (!mounted) return;

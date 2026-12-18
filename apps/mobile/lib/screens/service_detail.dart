@@ -31,14 +31,17 @@ class ServiceDetailScreen extends StatefulWidget {
 class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   int _tab = 0;
   late CatalogService _service;
+  /// «خبرم کن» state for a closed deadline window (server is the source of truth).
+  bool _watching = false;
 
   @override
   void initState() {
     super.initState();
     _service = widget.service;
+    _watching = _service.watching;
     if (_service.slug.isNotEmpty) {
       fetchServiceDetail(_service.slug).then((fresh) {
-        if (mounted) setState(() => _service = fresh);
+        if (mounted) setState(() { _service = fresh; _watching = fresh.watching; });
       }).catchError((_) {});
     }
   }
@@ -136,6 +139,10 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
                   if (service.preRegistration) ...[
                     const SizedBox(height: 4),
                     const Text('پیش‌ثبت‌نام', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF9D174D))),
+                  ],
+                  if (service.timedEnded) ...[
+                    const SizedBox(height: 4),
+                    const Text('مهلت پایان یافته', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFFBE123C))),
                   ],
                 ])),
               ]),
@@ -261,6 +268,14 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
 
   Widget _description() {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (service.timedEnded) ...[
+        SoftCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('مهلت ثبت این خدمت پایان یافته است', style: TextStyle(fontWeight: FontWeight.w800, color: Color(0xFFBE123C))),
+          const SizedBox(height: 5),
+          Text('این صفحه برای اطلاع و پیگیری باقی می‌ماند؛ با «خبرم کن» به‌محض بازشدن دوبارهٔ این فرصت برایتان پیام می‌فرستیم.${service.timedEndsAt.isEmpty ? '' : ' · پایان مهلت ${faDate(service.timedEndsAt)}'}', style: TextStyle(height: 1.8, fontSize: 12, color: context.ink)),
+        ])),
+        const SizedBox(height: 12),
+      ],
       if (service.preRegistration) ...[
         SoftCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('پیش‌ثبت‌نام فعال است', style: TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF9D174D))),
@@ -517,6 +532,24 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
         Text(value, style: TextStyle(fontSize: 12.5, height: 1.9, color: context.ink)),
       ];
 
+  /// Closed deadline: trade the dead submit button for the callback that
+  /// makes the next window reach the customer's tray by itself.
+  Future<void> _toggleWatch() async {
+    final serviceId = service.id;
+    try {
+      final watching = _watching ? await unwatchTimedService(serviceId) : await watchTimedService(serviceId);
+      if (!mounted) return;
+      setState(() => _watching = watching);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(watching
+          ? 'ثبت شد؛ به‌محض بازشدن دوبارهٔ این فرصت برایتان پیام می‌فرستیم.'
+          : 'اطلاع‌رسانی «خبرم کن» لغو شد.')));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ثبت «خبرم کن» ممکن نشد؛ دوباره تلاش کنید.')));
+      }
+    }
+  }
+
   Widget _actionBar() {
     final sizes = context.sizes;
     final open = service.acceptingRequests || service.preRegistration;
@@ -550,11 +583,18 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
             child: TourAnchor(
               name: 'service-start',
               autostart: true,
-              child: PlushButton(
-                label: service.preRegistration ? 'پیش‌ثبت‌نام' : open ? 'ثبت درخواست' : 'پذیرش موقتاً بسته است',
-                arrow: open,
-                onPressed: open ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => RequestFormScreen(service: service))) : null,
-              ),
+              child: service.timedEnded
+                  ? PlushButton(
+                      label: _watching ? 'خبرم کن ثبت شد' : 'خبرم کن',
+                      icon: _watching ? Icons.notifications_active_rounded : Icons.notifications_none_rounded,
+                      color: _watching ? const Color(0xFF10B981) : null,
+                      onPressed: _toggleWatch,
+                    )
+                  : PlushButton(
+                      label: service.preRegistration ? 'پیش‌ثبت‌نام' : open ? 'ثبت درخواست' : 'پذیرش موقتاً بسته است',
+                      arrow: open,
+                      onPressed: open ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => RequestFormScreen(service: service))) : null,
+                    ),
             ),
           ),
         ]),

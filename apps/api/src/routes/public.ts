@@ -4,8 +4,7 @@ import { asyncRoute } from '../http/middleware.js';
 import { getBool, getString, publicSettings } from '../modules/settings/service.js';
 import { getFile, resolveStoragePath } from '../modules/media/service.js';
 import { getServiceBySlug, listCategories, listServices, searchServices } from '../modules/catalog/service.js';
-import { timedServiceWindow } from '../modules/catalog/timed-services.js';
-import { listTimedServices } from '../modules/catalog/timed-services.js';
+import { timedServiceWindow, listTimedServices, watchTimedService, unwatchTimedService, isTimedServiceWatched, statusFor } from '../modules/catalog/timed-services.js';
 import { one } from '../db/index.js';
 import { param } from '../http/params.js';
 import { hasPermission } from '../lib/permissions.js';
@@ -295,6 +294,23 @@ publicRouter.get('/timed-services', asyncRoute(async (req, res) => {
   res.json({ ok: true, data: await listTimedServices({ audience }) });
 }));
 
+/** «خبرم کن»: remember the interest so the next window can announce itself. */
+publicRouter.post('/timed-services/:serviceId/watch', asyncRoute(async (req, res) => {
+  if (!req.auth) {
+    return res.status(401).json({ ok: false, error: { code: 'unauthorized', message: 'برای اطلاع‌رسانی از فعال‌شدن دوباره، وارد حساب کاربری شوید.' } });
+  }
+  await watchTimedService(param(req, 'serviceId'), req.auth.user.id);
+  res.json({ ok: true, data: { watching: true } });
+}));
+
+publicRouter.delete('/timed-services/:serviceId/watch', asyncRoute(async (req, res) => {
+  if (!req.auth) {
+    return res.status(401).json({ ok: false, error: { code: 'unauthorized', message: 'وارد حساب کاربری شوید.' } });
+  }
+  await unwatchTimedService(param(req, 'serviceId'), req.auth.user.id);
+  res.json({ ok: true, data: { watching: false } });
+}));
+
 publicRouter.get('/services', asyncRoute(async (req, res) => {
   const result = await listServices({
     onlyPublic: true,
@@ -326,14 +342,25 @@ publicRouter.get('/services/:slug', asyncRoute(async (req, res) => {
   const now = Date.now();
   const preRegistration = Boolean(timed && timed.enabled && !timed.archived_at
     && timed.show_before_start && now < Date.parse(timed.starts_at) && now < Date.parse(timed.ends_at));
+  // The window itself drives the page after expiry: the detail stays public
+  // for search engines, but registration is closed and the customer is offered
+  // the «خبرم کن» callback instead of a dead submit button.
+  const timedStatus = timed && timed.enabled && !timed.archived_at
+    ? statusFor({ starts_at: timed.starts_at, ends_at: timed.ends_at, archived_at: timed.archived_at })
+    : null;
+  const timedClosed = timedStatus === 'ended' || (timed != null && (!timed.enabled || Boolean(timed.archived_at)));
   res.json({
     ok: true,
     data: {
       ...service,
-      acceptingRequests: service.acceptingRequests && (await getBool('services.accepting_requests')),
+      acceptingRequests: service.acceptingRequests && (await getBool('services.accepting_requests')) && !timedClosed,
       showPrices: await getBool('services.show_prices_publicly'),
       preRegistration,
       preRegistrationUntil: preRegistration ? timed.starts_at : null,
+      timedStatus,
+      timedStartsAt: timed?.starts_at ?? null,
+      timedEndsAt: timed?.ends_at ?? null,
+      watching: await isTimedServiceWatched(service.id, req.auth?.user.id),
     },
   });
 }));

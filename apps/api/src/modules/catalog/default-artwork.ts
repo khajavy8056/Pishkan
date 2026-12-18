@@ -289,6 +289,14 @@ export const INDIVIDUAL_SERVICE_ARTWORK: Record<string, { image: string; previou
   'tax-consultant-registration': { image: '/images/services/individual/tax-consultant-registration.webp', previous: '/images/services/tax.png' },
   'tax-debt-inquiry': { image: '/images/services/individual/tax-debt-inquiry.webp', previous: '/images/services/tax.png' },
   'business-license-amendment': { image: '/images/services/individual/business-license-amendment.webp', previous: '/images/services/licenses.png' },
+  // Deadline services borrow the artwork of their closest sibling so every
+  // rail card and detail page opens with a real photograph, not a category
+  // placeholder.
+  'kalabarg-removal-appeal': { image: '/images/services/individual/kala-barg-credit-inquiry.webp', previous: '/images/services/subsidy.png' },
+  'sejam-adalat-dividend': { image: '/images/services/individual/sejam-edit.webp', previous: '/images/services/other.png' },
+  'ikco-draw-results-inquiry': { image: '/images/services/individual/irankhodro-car-registration.webp', previous: '/images/services/vehicle.png' },
+  'bahman-draw-results-inquiry': { image: '/images/services/individual/bahman-car-registration.webp', previous: '/images/services/vehicle.png' },
+  'vat-seasonal-declaration': { image: '/images/services/individual/business-tax-return.webp', previous: '/images/services/tax.png' },
 };
 
 /// Backdrop shared by every service in a subject group.

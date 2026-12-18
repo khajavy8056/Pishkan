@@ -14,7 +14,7 @@ describe('Android customer API contract (real HTTP and SQLite)', () => {
 
     const catalog1 = await request(server).get('/api/public/services?page=1&pageSize=100').set('Authorization', bearer).expect(200);
     expect(catalog1.body.meta.total).toBeGreaterThan(100);
-    // Page through the whole catalogue: 284 services span three pages of 100.
+    // Page through the whole catalogue: 290 services span three pages of 100.
     const pages = [catalog1];
     for (let page = 2; pages.flatMap((res: any) => res.body.data).length < catalog1.body.meta.total && page <= 10; page += 1) {
       pages.push(await request(server).get(`/api/public/services?page=${page}&pageSize=100`).set('Authorization', bearer).expect(200));
