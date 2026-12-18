@@ -1,0 +1,44 @@
+Host key: pinned from the VPS_HOST_KEY secret (strict verification).
+── Preflight ──
+79137125492670162907
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+/dev/mapper/ubuntu--vg-ubuntu--lv   48G   21G   25G  46% /
+pishkan: INSTALLED
+── Uploading deployment script ──
+── Running action: doctor ──
+SSH user is not root — escalating with sudo -n…
+=== Pishkan remote deploy: action=doctor ref=ba52af3c28be branch=main ===
+
+[1mPishkan Installation Diagnostics[0m
+[0;32m✔[0m Installation detected: /opt/pishkan/releases/20261218003056
+[0;32m✔[0m Env file: /etc/pishkan/pishkan.env
+[0;32m✔[0m Env file permissions: 640
+[0;32m✔[0m APP_ENCRYPTION_KEY is set.
+[0;32m✔[0m Session cookie is restricted to HTTPS.
+[0;31m✖[0m Service pishkan-api is inactive.
+[0;31m✖[0m API health check failed.
+[0;32m✔[0m Database connection is up.
+[0;32m✔[0m Nginx configuration is valid.
+[0;32m✔[0m Automatic backups are enabled.
+[0;32m✔[0m Panel update permission is installed (check-update and update only).
+[0;32m✔[0m deploy.conf is valid (/etc/pishkan/deploy.conf).
+[0;32m✔[0m DNS takpishkhan.com: cloudflare
+[0;31m✖[0m Homepage loads via the domain: no response from https://takpishkhan.com/.
+[0;31m✖[0m API is healthy via the domain: https://takpishkhan.com/api/health did not return a healthy response.
+[0;32m✔[0m ACME challenge path on takpishkhan.com reaches nginx (404).
+[0;32m✔[0m DNS www.takpishkhan.com: cloudflare
+[0;31m✖[0m Homepage loads via www.takpishkhan.com: no response from https://www.takpishkhan.com/.
+[0;31m✖[0m API is healthy via www.takpishkhan.com: https://www.takpishkhan.com/api/health did not return a healthy response.
+[0;32m✔[0m ACME challenge path on www.takpishkhan.com reaches nginx (404).
+[0;32m✔[0m DNS omorino.ir: cloudflare
+[0;31m✖[0m Homepage loads via omorino.ir: no response from https://omorino.ir/.
+[0;31m✖[0m API is healthy via omorino.ir: https://omorino.ir/api/health did not return a healthy response.
+[0;32m✔[0m ACME challenge path on omorino.ir reaches nginx (404).
+[0;32m✔[0m DNS www.omorino.ir: cloudflare
+[0;31m✖[0m Homepage loads via www.omorino.ir: no response from https://www.omorino.ir/.
+[0;31m✖[0m API is healthy via www.omorino.ir: https://www.omorino.ir/api/health did not return a healthy response.
+[0;32m✔[0m ACME challenge path on www.omorino.ir reaches nginx (404).
+[0;32m✔[0m TLS certificate: 84 day(s) remaining.
+
+[0;31m✖[0m 10 item(s) need attention.
+── Cleanup ──
