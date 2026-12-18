@@ -231,6 +231,8 @@ async function bootstrap() {
 
   let shuttingDown = false;
   let leaseTimer: NodeJS.Timeout | null = null;
+  // Upper bound for the graceful HTTP drain — see the shutdown() body below.
+  const DRAIN_GRACE_MS = 20_000;
   const shutdown = (signal: string, exitCode = 0) => {
     if (shuttingDown) return;
     shuttingDown = true;
@@ -254,13 +256,25 @@ async function bootstrap() {
     void import('./modules/notifications/delivery.js').then(({ liveHub }) => liveHub.closeAll()).catch(() => undefined);
     console.log(`[shutdown] received ${signal}; waiting for ${requestDrain.count} active HTTP request(s)`);
     // Stop accepting new connections, then wait for every in-flight response.
-    // There is deliberately no forced-exit timer or closeAllConnections fallback:
-    // if the drain cannot be confirmed, systemd must not kill a customer's request.
+    // The wait is bounded: a half-open socket (a client that vanished without
+    // FIN) can pin the drain forever — an unbounded stop job once held the
+    // whole site down for hours. Normal responses finish in milliseconds;
+    // past the grace period we exit so systemd can complete the restart.
+    const drainGrace = setTimeout(() => {
+      console.error(`[shutdown] HTTP drain still pending after ${DRAIN_GRACE_MS}ms — exiting so the service can recover`);
+      void logEvent({
+        level: 'EMERGENCY', category: 'server', action: 'server.shutdown.drain_timeout', result: 'failure',
+        message: `HTTP drain exceeded ${DRAIN_GRACE_MS}ms; the process exited to unblock the service.`,
+        errorCode: 'http_drain_timeout', details: { stage: 'shutdown', signal, exitCode },
+      }).catch(() => undefined);
+      process.exit(exitCode);
+    }, DRAIN_GRACE_MS);
     void closeServerAfterDrain(server, requestDrain).then(() => {
+      clearTimeout(drainGrace);
       console.log('[shutdown] active HTTP requests drained; closing the database');
       return closeDb().catch(() => undefined).finally(() => process.exit(exitCode));
     }).catch((error) => {
-      console.error(`[shutdown] could not confirm a safe HTTP drain; process remains alive: ${safeErrorText(error)}`);
+      console.error(`[shutdown] could not confirm a safe HTTP drain; exiting after the ${DRAIN_GRACE_MS}ms grace period: ${safeErrorText(error)}`);
       void logEvent({
         level: 'EMERGENCY', category: 'server', action: 'server.shutdown.drain_failed', result: 'failure',
         message: 'The HTTP server did not confirm a safe drain; the process was not force-terminated.',
