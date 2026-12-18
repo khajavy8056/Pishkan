@@ -233,9 +233,9 @@ run_seo_probes() {
     t="$(grep -o '<title>[^<]*</title>' "${tmp}/body" 2>/dev/null | head -1 || true)"
     if printf '%s' "$t" | grep -q 'خدمات خدمات\|خدمات سایر خدمات'; then
       dup_count=$((dup_count + 1))
-      _line "GET /services?${cat} → code=${code} ttfb=${ttfb}s DUP-TITLE: ${t}"
+      _line "GET /${cat} → code=${code} ttfb=${ttfb}s DUP-TITLE: ${t}"
     else
-      _line "GET /services?${cat} → code=${code} ttfb=${ttfb}s ok ${t}"
+      _line "GET /${cat} → code=${code} ttfb=${ttfb}s ok ${t}"
     fi
   done
   _line "categories probed: ${cat_count}, duplicate «خدمات خدمات» titles: ${dup_count} (expect 0)"
