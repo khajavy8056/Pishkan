@@ -160,6 +160,35 @@ export function getSmsEventDefinition(eventCode: string) {
   return SMS_EVENT_DEFINITIONS.find((event) => event.eventCode === eventCode);
 }
 
+/**
+ * Deterministic fake values for the "send every active template" test.
+ * Obviously synthetic on purpose — a test SMS must never look like a real
+ * case, invoice or payment — yet shaped like production data so the provider
+ * pattern accepts the arguments (digits, punctuation, Persian text).
+ * Every variable name used anywhere in SMS_EVENT_DEFINITIONS must have an
+ * entry here; `sms-template-test.test.ts` locks that completeness in.
+ */
+export const SMS_TEST_SAMPLES: Record<string, string> = {
+  tracking_code: 'TEST-9001234',
+  service_title: 'خدمت نمونه آزمایشی',
+  status: 'در حال بررسی',
+  stage: 'کارشناسی',
+  document_status: 'تأیید شد',
+  invoice_number: 'TEST-INV-1001',
+  amount: '15,000,000',
+  payment_status: 'پرداخت شد',
+  deadline_status: 'نزدیک مهلت',
+  ticket_number: 'TEST-1001',
+  notice: 'پیام آزمایشی تک پیشخوان',
+};
+
+/** Sample variables for one event's test send, in the contract's own names. */
+export function smsTestVariables(eventCode: string): Record<string, string> {
+  const definition = getSmsEventDefinition(eventCode);
+  if (!definition) return {};
+  return Object.fromEntries(definition.variables.map((name) => [name, SMS_TEST_SAMPLES[name] ?? 'مقدار آزمایشی']));
+}
+
 export type SmsTemplateProvider = 'melipayamak' | 'payam_resan';
 export async function listSmsTemplates(provider: SmsTemplateProvider = 'melipayamak') {
   const rows = provider === 'payam_resan'
