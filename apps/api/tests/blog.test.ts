@@ -200,3 +200,17 @@ describe('blog SEO surface and newsletter', () => {
     expect((await request(server).get('/api/blog/subscribers').set('Cookie', author.cookie)).status).toBe(403);
   });
 });
+
+it('previews and imports a batch as drafts without replacing existing articles', async () => {
+  const posts = [{ title: 'Imported article', slug: 'draft-import-test', categoryId,
+    content: '<h2>Guide</h2><script>bad()</script><p>Body</p>' }];
+  const send = (cookie: string, body: unknown) => request(server).post('/api/blog/draft-import').set('Cookie', cookie).send(body);
+  await send(plain.cookie, { preview: true, posts }).expect(403);
+  await send(author.cookie, { preview: false, posts: [{ ...posts[0], status: 'published' }] }).expect(400);
+  const preview = await send(author.cookie, { preview: true, posts }).expect(200);
+  expect(preview.body.data[0].content).not.toContain('script');
+  const imported = await send(author.cookie, { preview: false, posts }).expect(200);
+  expect(imported.body.data[0].status).toBe('draft');
+  await send(author.cookie, { preview: false, posts }).expect(400);
+  await request(server).get('/api/public/blog/posts/draft-import-test').expect(404);
+});

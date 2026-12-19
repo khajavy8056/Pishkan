@@ -1,3 +1,4 @@
+import { BlogImport } from './BlogImport';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -530,6 +531,7 @@ export function BlogAdmin({ variant }: { variant: Variant }) {
 
   const tabs = [
     { key: 'posts', label: 'مطالب', count: stats?.posts?.total },
+    ...(can('blog.create') ? [{ key: 'import', label: 'ورود از فایل' }] : []),
     { key: 'categories', label: 'دسته‌بندی‌ها' },
     ...(can('blog.comments') ? [{ key: 'comments', label: 'نظرات', count: stats?.pendingComments }] : []),
     ...(can('blog.manage') ? [{ key: 'subscribers', label: 'خبرنامه', count: stats?.subscribers }] : []),
@@ -558,6 +560,7 @@ export function BlogAdmin({ variant }: { variant: Variant }) {
       </div>
 
       {tab === 'posts' && <PostsTab variant={variant} />}
+      {tab === 'import' && can('blog.create') && <BlogImport base={baseOf(variant)} />}
       {tab === 'categories' && <CategoriesTab />}
       {tab === 'comments' && can('blog.comments') && <CommentsTab variant={variant} />}
       {tab === 'subscribers' && can('blog.manage') && <SubscribersTab />}
