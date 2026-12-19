@@ -7,7 +7,7 @@
  * the same window so a burst cannot flood the event table or SMS budget.
  */
 import { getBool, getNumber } from '../settings/service.js';
-import { normalizeIp, raiseAlarm, type GuardSeverity } from './service.js';
+import { blockedUntil, normalizeIp, raiseAlarm, type GuardSeverity } from './service.js';
 
 type CounterKind = 'auth_fail' | 'forbidden' | 'notfound' | 'rate_abuse' | 'upload_reject';
 
@@ -73,6 +73,13 @@ async function observe(kind: CounterKind, ipRaw: string | null | undefined, cont
   const ip = normalizeIp(ipRaw);
   if (!ip) return;
   if (!(await getBool('guard.enabled'))) return;
+  // An IP that is already blocked must never feed the counters: its requests
+  // are being rejected (guard 403s, limiter 429s issued ahead of the guard),
+  // and counting those rejections would re-alarm, re-block and slide the
+  // expiry forever — locking a visitor out for hours after the original burst
+  // ended. First-time detection still happens while the IP is free; once
+  // blocked, only an admin revocation or the natural expiry ends the episode.
+  if (await blockedUntil(ip)) return;
   const spec = SPECS[kind];
   const windowMs = (await getNumber('guard.window_seconds')) * 1000;
   const threshold = await getNumber(spec.thresholdKey);

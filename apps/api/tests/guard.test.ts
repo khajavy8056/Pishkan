@@ -14,7 +14,7 @@ import { app, adminSession, customerSession, createStaff, EXPERT } from './helpe
 import { q, one, run } from '../src/db/index.js';
 import { updateSettings } from '../src/modules/settings/service.js';
 import { env } from '../src/env.js';
-import { resetDetectors } from '../src/modules/guard/detectors.js';
+import { resetDetectors, observeHttpStatus } from '../src/modules/guard/detectors.js';
 import { invalidateBlockCache } from '../src/modules/guard/service.js';
 import { parseAuditReport } from '../src/modules/guard/deps.js';
 import { parseEnamadSnippet, renderEnamadHtml, sanitizeEnamadSetting } from '../src/modules/settings/enamad.js';
@@ -159,6 +159,35 @@ describe('request-pattern detectors', () => {
     }
     const event = await waitFor(() => eventOfKind('path_scan', ATTACKER));
     expect(event.severity).toBe('warning');
+  });
+
+  it('an already-blocked IP never feeds the counters (no self-extending lockout)', async () => {
+    // Production incident: while a block was active, rejections issued around
+    // it (the rate limiter's 429s run ahead of the guard) kept counting toward
+    // the very same IP's thresholds — every alarm re-blocked it and slid the
+    // expiry, locking visitors off the public API for hours. The detectors now
+    // skip IPs that are already blocked, so only the FIRST burst ever counts.
+    const created = await request(server).post('/api/guard/blocks').set('Cookie', admin.cookie)
+      .send({ ip: ATTACKER, reason: 'fixture for lock-in regression', minutes: 5 }).expect(200);
+    const block = await one<any>('SELECT * FROM guard_blocks WHERE ip = ? AND revoked_at IS NULL', [ATTACKER]);
+    expect(block).toBeTruthy();
+    const expiresBefore = block!.expires_at;
+
+    // Far past every threshold (notfound=10, forbidden=5, window=60s) — none
+    // of it may count while the IP is blocked.
+    for (let i = 0; i < 30; i += 1) observeHttpStatus(404, ATTACKER, '/api/locked', 'GET');
+    for (let i = 0; i < 30; i += 1) observeHttpStatus(429, ATTACKER, '/api/locked', 'GET');
+    for (let i = 0; i < 30; i += 1) observeHttpStatus(403, ATTACKER, '/api/locked', 'GET');
+    await new Promise((r) => setTimeout(r, 500));
+
+    expect(await eventOfKind('path_scan', ATTACKER)).toBeNull();
+    expect(await eventOfKind('rate_abuse', ATTACKER)).toBeNull();
+    expect(await eventOfKind('forbidden_burst', ATTACKER)).toBeNull();
+    const after = await one<any>('SELECT * FROM guard_blocks WHERE ip = ? AND revoked_at IS NULL', [ATTACKER]);
+    expect(after?.expires_at).toBe(expiresBefore);
+
+    await request(server).delete(`/api/guard/blocks/${created.body.data.id ?? block!.id}`).set('Cookie', admin.cookie).expect(200);
+    await request(server).get('/api/public/settings').set('X-Forwarded-For', ATTACKER).expect(200);
   });
 
   it('reports a known exploit probe immediately without blocking', async () => {
