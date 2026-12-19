@@ -1,6 +1,4 @@
-/* Timed services — the reference rail at every width: one compact card shape
-   (badge, luminous ring, title, deadline, action) scrolling horizontally on
-   mobile *and* desktop, with the days chip carrying a live hours:minutes. */
+/* Timed services — compact cards with a live deadline badge. */
 .timed-services-section { position: relative; isolation: isolate; }
 .timed-services-section::before { content: ''; position: absolute; z-index: -1; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 8% 18%, rgb(14 165 233 / .08), transparent 32%), radial-gradient(ellipse at 92% 36%, rgb(99 102 241 / .07), transparent 30%); }
 .timed-section-kicker { display: inline-flex; align-items: center; gap: .45rem; color: #256078; font-size: .76rem; font-weight: 850; }
@@ -10,26 +8,18 @@
 .timed-live-indicator { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid #d5e0e9; border-radius: 999px; padding: .42rem .65rem; background: rgb(255 255 255 / .82); color: #334155; font-size: .62rem; font-weight: 800; }
 .timed-live-indicator-dot { width: 8px; height: 8px; border-radius: 50%; background: #16a879; box-shadow: 0 0 0 3px rgb(22 168 121 / .13); }
 
-/* The rail: identical shape on phones and desktops — a row of compact cards
-   that scrolls with snap when they don't fit (the app reference's layout). */
+/* Fill the available container with up to five equal columns. Below the
+   minimum readable card width the cards wrap, rather than clipping off-screen. */
 .timed-services-grid {
-  display: flex; flex-flow: row nowrap; direction: rtl;
-  justify-content: flex-start; align-items: stretch; gap: .95rem;
-  overflow-x: auto; overflow-y: hidden; overscroll-behavior-inline: contain;
-  touch-action: pan-x pan-y;
-  scroll-snap-type: inline mandatory; scroll-padding-inline: .4rem;
+  --timed-gap: clamp(.65rem, 1.2vw, 1rem);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(10rem, calc((100% - 4 * var(--timed-gap)) / 5))), 1fr));
+  gap: var(--timed-gap);
   padding: .6rem .35rem 1rem;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin; scrollbar-color: #a4afc1 #e9edf3;
 }
-.timed-services-grid::-webkit-scrollbar { height: 5px; }
-.timed-services-grid::-webkit-scrollbar-track { border-radius: 99px; background: #e9edf3; }
-.timed-services-grid::-webkit-scrollbar-thumb { border-radius: 99px; background: #a4afc1; }
 
 .timed-service-card {
   --timed-accent: #e45677; --timed-secondary: #ffad66; --timed-ink: #334f8c;
-  flex: 0 0 clamp(200px, 17vw, 232px);
-  scroll-snap-align: start;
   min-width: 0; overflow: hidden; display: flex; flex-direction: column;
   border: 1px solid color-mix(in srgb, var(--timed-accent) 20%, #dce5ee);
   border-radius: 1.15rem;
@@ -68,9 +58,6 @@
 .dark .timed-section-title, [data-theme="dark"] .timed-section-title { color: #f1f5f9; }
 .dark .timed-section-description, [data-theme="dark"] .timed-section-description { color: #b8c4d4; }
 .dark .timed-live-indicator, [data-theme="dark"] .timed-live-indicator { border-color: #334155; background: #152238; color: #dbe6f2; }
-.dark .timed-services-grid, [data-theme="dark"] .timed-services-grid { scrollbar-color: #64748b #1e293b; }
-.dark .timed-services-grid::-webkit-scrollbar-track, [data-theme="dark"] .timed-services-grid::-webkit-scrollbar-track { background: #1e293b; }
-.dark .timed-services-grid::-webkit-scrollbar-thumb, [data-theme="dark"] .timed-services-grid::-webkit-scrollbar-thumb { background: #64748b; }
 .dark .timed-service-card, [data-theme="dark"] .timed-service-card { border-color: #2b3b53; background: linear-gradient(155deg, #18263d, #111e32); box-shadow: 0 8px 22px rgb(0 0 0 / .22); }
 .dark .timed-card-art, [data-theme="dark"] .timed-card-art { background: radial-gradient(ellipse at 50% 58%, color-mix(in srgb, var(--timed-accent) 18%, transparent), transparent 63%), linear-gradient(145deg, #202d43, #202943 60%, #28283f); }
 .dark .timed-dial-kicker, [data-theme="dark"] .timed-dial-kicker { border-color: color-mix(in srgb, var(--timed-accent) 40%, #293750); background: color-mix(in srgb, var(--timed-accent) 18%, #17243a); color: #e5edf8; }
@@ -79,8 +66,6 @@
 .dark .timed-card-action, [data-theme="dark"] .timed-card-action { background: color-mix(in srgb, var(--timed-accent) 20%, #14213a); border-color: color-mix(in srgb, var(--timed-accent) 38%, #293750); color: #dfe9f7; }
 
 @media (max-width: 700px) {
-  .timed-services-grid { gap: .72rem; padding: .65rem .35rem 1rem; }
-  .timed-service-card { flex-basis: clamp(158px, 46vw, 196px); }
   .timed-card-art { padding: .85rem .5rem .35rem; }
   .timed-dial { gap: .48rem; }
   .timed-dial-ring { width: clamp(72px, 21vw, 84px); }
@@ -95,8 +80,6 @@
   .timed-section-description { max-width: 34rem; font-size: .82rem; }
 }
 @media (max-width: 370px) {
-  .timed-services-grid { gap: .52rem; }
-  .timed-service-card { flex-basis: 46vw; }
   .timed-dial-kicker { padding-inline: .35rem; font-size: .54rem; }
 }
 @media (hover: none) { .timed-service-card:hover { transform: none; box-shadow: 0 7px 20px rgb(35 53 93 / .09), 0 1px 2px rgb(35 53 93 / .05); } .timed-service-card:hover .timed-card-action { background: color-mix(in srgb, var(--timed-accent) 12%, #fff); border-color: color-mix(in srgb, var(--timed-accent) 30%, #fff); } }
