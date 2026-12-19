@@ -46,3 +46,6 @@ landing-preview.html
 
 # Local dev database/uploads for the web+api dev loop
 .data-dev/
+
+# Blog image raw sources + conversion scripts (scratch; final WebP lives in apps/web/public/blog)
+.cover-raw/

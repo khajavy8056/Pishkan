@@ -9,6 +9,7 @@
     "start": "node --experimental-sqlite dist/index.js",
     "migrate": "tsx --experimental-sqlite src/cli/migrate.ts",
     "seed": "tsx --experimental-sqlite src/cli/seed.ts",
+    "seed:blog": "tsx --experimental-sqlite src/cli/seed-blog.ts",
     "create-admin": "tsx --experimental-sqlite src/cli/create-admin.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",

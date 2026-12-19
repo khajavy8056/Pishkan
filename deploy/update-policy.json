@@ -1,4 +1,4 @@
 {
   "mode": "online",
-  "reason": "Zero-day SEO release: server-rendered homepage/service/catalogue/blog bodies and JSON-LD in app.ts (public SSR only — API, auth, payments and uploads untouched), real branded 404s, sitemap staticPaths fix, Nginx homepage proxy, www→apex 301 and manifest MIME, plus report-only live SEO probes. No new migration; builds, nginx preflight and backup precede activation."
+  "reason": "094 additive migration + blog content-model (admin DTO split, preview route, writer notes, FAQ/tips/CTA/sources) + redesigned Blog UI + 24 researched draft articles (drafts only) + internal link graph (51 links, 0 broken, every article ≥1 inbound) + SSR static-shadow fix (express.static redirect:false for dist/blog) + 24 covers & 6 inline WebP. Verified: tsc api+web, focused tests 11/4, SSR /blog 200 + category 200 + draft 404."
 }

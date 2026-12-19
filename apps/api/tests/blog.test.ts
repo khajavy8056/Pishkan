@@ -201,6 +201,84 @@ describe('blog SEO surface and newsletter', () => {
   });
 });
 
+describe('blog content model privacy and draft preview', () => {
+  it('exposes sources/faq/tips/cta publicly but never writer notes or link suggestions', async () => {
+    const created = await request(server).post('/api/blog/posts').set('Cookie', editor.cookie).send({
+      title: 'محتوای ساخت‌یافته آزمون',
+      content: '<h2>بخش اول</h2><p>متن آزمایشی برای بررسی خروجی.</p>',
+      categoryId,
+      sources: [{ title: 'منبع رسمی', url: 'https://example.gov.ir/x' }],
+      reviewDate: '2026-12-19',
+      faq: [{ q: 'آیا تست می‌شود؟', a: 'بله، پاسخ تست.' }],
+      tips: ['نکته مهم آزمون'],
+      cta: { serviceSlug: 'insurance-history', title: 'دریافت سوابق', body: 'کارشناسان ما', buttonText: 'مشاهده خدمت' },
+      writerNotes: 'یادداشت خصوصی نویسنده — نباید عمومی شود',
+      linkSuggestions: [{
+        proposedTitle: 'پیشنهاد لینک آینده', mainKeyword: 'کلیدواژه آزمون', anchorText: 'متن لنگر',
+        location: 'بخش اول', reason: 'دلیل ارتباط', priority: 'high', status: 'suggested',
+      }],
+    });
+    expect(created.status).toBe(201);
+    const { id, slug } = created.body.data;
+
+    // the studio (blog.view) sees the private fields
+    const adminView = await request(server).get(`/api/blog/posts/${id}`).set('Cookie', editor.cookie).expect(200);
+    expect(adminView.body.data.writerNotes).toContain('خصوصی');
+    expect(adminView.body.data.linkSuggestions).toHaveLength(1);
+
+    await request(server).post(`/api/blog/posts/${id}/publish`).set('Cookie', editor.cookie).expect(200);
+
+    // public article: structured sections present, private fields absent
+    const pub = await request(server).get(`/api/public/blog/posts/${encodeURIComponent(slug)}`).expect(200);
+    expect(pub.body.data.post.sources).toHaveLength(1);
+    expect(pub.body.data.post.reviewDate).toBe('2026-12-19');
+    expect(pub.body.data.post.faq).toHaveLength(1);
+    expect(pub.body.data.post.tips).toHaveLength(1);
+    expect(pub.body.data.post.cta?.serviceSlug).toBe('insurance-history');
+    const pubJson = JSON.stringify(pub.body);
+    expect(pubJson).not.toContain('writerNotes');
+    expect(pubJson).not.toContain('linkSuggestions');
+    expect(pubJson).not.toContain('یادداشت خصوصی');
+
+    // public list stays clean too
+    const listJson = JSON.stringify((await request(server).get('/api/public/blog/posts').expect(200)).body);
+    expect(listJson).not.toContain('یادداشت خصوصی');
+    expect(listJson).not.toContain('linkSuggestions');
+
+    // CTA must point at a real seeded service
+    const bad = await request(server).post('/api/blog/posts').set('Cookie', editor.cookie).send({
+      title: 'cta نامعتبر', content: '<p>x</p>',
+      cta: { serviceSlug: 'no-such-service-xyz', title: 't', body: 'b', buttonText: 'go' },
+    });
+    expect(bad.status).toBe(400);
+  });
+
+  it('previews drafts for authorized staff only, without leaking private fields', async () => {
+    const created = await createPostAs(editor, { title: 'پیش‌نویس محرمانه', writerNotes: 'نوشته فقط داخل استودیو' });
+    const slug = encodeURIComponent(created.body.data.slug);
+
+    // authz: anonymous → 401, staff without blog.view → 403, editor → 200
+    await request(server).get(`/api/blog/posts/${slug}/preview`).expect(401);
+    await request(server).get(`/api/blog/posts/${slug}/preview`).set('Cookie', plain.cookie).expect(403);
+
+    const pv = await request(server).get(`/api/blog/posts/${slug}/preview`).set('Cookie', editor.cookie).expect(200);
+    expect(pv.body.data.post.status).toBe('draft');
+    expect(pv.body.data.post.content).toContain('مدارک لازم');
+    const pvJson = JSON.stringify(pv.body);
+    expect(pvJson).not.toContain('writerNotes');
+    expect(pvJson).not.toContain('نوشته فقط داخل استودیو');
+
+    // the draft is still invisible to readers
+    await request(server).get(`/api/public/blog/posts/${slug}`).expect(404);
+
+    // authorship scope on preview: own draft yes, someone else's no
+    const own = await createPostAs(author, { title: 'پیش‌نویس نویسنده' });
+    await request(server).get(`/api/blog/posts/${encodeURIComponent(own.body.data.slug)}/preview`)
+      .set('Cookie', author.cookie).expect(200);
+    await request(server).get(`/api/blog/posts/${slug}/preview`).set('Cookie', author.cookie).expect(403);
+  });
+});
+
 it('previews and imports a batch as drafts without replacing existing articles', async () => {
   const posts = [{ title: 'Imported article', slug: 'draft-import-test', categoryId,
     content: '<h2>Guide</h2><script>bad()</script><p>Body</p>' }];

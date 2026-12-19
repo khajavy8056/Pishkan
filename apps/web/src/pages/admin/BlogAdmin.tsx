@@ -28,6 +28,24 @@ import { faDate, faNum, relative } from '../../lib/format';
 type Variant = 'admin' | 'staff';
 const baseOf = (variant: Variant) => (variant === 'admin' ? '/admin/blog' : '/staff/blog');
 
+interface PostSource { title: string; url: string }
+interface PostFaqItem { q: string; a: string }
+interface PostCta { serviceSlug: string; title: string; body: string; buttonText: string }
+interface LinkSuggestion {
+  id?: string; proposedTitle: string; mainKeyword?: string | null; anchorText: string;
+  location?: string | null; reason?: string | null;
+  priority: 'high' | 'medium' | 'low'; status: 'suggested' | 'planned' | 'produced' | 'linked';
+}
+const SUGGESTION_STATUS: { value: LinkSuggestion['status']; label: string }[] = [
+  { value: 'suggested', label: 'پیشنهادی' },
+  { value: 'planned', label: 'در برنامه تولید' },
+  { value: 'produced', label: 'تولیدشده' },
+  { value: 'linked', label: 'لینک‌شده' },
+];
+const SUGGESTION_PRIORITY: { value: LinkSuggestion['priority']; label: string }[] = [
+  { value: 'high', label: 'زیاد' }, { value: 'medium', label: 'متوسط' }, { value: 'low', label: 'کم' },
+];
+
 interface Post {
   id: string; slug: string; title: string; subtitle: string | null; excerpt: string; content: string;
   categoryId: string | null; categoryTitle: string | null; tags: string[];
@@ -37,6 +55,9 @@ interface Post {
   canonicalUrl: string | null; noindex: boolean; allowComments: boolean; featured: boolean;
   readingMinutes: number; viewsCount: number; commentsCount: number; pendingComments: number;
   createdAt: string; updatedAt: string;
+  // content model (094)
+  sources?: PostSource[]; reviewDate?: string | null; faq?: PostFaqItem[]; tips?: string[];
+  cta?: PostCta | null; writerNotes?: string; linkSuggestions?: LinkSuggestion[];
 }
 
 interface Category {
@@ -572,6 +593,234 @@ export function BlogAdmin({ variant }: { variant: Variant }) {
 
 const slugPreview = (title: string) => title.trim().toLowerCase().replace(/[\u200c\u200d]/g, '-').replace(/[^a-z0-9\u0600-\u06FF]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 120);
 
+/** Row list editor shared by sources / FAQ / tips / link-suggestion panels. */
+function AddRowButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick}
+      className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-line py-2 text-xs font-bold text-navy-500 transition hover:border-brand-400 hover:text-brand-700">
+      <Plus className="size-3.5" /> {label}
+    </button>
+  );
+}
+
+function MiniIconButton({ label, onClick, danger }: { label: string; onClick: () => void; danger?: boolean }) {
+  return (
+    <button type="button" aria-label={label} onClick={onClick}
+      className={clsx('grid size-8 shrink-0 place-items-center rounded-lg transition',
+        danger ? 'text-rose-500 hover:bg-rose-50' : 'text-navy-400 hover:bg-surface-3')}>
+      <Trash2 className="size-4" />
+    </button>
+  );
+}
+
+function SourcesPanel({ sources, reviewDate, onChange, onDate }: {
+  sources: PostSource[]; reviewDate: string;
+  onChange: (v: PostSource[]) => void; onDate: (v: string) => void;
+}) {
+  const patch = (i: number, p: Partial<PostSource>) => onChange(sources.map((s, idx) => (idx === i ? { ...s, ...p } : s)));
+  return (
+    <PanelCard title="منابع و راستی‌آزمایی">
+      <p className="mb-2 text-[11px] leading-5 text-navy-400">منابع رسمی مقاله در انتهای صفحهٔ عمومی نمایش داده می‌شوند؛ تاریخ راستی‌آزمایی کنار آن درج می‌شود.</p>
+      {sources.length === 0 && <p className="text-xs text-navy-400">هنوز منبعی ثبت نشده است.</p>}
+      {sources.map((s, i) => (
+        <div key={i} className="mb-2 flex gap-2 rounded-xl bg-surface-3 p-2.5 ring-1 ring-line">
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <Input value={s.title} placeholder="عنوان منبع (مثلاً: سایت سازمان تأمین اجتماعی)"
+              onChange={(e) => patch(i, { title: e.target.value })} />
+            <Input dir="ltr" className="text-left" value={s.url} placeholder="https://…"
+              onChange={(e) => patch(i, { url: e.target.value })} />
+          </div>
+          <MiniIconButton label="حذف منبع" danger onClick={() => onChange(sources.filter((_, idx) => idx !== i))} />
+        </div>
+      ))}
+      <AddRowButton label="افزودن منبع" onClick={() => onChange([...sources, { title: '', url: '' }])} />
+      <div className="mt-3">
+        <Field label="تاریخ راستی‌آزمایی (Fact-check)" hint="تاریخی که مطالب و اعداد مقاله دوباره با منابع رسمی کنترل شده‌اند.">
+          <Input type="date" dir="ltr" className="text-left" value={reviewDate} onChange={(e) => onDate(e.target.value)} />
+        </Field>
+      </div>
+    </PanelCard>
+  );
+}
+
+function FaqPanel({ faq, onChange }: { faq: PostFaqItem[]; onChange: (v: PostFaqItem[]) => void }) {
+  const patch = (i: number, p: Partial<PostFaqItem>) => onChange(faq.map((f, idx) => (idx === i ? { ...f, ...p } : f)));
+  return (
+    <PanelCard title="سؤالات متداول (FAQ)">
+      <p className="mb-2 text-[11px] leading-5 text-navy-400">آکاردئون زیر متن مقاله عمومی نمایش داده می‌شود؛ فقط برای پرسش‌های واقعی و پاسخ‌های کامل.</p>
+      {faq.length === 0 && <p className="text-xs text-navy-400">سؤالی ثبت نشده است.</p>}
+      {faq.map((f, i) => (
+        <div key={i} className="mb-2 rounded-xl bg-surface-3 p-2.5 ring-1 ring-line">
+          <div className="flex gap-2">
+            <Textarea rows={1} value={f.q} placeholder="سؤال" onChange={(e) => patch(i, { q: e.target.value })} />
+            <MiniIconButton label="حذف سؤال" danger onClick={() => onChange(faq.filter((_, idx) => idx !== i))} />
+          </div>
+          <Textarea rows={2} className="mt-1.5" value={f.a} placeholder="پاسخ کامل…" onChange={(e) => patch(i, { a: e.target.value })} />
+        </div>
+      ))}
+      <AddRowButton label="افزودن سؤال" onClick={() => onChange([...faq, { q: '', a: '' }])} />
+    </PanelCard>
+  );
+}
+
+function TipsPanel({ tips, onChange }: { tips: string[]; onChange: (v: string[]) => void }) {
+  return (
+    <PanelCard title="جعبهٔ «نکات مهم»">
+      <p className="mb-2 text-[11px] leading-5 text-navy-400">تا ده نکتهٔ کوتاه؛ در کنار سؤالات متداول صفحهٔ مقاله نمایش داده می‌شود.</p>
+      {tips.length === 0 && <p className="text-xs text-navy-400">نکته‌ای ثبت نشده است.</p>}
+      {tips.map((t, i) => (
+        <div key={i} className="mb-2 flex gap-2">
+          <Input value={t} placeholder="مثلاً: قیمت‌ها و مهلت‌ها را پیش از مراجعه از سامانهٔ رسمی استعلام بگیرید."
+            onChange={(e) => onChange(tips.map((x, idx) => (idx === i ? e.target.value : x)))} />
+          <MiniIconButton label="حذف نکته" danger onClick={() => onChange(tips.filter((_, idx) => idx !== i))} />
+        </div>
+      ))}
+      <AddRowButton label="افزودن نکته" onClick={() => onChange([...tips, ''])} />
+    </PanelCard>
+  );
+}
+
+/** Picks a REAL published service from the public catalogue for the CTA link. */
+function CtaServicePicker({ value, onPick }: { value: string; onPick: (v: string) => void }) {
+  const [query, setQuery] = useState('');
+  const [items, setItems] = useState<{ slug: string; title: string }[]>([]);
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState('');
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      api.list<{ slug: string; title: string }>('/api/public/services', { q: query || undefined, pageSize: 20 })
+        .then((r) => setItems(r.data.map((s) => ({ slug: s.slug, title: s.title }))))
+        .catch(() => setItems([]));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  useEffect(() => {
+    if (!value || title) return;
+    api.get<{ data: { slug: string; title: string } }>(`/api/public/services/${encodeURIComponent(value)}`)
+      .then((r) => setTitle(r.data.title))
+      .catch(() => setTitle(''));
+  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div className="relative">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl bg-surface-3 px-3 py-2 ring-1 ring-line">
+        <span className="text-[11px] font-bold text-navy-400">خدمت انتخاب‌شده:</span>
+        {value ? (
+          <span className="flex items-center gap-1.5 rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-bold text-brand-800" dir="ltr">
+            /services/{value}
+            <button type="button" aria-label="حذف خدمت" onClick={() => { onPick(''); setTitle(''); }}><X className="size-3" /></button>
+          </span>
+        ) : (
+          <span className="text-[11px] font-bold text-rose-600">هیچ خدمتی انتخاب نشده — CTA نمایش داده نمی‌شود</span>
+        )}
+        {value && title && <span className="text-[11px] font-bold text-navy-600">{title}</span>}
+      </div>
+      <Input value={query} onChange={(e) => { setQuery(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
+        placeholder="جست‌وجو در خدمات واقعی سایت (مثلاً: وام ازدواج)…" className="mt-2" />
+      {open && items.length > 0 && (
+        <div className="absolute z-20 mt-1 max-h-52 w-full overflow-auto rounded-xl border border-line bg-surface shadow-lg">
+          {items.map((s) => (
+            <button key={s.slug} type="button"
+              className="block w-full px-3 py-2 text-start text-xs font-bold text-navy-700 hover:bg-brand-50"
+              onClick={() => { onPick(s.slug); setTitle(s.title); setOpen(false); setQuery(''); }}>
+              {s.title} <span className="text-navy-300" dir="ltr">({s.slug})</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CtaPanel({ cta, onChange }: { cta: PostCta | null; onChange: (v: PostCta | null) => void }) {
+  const set = (p: Partial<PostCta>) => onChange({ serviceSlug: '', title: '', body: '', buttonText: 'مشاهده خدمت', ...(cta ?? {}), ...p });
+  return (
+    <PanelCard title="دکمهٔ اقدام (CTA) — ارجاع به خدمت واقعی">
+      <p className="mb-2 text-[11px] leading-5 text-navy-400">باکس زیر متن مقاله به صفحهٔ واقعی همان خدمت در سایت لینک می‌دهد؛ فقط از فهرست خدمات منتشرشده انتخاب کنید.</p>
+      <div className="mb-3 flex items-center justify-between rounded-xl bg-surface-3 px-3 py-2 ring-1 ring-line">
+        <span className="text-xs font-bold text-navy-600">نمایش باکس CTA در صفحهٔ مقاله</span>
+        <Switch checked={Boolean(cta)} label="فعال باشد" onChange={() => onChange(cta ? null : { serviceSlug: '', title: '', body: '', buttonText: 'مشاهده خدمت' })} />
+      </div>
+      {cta && (
+        <div className="space-y-3">
+          <Field label="خدمت واقعی مقصد" required>
+            <CtaServicePicker value={cta.serviceSlug} onPick={(slug) => set({ serviceSlug: slug })} />
+          </Field>
+          <Field label="عنوان باکس">
+            <Input value={cta.title} placeholder="مثلاً: ثبت درخواست وام ازدواج از طریق تک پیشخوان"
+              onChange={(e) => set({ title: e.target.value })} />
+          </Field>
+          <Field label="متن کوتاه">
+            <Textarea rows={2} value={cta.body} placeholder="یک جمله کوتاه زیر عنوان…" onChange={(e) => set({ body: e.target.value })} />
+          </Field>
+          <Field label="متن دکمه">
+            <Input value={cta.buttonText} placeholder="مشاهده خدمت" onChange={(e) => set({ buttonText: e.target.value })} />
+          </Field>
+        </div>
+      )}
+    </PanelCard>
+  );
+}
+
+/** PRIVATE writer notes + future link-building suggestions (never public). */
+function WriterNotesPanel({ notes, onNotes, suggestions, onSuggestions }: {
+  notes: string; onNotes: (v: string) => void;
+  suggestions: LinkSuggestion[]; onSuggestions: (v: LinkSuggestion[]) => void;
+}) {
+  const patch = (i: number, p: Partial<LinkSuggestion>) => onSuggestions(suggestions.map((s, idx) => (idx === i ? { ...s, ...p } : s)));
+  return (
+    <PanelCard title="یادداشت‌های نویسنده و پیشنهادهای لینک‌سازی آینده">
+      <div className="mb-3 flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2.5 ring-1 ring-amber-200">
+        <ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-600" />
+        <p className="text-[11px] font-bold leading-5 text-amber-800">
+          کاملاً خصوصی: این بخش فقط در استودیو ذخیره و ویرایش می‌شود و هرگز در HTML صفحهٔ عمومی، خروجی API عمومی یا نقشهٔ سایت قرار نمی‌گیرد.
+        </p>
+      </div>
+      <Field label="یادداشت‌های آزاد نویسنده" hint="پیگیری‌ها، منابع در حال بررسی، نکته‌های ویراستاری…">
+        <Textarea rows={4} value={notes} onChange={(e) => onNotes(e.target.value)}
+          placeholder="مثلاً: عدد حق بیمهٔ سال ۱۴۰۵ را بعد از ابلاغ رسمی اضافه کنم…" />
+      </Field>
+      <div className="mt-4">
+        <p className="mb-1 text-xs font-black text-navy-700">پیشنهادهای لینک‌سازی مقاله‌های آینده</p>
+        <p className="mb-2 text-[11px] text-navy-400">
+          برای هر مقالهٔ آیندهٔ پیشنهادی: عنوان، کلمهٔ کلیدی، عبارت دقیق لنگر، محل قرارگیری در همین مقاله، دلیل ارتباط، اولویت و وضعیت.
+        </p>
+        {suggestions.length === 0 && <p className="text-xs text-navy-400">پیشنهادی ثبت نشده است.</p>}
+        {suggestions.map((s, i) => (
+          <div key={i} className="mb-2 rounded-xl bg-surface-3 p-2.5 ring-1 ring-line">
+            <div className="flex gap-2">
+              <Input value={s.proposedTitle} placeholder="عنوان پیشنهادی مقالهٔ آینده"
+                onChange={(e) => patch(i, { proposedTitle: e.target.value })} />
+              <MiniIconButton label="حذف پیشنهاد" danger onClick={() => onSuggestions(suggestions.filter((_, idx) => idx !== i))} />
+            </div>
+            <div className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
+              <Input value={s.mainKeyword ?? ''} placeholder="کلمهٔ کلیدی اصلی"
+                onChange={(e) => patch(i, { mainKeyword: e.target.value })} />
+              <Input value={s.anchorText} placeholder="عبارت دقیق لنگر (در همین مقاله)"
+                onChange={(e) => patch(i, { anchorText: e.target.value })} />
+              <Input value={s.location ?? ''} placeholder="محل دقیق در این مقاله (مثلاً: بخش مدارک، بند ۲)"
+                onChange={(e) => patch(i, { location: e.target.value })} />
+              <Input value={s.reason ?? ''} placeholder="دلیل ارتباط و کمک لینک"
+                onChange={(e) => patch(i, { reason: e.target.value })} />
+              <Select value={s.priority} onChange={(e) => patch(i, { priority: e.target.value as LinkSuggestion['priority'] })}
+                options={SUGGESTION_PRIORITY} />
+              <Select value={s.status} onChange={(e) => patch(i, { status: e.target.value as LinkSuggestion['status'] })}
+                options={SUGGESTION_STATUS} />
+            </div>
+          </div>
+        ))}
+        <AddRowButton label="افزودن پیشنهاد لینک‌سازی"
+          onClick={() => onSuggestions([...suggestions, {
+            proposedTitle: '', mainKeyword: '', anchorText: '', location: '', reason: '',
+            priority: 'medium', status: 'suggested',
+          }])} />
+      </div>
+    </PanelCard>
+  );
+}
+
 export function BlogEditor({ variant }: { variant: Variant }) {
   const base = baseOf(variant);
   const { id } = useParams();
@@ -591,6 +840,10 @@ export function BlogEditor({ variant }: { variant: Variant }) {
     status: 'draft' as 'draft' | 'published' | 'archived', publishedAt: '',
     seoTitle: '', seoDescription: '', canonicalUrl: '', noindex: false,
     allowComments: true, featured: false,
+    // content model (094)
+    sources: [] as PostSource[], reviewDate: '', faq: [] as PostFaqItem[], tips: [] as string[],
+    cta: null as PostCta | null,
+    writerNotes: '', linkSuggestions: [] as LinkSuggestion[],
   });
   const [meta, setMeta] = useState<{ viewsCount: number; authorName: string | null } | null>(null);
 
@@ -613,6 +866,12 @@ export function BlogEditor({ variant }: { variant: Variant }) {
           seoTitle: p.seoTitle ?? '', seoDescription: p.seoDescription ?? '',
           canonicalUrl: p.canonicalUrl ?? '', noindex: p.noindex,
           allowComments: p.allowComments, featured: p.featured,
+          sources: p.sources ?? [], reviewDate: p.reviewDate ?? '', faq: p.faq ?? [], tips: p.tips ?? [],
+          cta: p.cta ?? null,
+          writerNotes: p.writerNotes ?? '',
+          linkSuggestions: (p.linkSuggestions ?? []).map((s) => ({
+            ...s, priority: s.priority ?? 'medium', status: s.status ?? 'suggested',
+          })),
         });
       })
       .catch((err) => setError(err instanceof ApiFailure ? err.message : 'خطا در دریافت مطلب'))
@@ -661,6 +920,28 @@ export function BlogEditor({ variant }: { variant: Variant }) {
         noindex: form.noindex,
         allowComments: form.allowComments,
         featured: form.featured,
+        sources: form.sources.filter((s) => s.title.trim() && s.url.trim()),
+        reviewDate: form.reviewDate || null,
+        faq: form.faq.filter((f) => f.q.trim() && f.a.trim()),
+        tips: form.tips.map((t) => t.trim()).filter(Boolean),
+        cta: form.cta && form.cta.serviceSlug.trim() ? {
+          serviceSlug: form.cta.serviceSlug.trim(),
+          title: form.cta.title.trim() || form.title.trim(),
+          body: form.cta.body.trim(),
+          buttonText: form.cta.buttonText.trim() || 'مشاهده خدمت',
+        } : null,
+        writerNotes: form.writerNotes,
+        linkSuggestions: form.linkSuggestions
+          .filter((s) => s.proposedTitle.trim() && s.anchorText.trim())
+          .map((s) => ({
+            proposedTitle: s.proposedTitle.trim(),
+            mainKeyword: s.mainKeyword?.trim() || null,
+            anchorText: s.anchorText.trim(),
+            location: s.location?.trim() || null,
+            reason: s.reason?.trim() || null,
+            priority: s.priority,
+            status: s.status,
+          })),
       };
       if (id) {
         const res = await api.patch<{ data: Post }>(`/api/blog/posts/${id}`, payload);
@@ -691,8 +972,15 @@ export function BlogEditor({ variant }: { variant: Variant }) {
         description={id ? `نویسنده: ${meta?.authorName ?? '—'} · بازدید: ${faNum(meta?.viewsCount ?? 0)}` : 'عنوان، متن و تصویر شاخص را آماده کنید؛ اول می‌توانید پیش‌نویس ذخیره کنید.'}
         backTo={base}
         actions={<>
-          {form.status === 'published' && (
-            <Link to={`/blog/${encodeURIComponent(effectiveSlug)}`} target="_blank" className="btn-soft btn-md"><Globe className="size-4" /> مشاهده در سایت</Link>
+          {effectiveSlug && (
+            <Link
+              to={form.status === 'published'
+                ? `/blog/${encodeURIComponent(effectiveSlug)}`
+                : `/blog/${encodeURIComponent(effectiveSlug)}?preview=1`}
+              target="_blank" className="btn-soft btn-md"
+            >
+              <Eye className="size-4" /> {form.status === 'published' ? 'مشاهده در سایت' : 'پیش‌نمایش پیش‌نویس'}
+            </Link>
           )}
           <Button variant="ghost" loading={saving} onClick={() => void save('draft')}>ذخیره پیش‌نویس</Button>
           {can('blog.publish')
@@ -758,6 +1046,12 @@ export function BlogEditor({ variant }: { variant: Variant }) {
                 label="مخفی از موتورهای جست‌وجو (noindex)" hint="مطلب در نقشهٔ سایت نمی‌آید و برچسب noindex می‌گیرد." />
             </div>
           </PanelCard>
+
+          <SourcesPanel sources={form.sources} reviewDate={form.reviewDate}
+            onChange={(sources) => set({ sources })} onDate={(reviewDate) => set({ reviewDate })} />
+          <FaqPanel faq={form.faq} onChange={(faq) => set({ faq })} />
+          <TipsPanel tips={form.tips} onChange={(tips) => set({ tips })} />
+          <CtaPanel cta={form.cta} onChange={(cta) => set({ cta })} />
         </div>
 
         <div className="space-y-5">
@@ -846,6 +1140,11 @@ export function BlogEditor({ variant }: { variant: Variant }) {
             </Link>
           </PanelCard>
         </div>
+      </div>
+
+      <div className="mt-6">
+        <WriterNotesPanel notes={form.writerNotes} onNotes={(writerNotes) => set({ writerNotes })}
+          suggestions={form.linkSuggestions} onSuggestions={(linkSuggestions) => set({ linkSuggestions })} />
       </div>
     </AppShell>
   );

@@ -79,12 +79,27 @@ export function excerptFrom(html: string, max = 240): string {
   return text.length > max ? `${text.slice(0, max).trim()}…` : text;
 }
 
+/**
+ * Curated class vocabulary for article bodies: tip/warning/info callouts,
+ * checklists and step lists. Anything else is stripped by the sanitizer so
+ * markup from the editor can never smuggle in arbitrary styling hooks.
+ */
+export const BLOG_CONTENT_CLASSES = [
+  'lead', 'callout', 'callout-tip', 'callout-warning', 'callout-info',
+  'checklist', 'steps', 'no-bullet', 'table-wrap',
+] as const;
+
 /** Parse and allow-list HTML even for direct API writes and legacy readers. */
 export function sanitizeBlogHtml(html: string): string {
   return sanitizeHtml(String(html ?? '').slice(0, 400_000), {
     allowedTags: ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'a', 'ul', 'ol', 'li', 'blockquote',
       'h2', 'h3', 'h4', 'img', 'hr', 'span', 'div', 'table', 'thead', 'tbody', 'tr', 'td', 'th', 'code', 'pre'],
-    allowedAttributes: { a: ['href'], img: ['src', 'alt'] },
+    allowedAttributes: {
+      a: ['href'], img: ['src', 'alt'],
+      div: ['class'], blockquote: ['class'], span: ['class'],
+      ul: ['class'], ol: ['class'], li: ['class'], p: ['class'],
+    },
+    allowedClasses: { '*': [...BLOG_CONTENT_CLASSES] },
     allowedSchemes: ['http', 'https', 'mailto', 'tel'],
     allowedSchemesByTag: { img: ['http', 'https'] },
     allowProtocolRelative: false,
@@ -96,6 +111,99 @@ export function sanitizeBlogHtml(html: string): string {
 function tagsOf(row: any): string[] {
   const tags = jsonParse<unknown>(row.tags, []);
   return Array.isArray(tags) ? tags.filter((t): t is string => typeof t === 'string' && t.trim() !== '').slice(0, 30) : [];
+}
+
+/* -------------------------------------------------- content-model fields */
+
+export interface PostSource { title: string; url: string }
+export interface PostFaqItem { q: string; a: string }
+export interface PostCta { serviceSlug: string; title: string; body: string; buttonText: string }
+export interface LinkSuggestion {
+  id?: string;
+  proposedTitle: string;
+  mainKeyword?: string | null;
+  anchorText: string;
+  location?: string | null;
+  reason?: string | null;
+  priority?: 'high' | 'medium' | 'low';
+  status?: 'suggested' | 'planned' | 'produced' | 'linked';
+}
+
+function jsonArray<T>(value: unknown, max: number): T[] {
+  const parsed = jsonParse<unknown>(value, []);
+  return Array.isArray(parsed) ? (parsed.slice(0, max) as T[]) : [];
+}
+
+function sourcesOf(row: any): PostSource[] {
+  return jsonArray<Partial<PostSource>>(row.sources, 30)
+    .map((s) => ({ title: String(s?.title ?? '').trim().slice(0, 300), url: String(s?.url ?? '').trim().slice(0, 1000) }))
+    .filter((s) => s.title && s.url);
+}
+
+function faqOf(row: any): PostFaqItem[] {
+  return jsonArray<Partial<PostFaqItem>>(row.faq, 20)
+    .map((f) => ({ q: String(f?.q ?? '').trim().slice(0, 400), a: String(f?.a ?? '').trim().slice(0, 4000) }))
+    .filter((f) => f.q && f.a);
+}
+
+function tipsOf(row: any): string[] {
+  return jsonArray<unknown>(row.tips, 10)
+    .map((t) => String(t ?? '').trim().slice(0, 500))
+    .filter(Boolean);
+}
+
+function ctaOf(row: any): PostCta | null {
+  const serviceSlug = String(row.cta_service_slug ?? '').trim();
+  if (!serviceSlug) return null;
+  return {
+    serviceSlug,
+    title: String(row.cta_title ?? '').trim().slice(0, 200),
+    body: String(row.cta_body ?? '').trim().slice(0, 600),
+    buttonText: String(row.cta_button_text ?? '').trim().slice(0, 80) || 'مشاهده خدمت',
+  };
+}
+
+/** The CTA must point at a real, published, non-custom service page. */
+async function assertRealService(slug: string): Promise<string> {
+  const row = await one<{ slug: string }>(
+    'SELECT slug FROM services WHERE slug = ? AND is_published = 1 AND is_custom = 0 AND archived_at IS NULL',
+    [slug],
+  );
+  if (!row) throw badRequest(`نشانی خدمت مرتبط معتبر نیست یا هم‌اکنون منتشر نیست: ${slug}`);
+  return row.slug;
+}
+
+async function listLinkSuggestions(postId: string): Promise<LinkSuggestion[]> {
+  const rows = await q<any>('SELECT * FROM blog_link_suggestions WHERE post_id = ? ORDER BY sort_order ASC, created_at ASC', [postId]);
+  return rows.map((r) => ({
+    id: r.id,
+    proposedTitle: String(r.proposed_title ?? ''),
+    mainKeyword: r.main_keyword ?? null,
+    anchorText: String(r.anchor_text ?? ''),
+    location: r.location ?? null,
+    reason: r.reason ?? null,
+    priority: (['high', 'medium', 'low'] as const).includes(r.priority) ? r.priority : 'medium',
+    status: (['suggested', 'planned', 'produced', 'linked'] as const).includes(r.status) ? r.status : 'suggested',
+  }));
+}
+
+/** Replace-all write for the private link-suggestion list of one post. */
+async function replaceLinkSuggestions(postId: string, items: LinkSuggestion[]) {
+  await run('DELETE FROM blog_link_suggestions WHERE post_id = ?', [postId]);
+  const ts = nowIso();
+  let order = 0;
+  for (const item of items.slice(0, 100)) {
+    await run(
+      `INSERT INTO blog_link_suggestions (id, post_id, proposed_title, main_keyword, anchor_text, location, reason,
+         priority, status, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id('blsug'), postId, item.proposedTitle.trim().slice(0, 300),
+        item.mainKeyword?.trim() || null, item.anchorText.trim().slice(0, 200),
+        item.location?.trim() || null, item.reason?.trim() || null,
+        item.priority ?? 'medium', item.status ?? 'suggested', order, ts, ts],
+    );
+    order += 1;
+  }
 }
 
 function isScheduled(row: any): boolean {
@@ -133,9 +241,17 @@ function postDto(row: any, opts: { admin?: boolean } = {}) {
     viewsCount: Number(row.views_count ?? 0),
     commentsCount: row.comments_count !== undefined ? Number(row.comments_count) : 0,
     createdAt: row.created_at, updatedAt: row.updated_at,
+    // Public content-model fields (safe for readers; rendered by the article page)
+    sources: sourcesOf(row), reviewDate: row.review_date ?? null,
+    faq: faqOf(row), tips: tipsOf(row), cta: ctaOf(row),
   };
   return opts.admin
-    ? { ...base, content: row.content ?? '', authorId: row.author_id, pendingComments: row.pending_comments !== undefined ? Number(row.pending_comments) : 0 }
+    ? {
+      ...base, content: row.content ?? '', authorId: row.author_id, pendingComments: row.pending_comments !== undefined ? Number(row.pending_comments) : 0,
+      // PRIVATE: never leaves the admin surface, never in public HTML/JSON
+      writerNotes: row.writer_notes ?? '',
+      linkSuggestions: undefined as LinkSuggestion[] | undefined,
+    }
     : base;
 }
 
@@ -216,6 +332,14 @@ export interface PostInput {
   noindex?: boolean;
   allowComments?: boolean;
   featured?: boolean;
+  // content model (094)
+  sources?: PostSource[];
+  reviewDate?: string | null;
+  faq?: PostFaqItem[];
+  tips?: string[];
+  cta?: PostCta | null;
+  writerNotes?: string | null;          // private
+  linkSuggestions?: LinkSuggestion[];   // private
 }
 
 const POST_SELECT = `
@@ -244,21 +368,32 @@ export async function createPost(input: PostInput, author: Actor, canPublish: bo
   const slug = await uniqueSlug('blog_posts', slugifyFa(input.slug || input.title));
   const ts = nowIso();
   const publishedAt = status === 'published' ? (input.publishedAt ?? ts) : (input.publishedAt ?? null);
+  const ctaSlug = input.cta?.serviceSlug ? await assertRealService(input.cta.serviceSlug) : null;
   const postId = id('post');
   await run(
     `INSERT INTO blog_posts (id, slug, title, subtitle, excerpt, content, category_id, tags, cover_url, cover_alt,
        author_id, status, published_at, seo_title, seo_description, canonical_url, noindex, allow_comments,
-       featured, reading_minutes, views_count, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+       featured, reading_minutes, views_count, created_at, updated_at,
+       writer_notes, sources, review_date, faq, tips, cta_service_slug, cta_title, cta_body, cta_button_text)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?,
+       ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [postId, slug, input.title, input.subtitle ?? null, input.excerpt?.trim() || excerptFrom(content), content,
       input.categoryId ?? null, jsonStringify((input.tags ?? []).map((t) => t.trim()).filter(Boolean).slice(0, 30)),
       input.coverUrl ?? null, input.coverAlt ?? null, author.id, status, publishedAt,
       input.seoTitle ?? null, input.seoDescription ?? null, input.canonicalUrl ?? null,
       input.noindex ? 1 : 0, input.allowComments === false ? 0 : 1, input.featured ? 1 : 0,
-      readingMinutes(content), ts, ts],
+      readingMinutes(content), ts, ts,
+      input.writerNotes ?? null,
+      jsonStringify((input.sources ?? []).slice(0, 30)),
+      input.reviewDate ?? null,
+      jsonStringify((input.faq ?? []).slice(0, 20)),
+      jsonStringify((input.tips ?? []).slice(0, 10)),
+      ctaSlug, ctaSlug ? (input.cta!.title ?? null) : null,
+      ctaSlug ? (input.cta!.body ?? null) : null, ctaSlug ? (input.cta!.buttonText ?? null) : null],
   );
+  if (input.linkSuggestions?.length) await replaceLinkSuggestions(postId, input.linkSuggestions);
   await writeAudit({ actorId: author.id, actorName: author.name, action: 'blog.post.create', entityType: 'blog_post', entityId: postId, after: { slug, status, title: input.title } });
-  return postDto((await getPostRow(postId))!, { admin: true });
+  return withSuggestions(await getPostRow(postId));
 }
 
 export async function updatePost(postId: string, input: PostInput, actor: Actor, opts: { canManage: boolean; canPublish: boolean }) {
@@ -277,24 +412,40 @@ export async function updatePost(postId: string, input: PostInput, actor: Actor,
   }
   const content = sanitizeBlogHtml(input.content);
   const slug = input.slug ? await uniqueSlug('blog_posts', slugifyFa(input.slug), postId) : existing.slug;
+  const ctaSlug = input.cta === undefined
+    ? (existing.cta_service_slug ?? null)
+    : (input.cta?.serviceSlug ? await assertRealService(input.cta.serviceSlug) : null);
   await run(
     `UPDATE blog_posts SET slug = ?, title = ?, subtitle = ?, excerpt = ?, content = ?, category_id = ?, tags = ?,
        cover_url = ?, cover_alt = ?, status = ?, published_at = ?, seo_title = ?, seo_description = ?,
-       canonical_url = ?, noindex = ?, allow_comments = ?, featured = ?, reading_minutes = ?, updated_at = ?
+       canonical_url = ?, noindex = ?, allow_comments = ?, featured = ?, reading_minutes = ?, updated_at = ?,
+       writer_notes = ?, sources = ?, review_date = ?, faq = ?, tips = ?,
+       cta_service_slug = ?, cta_title = ?, cta_body = ?, cta_button_text = ?
      WHERE id = ?`,
     [slug, input.title, input.subtitle ?? null, input.excerpt?.trim() || excerptFrom(content), content,
       input.categoryId ?? null, jsonStringify((input.tags ?? []).map((t) => t.trim()).filter(Boolean).slice(0, 30)),
       input.coverUrl ?? null, input.coverAlt ?? null, status, publishedAt,
       input.seoTitle ?? null, input.seoDescription ?? null, input.canonicalUrl ?? null,
       input.noindex ? 1 : 0, input.allowComments === false ? 0 : 1, input.featured ? 1 : 0,
-      readingMinutes(content), nowIso(), postId],
+      readingMinutes(content), nowIso(),
+      input.writerNotes ?? existing.writer_notes ?? null,
+      jsonStringify(input.sources === undefined ? sourcesOf(existing) : input.sources.slice(0, 30)),
+      input.reviewDate === undefined ? (existing.review_date ?? null) : input.reviewDate,
+      jsonStringify(input.faq === undefined ? faqOf(existing) : input.faq.slice(0, 20)),
+      jsonStringify(input.tips === undefined ? tipsOf(existing) : input.tips.slice(0, 10)),
+      ctaSlug,
+      ctaSlug ? (input.cta?.title ?? existing.cta_title ?? null) : null,
+      ctaSlug ? (input.cta?.body ?? existing.cta_body ?? null) : null,
+      ctaSlug ? (input.cta?.buttonText ?? existing.cta_button_text ?? null) : null,
+      postId],
   );
+  if (input.linkSuggestions !== undefined) await replaceLinkSuggestions(postId, input.linkSuggestions);
   await writeAudit({
     actorId: actor.id, actorName: actor.name,
     action: status !== existing.status ? `blog.post.${status === 'published' ? 'publish' : 'status'}` : 'blog.post.update',
     entityType: 'blog_post', entityId: postId, after: { slug, status, title: input.title },
   });
-  return postDto((await getPostRow(postId))!, { admin: true });
+  return withSuggestions(await getPostRow(postId));
 }
 
 export async function deletePost(postId: string, actor: Actor, canManage: boolean) {
@@ -327,11 +478,18 @@ export async function listAdminPosts(params: {
   return { items: rows.map((r) => postDto(r, { admin: true })), total, page, pageSize };
 }
 
+/** Admin DTO + the private link-suggestion list (single-post views only). */
+async function withSuggestions(row: any) {
+  const dto = postDto(row, { admin: true }) as Record<string, any>;
+  dto.linkSuggestions = await listLinkSuggestions(row.id);
+  return dto;
+}
+
 export async function getAdminPost(postId: string, viewerId: string, canManage: boolean) {
   const row = await getPostRow(postId);
   if (!row) throw notFound('مطلب یافت نشد.');
   assertScope(row, viewerId, canManage);
-  return postDto(row, { admin: true });
+  return withSuggestions(row);
 }
 
 const PUBLIC_WHERE = "p.status = 'published' AND (p.published_at IS NULL OR p.published_at <= ?)";
@@ -429,6 +587,27 @@ export async function getPublicPost(slug: string) {
     [row.id],
   );
   return { post, related: related.map((r) => postDto(r)), comments: commentTree(comments) };
+}
+
+/**
+ * Draft/archived preview for the studio: same response shape as
+ * `getPublicPost` so the public article page renders identically, but any
+ * status is allowed, the viewer must pass the author-scope check, and the
+ * views counter is never touched. Never called without `blog.view`.
+ */
+export async function getPreviewPost(slug: string, viewerId: string, canManage: boolean) {
+  const row = await one<any>(`${POST_SELECT} WHERE p.slug = ?`, [slug]);
+  if (!row) throw notFound('این مطلب یافت نشد.');
+  assertScope(row, viewerId, canManage);
+  const post = postDto(row, { admin: true }) as Record<string, any>;
+  // The public article page never renders private studio fields — keep them
+  // out of the preview payload even though the viewer already has blog.view.
+  delete post.writerNotes;
+  delete post.linkSuggestions;
+  const related = row.category_id
+    ? await q<any>(`${POST_SELECT} WHERE ${PUBLIC_WHERE} AND p.category_id = ? AND p.id <> ? ORDER BY COALESCE(p.published_at, p.created_at) DESC LIMIT 3`, [nowIso(), row.category_id, row.id])
+    : [];
+  return { post, related: related.map((r) => postDto(r)), comments: [] };
 }
 
 /* --------------------------------------------------------------- comments */
