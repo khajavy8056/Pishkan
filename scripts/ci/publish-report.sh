@@ -33,8 +33,6 @@ fi
 
 # Keep only the last 500KB so the contents API (1MB limit) always accepts it.
 tail -c 500000 "$OUTPUT" > "${OUTPUT}.pub"
-CONTENT="$(base64 -w0 "${OUTPUT}.pub")"
-rm -f "${OUTPUT}.pub"
 
 # Ensure the reports branch exists; create it from the default branch if not.
 if ! gh api "repos/$REPO/git/ref/heads/$BRANCH" >/dev/null 2>&1; then
@@ -46,13 +44,28 @@ fi
 
 file="deploy-reports/run-${RUN_ID}.log"
 existing_sha="$(gh api "repos/$REPO/contents/$file?ref=$BRANCH" --jq '.sha' 2>/dev/null || true)"
-if [ -n "$existing_sha" ]; then
-  gh api "repos/$REPO/contents/$file" -X PUT \
-    -f message="deploy report: run $RUN_ID" -f content="$CONTENT" \
-    -f branch="$BRANCH" -f sha="$existing_sha" >/dev/null
-else
-  gh api "repos/$REPO/contents/$file" -X PUT \
-    -f message="deploy report: run $RUN_ID" -f content="$CONTENT" \
-    -f branch="$BRANCH" >/dev/null
-fi
+
+# The request body is built by python3 reading the file — never pass the
+# base64 payload through argv: a 500KB log base64-encodes to ~670KB, which
+# blows the kernel's MAX_ARG_STRLEN (131072) and makes execve fail with
+# E2BIG, reported by bash as exit 126. That silently lost every report
+# whose output grew past ~96KB raw. `gh api --input` streams the body.
+BODY="${OUTPUT}.body.json"
+python3 - "$OUTPUT" "$BODY" "deploy report: run $RUN_ID" "$BRANCH" "$existing_sha" <<'PY'
+import base64, json, sys
+src, body, message, branch, sha = sys.argv[1:6]
+payload = {
+    "message": message,
+    "content": base64.b64encode(open(src, "rb").read()).decode("ascii"),
+    "branch": branch,
+}
+if sha:
+    payload["sha"] = sha
+with open(body, "w", encoding="utf-8") as fh:
+    json.dump(payload, fh)
+PY
+rm -f "${OUTPUT}.pub"
+
+gh api "repos/$REPO/contents/$file" -X PUT --input "$BODY" >/dev/null
+rm -f "$BODY"
 echo "publish-report: published $BRANCH/$file"
