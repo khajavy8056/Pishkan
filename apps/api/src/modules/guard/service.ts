@@ -239,6 +239,17 @@ export async function raiseAlarm(input: GuardEventInput & { blockable?: boolean 
     if (!(await getBool('guard.enabled'))) return;
     let actionTaken: string | null = null;
     let event = await recordEvent(input);
+    // Mirror blockable alarms into the operational log: the journal is what
+    // the operator (and the deploy report) can read after the fact — without
+    // this line the guard only ever showed *that* requests were rejected, not
+    // which counter fired or for whom.
+    if (input.blockable) {
+      void logEvent({
+        level: 'SECURITY', category: 'security', action: 'guard.alarm_raised', result: 'denied',
+        ip: input.sourceIp ?? null, message: input.message,
+        details: { kind: input.kind, ...(input.details ?? {}) },
+      });
+    }
     if (input.blockable && input.sourceIp && (await getBool('guard.auto_block_enabled')) && (await canAutoBlock(input.sourceIp))) {
       const block = await blockIp({
         ip: input.sourceIp,

@@ -382,6 +382,39 @@ PY
   _line "api with bypass-cookie /services: $(curl -sI --max-time 5 -H 'Cookie: pishkan_maintenance_bypass=${bypass_code:-}' http://127.0.0.1:3000/services 2>/dev/null | head -1 | tr -d '\r' || echo no-response)"
 
   rm -rf "$tmp"
+  say "--- homepage rails: public API data (what the SPA actually polls) ---"
+  # The «مهلت‌های مهم» rail and the popular/newest tabs both come from these
+  # two endpoints. Loopback via nginx (--resolve) = same data, guard-exempt
+  # source IP, so this proves the data layer independently of any visitor's
+  # IP block. Report-only like every other probe here.
+  local ep body
+  for ep in /api/public/timed-services /api/public/bootstrap; do
+    body="$(curl -sk -m 10 --resolve "${domain}:443:127.0.0.1" "${bypass[@]}" "${base}${ep}" 2>/dev/null || true)"
+    if [ -z "$body" ]; then _line "GET ${ep} → curl failed"; continue; fi
+    if command -v python3 >/dev/null 2>&1; then
+      _line "GET ${ep} → $(printf '%s' "$body" | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    data = d.get("data") if isinstance(d, dict) else None
+    if isinstance(data, dict):
+        s = data.get("settings") or {}
+        print("ok popular=%d newest=%d categories=%d timed_gate=%s" % (
+            len(data.get("popularServices") or []), len(data.get("newestServices") or []),
+            len(data.get("categories") or []), s.get("landing.timed_services_enabled")))
+    elif isinstance(data, list):
+        slugs = [str(x.get("slug", "?")) for x in data if isinstance(x, dict)]
+        print("ok cards=%d [%s]" % (len(data), ",".join(slugs[:8])))
+    else:
+        print("unexpected shape")
+except Exception as e:
+    print("parse-error:%s" % type(e).__name__)
+' 2>/dev/null || echo "parse-failed")"
+    else
+      _line "GET ${ep} → bytes=$(printf '%s' "$body" | wc -c | tr -d ' ')"
+    fi
+  done
+
   say "===== end SEO probes ($phase) ====="
 }
 
@@ -462,8 +495,30 @@ action_logs() {
   say "===== install-journal.jsonl (last 40 steps) ====="
   if [ -f "$LOG_DIR/install-journal.jsonl" ]; then tail -n 40 "$LOG_DIR/install-journal.jsonl"; else say "(no journal yet)"; fi
   say ""
-  say "===== pishkan-api service journal (last 150 lines) ====="
-  if command -v journalctl >/dev/null 2>&1; then journalctl -u pishkan-api -n 150 --no-pager 2>/dev/null | redact_stream || say "(no service journal)"; else say "(journalctl unavailable)"; fi
+  say "===== pishkan-api service journal (last 600 lines) ====="
+  if command -v journalctl >/dev/null 2>&1; then journalctl -u pishkan-api -n 600 --no-pager 2>/dev/null | redact_stream || say "(no service journal)"; else say "(journalctl unavailable)"; fi
+  say ""
+  say "===== guard activity (last 48h): blocks raised & why ====="
+  # Visitor IPs are stripped before publishing (public branch); the counts and
+  # alarm reasons carry the diagnosis: one distinct IP = a targeted scanner,
+  # dozens = a false-positive sweep worth investigating in the admin panel.
+  if command -v journalctl >/dev/null 2>&1; then
+    _gj="$(journalctl -u pishkan-api --since "48 hours ago" --no-pager 2>/dev/null || true)"
+    _c="$(printf '%s\n' "$_gj" | grep -c 'guard.ip.auto_blocked' || true)"
+    say "auto_blocked_events=${_c:-0}"
+    _c="$(printf '%s\n' "$_gj" | grep 'guard.ip.auto_blocked' | grep -oE 'IP ([0-9]{1,3}\.){3}[0-9]{1,3}' | sort -u | wc -l || true)"
+    say "distinct_blocked_ips=$(( ${_c:-0} + 0 ))"
+    _c="$(printf '%s\n' "$_gj" | grep -c 'guard.alarm_raised' || true)"
+    say "alarm_raised_events=${_c:-0}"
+    _c="$(printf '%s\n' "$_gj" | grep -c 'guard_blocked' || true)"
+    say "guard_blocked_responses=${_c:-0}"
+    printf '%s\n' "$_gj" | grep -E 'guard\.alarm_raised|guard\.ip\.auto_blocked' \
+      | sed -E 's/([0-9]{1,3}\.){3}[0-9]{1,3}/[ip]/g' \
+      | tail -n 120 | redact_stream || say "(no guard journal lines)"
+    unset _gj _c
+  else
+    say "(journalctl unavailable)"
+  fi
   say ""
   say "===== nginx error log (last 80 lines) ====="
   if [ -f /var/log/nginx/error.log ]; then tail -n 80 /var/log/nginx/error.log | redact_stream; else say "(no nginx error log)"; fi
