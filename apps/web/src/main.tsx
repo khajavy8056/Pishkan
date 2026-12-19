@@ -14,13 +14,9 @@ import { DomainMigrationGate } from './components/DomainMigrationGate';
 import type { ReactNode } from 'react';
 
 import { HomePage } from './pages/public/Home';
-import { ServiceDetailPage, ServicesPage } from './pages/public/Services';
 import {
   LegalPage, LoginPage, NotFoundPage, RegisterPage, ResetPasswordPage, StaffLoginPage, VerifyEmailPage,
 } from './pages/public/Auth';
-import { AssistantPage } from './pages/public/Assistant';
-import { BlogHome, BlogPostPage } from './pages/public/Blog';
-import { DownloadAppPage } from './pages/public/DownloadApp';
 
 
 /*
@@ -29,9 +25,8 @@ import { DownloadAppPage } from './pages/public/DownloadApp';
  * Every page used to be imported statically, so a visitor who only wanted the
  * landing page downloaded the whole product — admin panels, the staff
  * workbench, the message centre — roughly 950 KB of page source, none of which
- * they can even open without signing in. The public pages stay eager (they are
- * one click from the landing page and are part of the first impression), and
- * the authenticated app behind /app, /staff and /admin loads on demand.
+ * they can even open without signing in. The landing and entry pages stay eager; other public routes and the
+ * authenticated app behind /app, /staff and /admin load on demand.
  *
  * `lazy` needs a default export, and these modules export named ones, so each
  * is a one-line re-map. Keeping the static `import type`-free shape means a
@@ -39,6 +34,13 @@ import { DownloadAppPage } from './pages/public/DownloadApp';
  */
 const lazyPage = <T extends Record<string, any>>(loader: () => Promise<T>, name: keyof T) =>
   lazy(() => loader().then((module) => ({ default: module[name] as React.ComponentType<any> })));
+
+const ServiceDetailPage = lazyPage(() => import('./pages/public/Services'), 'ServiceDetailPage');
+const ServicesPage = lazyPage(() => import('./pages/public/Services'), 'ServicesPage');
+const AssistantPage = lazyPage(() => import('./pages/public/Assistant'), 'AssistantPage');
+const BlogHome = lazyPage(() => import('./pages/public/Blog'), 'BlogHome');
+const BlogPostPage = lazyPage(() => import('./pages/public/Blog'), 'BlogPostPage');
+const DownloadAppPage = lazyPage(() => import('./pages/public/DownloadApp'), 'DownloadAppPage');
 
 const LegacyOfficeRedirect = lazyPage(() => import('./pages/shared/LegacyOfficeRedirect'), 'LegacyOfficeRedirect');
 const TechnicalSettings = lazyPage(() => import('./pages/shared/Office'), 'TechnicalSettings');
@@ -160,8 +162,10 @@ function App() {
               <Route path="/" element={<HomePage />} />
               <Route path="/panel" element={<PanelEntry />} />
               <Route path="/services" element={<ServicesPage />} />
+              <Route path="/category/:categorySlug" element={<ServicesPage />} />
               <Route path="/services/:slug" element={<ServiceDetailPage />} />
               <Route path="/blog" element={<BlogHome />} />
+              <Route path="/blog/category/:categorySlug" element={<BlogHome />} />
               <Route path="/blog/:slug" element={<BlogPostPage />} />
               <Route path="/assistant" element={<AssistantPage />} />
               <Route path="/download" element={<DownloadAppPage />} />

@@ -286,13 +286,13 @@ blogSeoRouter.get('/sitemap.xml', asyncRoute(async (req, res) => {
   });
   const serviceCategories = [...new Set(indexableServices.map((s) => String(s.category_slug || '').trim()).filter(Boolean))];
   const blogCategories = await q<{ slug: string; updated_at?: string | null }>(
-    "SELECT slug, updated_at FROM blog_categories ORDER BY sort_order ASC, title ASC LIMIT 200",
+    "SELECT slug, updated_at FROM blog_categories WHERE is_active = 1 ORDER BY sort_order ASC, title ASC LIMIT 200",
   ).catch(() => [] as { slug: string; updated_at?: string | null }[]);
   const urls = [
     ...staticPaths.map((p) => `  <url><loc>${xmlEscape(`${base}${p}`)}</loc></url>`),
-    ...serviceCategories.map((c) => `  <url><loc>${xmlEscape(`${base}/services?category=${encodeURIComponent(c)}`)}</loc></url>`),
+    ...serviceCategories.map((c) => `  <url><loc>${xmlEscape(`${base}/category/${encodeURIComponent(c)}`)}</loc></url>`),
     ...indexableServices.map((s) => `  <url><loc>${xmlEscape(`${base}/services/${encodeURIComponent(s.slug)}`)}</loc><lastmod>${xmlEscape(String(s.updated_at).slice(0, 10))}</lastmod></url>`),
-    ...blogCategories.map((c) => `  <url><loc>${xmlEscape(`${base}/blog?category=${encodeURIComponent(c.slug)}`)}</loc></url>`),
+    ...blogCategories.map((c) => `  <url><loc>${xmlEscape(`${base}/blog/category/${encodeURIComponent(c.slug)}`)}</loc></url>`),
     ...posts.map((p) => `  <url><loc>${xmlEscape(`${base}/blog/${encodeURIComponent(p.slug)}`)}</loc><lastmod>${xmlEscape(String(p.updated_at).slice(0, 10))}</lastmod></url>`),
   ];
   res.setHeader('content-type', 'application/xml; charset=utf-8');

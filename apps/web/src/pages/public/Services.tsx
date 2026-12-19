@@ -106,18 +106,20 @@ export function ServicesPage() {
   const { site, setting } = useSite();
   const brand = useBrand();
   const [params, setParams] = useSearchParams();
+  const { categorySlug } = useParams();
+  const navigateCategory = useNavigate();
   const [query, setQuery] = useState(params.get('q') ?? '');
   const [services, setServices] = useState<Service[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
-  const category = params.get('category') ?? '';
+  const category = categorySlug ?? params.get('category') ?? '';
   const sort = params.get('sort') ?? 'order';
   const categoryTitle = site?.categories.find((c) => c.slug === category)?.title;
 
   const baseOrigin = typeof window !== 'undefined' ? window.location.origin : '';
-  const listCanonical = query ? '/services' : (category ? `/services?category=${encodeURIComponent(category)}` : '/services');
+  const listCanonical = query ? '/services' : (category ? `/category/${encodeURIComponent(category)}` : '/services');
   const listCanonicalAbs = baseOrigin ? new URL(listCanonical, baseOrigin).toString() : listCanonical;
   const ogImageSetting = String(setting('seo.og_image_url') || '').trim();
   const logoSetting = String(setting('site.logo_url') || '').trim();
@@ -211,7 +213,12 @@ export function ServicesPage() {
   const updateParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value); else next.delete(key);
-    setParams(next, { replace: true });
+    if (key === 'category') {
+      next.delete('category');
+      navigateCategory({ pathname: value ? `/category/${encodeURIComponent(value)}` : '/services', search: next.toString() }, { replace: true });
+    } else {
+      setParams(next, { replace: true });
+    }
     setPage(1);
   };
 
@@ -343,6 +350,7 @@ function normalizeFieldErrors(details: unknown): { path: string; message: string
 }
 
 export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' | 'app' }) {
+  const { setting: analyticsSetting } = useSite();
   const inApp = variant === 'app';
   const { slug } = useParams();
   const navigate = useNavigate();
@@ -684,6 +692,13 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
       // named, so the next form prefilling itself does not look like magic.
       const learned = (res.data as { profileLearned?: string[] }).profileLearned ?? [];
       notify(`درخواست ثبت شد. کد پیگیری: ${res.data.trackingCode}${learned.length ? ` — ${faNum(learned.length)} مورد (${learned.join('، ')}) هم در پروفایل شما ذخیره شد.` : ''}`, 'success');
+      // Report only a confirmed request. Never send form fields or tracking codes.
+      const analytics = window as Window & { dataLayer?: unknown[]; gtag?: (...args: unknown[]) => void };
+      if (variant === 'public' && /^GTM-[A-Z0-9]{4,10}$/.test(analyticsSetting('seo.gtm_container_id').trim())) {
+        (analytics.dataLayer ??= []).push({ event: 'generate_lead' });
+      } else if (variant === 'public' && typeof analytics.gtag === 'function') {
+        analytics.gtag('event', 'generate_lead');
+      }
       navigate(`/app/requests/${res.data.id}`);
     } catch (err) {
       if (err instanceof ApiFailure) {
@@ -824,7 +839,7 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
                   '@type': 'ListItem',
                   position: 3,
                   name: service.categoryTitle,
-                  item: typeof window !== 'undefined' ? `${window.location.origin}/services?category=${encodeURIComponent(service.categorySlug || service.categoryTitle)}` : `/services?category=${encodeURIComponent(service.categorySlug || service.categoryTitle)}`,
+                  item: typeof window !== 'undefined' ? `${window.location.origin}/category/${encodeURIComponent(service.categorySlug || service.categoryTitle)}` : `/category/${encodeURIComponent(service.categorySlug || service.categoryTitle)}`,
                 }] : []),
                 {
                   '@type': 'ListItem',
@@ -895,7 +910,7 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
             {service.categoryTitle && service.categorySlug && (
               <>
                 <span aria-hidden="true" className="text-navy-300">/</span>
-                <Link to={`/services?category=${encodeURIComponent(service.categorySlug)}`} className="hover:text-navy-900">{service.categoryTitle}</Link>
+                <Link to={`/category/${encodeURIComponent(service.categorySlug)}`} className="hover:text-navy-900">{service.categoryTitle}</Link>
               </>
             )}
             <span aria-hidden="true" className="text-navy-300">/</span>

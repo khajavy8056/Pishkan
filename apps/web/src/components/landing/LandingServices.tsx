@@ -70,7 +70,7 @@ export function LandingTicker() {
             {loop.map((cat, idx) => (
               <Link
                 key={`${cat.id}-${idx}`}
-                to={`/services?category=${encodeURIComponent(cat.slug)}`}
+                to={`/category/${encodeURIComponent(cat.slug)}`}
                 className="ticker-item"
                 dir="rtl"
               >
@@ -152,7 +152,7 @@ export function LandingCategoryRail() {
               return (
                 <Link
                   key={cat.id}
-                  to={`/services?category=${encodeURIComponent(cat.slug)}`}
+                  to={`/category/${encodeURIComponent(cat.slug)}`}
                   data-reveal=""
                   className="group w-[8.6rem] shrink-0 snap-start rounded-3xl border border-line bg-ink/65 p-4 text-center backdrop-blur-md transition duration-300 hover:-translate-y-1.5 hover:border-cyan-400/45 hover:shadow-xl hover:shadow-cyan-500/10 sm:w-40"
                 >

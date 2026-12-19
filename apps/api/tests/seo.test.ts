@@ -19,7 +19,7 @@ const set = (patch: Record<string, unknown>) =>
 beforeAll(async () => {
   server = await app();
   admin = await adminSession();
-  // The catalogue now ships the office GTM container as its default (091);
+  // The catalogue now ships the office GTM container as its default (092);
   // these tests assert the *empty* and *explicit-ID* behaviour, so start from
   // a cleared slot — the shipped default itself is locked separately below.
   await set({ 'seo.gtm_container_id': '', 'seo.ga_measurement_id': '' });
@@ -28,7 +28,7 @@ beforeAll(async () => {
 describe('SEO endpoints', () => {
   it('ships the office GTM container as the catalogue default', () => {
     const def = SETTINGS_BY_KEY.get('seo.gtm_container_id');
-    expect(def?.default).toBe('GTM-PFDDXVGR');
+    expect(def?.default).toBe('GTM-TB9GLZGS');
     expect(def?.public).toBe(true);
   });
 
@@ -60,6 +60,20 @@ describe('SEO endpoints', () => {
     const robots = await request(server).get('/robots.txt').expect(200);
     expect(robots.text).toContain('Sitemap: https://office.example.ir/sitemap.xml');
     await set({ 'seo.canonical_base': '' });
+  });
+
+  it('renders verification and exactly one analytics loader in raw public HTML', async () => {
+    await set({ 'seo.google_site_verification': 'test-verification-token', 'seo.gtm_container_id': 'GTM-TB9GLZGS' }).expect(200);
+    try {
+      const html = (await request(server).get('/').expect(200)).text;
+      expect(html).toContain('name="google-site-verification" content="test-verification-token"');
+      expect(html.match(/data-pishkan-analytics/g)).toHaveLength(1);
+      const privateHtml = (await request(server).get('/admin').expect(200)).text;
+      expect(privateHtml).not.toContain('data-pishkan-analytics');
+      expect((await request(server).get('/api/public/analytics.js').expect(200)).text).toContain('GTM-TB9GLZGS');
+    } finally {
+      await set({ 'seo.google_site_verification': '', 'seo.gtm_container_id': '' }).expect(200);
+    }
   });
 
   it('analytics.js stays empty without IDs and embeds only validated ones', async () => {

@@ -35,6 +35,15 @@ beforeAll(async () => {
 });
 
 describe('SPA SEO shell (ZERO-01…08)', () => {
+  it('normalizes catalogue URLs in one permanent redirect', async () => {
+    await request(server).get('/services/?q=test').expect(301).expect('location', '/services?q=test');
+    await request(server).get('/services/?category=vehicle-services&q=test').expect(301)
+      .expect('location', '/category/vehicle-services?q=test');
+    await request(server).get('/blog?category=guides').expect(301).expect('location', '/blog/category/guides');
+    const sitemap = await request(server).get('/sitemap.xml').expect(200);
+    expect(sitemap.text).not.toContain('?category=');
+  });
+
   it('serves the homepage with absolute canonical, Organization alternateName and the semantic body', async () => {
     const res = await request(server).get('/').expect(200);
     const html = res.text;
@@ -60,7 +69,7 @@ describe('SPA SEO shell (ZERO-01…08)', () => {
     expect(html).toContain('href="/blog"');
     expect(html).toContain('href="/assistant"');
     expect(html).toContain('href="/download"');
-    expect(html).toContain('href="/services?category=');
+    expect(html).toContain('href="/category/');
   });
 
   it('adds the audit-recommended BreadcrumbList, FAQPage name, blog ItemList and assistant SoftwareApplication', async () => {
@@ -91,7 +100,7 @@ describe('SPA SEO shell (ZERO-01…08)', () => {
     );
     expect(cats.length).toBeGreaterThan(10);
     for (const cat of cats) {
-      const res = await request(server).get(`/services?category=${encodeURIComponent(cat.slug)}`).expect(200);
+      const res = await request(server).get(`/category/${encodeURIComponent(cat.slug)}`).expect(200);
       const page = title(res.text);
       expect(page).not.toContain('خدمات خدمات');
       expect(page).not.toContain('خدمات سایر خدمات');
@@ -111,7 +120,7 @@ describe('SPA SEO shell (ZERO-01…08)', () => {
     );
     const expected = Number(rows[0]?.c ?? 0);
     expect(expected).toBeGreaterThan(0);
-    const res = await request(server).get('/services?category=vehicle-services').expect(200);
+    const res = await request(server).get('/category/vehicle-services').expect(200);
     const itemLists = jsonLdGraph(res.text).filter((n) => n['@type'] === 'ItemList');
     expect(itemLists.length).toBe(1);
     expect(itemLists[0].itemListElement.length).toBe(expected);
