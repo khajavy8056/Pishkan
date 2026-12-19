@@ -10,7 +10,7 @@ import {
   adminSettingsView, getBool, getNumber, getSecret, getString, invalidateSettingsCache,
   resetSetting, updateSettings,
 } from '../modules/settings/service.js';
-import { sendTestSms, sendTestVoiceSms, smsConfig, smsLogs, smsReady, testConnection } from '../modules/sms/provider.js';
+import { sendTemplateTestSuite, sendTestSms, sendTestVoiceSms, smsConfig, smsLogs, smsReady, testConnection } from '../modules/sms/provider.js';
 import { writeAudit } from '../modules/audit/service.js';
 import { one, q, jsonParse } from '../db/index.js';
 import { listSmsTemplates, saveSmsTemplate, saveSmsTemplateGroup, setSmsTemplateEnabled } from '../modules/sms/templates.js';
@@ -284,6 +284,24 @@ settingsRouter.post('/sms/test-send', requirePermission('settings.edit'), rateLi
     checkedAt: result.checkedAt,
     messageId: result.messageId,
   });
+}));
+
+/**
+ * Test-send every ACTIVE template to one explicit number, through the real
+ * production path with fake variables. One click proves both audiences
+ * (customer + staff) and every enabled pattern; disabled or unconfigured
+ * templates are deliberately not sent. Distinct from `/sms/test-send`, which
+ * only proves the OTP line.
+ */
+settingsRouter.post('/sms/templates/test-send', requirePermission('settings.edit'), rateLimit({ windowMs: 60_000, max: 3 }), asyncRoute(async (req, res) => {
+  const body = z.object({ mobile: z.string().min(10).max(20) }).parse(req.body);
+  const result = await sendTemplateTestSuite(body.mobile);
+  await writeAudit({
+    actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'sms.template_test',
+    entityType: 'settings', entityId: 'sms_templates',
+    after: { ok: result.ok, total: result.total, sent: result.sent, failed: result.failed, provider: result.provider }, ip: req.ip,
+  });
+  ok(res, result);
 }));
 
 settingsRouter.post('/sms/test-voice', requirePermission('settings.edit'), rateLimit({ windowMs: 60_000, max: 5 }), asyncRoute(async (req, res) => {

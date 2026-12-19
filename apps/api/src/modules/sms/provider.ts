@@ -29,7 +29,7 @@ import { one, q, run, nowIso } from '../../db/index.js';
 import { id } from '../../lib/crypto.js';
 import { tehranNow } from '../../lib/tehran-time.js';
 import { toAsciiDigits } from '../../lib/text.js';
-import { getEnabledSmsTemplate, type SmsEvent } from './templates.js';
+import { getEnabledSmsTemplate, listSmsTemplates, smsTestVariables, type SmsEvent, type SmsTemplateProvider } from './templates.js';
 import { PayamResanService, type PayamResult, type PayamSendReceipt } from './payam-resan.js';
 
 export interface SmsResult {
@@ -543,7 +543,13 @@ async function scrubSmsError(error: string | undefined): Promise<string | undefi
 }
 
 /** Send a configured approved pattern once for a durable event key. */
-export async function sendEventNotificationSms(mobile: string, event: SmsEvent, idempotencyKey: string): Promise<SmsResult> {
+export async function sendEventNotificationSms(
+  mobile: string,
+  event: SmsEvent,
+  idempotencyKey: string,
+  options: { logPurpose?: string } = {},
+): Promise<SmsResult> {
+  const logPurpose = options.logPurpose ?? event.eventCode;
   if (!isValidMobile(mobile)) return { ok: false, error: 'شماره موبایل معتبر نیست.', errorCode: 'invalid_mobile', provider: 'none' };
   if (!(await getBool('sms.enabled')) || !(await getBool('sms.notify_enabled'))) {
     return { ok: false, error: 'پیامک اعلان غیرفعال است.', errorCode: 'disabled', provider: 'none' };
@@ -551,12 +557,12 @@ export async function sendEventNotificationSms(mobile: string, event: SmsEvent, 
   const isPayamResan = (await getString('sms.provider')) === 'payam_resan';
   const template = await getEnabledSmsTemplate(event.eventCode, isPayamResan ? 'payam_resan' : 'melipayamak');
   if (!template) {
-    await logSms({ mobile, purpose: event.eventCode, provider: 'none', status: 'skipped', error: 'الگوی فعال و معتبر برای این رویداد تعریف نشده است.' });
+    await logSms({ mobile, purpose: logPurpose, provider: 'none', status: 'skipped', error: 'الگوی فعال و معتبر برای این رویداد تعریف نشده است.' });
     return { ok: false, error: 'الگوی فعال و معتبر برای این رویداد تعریف نشده است.', errorCode: 'template_unavailable', provider: 'none' };
   }
   const names = [...template.variables];
   if (Object.keys(event.variables).sort().join('|') !== [...names].sort().join('|')) {
-    await logSms({ mobile, purpose: event.eventCode, templateCode: template.bodyId, provider: 'none', status: 'skipped', error: 'متغیرهای رویداد با قرارداد الگو سازگار نیستند.' });
+    await logSms({ mobile, purpose: logPurpose, templateCode: template.bodyId, provider: 'none', status: 'skipped', error: 'متغیرهای رویداد با قرارداد الگو سازگار نیستند.' });
     return { ok: false, error: 'متغیرهای پیامک کامل نیستند.', errorCode: 'invalid_variables', provider: 'none' };
   }
   const args = names.map((name) => String(event.variables[name]).slice(0, 120));
@@ -564,7 +570,7 @@ export async function sendEventNotificationSms(mobile: string, event: SmsEvent, 
     return { ok: false, error: 'کلید یکتای ارسال معتبر نیست.', errorCode: 'invalid_idempotency_key', provider: 'none' };
   }
   if (await dailyLimitReached()) {
-    await logSms({ mobile, purpose: event.eventCode, provider: 'limit', status: 'skipped', error: 'سقف ارسال روزانه' });
+    await logSms({ mobile, purpose: logPurpose, provider: 'limit', status: 'skipped', error: 'سقف ارسال روزانه' });
     return { ok: false, error: DAILY_LIMIT_ERROR, errorCode: 'daily_limit', provider: 'none' };
   }
 
@@ -573,7 +579,7 @@ export async function sendEventNotificationSms(mobile: string, event: SmsEvent, 
   const claim = await run(
     `INSERT INTO sms_logs (id, mobile, purpose, provider, template_code, body, status, created_at, idempotency_key)
      VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?) ON CONFLICT(idempotency_key) DO NOTHING`,
-    [logId, normalizeMobile(mobile), event.eventCode, 'pending', template.bodyId, `event:${event.eventCode}; params:${args.length}`, timestamp, idempotencyKey],
+    [logId, normalizeMobile(mobile), logPurpose, 'pending', template.bodyId, `event:${event.eventCode}; params:${args.length}`, timestamp, idempotencyKey],
   );
   if (!claim.changes) return { ok: false, error: 'این رویداد قبلاً برای این گیرنده پردازش شده است.', errorCode: 'duplicate', provider: 'deduplicated' };
 
@@ -597,6 +603,84 @@ export async function sendEventNotificationSms(mobile: string, event: SmsEvent, 
   );
   return { ...result, error: safeError };
 }
+
+export interface TemplateTestItemResult {
+  eventCode: string;
+  title: string;
+  recipientType: 'customer' | 'staff';
+  ok: boolean;
+  error?: string;
+  messageId?: string;
+}
+export interface TemplateTestSuiteResult {
+  ok: boolean;
+  error?: string;
+  errorCode?: string;
+  provider: string;
+  total: number;
+  sent: number;
+  failed: number;
+  items: TemplateTestItemResult[];
+  checkedAt: string;
+}
+
+/**
+ * Send one test SMS per ACTIVE template to an explicit destination, using the
+ * exact production path (same gates, same approved pattern, same provider
+ * call) with deterministic fake variables — so an operator who just approved
+ * every pattern can prove the whole surface in one click, for customer and
+ * staff events alike. Disabled or not-yet-configured templates are skipped;
+ * each send logs with purpose `template-test` so tests never pollute the
+ * per-event delivery stats.
+ */
+export async function sendTemplateTestSuite(mobile: string): Promise<TemplateTestSuiteResult> {
+  const checkedAt = nowIso();
+  const empty = (error: string, errorCode: string, provider: string): TemplateTestSuiteResult =>
+    ({ ok: false, error, errorCode, provider, total: 0, sent: 0, failed: 0, items: [], checkedAt });
+  if (!isValidMobile(mobile)) return empty('شماره موبایل معتبر نیست.', 'invalid_mobile', 'none');
+  if (!(await getBool('sms.enabled')) || !(await getBool('sms.notify_enabled'))) {
+    return empty('پیامک اعلان غیرفعال است؛ ابتدا آن را روشن کنید.', 'disabled', 'none');
+  }
+  if (await dailyLimitReached()) {
+    return empty(DAILY_LIMIT_ERROR, 'daily_limit', 'none');
+  }
+  const activeProvider: SmsTemplateProvider = (await getString('sms.provider')) === 'payam_resan' ? 'payam_resan' : 'melipayamak';
+  const templates = (await listSmsTemplates(activeProvider))
+    .filter((template) => template.enabled && template.validationStatus === 'configured' && template.bodyId);
+  if (!templates.length) {
+    return empty('الگوی فعال و معتبری برای ارسال تست وجود ندارد؛ ابتدا الگو را ذخیره و رویداد را روشن کنید.', 'no_templates', activeProvider);
+  }
+
+  const items: TemplateTestItemResult[] = [];
+  const stamp = Date.now();
+  for (const [index, template] of templates.entries()) {
+    const result = await sendEventNotificationSms(
+      mobile,
+      { eventCode: template.eventCode as SmsEvent['eventCode'], variables: smsTestVariables(template.eventCode) },
+      `template-test:${template.eventCode}:${stamp}:${index}`,
+      { logPurpose: 'template-test' },
+    );
+    items.push({
+      eventCode: template.eventCode,
+      title: template.title,
+      recipientType: template.recipientType,
+      ok: result.ok,
+      error: result.ok ? undefined : result.error,
+      messageId: result.messageId,
+    });
+  }
+  const sent = items.filter((item) => item.ok).length;
+  return {
+    ok: sent > 0,
+    provider: activeProvider,
+    total: templates.length,
+    sent,
+    failed: templates.length - sent,
+    items,
+    checkedAt,
+  };
+}
+
 
 /**
  * Send one notification SMS from a pattern.

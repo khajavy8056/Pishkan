@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Save, RotateCcw, TestTube2, ShieldAlert, CheckCircle2, XCircle, AlertTriangle, KeyRound,
-  MessageSquare, Globe, Loader2, Info, Eye, EyeOff, Search, BellRing,
+  MessageSquare, Globe, Loader2, Info, Eye, EyeOff, Search, BellRing, Send,
   Bot, ShieldCheck, ClipboardCheck, UserCheck, LockKeyhole, Sparkles,
 } from 'lucide-react';
 import clsx from 'clsx';
@@ -946,6 +946,9 @@ export function SmsTemplatesPanel({ notify, provider }: { provider: 'melipayamak
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [audience, setAudience] = useState('all');
+  const [testMobile, setTestMobile] = useState('');
+  const [testingAll, setTestingAll] = useState(false);
+  const [testResult, setTestResult] = useState<any>(null);
 
   const load = () => api.get<{ data: any[] }>('/api/settings/sms/templates', {provider})
     .then((res) => {
@@ -987,6 +990,24 @@ export function SmsTemplatesPanel({ notify, provider }: { provider: 'melipayamak
     } finally { setSaving(null); }
   };
 
+  /** One click → one test SMS per ACTIVE template to the entered number. */
+  const sendAllTests = async () => {
+    const mobile = testMobile.trim();
+    if (!mobile || testingAll) return;
+    setTestingAll(true);
+    try {
+      const result = await api.post<{ data: any }>('/api/settings/sms/templates/test-send', { mobile });
+      setTestResult(result.data);
+      if (result.data.ok) {
+        notify(`ارسال تست انجام شد: ${faNum(result.data.sent)} پیامک موفق از ${faNum(result.data.total)} الگوی فعال.`, result.data.failed ? 'info' : 'success');
+      } else {
+        notify(result.data.error ?? `هیچ پیامکی ارسال نشد؛ ${faNum(result.data.failed)} خطا.`, 'error');
+      }
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'ارسال تست الگوها ناموفق بود.', 'error');
+    } finally { setTestingAll(false); }
+  };
+
   const visibleGroups = [...new Set(templates.map((item) => item.groupCode))].map((groupCode) => {
     const allEvents = templates.filter((item) => item.groupCode === groupCode);
     const events = allEvents.filter((item) => (audience === 'all' || item.recipientType === audience) &&
@@ -1005,6 +1026,40 @@ export function SmsTemplatesPanel({ notify, provider }: { provider: 'melipayamak
         <select aria-label="گیرنده رویداد پیامکی" className="rounded-xl border border-line bg-surface px-3 text-sm text-navy-900" value={audience} onChange={(e) => setAudience(e.target.value)}>
           <option value="all">همه گیرندگان</option><option value="customer">مشتریان</option><option value="staff">کارکنان و مدیران</option>
         </select>
+      </div>
+      <div className="mb-4 rounded-xl border border-brand-100 bg-brand-50 p-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="شمارهٔ مقصد تست">
+            <Input dir="ltr" inputMode="tel" placeholder="09121234567" value={testMobile} onChange={(e) => setTestMobile(e.target.value)} className="max-w-[220px]" />
+          </Field>
+          <Button size="sm" loading={testingAll} disabled={!testMobile.trim() || testingAll} onClick={() => void sendAllTests()}>
+            <Send className="size-4" /> ارسال همهٔ الگوهای فعال به این شماره
+          </Button>
+          <p className="basis-full text-[11px] leading-6 text-navy-600 sm:basis-auto sm:flex-1">
+            برای هر رویدادِ روشن یک پیامک واقعی با متغیرهای آزمایشی (کد پرونده، شماره فاکتور، مبلغ و … همگی فرضی) از همان مسیر ارسال تولیدی به این شماره می‌رود؛ رویدادهای خاموش ارسال نمی‌شوند. ارسال با ارائه‌دهندهٔ فعال سامانه انجام می‌شود و در گزارش پیامک‌ها با عنوان «تست الگو» ثبت می‌شود.
+          </p>
+        </div>
+        {testResult && (
+          <div className="mt-3 border-t border-brand-100 pt-3">
+            <p className="mb-2 text-xs font-semibold text-navy-800">
+              نتیجهٔ آخرین تست: {faNum(testResult.sent)} موفق از {faNum(testResult.total)} الگوی فعال
+              {Number(testResult.failed) > 0 ? ` · ${faNum(testResult.failed)} ناموفق` : ''}
+              {testResult.error ? ` · ${testResult.error}` : ''}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {testResult.items.map((item: any) => (
+                <span
+                  key={item.eventCode}
+                  title={item.ok ? item.eventCode : (item.error ?? item.eventCode)}
+                  className={clsx('inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px]', item.ok ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700')}
+                >
+                  {item.ok ? <CheckCircle2 className="size-3.5" /> : <XCircle className="size-3.5" />}
+                  {item.title}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
       {loading ? <Loading rows={2} /> : error ? <ErrorState message={error} onRetry={load} /> : (
         <div className="space-y-4">

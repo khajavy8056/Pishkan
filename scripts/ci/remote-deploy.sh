@@ -498,12 +498,14 @@ action_logs() {
   say "===== pishkan-api service journal (last 600 lines) ====="
   if command -v journalctl >/dev/null 2>&1; then journalctl -u pishkan-api -n 600 --no-pager 2>/dev/null | redact_stream || say "(no service journal)"; else say "(journalctl unavailable)"; fi
   say ""
-  say "===== guard activity (last 48h): blocks raised & why ====="
+  say "===== guard activity (last 7 days): blocks raised & why ====="
   # Visitor IPs are stripped before publishing (public branch); the counts and
   # alarm reasons carry the diagnosis: one distinct IP = a targeted scanner,
   # dozens = a false-positive sweep worth investigating in the admin panel.
+  # The window is 7 days, not 48h: an extension moves expires_at but never
+  # created_at, so a long-lived block's creation event lives further back.
   if command -v journalctl >/dev/null 2>&1; then
-    _gj="$(journalctl -u pishkan-api --since "48 hours ago" --no-pager 2>/dev/null || true)"
+    _gj="$(journalctl -u pishkan-api --since "7 days ago" --no-pager 2>/dev/null || true)"
     _c="$(printf '%s\n' "$_gj" | grep -c 'guard.ip.auto_blocked' || true)"
     say "auto_blocked_events=${_c:-0}"
     _c="$(printf '%s\n' "$_gj" | grep 'guard.ip.auto_blocked' | grep -oE 'IP ([0-9]{1,3}\.){3}[0-9]{1,3}' | sort -u | wc -l || true)"
@@ -512,6 +514,9 @@ action_logs() {
     say "alarm_raised_events=${_c:-0}"
     _c="$(printf '%s\n' "$_gj" | grep -c 'guard_blocked' || true)"
     say "guard_blocked_responses=${_c:-0}"
+    if [ "${_c:-0}" -gt 0 ] 2>/dev/null; then
+      say "hint: blocked responses with zero block-creation events means the active blocks were created before this window (extensions do not refresh created_at) — check the admin guard panel for live rows."
+    fi
     printf '%s\n' "$_gj" | grep -E 'guard\.alarm_raised|guard\.ip\.auto_blocked' \
       | sed -E 's/([0-9]{1,3}\.){3}[0-9]{1,3}/[ip]/g' \
       | tail -n 120 | redact_stream || say "(no guard journal lines)"
