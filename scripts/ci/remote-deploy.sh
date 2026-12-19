@@ -223,8 +223,8 @@ run_seo_probes() {
 
   say "--- category pages (from live sitemap) + duplicate-title guard ---"
   local cats cat c t
-  # Full /services?category=… paths only — the sitemap also lists /blog?category=….
-  cats="$(curl -s -m 8 "${bypass[@]}" "${base}/sitemap.xml" 2>/dev/null | grep -o '/services?category=[^<&"]*' | sed 's|^/||' | sort -u || true)"
+  # Full /category/… paths only — the sitemap also lists /blog/category/….
+  cats="$(curl -s -m 8 "${bypass[@]}" "${base}/sitemap.xml" 2>/dev/null | grep -o '/category/[^<&"]*' | sed 's|^/||' | sort -u || true)"
   local cat_count=0 dup_count=0
   for cat in $cats; do
     cat_count=$((cat_count + 1))
@@ -241,7 +241,7 @@ run_seo_probes() {
   _line "categories probed: ${cat_count}, duplicate «خدمات خدمات» titles: ${dup_count} (expect 0)"
 
   say "--- ZERO-06: full vehicle-services ItemList coverage ---"
-  _probe "/services?category=vehicle-services" >/dev/null
+  _probe "/category/vehicle-services" >/dev/null
   if command -v python3 >/dev/null 2>&1; then
     python3 - "${tmp}/body" <<'PY' 2>/dev/null || _line "ItemList parse failed"
 import json, re, sys

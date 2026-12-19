@@ -249,7 +249,7 @@ function CatalogCardView({ catalog, onAction }: { catalog: AssistantCatalogCard;
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5">
         {catalog.categories.map((category) => (
-          <Link key={category.slug} to={`/services?category=${category.slug}`}
+          <Link key={category.slug} to={`/category/${category.slug}`}
             className="rounded-full bg-surface-3 px-2.5 py-1 text-[10px] text-navy-600 hover:bg-brand-50">
             {category.title} ({faNum(category.serviceCount)})
           </Link>

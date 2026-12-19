@@ -115,8 +115,10 @@ function NewsletterCard() {
 export function BlogHome() {
   const brand = useBrand();
   const [params, setParams] = useSearchParams();
+  const { categorySlug } = useParams();
+  const navigateCategory = useNavigate();
   const navigate = useNavigate();
-  const category = params.get('category') ?? '';
+  const category = categorySlug ?? params.get('category') ?? '';
   const tag = params.get('tag') ?? '';
   const query = params.get('q') ?? '';
   const page = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1);
@@ -130,7 +132,7 @@ export function BlogHome() {
   const activeCategory = categories.find((c) => c.slug === category);
   const baseOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const hasFilter = Boolean(query || tag);
-  const listCanonical = hasFilter ? '/blog' : (category ? `/blog?category=${encodeURIComponent(category)}` : '/blog');
+  const listCanonical = hasFilter ? '/blog' : (category ? `/blog/category/${encodeURIComponent(category)}` : '/blog');
   const listCanonicalAbs = baseOrigin ? new URL(listCanonical, baseOrigin).toString() : listCanonical;
   const blogTitle = activeCategory
     ? `${activeCategory.title} | بلاگ ${brand.name}`
@@ -192,7 +194,12 @@ export function BlogHome() {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value); else next.delete(key);
     if (key !== 'page') next.delete('page');
-    setParams(next, { replace: true });
+    if (key === 'category') {
+      next.delete('category');
+      navigateCategory({ pathname: value ? `/blog/category/${encodeURIComponent(value)}` : '/blog', search: next.toString() }, { replace: true });
+    } else {
+      setParams(next, { replace: true });
+    }
   };
 
   return (
@@ -446,7 +453,7 @@ export function BlogPostPage() {
                 {post.categorySlug && (
                   <>
                     <ChevronLeft className="size-3.5" />
-                    <Link to={`/blog?category=${encodeURIComponent(post.categorySlug)}`} className="hover:text-navy-700">{post.categoryTitle}</Link>
+                    <Link to={`/blog/category/${encodeURIComponent(post.categorySlug)}`} className="hover:text-navy-700">{post.categoryTitle}</Link>
                   </>
                 )}
                 <ChevronLeft className="size-3.5" />
@@ -454,7 +461,7 @@ export function BlogPostPage() {
               </nav>
 
               {post.categoryTitle && (
-                <Link to={`/blog?category=${encodeURIComponent(post.categorySlug ?? '')}`}
+                <Link to={`/blog/category/${encodeURIComponent(post.categorySlug ?? '')}`}
                   className="mt-4 inline-flex rounded-full bg-brand-50 px-3 py-1 text-xs font-bold text-brand-800">
                   {post.categoryTitle}
                 </Link>

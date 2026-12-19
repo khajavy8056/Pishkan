@@ -311,32 +311,32 @@ export function LandingFooter() {
                   </Link>
                 </li>
                 <li>
-                  <Link to="/services?category=vehicle-services" className="footer-link">
+                  <Link to="/category/vehicle-services" className="footer-link">
                     خدمات خودرویی
                   </Link>
                 </li>
                 <li>
-                  <Link to="/services?category=insurance-health" className="footer-link">
+                  <Link to="/category/insurance-health" className="footer-link">
                     بیمه، سلامت و تأمین اجتماعی
                   </Link>
                 </li>
                 <li>
-                  <Link to="/services?category=subsidy-welfare" className="footer-link">
+                  <Link to="/category/subsidy-welfare" className="footer-link">
                     یارانه، کالابرگ و امور حمایتی
                   </Link>
                 </li>
                 <li>
-                  <Link to="/services?category=banking-services" className="footer-link">
+                  <Link to="/category/banking-services" className="footer-link">
                     خدمات بانکی و وام
                   </Link>
                 </li>
                 <li>
-                  <Link to="/services?category=judicial-services" className="footer-link">
+                  <Link to="/category/judicial-services" className="footer-link">
                     خدمات قضایی و دادگستری
                   </Link>
                 </li>
                 <li>
-                  <Link to="/services?category=tax-services" className="footer-link">
+                  <Link to="/category/tax-services" className="footer-link">
                     خدمات مالیاتی
                   </Link>
                 </li>

@@ -316,7 +316,7 @@ function CategoriesTab() {
                   <span className="size-3 shrink-0 rounded-full ring-1 ring-navy-900/10" style={{ background: c.color ?? '#2563eb' }} aria-hidden="true" />
                   {c.title}
                 </p>
-                <p className="mt-1 text-[11px] text-navy-400" dir="ltr">/blog?category={c.slug}</p>
+                <p className="mt-1 text-[11px] text-navy-400" dir="ltr">/blog/category/{c.slug}</p>
                 {c.description && <p className="mt-1 line-clamp-2 text-xs leading-6 text-navy-500">{c.description}</p>}
                 <p className="mt-2 text-[11px] text-navy-400">{faNum(c.postsCount ?? 0)} مطلب{!c.isActive ? ' · غیرفعال در سایت' : ''}</p>
               </div>
