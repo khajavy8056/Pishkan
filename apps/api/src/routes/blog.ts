@@ -1,3 +1,4 @@
+import { one, tx } from '../db/index.js';
 import { Router } from 'express';
 import fs from 'node:fs';
 import { z } from 'zod';
@@ -11,7 +12,7 @@ import {
   blogStats, createCategory, createComment, createPost, decideComment, deleteCategory, deleteComment,
   deletePost, getAdminPost, getPublicPost, listAdminComments, listAdminPosts, listCategories,
   listPublicPosts, listSubscribers, mediaReferencedByBlog, popularPosts, setSubscriberActive,
-  sitemapPosts, subscribe, updateCategory, updatePost,
+  sanitizeBlogHtml, slugifyFa, sitemapPosts, subscribe, updateCategory, updatePost,
 } from '../modules/blog/service.js';
 
 /**
@@ -154,6 +155,52 @@ blogRouter.post('/posts', requirePermission('blog.create'), asyncRoute(async (re
   if (body.status === 'published' && !canPublish(req)) throw forbidden('برای انتشار مطلب مجوز «انتشار» لازم است.');
   created(res, await createPost(body as any, actorOf(req), canPublish(req)));
 }));
+
+const importSchema = z.object({
+  preview: z.boolean(),
+  posts: z.array(postSchema.omit({ status: true, publishedAt: true, canonicalUrl: true }).extend({
+    slug: z.string().trim().min(1).max(120),
+    content: z.string().trim().min(1).max(400_000),
+    coverUrl: z.string().regex(/^\/api\/public\/blog\/media\/[a-zA-Z0-9_-]+$/).optional(),
+  }).strict()).min(1).max(20),
+}).strict();
+
+blogRouter.post('/draft-import', requirePermission('blog.create'),
+  rateLimit({ windowMs: 60_000, max: 20 }), asyncRoute(async (req, res) => {
+    const { posts, preview } = importSchema.parse(req.body);
+    const result = await tx(async () => {
+      const seen = new Set<string>();
+      const prepared = [];
+      for (const post of posts) {
+        const slug = slugifyFa(post.slug);
+        if (slug !== post.slug || seen.has(slug) || await one('SELECT id FROM blog_posts WHERE slug = ?', [slug])) {
+          throw badRequest(`پیوند یکتا نامعتبر یا تکراری است: ${post.slug}`);
+        }
+        seen.add(slug);
+        if (post.categoryId && !await one('SELECT id FROM blog_categories WHERE id = ?', [post.categoryId])) {
+          throw badRequest(`دسته‌بندی مقاله معتبر نیست: ${post.title}`);
+        }
+        if (post.coverUrl) {
+          const cover = await getFile(post.coverUrl.split('/').pop()!);
+          if (!cover || cover.owner_id !== req.auth!.user.id || !/^image\/(jpeg|png|webp)$/.test(cover.mime ?? '')) {
+            throw badRequest(`تصویر کاور معتبر نیست: ${post.title}`);
+          }
+        }
+        const content = sanitizeBlogHtml(post.content);
+        if (!content.trim()) throw badRequest(`متن مقاله خالی است: ${post.title}`);
+        prepared.push({ ...post, slug, content });
+      }
+      if (preview) return prepared;
+      const drafts = [];
+      for (const post of prepared) {
+        const draft = await createPost({ ...post, status: 'draft' }, actorOf(req), false);
+        if (draft.slug !== post.slug) throw badRequest(`پیوند یکتا هم‌زمان ثبت شد: ${post.slug}`);
+        drafts.push(draft);
+      }
+      return drafts;
+    });
+    ok(res, result);
+  }));
 
 blogRouter.get('/posts/:id', requirePermission('blog.view'), asyncRoute(async (req, res) => {
   ok(res, await getAdminPost(param(req, 'id'), req.auth!.user.id, canManage(req)));
