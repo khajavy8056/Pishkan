@@ -147,9 +147,7 @@ export function TimedServicesSection() {
         </div>
         <div className="timed-live-indicator"><span className="timed-live-indicator-dot" /><Hourglass size={16} /> تایمر زنده · تغییر خودکار وضعیت</div>
       </div>
-      {/* One rail at every width — mobile and desktop wear the same compact
-          cards as the app reference: badge, ring, title, deadline, action. */}
-      <div className="timed-services-grid" role="group" aria-label="فهرست افقی خدمات زمان‌دار؛ برای دیدن موردهای بیشتر لمس و بکشید">
+      <div className="timed-services-grid" role="group" aria-label="فهرست خدمات زمان‌دار">
         {items.map((card, index) => <TimedCardView key={card.serviceId} card={card} index={index} />)}
       </div>
     </div>
