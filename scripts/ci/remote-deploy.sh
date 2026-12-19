@@ -415,6 +415,20 @@ except Exception as e:
     fi
   done
 
+  # The GTM container must actually reach the served bootstrap — this is the
+  # one probe that proves the analytics default landed on this server.
+  ajs="$(curl -sk -m 10 --resolve "${domain}:443:127.0.0.1" "${bypass[@]}" "${base}/api/public/analytics.js" 2>/dev/null || true)"
+  if [ -z "$ajs" ]; then
+    _line "GET /api/public/analytics.js → curl failed"
+  else
+    gtmid="$(printf '%s' "$ajs" | grep -oE 'GTM-[A-Z0-9]+' | head -n 1 || true)"
+    if [ -n "$gtmid" ]; then
+      _line "GET /api/public/analytics.js → ok container=${gtmid}"
+    else
+      _line "GET /api/public/analytics.js → no GTM container id configured"
+    fi
+  fi
+
   say "===== end SEO probes ($phase) ====="
 }
 
