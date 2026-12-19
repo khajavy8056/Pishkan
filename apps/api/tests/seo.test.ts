@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { adminSession, app } from './helpers.js';
+import { SETTINGS_BY_KEY } from '../src/modules/settings/definitions.js';
 
 /**
  * SEO surface end-to-end against the real seeded app: canonical-based
@@ -18,9 +19,19 @@ const set = (patch: Record<string, unknown>) =>
 beforeAll(async () => {
   server = await app();
   admin = await adminSession();
+  // The catalogue now ships the office GTM container as its default (091);
+  // these tests assert the *empty* and *explicit-ID* behaviour, so start from
+  // a cleared slot — the shipped default itself is locked separately below.
+  await set({ 'seo.gtm_container_id': '', 'seo.ga_measurement_id': '' });
 });
 
 describe('SEO endpoints', () => {
+  it('ships the office GTM container as the catalogue default', () => {
+    const def = SETTINGS_BY_KEY.get('seo.gtm_container_id');
+    expect(def?.default).toBe('GTM-PFDDXVGR');
+    expect(def?.public).toBe(true);
+  });
+
   it('robots.txt always disallows private surfaces and appends admin extra lines', async () => {
     const base = await request(server).get('/robots.txt').expect(200);
     for (const path of ['/api/', '/app/', '/admin/', '/staff/', '/login-admin', '/reset-password', '/verify-email', '/invite/', '/panel']) {

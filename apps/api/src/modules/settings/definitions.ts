@@ -550,7 +550,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'seo.google_site_verification', group: 'seo', type: 'text', label: 'کد تأیید Google Search Console', hint: 'محتوای متای google-site-verification (فقط توکن، نه کل تگ).', default: '', public: true },
   { key: 'seo.bing_site_verification', group: 'seo', type: 'text', label: 'کد تأیید Bing Webmaster', default: '', public: true },
   { key: 'seo.ga_measurement_id', group: 'seo', type: 'text', label: 'شناسهٔ Google Analytics 4', hint: 'قالب G-XXXXXXXXXX؛ فقط در صفحه‌های عمومی بارگذاری می‌شود، نه پنل‌ها.', default: '', public: true },
-  { key: 'seo.gtm_container_id', group: 'seo', type: 'text', label: 'شناسهٔ Google Tag Manager', hint: 'قالب GTM-XXXXXXX؛ اگر هر دو پر باشند، فقط GTM بارگذاری می‌شود تا شمارش دوباره نشود.', default: '', public: true },
+  { key: 'seo.gtm_container_id', group: 'seo', type: 'text', label: 'شناسهٔ Google Tag Manager', hint: 'قالب GTM-XXXXXXX؛ اگر هر دو پر باشند، فقط GTM بارگذاری می‌شود تا شمارش دوباره نشود. پیش‌فرض این دفتر GTM-PFDDXVGR است (مهاجرت 091 فقط جای خالی را پر می‌کند).', default: 'GTM-PFDDXVGR', public: true },
   { key: 'seo.org_json_ld', group: 'seo', type: 'json', label: 'دادهٔ ساختاریافتهٔ سازمان (JSON-LD)', hint: 'اختیاری؛ JSON معتبر Schema.org نوع Organization. خالی یعنی تولید خودکار از نام/نشانی دفتر.', default: '', public: true },
   { key: 'site.enamad_enabled', group: 'seo', type: 'boolean', label: 'نمایش اینماد در فوتر', default: bool(false), public: true },
   { key: 'site.enamad_code', group: 'seo', type: 'textarea', label: 'کد رسمی اینماد', hint: 'کد دریافتی از trustseal.enamad.ir را کامل اینجا بچسبانید. فقط پیوند/تصویر/iframe روی دامنهٔ enamad.ir پذیرفته می‌شود؛ هر اسکریپت یا دامنهٔ دیگر رد می‌شود.', default: '', public: true },
