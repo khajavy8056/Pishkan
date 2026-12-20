@@ -886,6 +886,54 @@ PY
 }
 check "every release has an explicit, valid online/maintenance policy and reason" update_policy_is_explicit_and_valid
 
+legacy_update_policy_limit_is_preserved() {
+  grep -Fq 'max_reason_length = 500' "$REPO_ROOT/scripts/pishkan"
+}
+check "candidate policy parser stays compatible with installed legacy updaters" legacy_update_policy_limit_is_preserved
+
+public_report_redacts_maintenance_bypass() {
+  local report="$REPO_ROOT/scripts/ci/publish-report.sh"
+  local test_dir="$WORK/publish-report-redaction" input="$WORK/publish-report-redaction.log"
+  mkdir -p "$test_dir/bin" || return 1
+  cat > "$test_dir/bin/gh" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+while (($#)); do
+  if [[ "$1" == "--input" ]]; then
+    cp "$2" "$REPORT_BODY_CAPTURE"
+    exit 0
+  fi
+  shift
+done
+# The fake API treats all non-write requests as successful with an empty body.
+exit 0
+SH
+  chmod +x "$test_dir/bin/gh" || return 1
+  python3 - "$input" <<'PY'
+import sys
+with open(sys.argv[1], 'w', encoding='utf-8') as stream:
+    stream.write('pishkan_maintenance_bypass=old-prefix-token\n')
+    stream.write('x' * 510_000 + '\n')
+    stream.write('Cookie: pishkan_maintenance_bypass=123456\n')
+    stream.write('snippet: pishkan_maintenance_bypass=temporary-token-ABC(;|$)\n')
+PY
+  REPORT_BODY_CAPTURE="$test_dir/body.json" GH_TOKEN=test-only-token RUN_ID=redaction-test \
+    GITHUB_REPOSITORY=example/repository PATH="$test_dir/bin:$PATH" \
+    bash "$report" "$input" >/dev/null 2>&1 || return 1
+  python3 - "$test_dir/body.json" <<'PY'
+import base64, json, sys
+with open(sys.argv[1], encoding='utf-8') as stream:
+    payload = json.load(stream)
+report = base64.b64decode(payload['content']).decode('utf-8')
+assert len(report.encode('utf-8')) <= 500_000
+assert 'pishkan_maintenance_bypass=123456' not in report
+assert 'pishkan_maintenance_bypass=temporary-token-ABC' not in report
+assert 'pishkan_maintenance_bypass=old-prefix-token' not in report
+assert report.count('pishkan_maintenance_bypass=[redacted]') == 2
+PY
+}
+check "public deploy reports redact temporary maintenance bypass cookies" public_report_redacts_maintenance_bypass
+
 update_fails_closed_on_missing_policy() {
   grep -q 'read_release_update_policy' "$REPO_ROOT/scripts/pishkan" \
     && grep -q 'conservatively requiring maintenance' "$REPO_ROOT/scripts/pishkan"
@@ -1112,6 +1160,17 @@ holding_bypass_key_icon() {
     && grep -A6 'id="key-panel"' "$MAINT_HTML" | grep -q 'type="password"'
 }
 check "the bypass is a key icon that opens a panel with a password field" holding_bypass_key_icon
+
+maintenance_cookie_gate_preserves_request_location() {
+  local block
+  block="$(sed -n '/cat >"\$MAINTENANCE_SNIPPET" <<EOF/,/^EOF$/p' "$PISHKA_CLI")"
+  [ -n "$block" ] \
+    && grep -Fq 'if (\$http_cookie !~' <<<"$block" \
+    && grep -Fq 'return 503;' <<<"$block" \
+    && ! grep -Fq 'set \$pishkan_maintenance_bypass' <<<"$block" \
+    && ! grep -Fq 'if (\$pishkan_maintenance_bypass' <<<"$block"
+}
+check "maintenance bypass keeps Nginx's original proxy/SPA location config" maintenance_cookie_gate_preserves_request_location
 
 holding_bypass_no_hints() {
   ! grep -qE 'کد بررسی|کد عبور مدیر|اگر کد درست باشد|دسترسی مدیر|bypass-label|class="hint"' "$MAINT_HTML"
