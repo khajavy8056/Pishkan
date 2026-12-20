@@ -878,7 +878,9 @@ if not isinstance(policy, dict) or set(policy) != {'mode', 'reason'}:
     raise SystemExit(1)
 if policy['mode'] not in ('online', 'maintenance-required'):
     raise SystemExit(1)
-if not isinstance(policy['reason'], str) or not policy['reason'].strip():
+if not isinstance(policy['reason'], str) or not policy['reason'].strip() or len(policy['reason'].strip()) > 500:
+    raise SystemExit(1)
+if any(ord(char) < 32 for char in policy['reason']):
     raise SystemExit(1)
 PY
 }
@@ -1006,6 +1008,19 @@ check "a rejected pre-flight stops the update with a distinct error" \
 
 check "the post-activation re-apply failing fails the update" \
   grep -q '"nginx_reapply_failed"' <<<"$UPDATE_BODY"
+
+fresh_blog_seed_is_transactional_before_activation() {
+  local migrate seed activate
+  migrate="$(grep -n 'Run database migrations' <<<"$UPDATE_BODY" | head -1 | cut -d: -f1)"
+  seed="$(grep -nF 'run_cli_script "$new_dir" seed-blog --if-empty' <<<"$UPDATE_BODY" | head -1 | cut -d: -f1)"
+  activate="$(grep -n 'Activating the new version' <<<"$UPDATE_BODY" | head -1 | cut -d: -f1)"
+  [ -n "$migrate" ] && [ -n "$seed" ] && [ -n "$activate" ] \
+    && [ "$migrate" -lt "$seed" ] && [ "$seed" -lt "$activate" ] \
+    && grep -q 'blog_posts is not empty' "$REPO_ROOT/apps/api/src/modules/blog/seed.ts" \
+    && grep -q 'return tx(async () =>' "$REPO_ROOT/apps/api/src/modules/blog/seed.ts"
+}
+check "fresh blog seed is transactional, empty-only, and precedes release activation" \
+  fresh_blog_seed_is_transactional_before_activation
 
 check "the pre-flight subcommand is dispatched" \
   grep -q 'nginx-preflight) cmd_nginx_preflight' "$PB"
@@ -1199,7 +1214,7 @@ check "the SPA HTML shell is served no-store so cached browsers cannot skip the 
 # shell to every crawler. Non-file SPA routes are handed to the API through a
 # named location that repeats the static headers and no-store cache rule.
 nginx_spa_routes_hit_the_api() {
-  sed -n '/^    location \/ {/,/^    }/p' "$NGINX_TPL" | grep -q 'try_files \$uri \$uri/ @spa' \
+  sed -n '/^    location \/ {/,/^    }/p' "$NGINX_TPL" | grep -q 'try_files \$uri @spa' \
     && sed -n '/^    location @spa {/,/^    }/p' "$NGINX_TPL" | grep -q 'pishkan-static-security.conf' \
     && sed -n '/^    location @spa {/,/^    }/p' "$NGINX_TPL" | grep -q 'Cache-Control "no-store"' \
     && sed -n '/^    location @spa {/,/^    }/p' "$NGINX_TPL" | grep -q 'proxy_pass http://pishkan_api;' \

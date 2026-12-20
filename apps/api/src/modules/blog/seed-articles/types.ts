@@ -1,7 +1,7 @@
 /**
- * Shape of the 20 researched seed articles (mission: professional blog).
- * Everything here maps onto the 094 content model; `status` is always draft —
- * publishing requires explicit human approval.
+ * Shape of the 24 researched seed articles (mission: professional blog).
+ * Everything here maps onto the 094 content model; the runner selects the
+ * status: drafts by default, with publishing only by explicit approval.
  */
 
 export interface SeedSource { title: string; url: string }

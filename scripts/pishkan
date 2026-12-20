@@ -1881,6 +1881,19 @@ cmd_update() {
   fi
   update_progress done "Database migrations completed"
 
+  # Publish starter articles on a completely empty blog before the release is
+  # activated. The CLI and API boot share the same transactional empty-table
+  # guard, so any existing editorial state (including an admin-unpublished
+  # draft) is preserved. A failed seed rolls back and leaves the old API live.
+  update_progress running "Seed starter blog content if empty"
+  if ! run_cli_script "$new_dir" seed-blog --if-empty; then
+    update_progress failed "Seed starter blog content if empty"
+    err "The fresh-blog seed failed; the current API release remains active. The additive migration is safe and can be retried after the reported seed stage is fixed."
+    rm -rf "$new_dir"
+    exit 1
+  fi
+  update_progress done "Starter blog seed completed (empty table only)"
+
   update_progress running "Activate release and drain the API before restart"
   log "Activating the new version…"
   if ! ln -sfn "$old_release" "${APP_ROOT}/previous"; then
