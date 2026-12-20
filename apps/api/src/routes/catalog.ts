@@ -348,6 +348,7 @@ const serviceSchema = z.object({
     description: z.string().max(1000).optional(),
     role: z.string().max(60).optional(),
     requiresDocument: z.boolean().optional(),
+    requiresVerificationCode: z.boolean().optional(),
     kind: z.enum(['action', 'waiting_customer', 'waiting_organization', 'followup', 'delivery']).optional(),
   })).optional(),
   coverage: z.enum(['nationwide','cities']).optional(),
@@ -365,7 +366,8 @@ const serviceSchema = z.object({
   tags: z.array(z.string().max(40)).max(20).optional(),
   contactNotice: z.string().max(500).nullable().optional(),
   hasExternalCosts: z.boolean().optional(),
-    requiresManagerApproval: z.boolean().optional(),
+  requiresManagerApproval: z.boolean().optional(),
+  requiresVerificationCode: z.boolean().optional(),
   externalCostsNote: z.string().max(1000).nullable().optional(),
   externalCostItems: z.array(z.object({
     title: z.string().min(2).max(200),
@@ -480,6 +482,7 @@ catalogRouter.post('/custom-services', requirePermission('services.create'), asy
       description: z.string().max(500).optional(),
       role: z.string().max(60).optional(),
       requiresDocument: z.boolean().optional(),
+      requiresVerificationCode: z.boolean().optional(),
       kind: z.enum(['action', 'waiting_customer', 'waiting_organization', 'followup', 'delivery']).optional(),
     })).optional(),
     form: z.array(formFieldSchema).optional(),
@@ -488,6 +491,7 @@ catalogRouter.post('/custom-services', requirePermission('services.create'), asy
     createInvoice: z.boolean().optional(),
     hasExternalCosts: z.boolean().optional(),
     requiresManagerApproval: z.boolean().optional(),
+    requiresVerificationCode: z.boolean().optional(),
     externalCostsNote: z.string().max(1000).nullable().optional(),
     externalCostItems: z.array(z.object({
       title: z.string().min(2).max(200),

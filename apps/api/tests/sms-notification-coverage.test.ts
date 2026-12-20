@@ -39,6 +39,9 @@ describe('event SMS coverage', () => {
 
   it('provides correctly ordered Payam suggestions for every registered event', async () => {
     await app();
+    const verificationEvent = SMS_EVENT_DEFINITIONS.find((event) => event.eventCode === 'request_verification_code');
+    expect(verificationEvent?.variables).toEqual(['service_title', 'tracking_code', 'stage_title']);
+    expect(verificationEvent?.description).toContain('هرگز خود کد را ارسال نمی‌کند');
     const templates = await listSmsTemplates('payam_resan');
     expect(templates).toHaveLength(SMS_EVENT_DEFINITIONS.length);
     for (const template of templates) {
@@ -57,6 +60,10 @@ describe('event SMS coverage', () => {
       expect(event.variables).toHaveLength(group.slotCount);
     }
 
+    const unconfigured = await listSmsTemplates('payam_resan');
+    expect(unconfigured.find((item) => item.eventCode === 'request_status')).toMatchObject({ enabled: true, validationStatus: 'incomplete' });
+    expect(await getEnabledSmsTemplate('request_status', 'payam_resan')).toBeNull();
+
     const actor = {id:'group-test'};
     const saved = await saveSmsTemplateGroup({
       groupCode:'customer_case', bodyId:'sharedCase', patternText:'پرونده {1}: {2}', provider:'payam_resan',
@@ -64,7 +71,9 @@ describe('event SMS coverage', () => {
     expect(saved.length).toBeGreaterThan(1);
     expect(new Set(saved.map((item) => item.bodyId))).toEqual(new Set(['sharedCase']));
     expect(new Set(saved.map((item) => item.patternText))).toEqual(new Set(['پرونده {1}: {2}']));
-    expect(saved.every((item) => !item.enabled)).toBe(true);
+    // Registering a provider-backed group enables its new event rows by
+    // default; a missing event row alone still cannot send (asserted above).
+    expect(saved.every((item) => item.enabled)).toBe(true);
 
     await setSmsTemplateEnabled({eventCode:'request_status', enabled:true, provider:'payam_resan'}, actor);
     await setSmsTemplateEnabled({eventCode:'request_stage', enabled:true, provider:'payam_resan'}, actor);
@@ -72,7 +81,7 @@ describe('event SMS coverage', () => {
     const rows = await listSmsTemplates('payam_resan');
     expect(rows.find((item) => item.eventCode === 'request_status')).toMatchObject({bodyId:'sharedCase', enabled:false});
     expect(rows.find((item) => item.eventCode === 'request_stage')).toMatchObject({bodyId:'sharedCase', enabled:true});
-    expect(rows.find((item) => item.eventCode === 'document_status')).toMatchObject({bodyId:'sharedCase', enabled:false});
+    expect(rows.find((item) => item.eventCode === 'document_status')).toMatchObject({bodyId:'sharedCase', enabled:true});
     expect(await getEnabledSmsTemplate('request_status', 'payam_resan')).toBeNull();
     expect(await getEnabledSmsTemplate('request_stage', 'payam_resan')).toMatchObject({bodyId:'sharedCase'});
   });
@@ -95,5 +104,15 @@ describe('event SMS coverage', () => {
     await saveSmsTemplate({ eventCode: 'customer_banner', bodyId: '12346', patternText: 'اطلاعیه {notice}', enabled: true }, actor);
     await notifyUser(me.body.data.id, {title:'banner', body:secret, idempotencyKey:'test-sms-banner-2', sms:{eventCode:'customer_banner', variables:{notice:'منتشر شد'}}});
     expect(await one<any>('SELECT status FROM sms_logs WHERE idempotency_key=?', ['test-sms-banner-2:sms'])).toMatchObject({ status:'sent' });
+
+    await notifyUser(me.body.data.id, {
+      title: 'request-created', body: secret, idempotencyKey: 'test-sms-additional',
+      sms: { eventCode: 'customer_message', variables: { notice: 'درخواست ثبت شد' } },
+      smsAdditional: [{ eventCode: 'customer_banner', variables: { notice: 'فاکتور صادر شد' } }],
+    });
+    expect(await one<any>('SELECT status FROM sms_logs WHERE idempotency_key=?', ['test-sms-additional:sms']))
+      .toMatchObject({ status: 'sent' });
+    expect(await one<any>('SELECT status,purpose FROM sms_logs WHERE idempotency_key=?', ['test-sms-additional:sms:customer_banner']))
+      .toMatchObject({ status: 'sent', purpose: 'customer_banner' });
   });
 });

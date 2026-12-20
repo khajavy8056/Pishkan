@@ -519,6 +519,18 @@ Future<RequestDetail> fetchRequestDetail(String id) async {
   return RequestDetail.fromJson(asMap(data));
 }
 
+Future<List<Map<String, dynamic>>> fetchPendingRequestVerificationCodes() async {
+  final data = await api.getData('/api/requests/verification-code/pending');
+  return asMapList(data);
+}
+
+Future<void> submitRequestVerificationCode(String requestId, String challengeId, String code) async {
+  await api.postData('/api/requests/${Uri.encodeComponent(requestId)}/verification-code/${Uri.encodeComponent(challengeId)}/submit', body: {
+    'code': code,
+    'consent': true,
+  });
+}
+
 Future<Map<String, dynamic>> createRequest({
   required String serviceId,
   required Map<String, dynamic> formData,

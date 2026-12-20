@@ -35,6 +35,7 @@ export interface ServiceRow {
   created_by: string | null;
   sort_order: number;
   needs_review: number;
+  requires_verification_code?: number;
   archived_at: string | null;
   created_at: string;
   updated_at: string;
@@ -313,6 +314,8 @@ export interface ServiceDTO {
   hasExternalCosts: boolean;
   /** Special services only: executor delivery must be approved by a manager before the customer sees the result. */
   requiresManagerApproval: boolean;
+  /** Explicit, service-specific opt-in for a customer-entered verification code during case work. */
+  requiresVerificationCode: boolean;
   externalCostsNote: string | null;
   externalCostItems: ExternalCostItem[];
   isPublished: boolean;
@@ -365,6 +368,7 @@ export function mapService(row: ServiceRow & { category_title?: string | null; c
     contactNotice: row.contact_notice,
     hasExternalCosts: Boolean((row as any).has_external_costs),
     requiresManagerApproval: Boolean((row as any).requires_manager_approval),
+    requiresVerificationCode: Boolean((row as any).requires_verification_code),
     externalCostsNote: (row as any).has_external_costs
       ? ((row as any).external_costs_note || DEFAULT_EXTERNAL_COSTS_NOTE)
       : ((row as any).external_costs_note ?? null),
@@ -629,6 +633,7 @@ export interface ServiceInput {
   contactNotice?: string | null;
   hasExternalCosts?: boolean;
   requiresManagerApproval?: boolean;
+  requiresVerificationCode?: boolean;
   externalCostsNote?: string | null;
   externalCostItems?: ExternalCostItem[];
   isPublished?: boolean;
@@ -703,6 +708,7 @@ export function validateWorkflow(steps: unknown): WorkflowStep[] {
       description: step.description ? String(step.description) : undefined,
       role: step.role ? String(step.role) : undefined,
       requiresDocument: Boolean(step.requiresDocument),
+      requiresVerificationCode: Boolean(step.requiresVerificationCode),
       kind: ['action', 'waiting_customer', 'waiting_organization', 'followup', 'delivery'].includes(kind)
         ? kind : 'action',
     };
@@ -897,8 +903,8 @@ export async function createService(input: ServiceInput, actor: { id: string; na
     `INSERT INTO services (id, category_id, slug, title, summary, description, image, icon, form_schema, documents,
       workflow_steps, base_fee, discount_percent, estimated_days, estimated_minutes, payment_methods, tags, search_text, contact_notice,
       is_published, accepting_requests, is_custom, owner_customer_id, created_by, sort_order, needs_review, created_at, updated_at,
-      has_external_costs, external_costs_note, external_cost_items, requires_manager_approval, seo_json, guide_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      has_external_costs, external_costs_note, external_cost_items, requires_manager_approval, seo_json, guide_json, requires_verification_code)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       serviceId, input.categoryId ?? null, slug, title, input.summary ?? null, input.description ?? null,
       input.image ?? null, input.icon ?? null, jsonStringify(validateFormSchema(input.form)),
@@ -914,6 +920,7 @@ export async function createService(input: ServiceInput, actor: { id: string; na
       input.requiresManagerApproval ? 1 : 0,
       jsonStringify(seo),
       jsonStringify(guide),
+      input.requiresVerificationCode ? 1 : 0,
     ],
   );
 
@@ -959,7 +966,7 @@ export async function updateService(serviceId: string, input: ServiceInput, acto
       estimated_days = ?, estimated_minutes = ?, payment_methods = ?, tags = ?, search_text = ?, contact_notice = ?,
       is_published = ?, accepting_requests = ?, sort_order = ?, needs_review = ?, updated_at = ?,
       has_external_costs = ?, external_costs_note = ?, external_cost_items = ?, requires_manager_approval = ?,
-      seo_json = ?, guide_json = ?
+      seo_json = ?, guide_json = ?, requires_verification_code = ?
      WHERE id = ?`,
     [
       input.categoryId !== undefined ? input.categoryId : existing.categoryId,
@@ -986,6 +993,7 @@ export async function updateService(serviceId: string, input: ServiceInput, acto
       input.requiresManagerApproval !== undefined ? (input.requiresManagerApproval ? 1 : 0) : (existing.requiresManagerApproval ? 1 : 0),
       jsonStringify(seo),
       jsonStringify(guide),
+      input.requiresVerificationCode !== undefined ? (input.requiresVerificationCode ? 1 : 0) : (existing.requiresVerificationCode ? 1 : 0),
       serviceId,
     ],
   );
@@ -1088,6 +1096,7 @@ export interface CustomServiceInput {
   createInvoice?: boolean;
   hasExternalCosts?: boolean;
   requiresManagerApproval?: boolean;
+  requiresVerificationCode?: boolean;
   externalCostsNote?: string | null;
   externalCostItems?: ExternalCostItem[];
 }
@@ -1115,8 +1124,8 @@ export async function createCustomService(input: CustomServiceInput, actor: { id
     `INSERT INTO services (id, category_id, slug, title, summary, description, image, icon, form_schema, documents,
       workflow_steps, base_fee, discount_percent, estimated_days, estimated_minutes, payment_methods, tags, search_text, contact_notice,
       is_published, accepting_requests, is_custom, owner_customer_id, created_by, sort_order, needs_review, created_at, updated_at,
-      has_external_costs, external_costs_note, external_cost_items, requires_manager_approval)
-     VALUES (?, NULL, ?, ?, ?, ?, NULL, 'sparkles', ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, 0, 1, 1, ?, ?, 9999, 0, ?, ?, ?, ?, ?, ?)`,
+      has_external_costs, external_costs_note, external_cost_items, requires_manager_approval, requires_verification_code)
+     VALUES (?, NULL, ?, ?, ?, ?, NULL, 'sparkles', ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, 0, 1, 1, ?, ?, 9999, 0, ?, ?, ?, ?, ?, ?, ?)`,
     [
       serviceId, slug, title, input.summary ?? title.slice(0, 120), input.description,
       jsonStringify(validateFormSchema(input.form)), jsonStringify(validateDocuments(input.documents)),
@@ -1127,6 +1136,7 @@ export async function createCustomService(input: CustomServiceInput, actor: { id
       input.hasExternalCosts ? 1 : 0, input.externalCostsNote?.trim() || null,
       jsonStringify(validateExternalCostItems(input.externalCostItems)),
       input.requiresManagerApproval ? 1 : 0,
+      input.requiresVerificationCode ? 1 : 0,
     ],
   );
 

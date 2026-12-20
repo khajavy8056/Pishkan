@@ -18,6 +18,10 @@ import { notifyDocumentApproval, notifyUser } from '../modules/notifications/ser
 import { param } from '../http/params.js';
 import { writeAudit } from '../modules/audit/service.js';
 import { learnFromSubmission } from '../modules/profiles/autofill.js';
+import {
+  completeRequestVerificationCode, createRequestVerificationCode, getRequestVerificationCodeState,
+  revealRequestVerificationCode, submitRequestVerificationCode,
+} from '../modules/requests/verification-code.js';
 
 export const requestsRouter = Router();
 requestsRouter.use(requireAuth);
@@ -45,6 +49,24 @@ async function requireManagerClaim(reqId: string, req: any) {
     throw conflict(current.assignedTo
       ? `این پرونده به ${current.assigneeName ?? 'کارمند دیگری'} سپرده شده است؛ برای انجام کار باید ابتدا از مدیر درخواست ارجاع شود.`
       : 'برای شروع کار، ابتدا «پذیرش و انجام درخواست» را بزنید یا پرونده را به کارمند واجد شرایط ارجاع دهید.');
+  }
+  return current;
+}
+
+async function requireVerificationCodeExecutor(reqId: string, req: any, allowAuthorizedManager = false) {
+  if (req.auth!.user.kind === 'customer') throw forbidden();
+  const authorizedManager = managerExecutor(req.auth) && officeScope(req.auth!)
+    && hasPermission(req.auth!.permissions, 'requests.approve');
+  const current = allowAuthorizedManager && authorizedManager
+    ? await loadAuthorized(reqId, req)
+    : managerExecutor(req.auth) ? await requireManagerClaim(reqId, req) : await loadAuthorized(reqId, req);
+  if (!current.currentStepRequiresVerificationCode) throw conflict('برای مرحلهٔ فعلی درخواست کد تأیید فعال نشده است.');
+  if (current.preRegistration) throw conflict('تا شروع خدمت امکان درخواست کد حین انجام وجود ندارد.');
+  if (current.assignedTo !== req.auth!.user.id && !(allowAuthorizedManager && authorizedManager)) {
+    throw conflict('فقط کارشناس مسئول یا مدیرِ مجاز پرونده می‌تواند درخواست یا مشاهدهٔ کد را انجام دهد.');
+  }
+  if (!['assigned', 'in_progress', 'waiting_documents', 'waiting_customer', 'under_review'].includes(current.status)) {
+    throw conflict('در وضعیت فعلی پرونده امکان درخواست یا مشاهدهٔ کد تأیید وجود ندارد.');
   }
   return current;
 }
@@ -170,14 +192,120 @@ requestsRouter.get('/pending-documents', requirePermission('documents.view'), as
   })), { total: Number(total?.c ?? 0), page, pageSize });
 }));
 
+requestsRouter.get('/verification-code/pending', asyncRoute(async (req, res) => {
+  if (req.auth!.user.kind !== 'customer') throw forbidden();
+  const customerId = req.auth!.user.id;
+  const rows = await q<{ request_id: string }>(
+    `SELECT c.request_id FROM request_verification_codes c
+     JOIN requests r ON r.id=c.request_id
+     WHERE r.customer_id=? AND c.status='requested'
+     ORDER BY c.requested_at ASC`, [customerId],
+  );
+  const pending = [];
+  for (const row of rows) {
+    const state = await getRequestVerificationCodeState(row.request_id);
+    if (!state || state.status !== 'requested') continue;
+    const request = await getRequest(row.request_id, { actorId: customerId, isCustomer: true });
+    if (!request) continue;
+    pending.push({
+      id: state.id,
+      requestId: request.id,
+      serviceTitle: request.serviceTitle,
+      trackingCode: request.trackingCode,
+      stageTitle: state.stageTitle,
+      requestedAt: state.requestedAt,
+      expiresAt: state.expiresAt,
+    });
+  }
+  ok(res, pending);
+}));
+
 requestsRouter.get('/:id', asyncRoute(async (req, res) => {
   const request = await loadAuthorized(param(req, 'id'), req);
+  const verificationCode = request.serviceRequiresVerificationCode
+    ? await getRequestVerificationCodeState(request.id)
+    : null;
   ok(res, {
     ...request,
+    verificationCode,
     canManage: req.auth!.user.kind !== 'customer' && hasPermission(req.auth!.permissions, 'requests.edit'),
     canApprove: officeScope(req.auth!) && hasPermission(req.auth!.permissions, 'requests.approve'),
     allowedStatuses:nextStatuses(request.status).filter(s=>!['completed','ready'].includes(s)||(officeScope(req.auth!)&&hasPermission(req.auth!.permissions,'requests.approve'))),
   });
+}));
+
+requestsRouter.post('/:id/verification-code/request', requirePermission('requests.edit'), asyncRoute(async (req, res) => {
+  const current = await requireVerificationCodeExecutor(param(req, 'id'), req, true);
+  const authorizedManager = managerExecutor(req.auth) && officeScope(req.auth!)
+    && hasPermission(req.auth!.permissions, 'requests.approve');
+  const state = await createRequestVerificationCode({
+    requestId: current.id,
+    currentStep: current.currentStep,
+    requestStatus: current.status,
+    stageTitle: current.currentStepTitle || 'مرحلهٔ جاری',
+    actorId: req.auth!.user.id,
+    actorName: req.auth!.user.fullName,
+    allowAuthorizedManager: authorizedManager,
+    ip: req.ip,
+  });
+  // The code itself is never sent. Both the persistent in-app notice and SMS
+  // point the customer to this authenticated case and explain how to record
+  // the code obtained from the third-party service.
+  await notifyUser(current.customerId, {
+    title: 'برای ادامهٔ خدمت کد تأیید لازم است',
+    body: `برای «${current.serviceTitle}» در مرحلهٔ «${state.stageTitle}»، کد را از سامانهٔ مقصد بگیرید و فقط در صفحهٔ همین پرونده در اپ تک‌پیشخوان ثبت کنید. کد در پیامک یا اعلان فرستاده نمی‌شود.`,
+    kind: 'warning', link: `/app/requests/${current.id}`,
+    eventType: 'request_verification_code',
+    idempotencyKey: `request-verification-code:${current.id}:${state.id}`,
+    sms: { eventCode: 'request_verification_code', variables: {
+      service_title: current.serviceTitle,
+      tracking_code: current.trackingCode,
+      stage_title: state.stageTitle,
+    } },
+  }).catch(() => undefined);
+  ok(res, state);
+}));
+
+requestsRouter.post('/:id/verification-code/:challengeId/submit', asyncRoute(async (req, res) => {
+  if (req.auth!.user.kind !== 'customer') throw forbidden();
+  const body = z.object({ code: z.string().min(4).max(12), consent: z.literal(true) }).parse(req.body);
+  const current = await loadAuthorized(param(req, 'id'), req);
+  if (!current.serviceRequiresVerificationCode) throw conflict('برای این خدمت ثبت کد تأیید فعال نشده است.');
+  const state = await submitRequestVerificationCode({
+    requestId: current.id,
+    challengeId: param(req, 'challengeId'),
+    customerId: req.auth!.user.id,
+    value: body.code,
+  });
+  ok(res, state);
+}));
+
+requestsRouter.post('/:id/verification-code/:challengeId/reveal', requirePermission('requests.edit'), asyncRoute(async (req, res) => {
+  const current = await requireVerificationCodeExecutor(param(req, 'id'), req, true);
+  const result = await revealRequestVerificationCode({
+    requestId: current.id,
+    challengeId: param(req, 'challengeId'),
+    actorId: req.auth!.user.id,
+    actorName: req.auth!.user.fullName,
+    ip: req.ip,
+  });
+  res.setHeader('Cache-Control', 'no-store, private');
+  res.setHeader('Pragma', 'no-cache');
+  ok(res, result);
+}));
+
+requestsRouter.post('/:id/verification-code/:challengeId/complete', requirePermission('requests.edit'), asyncRoute(async (req, res) => {
+  const body = z.object({ outcome: z.enum(['used', 'invalidated', 'cancelled']) }).parse(req.body);
+  const current = await requireVerificationCodeExecutor(param(req, 'id'), req, true);
+  const state = await completeRequestVerificationCode({
+    requestId: current.id,
+    challengeId: param(req, 'challengeId'),
+    actorId: req.auth!.user.id,
+    actorName: req.auth!.user.fullName,
+    outcome: body.outcome,
+    ip: req.ip,
+  });
+  ok(res, state);
 }));
 
 requestsRouter.post('/',
@@ -237,6 +365,7 @@ requestsRouter.post('/',
     }
 
     if (request) {
+      const issuedInvoice = request.invoices?.find((invoice: any) => ['issued', 'partially_paid'].includes(invoice.status));
       await notifyUser(customerId, {
         title: request.preRegistration ? 'پیش‌ثبت‌نام شما ثبت شد' : 'درخواست شما ثبت شد',
         body: request.preRegistration
@@ -246,6 +375,9 @@ requestsRouter.post('/',
         link: `/app/requests/${request.id}`,
         idempotencyKey: `request:${request.id}:created`,
         sms: { eventCode: 'request_created', variables: { tracking_code: request.trackingCode, service_title: request.serviceTitle } },
+        smsAdditional: issuedInvoice ? [{ eventCode: 'invoice_created', variables: {
+          invoice_number: String(issuedInvoice.number), amount: String(issuedInvoice.total),
+        } }] : [],
       }).catch(() => undefined);
     }
     created(res, profileLearned.length ? { ...request, profileLearned } : request);
@@ -506,7 +638,10 @@ requestsRouter.post('/:id/documents/:docId/review', requirePermission('documents
         body: `یکی از مدارک پرونده ${request.trackingCode} رد شد؛ برای مشاهده دلیل و ارسال مجدد، پرونده را باز کنید.`,
         kind: 'warning', link: `/app/requests/${request.id}`, eventType: 'document_rejected',
         idempotencyKey: `document-review:${review.eventId}`,
-        sms: { eventCode: 'document_status', variables: { tracking_code: request.trackingCode, document_status: 'نیازمند اصلاح است' } },
+        sms: { eventCode: 'document_rejected', variables: {
+          tracking_code: request.trackingCode,
+          reason: (body.note ?? '').trim().replace(/\s+/g, ' ').slice(0, 120),
+        } },
       }).catch(() => undefined);
     }
   }

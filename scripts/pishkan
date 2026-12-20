@@ -1285,7 +1285,10 @@ try:
     mode, reason = value.get('mode'), value.get('reason')
     if mode not in ('online', 'maintenance-required'):
         raise ValueError('unknown mode')
-    if not isinstance(reason, str) or not reason.strip() or len(reason.strip()) > 500:
+    # The reason is operator-facing rollout documentation, not a shell command.
+    # Keep a generous finite cap while allowing detailed safety rationale.
+    max_reason_length = 2048
+    if not isinstance(reason, str) or not reason.strip() or len(reason.strip()) > max_reason_length:
         raise ValueError('reason is missing or too long')
     if any(ord(char) < 32 for char in reason):
         raise ValueError('reason contains control characters')

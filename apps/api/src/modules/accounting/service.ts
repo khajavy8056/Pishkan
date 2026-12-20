@@ -422,7 +422,9 @@ async function afterExternalInvoicePayment(payment: any) {
   if (request.assigned_to) {
     await notifyUser(request.assigned_to, {
       title: 'فاکتور هزینهٔ سازمانی پرداخت شد',
-      sms: { eventCode: 'external_invoice_paid', variables: { notice: 'ثبت شد' } },
+      sms: { eventCode: 'external_invoice_paid', variables: {
+        notice: `${invoice.title} به مبلغ ${Number(invoice.total).toLocaleString('fa-IR')} ریال پرداخت شد`,
+      } },
       body: `${invoice.title} — پروندهٔ ${request.tracking_code} می‌تواند ادامه پیدا کند.`,
       kind: 'success',
       link: `/staff/requests/${request.id}`,

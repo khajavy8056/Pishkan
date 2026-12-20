@@ -34,17 +34,23 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> with WidgetsB
   RequestDetail? _detail;
   String? _error;
   bool _busy = false;
+  Timer? _refreshTimer;
+  final TextEditingController _verificationCodeController = TextEditingController();
+  bool _verificationCodeConsent = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _load();
+    _refreshTimer = Timer.periodic(const Duration(seconds: 20), (_) { if (mounted) unawaited(_load()); });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _refreshTimer?.cancel();
+    _verificationCodeController.dispose();
     super.dispose();
   }
 
@@ -58,6 +64,13 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> with WidgetsB
     try {
       final detail = await fetchRequestDetail(widget.requestId);
       if (mounted) {
+        final previousChallengeId = _detail == null ? '' : asStr(_detail!.verificationCode['id']);
+        final nextChallengeId = asStr(detail.verificationCode['id']);
+        final nextChallengeStatus = asStr(detail.verificationCode['status']);
+        if (previousChallengeId != nextChallengeId || nextChallengeStatus != 'requested') {
+          _verificationCodeController.clear();
+          _verificationCodeConsent = false;
+        }
         setState(() {
           _detail = detail;
           _error = null;
@@ -246,6 +259,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> with WidgetsB
                 ),
                 if (detail.deliveredFiles.isNotEmpty) _deliveredSection(detail),
                 _invoicesSection(detail),
+                if (detail.serviceRequiresVerificationCode && detail.verificationCode.isNotEmpty) _verificationCodeSection(detail),
                 _documentsSection(detail),
                 _timelineSection(detail),
                 const SizedBox(height: 16),
@@ -385,6 +399,98 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> with WidgetsB
           ),
         ]),
       ],
+    ]);
+  }
+
+  Future<void> _submitVerificationCode(RequestDetail detail) async {
+    final challengeId = asStr(detail.verificationCode['id']);
+    final code = _verificationCodeController.text.trim();
+    if (challengeId.isEmpty || code.isEmpty) {
+      showSnack(context, 'کد را وارد کنید.', error: true);
+      return;
+    }
+    if (!_verificationCodeConsent) {
+      showSnack(context, 'تأیید آگاهی از نوع و مجازبودن کد لازم است.', error: true);
+      return;
+    }
+    await _guard(() async {
+      await submitRequestVerificationCode(detail.id, challengeId, code);
+      _verificationCodeController.clear();
+      _verificationCodeConsent = false;
+    }, success: 'کد در همین پرونده برای کارشناس مسئول ثبت شد.');
+  }
+
+  Widget _verificationCodeSection(RequestDetail detail) {
+    final challenge = detail.verificationCode;
+    final status = asStr(challenge['status']);
+    final stageTitle = asStr(challenge['stageTitle']);
+    final requestedAt = asStr(challenge['requestedAt']);
+    final expiresAt = asStr(challenge['expiresAt']);
+    final isRequested = status == 'requested';
+    final isSubmitted = status == 'submitted';
+    final message = switch (status) {
+      'submitted' => 'کد در پرونده ثبت شده و فقط کارشناس مسئول یا مدیرِ مجاز دفتر می‌تواند برای ادامهٔ همین مرحله آن را ببیند. آن را در گفت‌وگو یا یادداشت نفرستید.',
+      'used' => 'کارشناس ثبت کرده که کد برای همین مرحله استفاده شد.',
+      'invalidated' => 'کد برای این مرحله پذیرفته نشد؛ اگر ادامهٔ کار نیاز داشته باشد، درخواست تازه‌ای در همین پرونده نمایش داده می‌شود.',
+      'expired' => 'مهلت این درخواست تمام شده است. اگر کار ادامه دارد، از کارشناس بخواهید درخواست تازه‌ای در همین پرونده ثبت کند.',
+      _ => 'این درخواست کد لغو شده است.',
+    };
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const SectionTitle(title: 'کد تأییدِ همین پرونده'),
+      SoftCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Icon(Icons.key_rounded, color: context.isDark ? PishkanColors.darkWarning : PishkanColors.warning, size: 20),
+            const SizedBox(width: 8),
+            Expanded(child: Text('مرحلهٔ «${stageTitle.isEmpty ? 'مرحلهٔ جاری' : stageTitle}»', style: const TextStyle(fontWeight: FontWeight.w800))),
+            StatusChip(label: isRequested ? 'منتظر ثبت شما' : isSubmitted ? 'ثبت شد' : status == 'used' ? 'استفاده شد' : status == 'expired' ? 'منقضی' : 'بسته', status: isRequested ? 'waiting_customer' : isSubmitted ? 'in_progress' : status),
+          ]),
+          const SizedBox(height: 8),
+          if (isRequested) ...[
+            Text('کارشناس مسئول کدی برای ادامهٔ این مرحله درخواست کرده است. فقط کدی را وارد کنید که برای اقدام همین خدمت و همین زمان از سامانهٔ مقصد گرفته‌اید.',
+                style: TextStyle(fontSize: 12, height: 1.8, color: context.inkMuted)),
+            const SizedBox(height: 6),
+            Text('این گزینه برای کد ورود به پیکشان، رمز ثابت، کد دسترسی، کد پیگیری یا کد خروجی خدمت نیست. اگر پیام سامانهٔ مقصد می‌گوید کد را با دیگران به اشتراک نگذارید، آن را ثبت نکنید.',
+                style: TextStyle(fontSize: 11, height: 1.8, color: context.negative)),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _verificationCodeController,
+              onChanged: (_) => setState(() {}),
+              keyboardType: TextInputType.number,
+              autofillHints: const [AutofillHints.oneTimeCode],
+              maxLength: 12,
+              textAlign: TextAlign.center,
+              enabled: !_busy,
+              decoration: const InputDecoration(labelText: 'کد یک‌بارمصرف', hintText: '۴ تا ۱۲ رقم'),
+            ),
+            CheckboxListTile(
+              value: _verificationCodeConsent,
+              onChanged: _busy ? null : (value) => setState(() => _verificationCodeConsent = value ?? false),
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('تأیید می‌کنم این کد برای اقدام همین پرونده صادر شده و ارائهٔ آن مجاز است؛ کد ممنوع‌الاشتراک یا رمز ورود/ثابت نیست.',
+                  style: TextStyle(fontSize: 11, height: 1.7)),
+            ),
+            FilledButton(
+              onPressed: _busy || !_verificationCodeConsent || _verificationCodeController.text.trim().isEmpty
+                  ? null
+                  : () => _submitVerificationCode(detail),
+              child: const Text('ثبت کد در پرونده'),
+            ),
+            if (requestedAt.isNotEmpty || expiresAt.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('درخواست: ${faDate(requestedAt, withTime: true)} • اعتبار تا ${faDate(expiresAt, withTime: true)}. کد در اعلان یا پیامک فرستاده نمی‌شود.',
+                    style: TextStyle(fontSize: 10.5, height: 1.6, color: context.inkMuted)),
+              ),
+          ] else ...[
+            Text(message, style: TextStyle(fontSize: 12, height: 1.8, color: context.inkMuted)),
+            if (isSubmitted && asStr(challenge['submittedAt']).isNotEmpty)
+              Padding(padding: const EdgeInsets.only(top: 6), child: Text('ثبت‌شده در ${faDate(challenge['submittedAt'], withTime: true)}', style: TextStyle(fontSize: 10.5, color: context.inkMuted))),
+          ],
+        ]),
+      ),
     ]);
   }
 

@@ -21,6 +21,7 @@ import { accrueCommissionsForRequest } from '../payroll/service.js';
 import { notifyUser, notifyRole } from '../notifications/service.js';
 import { sendEventNotificationSms } from '../sms/provider.js';
 import { normalizeCode, previewDiscount, redeemDiscount } from '../discounts/service.js';
+import { invalidateActiveRequestVerificationCode } from './verification-code.js';
 
 export const STATUSES = [
   'new', 'assigned', 'in_progress', 'waiting_documents', 'waiting_customer',
@@ -381,6 +382,7 @@ export async function autoAssign(requestId: string): Promise<string | null> {
   const nextStatus = request.status === 'under_review' ? 'under_review' : 'assigned';
   const assignment = await run('UPDATE requests SET assigned_to = ?, assigned_at = ?, status = ?, updated_at = ? WHERE id = ? AND assigned_to IS NULL AND status = ?', [chosen.id, assignedAt, nextStatus, assignedAt, requestId, request.status]);
   if (!assignment.changes) return null;
+  await invalidateActiveRequestVerificationCode(requestId, 'assignment_changed');
   await addEvent({
     requestId, type: 'assigned', actorId: 'system', actorName: 'Pishkan auto-assignment',
     message: `پرونده به ${chosen.name} ارجاع شد.`, fromStatus: request.status, toStatus: nextStatus,
@@ -729,6 +731,7 @@ export async function createRequest(input: CreateRequestInput, actor?: { id: str
       discountPercent: service.discountPercent, discountCode: pricing.discountCode ?? null, estimatedMinutes: service.estimatedMinutes, estimatedDays: service.estimatedDays,
       urgentFee, urgentPercent: service.urgentPercent, urgentMinutes: service.urgentMinutes, urgentDays: service.urgentDays, coverage: service.coverage,
       form: service.form, documents: service.documents, workflow: service.workflow,
+      requiresVerificationCode: service.requiresVerificationCode,
       categoryTitle: service.categoryTitle, paymentMethods: methods, guide: service.guide,
       preRegistration: Boolean(preRegistrationUntil), preRegistrationUntil,
     },
@@ -939,6 +942,16 @@ export async function getRequest(requestId: string, viewer?: { actorId: string; 
 
   const canViewDocuments = !viewer || viewer.isCustomer || viewer.canViewDocuments !== false;
   const snapshot = jsonParse<any>(row.snapshot, {});
+  const snapshotService = snapshot?.service ?? {};
+  const snapshotWorkflow = Array.isArray(snapshotService.workflow) ? snapshotService.workflow : [];
+  const workflow = snapshotWorkflow.length ? snapshotWorkflow : jsonParse<any[]>(row.workflow_steps, []);
+  const liveStepIndex = Math.max(0, Math.min(Math.max(0, workflow.length - 1), Number(row.current_step) || 0));
+  // Code requests use only the immutable submit-time snapshot. A later edit to
+  // a service must never opt an existing case into collecting a code.
+  const serviceRequiresVerificationCode = Boolean(snapshotService.requiresVerificationCode
+    || snapshotWorkflow.some((step: any) => step?.requiresVerificationCode === true));
+  const currentStepRequiresVerificationCode = Boolean(snapshotService.requiresVerificationCode
+    || snapshotWorkflow[liveStepIndex]?.requiresVerificationCode === true);
   const formData = jsonParse<Record<string, unknown>>(row.form_data, {});
   if (!canViewDocuments) {
     for (const field of Array.isArray(snapshot?.service?.form) ? snapshot.service.form : []) {
@@ -984,12 +997,16 @@ export async function getRequest(requestId: string, viewer?: { actorId: string; 
     serviceSlug: row.service_slug,
     isCustom: Boolean(row.is_custom),
     serviceRequiresApproval: Boolean(row.requires_manager_approval),
+    // The service-level switch remains a legacy shorthand for every stage;
+    // stage-level opt-ins are frozen into the same submit-time snapshot.
+    serviceRequiresVerificationCode,
+    currentStepRequiresVerificationCode,
     assignedTo: row.assigned_to,
     assigneeName: row.assignee_name,
     earnings: earningPreview,
     formData,
     snapshot,
-    workflow: jsonParse<any>(row.snapshot, {}).service?.workflow ?? jsonParse(row.workflow_steps, []),
+    workflow,
     // The guide the customer saw when submitting (snapshot), falling back to
     // the live guide for older requests created before the snapshot had one.
     guide: jsonParse<any>(row.snapshot, {})?.service?.guide ?? jsonParse(row.guide_json, {}),
@@ -1216,6 +1233,13 @@ export async function changeStatus(
   if (toStatus === 'in_progress' && Number(request.current_step) === 0) { sets.push('current_step = 1'); }
 
   await run(`UPDATE requests SET ${sets.join(', ')} WHERE id = ?`, [...args, requestId]);
+  if (['completed', 'cancelled', 'rejected'].includes(toStatus)) {
+    await invalidateActiveRequestVerificationCode(requestId, 'case_closed');
+  } else if (toStatus === 'in_progress' && Number(request.current_step) === 0) {
+    await invalidateActiveRequestVerificationCode(requestId, 'stage_changed');
+  } else {
+    await invalidateActiveRequestVerificationCode(requestId, 'status_changed');
+  }
   await addEvent({
     requestId, type: 'status', actorId: actor.id, actorName: actor.name,
     message: note ?? `وضعیت از «${STATUS_LABELS[from]}» به «${STATUS_LABELS[toStatus]}» تغییر کرد.`,
@@ -1237,9 +1261,15 @@ export async function changeStatus(
     body: `${serviceTitleOf(request)}: ${STATUS_LABELS[toStatus]}`,
     kind: 'info', link: `/app/requests/${requestId}`,
     idempotencyKey: `request:${requestId}:status:${ts}`,
-    // An explicit opt-out also excludes this notice from delayed SMS fallback.
-    eventType: sendStatusSms === false ? 'request_status_no_sms' : 'request_status',
-    sms: sendStatusSms === false ? undefined : { eventCode: 'request_status', variables: { tracking_code: request.tracking_code, status: STATUS_LABELS[toStatus] } },
+    // Completion has its own event so the customer receives an explicit
+    // delivery notice. An explicit opt-out still suppresses every SMS channel.
+    eventType: sendStatusSms === false ? 'request_status_no_sms' : toStatus === 'completed' ? 'service_delivered' : 'request_status',
+    sms: sendStatusSms === false ? undefined : toStatus === 'completed'
+      ? { eventCode: 'service_delivered', variables: {
+        tracking_code: request.tracking_code,
+        delivery_notice: `خدمت «${serviceTitleOf(request)}» تکمیل و تحویل شد`,
+      } }
+      : { eventCode: 'request_status', variables: { tracking_code: request.tracking_code, status: STATUS_LABELS[toStatus] } },
     email: { template: 'notification', variables: { link: `/app/requests/${requestId}` } },
   }).catch(() => undefined);
 
@@ -1317,6 +1347,7 @@ export async function moveStep(
     const ts = nowIso();
     await run('UPDATE requests SET current_step = ?, status = ?, updated_at = ? WHERE id = ?',
       [next, toStatus, ts, requestId]);
+    await invalidateActiveRequestVerificationCode(requestId, 'stage_changed');
     await addEvent({
       requestId, type: 'step', actorId: actor.id, actorName: actor.name,
       message: direction > 0
@@ -1456,6 +1487,7 @@ export async function assignRequest(requestId: string, staffId: string | null, a
     const ts = nowIso();
     await run('UPDATE requests SET assigned_to = ?, assigned_at = ?, status = ?, updated_at = ? WHERE id = ?',
       [staffId, staffId ? ts : null, newStatus, ts, requestId]);
+    await invalidateActiveRequestVerificationCode(requestId, 'assignment_changed');
     await addEvent({
       requestId, type: 'assigned', actorId: actor.id, actorName: actor.name,
       message: staffId ? 'پرونده به کارشناس ارجاع شد.' : 'ارجاع پرونده برداشته شد.',
@@ -1567,6 +1599,7 @@ export async function attachDocument(
         meta.delivered ? actor.id : null, meta.delivered ? 'تحویل مستقیم توسط مجری' : null],
     );
     await run('UPDATE requests SET status = ?, updated_at = ? WHERE id = ?', [nextStatus, ts, requestId]);
+    if (nextStatus !== request.status) await invalidateActiveRequestVerificationCode(requestId, 'status_changed');
     await addEvent({
       requestId, type: 'document', actorId: actor.id, actorName: actor.name,
       message: `مدرک «${title}» بارگذاری شد.`, metadata: { fileId, requirementKey: meta.requirementKey ?? null, replacesDocumentId },
@@ -1658,6 +1691,7 @@ export async function reconcileAfterDocumentReview(requestId: string, actor: { i
   if (request.status === nextStatus) return;
   const ts = nowIso();
   await run('UPDATE requests SET status=?, updated_at=? WHERE id=?', [nextStatus, ts, requestId]);
+  await invalidateActiveRequestVerificationCode(requestId, 'status_changed');
   await addEvent({ requestId, type: 'status', actorId: actor.id, actorName: actor.name,
     fromStatus: request.status, toStatus: nextStatus,
     message: nextStatus === 'ready' ? 'مدارک و نتیجهٔ کار تأیید شد؛ پرونده آماده تحویل است.' : 'مدارک تأیید شد؛ رسیدگی پرونده ادامه می‌یابد.' });
@@ -1710,12 +1744,14 @@ export async function reviewDocument(
       const nextStatus = 'waiting_documents';
       if (!['completed', 'cancelled', 'rejected'].includes(request.status) && request.status !== nextStatus) {
         await run('UPDATE requests SET status=?, updated_at=? WHERE id=?', [nextStatus, ts, request.id]);
+        await invalidateActiveRequestVerificationCode(request.id, 'status_changed');
         await addEvent({ requestId: request.id, type: 'status', actorId: actor.id, actorName: actor.name,
           fromStatus: request.status, toStatus: nextStatus, message: 'مدرک نیازمند اصلاح است؛ پرونده تا بارگذاری مدرک جایگزین متوقف شد.' });
       }
     } else if (decision === 'rejected' && doc.kind === 'staff') {
       if (!['completed', 'cancelled', 'rejected'].includes(request.status) && request.status !== 'in_progress') {
         await run('UPDATE requests SET status=?, updated_at=? WHERE id=?', ['in_progress', ts, request.id]);
+        await invalidateActiveRequestVerificationCode(request.id, 'status_changed');
         await addEvent({ requestId: request.id, type: 'status', actorId: actor.id, actorName: actor.name,
           fromStatus: request.status, toStatus: 'in_progress', message: 'نتیجهٔ کار برای اصلاح برگشت داده شد.' });
       }
@@ -2064,6 +2100,7 @@ export async function claimRequest(requestId: string, staffId: string, name: str
           { assignedToName: winner?.full_name ?? null },
         );
       }
+      await invalidateActiveRequestVerificationCode(requestId, 'assignment_changed');
       await addEvent({
         requestId, type: 'assigned', actorId: staffId, actorName: name,
         message: `پرونده توسط ${name} پذیرفته شد.`, fromStatus: r.status, toStatus: nextStatus,
@@ -2228,6 +2265,7 @@ export async function forceAssignSweep(options: { now?: Date; limit?: number } =
         `forced:${chosen.type}`, request.id, request.status],
     );
     if (!changed.changes) { skipped.push({ requestId: request.id, reason: 'claimed-concurrently' }); continue; }
+    await invalidateActiveRequestVerificationCode(request.id, 'assignment_changed');
     await addEvent({
       requestId: request.id, type: 'assigned', actorId: 'system', actorName: getSystemName(),
       message: `زمان پذیرش آزاد تمام شد؛ پرونده به‌صورت خودکار به ${chosen.name} واگذار شد.`,
@@ -2240,7 +2278,10 @@ export async function forceAssignSweep(options: { now?: Date; limit?: number } =
     });
     await notifyUser(chosen.id, {
       title: 'پروندهٔ واگذارشدهٔ خودکار',
-      sms: { eventCode: 'request_assigned', variables: { tracking_code: request.tracking_code, service_title: service.title } },
+      sms: { eventCode: 'request_forced_assigned', variables: {
+        tracking_code: request.tracking_code,
+        assignment_notice: `واگذاری اجباری پس از مهلت؛ خدمت «${service.title}» به شما سپرده شد`,
+      } },
       body: `پروندهٔ «${service.title}» چون در زمان مقرر پذیرفته نشد به شما واگذار شد.`,
       kind: 'warning', link: '/staff/requests', idempotencyKey: `force-assign:${request.id}`,
     });

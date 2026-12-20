@@ -511,6 +511,8 @@ class RequestDetail {
   final String paymentStatus;
   bool get preRegistration => _bool(raw['preRegistration']);
   String get preRegistrationUntil => _str(raw['preRegistrationUntil']);
+  bool get serviceRequiresVerificationCode => _bool(raw['serviceRequiresVerificationCode']);
+  Map<String, dynamic> get verificationCode => _map(raw['verificationCode']);
   final String createdAt;
   final String completedAt;
   final String estimatedCompletionAt;

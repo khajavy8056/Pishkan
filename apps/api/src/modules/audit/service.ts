@@ -18,6 +18,8 @@ const LIVE_AUDIT_ACTIONS = new Set([
   'request.status', 'request.step', 'request.assign', 'request.auto_assign', 'request.deadline',
   'request.deliver', 'request.handoff', 'request.handoff_decide', 'request.external_invoice',
   'request.document_review_reconciled',
+  'request.verification_code.request', 'request.verification_code.submit', 'request.verification_code.reveal',
+  'request.verification_code.used', 'request.verification_code.invalidated', 'request.verification_code.cancelled',
   'invoice.create', 'invoice.void', 'payment.create', 'payment.confirm', 'payment.refund', 'expense.create',
   'customer_document.create', 'customer_document.delete', 'customer_document.review', 'customer_document.reuse',
   'settings.update', 'settings.reset', 'service.create', 'service.create_custom', 'service.update',

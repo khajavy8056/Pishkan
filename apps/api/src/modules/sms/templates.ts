@@ -9,8 +9,13 @@ export const SMS_EVENT_DEFINITIONS = [
   { eventCode: 'document_status', title: 'نتیجه بررسی مدرک', recipientType: 'customer', variables: ['tracking_code', 'document_status'], description: 'نتیجه بررسی بدون نام یا محتوای فایل.' },
   { eventCode: 'invoice_created', title: 'صدور فاکتور', recipientType: 'customer', variables: ['invoice_number', 'amount'], description: 'اطلاع‌رسانی درباره فاکتور متعلق به مشتری.' },
   { eventCode: 'request_stage', title: 'تغییر مرحله پرونده', recipientType: 'customer', variables: ['tracking_code', 'stage'], description: 'مرحله فعلی پرونده.' },
+  { eventCode: 'request_verification_code', title: 'درخواست کد تأییدِ حین انجام', recipientType: 'customer', variables: ['service_title', 'tracking_code', 'stage_title'], description: 'راهنمای رفتن به اپ و ثبت کد در پرونده؛ هرگز خود کد را ارسال نمی‌کند.' },
+  { eventCode: 'document_rejected', title: 'رد مدرک با دلیل', recipientType: 'customer', variables: ['tracking_code', 'reason'], description: 'دلیل لازم برای اصلاح مدرک مشتری.' },
+  { eventCode: 'service_delivered', title: 'تحویل و تکمیل خدمت', recipientType: 'customer', variables: ['tracking_code', 'delivery_notice'], description: 'اعلام تکمیل/تحویل خدمت به مشتری.' },
+  { eventCode: 'timed_service_reactivated', title: 'فعال‌شدن دوباره خدمت زمان‌دار', recipientType: 'customer', variables: ['service_title', 'deadline'], description: 'برای مشترکان خبررسانی همان خدمت زمان‌دار.' },
   { eventCode: 'staff_request_status', title: 'تغییر وضعیت پرونده کارشناسان و مدیران', recipientType: 'staff', variables: ['tracking_code', 'status'], description: 'تغییر وضعیت پرونده برای مسئول مربوطه.' },
   { eventCode: 'document_submitted', title: 'دریافت مدرک مشتری', recipientType: 'staff', variables: ['tracking_code'], description: 'اطلاع به مسئول پرونده یا مدیر بدون جزئیات مدرک.' },
+  { eventCode: 'request_forced_assigned', title: 'واگذاری اجباری پرونده پس از مهلت', recipientType: 'staff', variables: ['tracking_code', 'assignment_notice'], description: 'اطلاع به کارشناس منتخب پس از واگذاری خودکارِ اجباری.' },
   { eventCode: 'ticket_reply', title: 'پاسخ تیکت پشتیبانی', recipientType: 'customer', variables: ['ticket_number'], description: 'پاسخ عمومی دفتر به تیکت؛ بدون متن خصوصی پاسخ.' },
   { eventCode: 'request_deadline', title: 'مهلت پرونده', recipientType: 'customer', variables: ['tracking_code', 'deadline_status'], description: 'تغییر مهلت پرونده بدون جزئیات محرمانه.' },
   { eventCode: 'request_note', title: 'یادداشت جدید پرونده', recipientType: 'customer', variables: ['tracking_code'], description: 'بدون ارسال متن یادداشت.' },
@@ -68,7 +73,20 @@ export const SMS_TEMPLATE_GROUPS = [
     groupCode: 'customer_case', title: 'پیگیری پرونده مشتریان', recipientType: 'customer',
     description: 'جایگاه ۱ شناسه پرونده و جایگاه ۲ وضعیت/جزئیات امن رویداد است.', slotCount: 2,
     suggestedPattern: 'پرونده {1}: {2}.\nتک پیشخوان',
-    events: SMS_EVENT_DEFINITIONS.filter((event) => event.recipientType === 'customer' && event.variables.length === 2 && !BILLING_EVENTS.has(event.eventCode)),
+    events: SMS_EVENT_DEFINITIONS.filter((event) => event.recipientType === 'customer' && event.variables.length === 2
+      && !BILLING_EVENTS.has(event.eventCode) && event.eventCode !== 'timed_service_reactivated'),
+  },
+  {
+    groupCode: 'customer_verification', title: 'راهنمای ثبت کد در پرونده', recipientType: 'customer',
+    description: 'جایگاه‌ها: نام خدمت، کد پیگیری پرونده و نام مرحله. الگو هرگز کد واقعی مشتری را در بر نمی‌گیرد.', slotCount: 3,
+    suggestedPattern: 'برای ادامهٔ خدمت «{1}»، پروندهٔ {2} را در اپ تک‌پیشخوان باز کنید و کد مرحلهٔ «{3}» را همان‌جا ثبت کنید. کد را در پیامک ارسال نکنید.\nتک پیشخوان',
+    events: SMS_EVENT_DEFINITIONS.filter((event) => event.eventCode === 'request_verification_code'),
+  },
+  {
+    groupCode: 'customer_timed_service', title: 'فعال‌شدن دوبارهٔ فرصت زمان‌دار', recipientType: 'customer',
+    description: 'جایگاه ۱ نام خدمت و جایگاه ۲ آخرین مهلت ثبت درخواست است.', slotCount: 2,
+    suggestedPattern: 'خدمت «{1}» دوباره فعال شد؛ تا {2} فرصت ثبت دارید. برای جزئیات وارد اپ تک‌پیشخوان شوید.\nتک پیشخوان',
+    events: SMS_EVENT_DEFINITIONS.filter((event) => event.eventCode === 'timed_service_reactivated'),
   },
   {
     groupCode: 'customer_billing', title: 'فاکتور و پرداخت مشتریان', recipientType: 'customer',
@@ -139,6 +157,11 @@ const PAYAM_SUGGESTIONS: Record<string, string> = {
   document_status: 'مدرک پرونده {1} {2}.\nتک پیشخوان',
   invoice_created: 'فاکتور {1} به مبلغ {2} ریال صادر شد.\nتک پیشخوان',
   request_stage: 'مرحله پرونده {1}: {2}.\nتک پیشخوان',
+  request_verification_code: 'برای ادامه خدمت {1}، پرونده {2} را در اپ تک‌پیشخوان باز کنید و کد مرحله {3} را همان‌جا ثبت کنید. کد را در پیامک نفرستید.\nتک پیشخوان',
+  document_rejected: 'پرونده {1}: {2}.\nتک پیشخوان',
+  service_delivered: 'پرونده {1}: {2}.\nتک پیشخوان',
+  timed_service_reactivated: 'خدمت {1} دوباره فعال شد؛ تا {2} فرصت ثبت دارید.\nتک پیشخوان',
+  request_forced_assigned: 'پرونده {1}: {2}.\nتک پیشخوان',
   staff_request_status: 'وضعیت پرونده {1}: {2}.\nتک پیشخوان',
   document_submitted: 'مدرک جدید برای پرونده {1} دریافت شد.\nتک پیشخوان',
   ticket_reply: 'تیکت {1} پاسخ داده شد.\nتک پیشخوان',
@@ -171,6 +194,11 @@ export function getSmsEventDefinition(eventCode: string) {
 export const SMS_TEST_SAMPLES: Record<string, string> = {
   tracking_code: 'TEST-9001234',
   service_title: 'خدمت نمونه آزمایشی',
+  stage_title: 'ثبت در سامانه سازمان',
+  reason: 'نمونه: تصویر کامل و خوانا نیست',
+  delivery_notice: 'خدمت نمونه تکمیل و تحویل شد',
+  deadline: '۳۰ دی ۱۴۰۵',
+  assignment_notice: 'واگذاری اجباری؛ پرونده خدمت نمونه به شما سپرده شد',
   status: 'در حال بررسی',
   stage: 'کارشناسی',
   document_status: 'تأیید شد',
@@ -209,7 +237,9 @@ export async function listSmsTemplates(provider: SmsTemplateProvider = 'melipaya
       bodyId: row?.body_id ?? '',
       patternText: row?.pattern_text ?? '',
       parameters: definition.variables,
-      enabled: Boolean(row?.enabled),
+      // A missing row means the event defaults on after a real provider pattern
+      // is registered; it does not mean a pattern was created or approved.
+      enabled: row ? Boolean(row.enabled) : true,
       validationStatus: row?.validation_status ?? 'incomplete',
       validationError: row?.validation_error ?? null,
       createdAt: row?.created_at ?? null,
@@ -300,7 +330,9 @@ export async function saveSmsTemplateGroup(input: {
 
   await tx(async (db) => {
     for (const definition of group.events) {
-      const enabled = enabledByCode.get(definition.eventCode) ? 1 : 0;
+      const enabled = enabledByCode.has(definition.eventCode)
+        ? (enabledByCode.get(definition.eventCode) ? 1 : 0)
+        : 1;
       if (provider === 'payam_resan') {
         await db.run(`INSERT INTO payam_event_templates
           (event_code, template_key, pattern_text, enabled, validation_status, validation_error, created_at, updated_at, updated_by)
@@ -334,6 +366,11 @@ export async function setSmsTemplateEnabled(input: {
     : await one<any>('SELECT body_id, validation_status FROM sms_templates WHERE event_code = ?', [input.eventCode]);
   if (input.enabled && (!row || row.validation_status !== 'configured' || !row.body_id)) {
     throw badRequest('ابتدا الگوی گروه را ذخیره و اعتبارسنجی کنید.');
+  }
+  if (!row && !input.enabled) {
+    // Persist an explicit opt-out even when this event has not yet been
+    // configured. Without a row, the product default is enabled.
+    return saveSmsTemplate({ eventCode: input.eventCode, bodyId: '', patternText: '', enabled: false, provider }, actor);
   }
   if (row) {
     const table = provider === 'payam_resan' ? 'payam_event_templates' : 'sms_templates';

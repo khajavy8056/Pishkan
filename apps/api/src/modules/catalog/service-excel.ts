@@ -62,7 +62,7 @@ export type SectionKey = (typeof SECTION_KEYS)[number];
 export const SECTION_META: Record<SectionKey, { title: string; sheet: string; description: string }> = {
   base: { title: 'اطلاعات پایه', sheet: 'اطلاعات پایه', description: 'عنوان، اسلاگ، دسته، خلاصه، توضیح، تصویر، آیکون، برچسب‌ها و ترتیب نمایش' },
   pricing: { title: 'قیمت و زمان', sheet: 'قیمت و زمان', description: 'قیمت پایه، تخفیف، مدت انجام و تنظیمات انجام فوری' },
-  policy: { title: 'تنظیمات و خط‌مشی', sheet: 'تنظیمات و خط‌مشی', description: 'پوشش جغرافیایی و شهرها، روش پرداخت، اعلان تماس، هزینه‌های سازمانی، وضعیت انتشار و پذیرش' },
+  policy: { title: 'تنظیمات و خط‌مشی', sheet: 'تنظیمات و خط‌مشی', description: 'پوشش جغرافیایی و شهرها، روش پرداخت، اعلان تماس، هزینه‌های سازمانی، درخواست کد تأییدِ حین انجام، وضعیت انتشار و پذیرش' },
   form: { title: 'فیلدهای فرم', sheet: 'فیلدهای فرم', description: 'فیلدهای فرم درخواست؛ هر ردیف یک فیلد (کلید، عنوان، نوع، اجباری، گزینه‌ها، راهنما، حداکثر طول)' },
   documents: { title: 'مدارک لازم', sheet: 'مدارک لازم', description: 'مدارک لازم برای ثبت درخواست؛ هر ردیف یک مدرک (کلید، عنوان، الزامی، نوع مدرک، توضیح)' },
   workflow: { title: 'گردش کار', sheet: 'گردش کار', description: 'مراحل انجام کار؛ هر ردیف یک مرحله (عنوان، توضیح، نقش، نوع مرحله، نیاز به مدرک)' },
@@ -191,6 +191,7 @@ const SECTION_COLUMNS: Record<SectionKey, ColumnDef[]> = {
     { key: 'externalCostsNote', label: 'توضیح هزینهٔ سازمانی', width: 40 },
     { key: 'externalCostItems', label: 'اقلام هزینهٔ سازمانی (عنوان=مبلغ؛ با | جدا)', synonyms: ['اقلام هزینه سازمانی'], width: 40 },
     { key: 'requiresManagerApproval', label: 'تأیید مدیر لازم است؟', width: 16 },
+    { key: 'requiresVerificationCode', label: 'کد تأییدِ حین انجام لازم است؟', width: 22 },
     { key: 'isPublished', label: 'منتشر شده؟', synonyms: ['انتشار', 'منتشر'], width: 12 },
     { key: 'acceptingRequests', label: 'پذیرش درخواست فعال؟', synonyms: ['پذیرش درخواست'], width: 16 },
     { key: 'needsReview', label: 'نیازمند بازبینی؟', width: 14 },
@@ -452,10 +453,11 @@ export async function buildFullServicesWorkbook(sections: SectionKey[] = [...SEC
           externalCostsNote: service.externalCostsNote ?? '',
           externalCostItems: externalItemsText(service.externalCostItems ?? []),
           requiresManagerApproval: service.requiresManagerApproval ? 'بله' : 'خیر',
+          requiresVerificationCode: service.requiresVerificationCode ? 'بله' : 'خیر',
           isPublished: service.isPublished ? 'بله' : 'خیر',
           acceptingRequests: service.acceptingRequests ? 'بله' : 'خیر',
           needsReview: service.needsReview ? 'بله' : 'خیر',
-        }, new Set(['coverage', 'cityIds', 'paymentMethods', 'contactNotice', 'hasExternalCosts', 'externalCostsNote', 'externalCostItems', 'requiresManagerApproval', 'isPublished', 'acceptingRequests', 'needsReview']));
+        }, new Set(['coverage', 'cityIds', 'paymentMethods', 'contactNotice', 'hasExternalCosts', 'externalCostsNote', 'externalCostItems', 'requiresManagerApproval', 'requiresVerificationCode', 'isPublished', 'acceptingRequests', 'needsReview']));
       } else if (section === 'form') {
         const fields = service.form ?? [];
         if (!fields.length) {
@@ -1027,6 +1029,9 @@ async function analyzeFull(buffer: Buffer): Promise<{
         const managerApproval = readBool(row, map, 'requiresManagerApproval');
         if (managerApproval.invalid) pushError(r, slugRaw, 'تأیید مدیر فقط «بله» یا «خیر» است.');
         else if (managerApproval.value !== null) entry.input.requiresManagerApproval = managerApproval.value;
+        const verificationCode = readBool(row, map, 'requiresVerificationCode');
+        if (verificationCode.invalid) pushError(r, slugRaw, 'نیاز به کد تأیید فقط «بله» یا «خیر» است.');
+        else if (verificationCode.value !== null) entry.input.requiresVerificationCode = verificationCode.value;
         const isPublished = readBool(row, map, 'isPublished');
         if (isPublished.invalid) pushError(r, slugRaw, 'منتشر شده فقط «بله» یا «خیر» است.');
         else if (isPublished.value !== null) entry.input.isPublished = isPublished.value;
@@ -1327,7 +1332,8 @@ const FIELD_LABELS: Record<string, string> = {
   urgentMinutes: 'مدت فوری', urgentCapacity: 'ظرفیت فوری', coverage: 'پوشش', cityIds: 'شهرها',
   paymentMethods: 'روش پرداخت', contactNotice: 'اعلان تماس', hasExternalCosts: 'هزینهٔ سازمانی',
   externalCostsNote: 'توضیح هزینهٔ سازمانی', externalCostItems: 'اقلام هزینهٔ سازمانی',
-  requiresManagerApproval: 'تأیید مدیر', isPublished: 'انتشار', acceptingRequests: 'پذیرش درخواست',
+  requiresManagerApproval: 'تأیید مدیر', requiresVerificationCode: 'درخواست کد تأیید حین انجام',
+  isPublished: 'انتشار', acceptingRequests: 'پذیرش درخواست',
   needsReview: 'بازبینی', form: 'فیلدهای فرم', documents: 'مدارک لازم', workflow: 'گردش کار', seo: 'سئو', guide: 'راهنمای خدمت',
 };
 
@@ -1389,7 +1395,7 @@ function diffService(existing: ServiceDTO, merged: ServiceInput): FieldChange[] 
   for (const key of ['title', 'categoryId', 'summary', 'description', 'image', 'icon', 'tags', 'sortOrder',
     'baseFee', 'discountPercent', 'estimatedMinutes', 'urgentEnabled', 'urgentPercent', 'urgentMinutes', 'urgentCapacity',
     'coverage', 'cityIds', 'paymentMethods', 'contactNotice', 'hasExternalCosts', 'externalCostsNote', 'externalCostItems',
-    'requiresManagerApproval', 'isPublished', 'acceptingRequests', 'needsReview', 'form', 'documents', 'workflow', 'seo', 'guide'] as const) {
+    'requiresManagerApproval', 'requiresVerificationCode', 'isPublished', 'acceptingRequests', 'needsReview', 'form', 'documents', 'workflow', 'seo', 'guide'] as const) {
     if ((merged as any)[key] === undefined) continue;
     add(key, (existing as any)[key], (merged as any)[key]);
   }

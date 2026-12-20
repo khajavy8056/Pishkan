@@ -94,7 +94,7 @@ export async function listTimedServices(options: { audience?: 'web' | 'app'; adm
 const cleanText = (value: unknown, max: number, fallback = '') => String(value ?? fallback).trim().slice(0, max);
 
 export async function saveTimedService(serviceId: string, input: any, actorId: string) {
-  const service = await one<any>('SELECT id, slug, title FROM services WHERE id=?', [serviceId]);
+  const service = await one<any>('SELECT id, slug, title, is_published, archived_at FROM services WHERE id=?', [serviceId]);
   if (!service) throw notFound('خدمت اصلی یافت نشد. ابتدا خدمت را در کاتالوگ ایجاد کنید.');
   const start = new Date(input.startsAt);
   const end = new Date(input.endsAt);
@@ -110,6 +110,7 @@ export async function saveTimedService(serviceId: string, input: any, actorId: s
   const enabled = input.enabled === false ? 0 : 1;
   const verificationStatus = input.verificationStatus === 'verified' ? 'verified' : 'unverified';
   const sourceUrl = cleanText(input.sourceUrl, 1000) || null;
+  const isTestData = input.isTestData === false && verificationStatus === 'verified' ? 0 : 1;
   if (verificationStatus === 'verified' && sourceUrl) {
     try { if (new URL(sourceUrl).protocol !== 'https:') throw new Error('https required'); }
     catch { throw badRequest('منبع تأییدشده باید نشانی HTTPS معتبر داشته باشد.'); }
@@ -127,7 +128,7 @@ export async function saveTimedService(serviceId: string, input: any, actorId: s
     cleanText(input.actionLabel, 80, 'ثبت درخواست') || 'ثبت درخواست', cleanText(input.statusText, 100),
     timerFormat, JSON.stringify(input.appearance && typeof input.appearance === 'object' ? input.appearance : {}),
     cleanText(input.webImageUrl, 1000) || cleanText(input.image, 1000) || null, cleanText(input.appImageUrl, 1000) || null,
-    cleanText(input.app3dImageUrl, 1000) || null, sourceUrl, cleanText(input.sourceTitle, 240), verifiedAt, verificationStatus, input.isTestData === false && verificationStatus === 'verified' ? 0 : 1, now,
+    cleanText(input.app3dImageUrl, 1000) || null, sourceUrl, cleanText(input.sourceTitle, 240), verifiedAt, verificationStatus, isTestData, now,
   ];
   if (!values[0]) throw badRequest('عنوان نمایشی الزامی است.');
   if (existing) {
@@ -154,6 +155,8 @@ export async function saveTimedService(serviceId: string, input: any, actorId: s
     }
     await notifyTimedWatchers({
       serviceId, slug: service.slug, title: values[0] as string, startsAt: start.toISOString(), endsAt: end.toISOString(), status: windowStatus,
+      allowSms: process.env.NODE_ENV !== 'production'
+        || (verificationStatus === 'verified' && isTestData === 0 && Boolean(service.is_published) && !service.archived_at),
     });
   }
   return { serviceId, updatedBy: actorId };
@@ -192,12 +195,13 @@ export async function announceTimedServiceCreated(input: {
 
 /** Tell everyone who asked to be told when this service becomes available again. */
 export async function notifyTimedWatchers(input: {
-  serviceId: string; slug: string; title: string; startsAt: string; endsAt: string; status: 'scheduled' | 'active';
+  serviceId: string; slug: string; title: string; startsAt: string; endsAt: string; status: 'scheduled' | 'active'; allowSms?: boolean;
 }): Promise<number> {
-  const watchers = await q<{ customer_id: string }>(
-    `SELECT customer_id FROM timed_service_watchers
-     WHERE service_id = ? AND (last_notified_ends_at IS NULL OR last_notified_ends_at <> ?)`,
-    [input.serviceId, input.endsAt],
+  const watchers = await q<{ customer_id: string; last_notified_ends_at: string | null; last_notified_status: string | null }>(
+    `SELECT customer_id, last_notified_ends_at, last_notified_status FROM timed_service_watchers
+     WHERE service_id = ? AND (last_notified_ends_at IS NULL OR last_notified_ends_at <> ?
+       OR COALESCE(last_notified_status, '') <> ?)`,
+    [input.serviceId, input.endsAt, input.status],
   );
   if (!watchers.length) return 0;
   for (const watcher of watchers) {
@@ -208,17 +212,57 @@ export async function notifyTimedWatchers(input: {
         : `${input.title} دوباره فعال شد؛ تا ${faLongDate(input.endsAt)} فرصت ثبت دارید.`,
       kind: input.status === 'active' ? 'success' : 'info',
       link: `/services/${input.slug}`,
-      idempotencyKey: `timed-watch:${input.serviceId}:${input.endsAt}:${watcher.customer_id}`,
-      // In-app + push only; this is a personal callback, not a paid channel.
-      sms: undefined,
+      idempotencyKey: `timed-watch:${input.serviceId}:${input.endsAt}:${input.status}:${watcher.customer_id}`,
+      // Scheduled notices use the in-app feed; once the opportunity is live,
+      // also use the explicitly configured SMS pattern for these subscribers.
+      sms: input.status === 'active' && input.allowSms !== false ? {
+        eventCode: 'timed_service_reactivated',
+        variables: { service_title: input.title, deadline: faLongDate(input.endsAt) },
+      } : undefined,
     }).catch(() => undefined);
   }
   await run(
-    `UPDATE timed_service_watchers SET last_notified_ends_at = ?
-     WHERE service_id = ? AND (last_notified_ends_at IS NULL OR last_notified_ends_at <> ?)`,
-    [input.endsAt, input.serviceId, input.endsAt],
+    `UPDATE timed_service_watchers SET last_notified_ends_at = ?, last_notified_status = ?
+     WHERE service_id = ? AND (last_notified_ends_at IS NULL OR last_notified_ends_at <> ?
+       OR COALESCE(last_notified_status, '') <> ?)`,
+    [input.endsAt, input.status, input.serviceId, input.endsAt, input.status],
   );
   return watchers.length;
+}
+
+/**
+ * Deliver the active-window transition even when a future service crossed its
+ * start time without an administrator saving it again. In production, only
+ * verified, non-test, actually published services can cause customer SMS.
+ */
+export async function notifyActiveTimedServiceWatchers(now = new Date()): Promise<number> {
+  const nowIsoValue = now.toISOString();
+  const productionVisibility = process.env.NODE_ENV === 'production'
+    ? "AND t.verification_status='verified' AND t.is_test_data=0 AND s.is_published=1 AND s.archived_at IS NULL"
+    : '';
+  const services = await q<any>(
+    `SELECT t.service_id, t.display_title, t.starts_at, t.ends_at, s.slug
+     FROM timed_services t JOIN services s ON s.id=t.service_id
+     WHERE t.enabled=1 AND t.archived_at IS NULL
+       AND t.starts_at <= ? AND t.ends_at > ? ${productionVisibility}
+       AND EXISTS (SELECT 1 FROM timed_service_watchers w WHERE w.service_id=t.service_id
+         AND (w.last_notified_ends_at IS NULL OR w.last_notified_ends_at <> t.ends_at
+           OR COALESCE(w.last_notified_status, '') <> 'active'))`,
+    [nowIsoValue, nowIsoValue],
+  );
+  let notified = 0;
+  for (const service of services) {
+    notified += await notifyTimedWatchers({
+      serviceId: service.service_id,
+      slug: service.slug,
+      title: service.display_title,
+      startsAt: service.starts_at,
+      endsAt: service.ends_at,
+      status: 'active',
+      allowSms: true,
+    });
+  }
+  return notified;
 }
 
 /** «خبرم کن» — keep the customer's interest across the dead window. */

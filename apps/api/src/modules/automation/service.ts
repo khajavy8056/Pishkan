@@ -8,6 +8,7 @@ import { notifyRole,notifyUser } from '../notifications/service.js';
 import { writeAudit } from '../audit/service.js';
 import { accrueCommissionsForRequest } from '../payroll/service.js';
 import { logEvent } from '../logging/service.js';
+import { invalidateActiveRequestVerificationCode } from '../requests/verification-code.js';
 
 /** Best-effort commission sweep after a delivery milestone; never blocks it. */
 async function sweepCommissions(requestId:string){
@@ -85,6 +86,7 @@ export async function deliver(requestId:string,files:{fileId:string;title:string
 
   if(needsApproval){
    await run("UPDATE requests SET status='under_review',updated_at=? WHERE id=?",[nowIso(),requestId]);
+   await invalidateActiveRequestVerificationCode(requestId, 'status_changed');
    await addEvent({requestId,type:'delivery',actorId:auth.user.id,actorName:auth.user.fullName,message:`ارسال نتیجه برای تأیید: ${summary}`,fromStatus:row.status,toStatus:'under_review',visibleToCustomer:false});
    const review=await handoff(requestId,'management',summary,auth);
    await writeAudit({actorId:auth.user.id,actorName:auth.user.fullName,action:'request.deliver',entityType:'request',entityId:requestId,before:{status:row.status},after:{status:'under_review',mode:'approval',handoffId:review.id,files:preparedFiles.length}});
@@ -96,6 +98,7 @@ export async function deliver(requestId:string,files:{fileId:string;title:string
   const lastStep=Math.max(0,steps.length-1);
   const ts=nowIso();
   await run("UPDATE requests SET status='completed',completed_at=?,current_step=?,updated_at=? WHERE id=?",[ts,lastStep,ts,requestId]);
+  await invalidateActiveRequestVerificationCode(requestId, 'case_closed');
   await addEvent({requestId,type:'delivery',actorId:auth.user.id,actorName:auth.user.fullName,message:`تحویل نهایی به مشتری: ${summary}`,fromStatus:row.status,toStatus:'completed',visibleToCustomer:true,metadata:{files:preparedFiles.map((file)=>file.fileId)}});
   await refreshWorkBucket(requestId);
   await notifyUser(row.customer_id,{
@@ -103,7 +106,10 @@ export async function deliver(requestId:string,files:{fileId:string;title:string
    body:`«${service?.title??'درخواست'}» (${row.tracking_code}) — ${summary}`.slice(0,300),
    kind:'success',link:`/app/requests/${requestId}`,push:true,
    idempotencyKey:`request:${requestId}:delivered`,
-   sms:{eventCode:'request_status',variables:{tracking_code:row.tracking_code,status:'تکمیل‌شده'}},
+   sms:{eventCode:'service_delivered',variables:{
+    tracking_code:row.tracking_code,
+    delivery_notice:`خدمت «${service?.title??'درخواست'}» تکمیل و تحویل شد`,
+   }},
   }).catch(()=>undefined);
   await writeAudit({actorId:auth.user.id,actorName:auth.user.fullName,action:'request.deliver',entityType:'request',entityId:requestId,before:{status:row.status},after:{status:'completed',mode:'direct',files:preparedFiles.length}});
   return {status:'completed',mode:'direct'};
@@ -141,6 +147,7 @@ export async function decide(handoffId:string,decision:'approved'|'returned',not
    if(row?.status==='under_review'){
     const ts=nowIso();
     await run("UPDATE requests SET status='in_progress',updated_at=? WHERE id=?",[ts,row.id]);
+    await invalidateActiveRequestVerificationCode(row.id, 'status_changed');
     await addEvent({requestId:row.id,type:'status',actorId:auth.user.id,actorName:auth.user.fullName,fromStatus:'under_review',toStatus:'in_progress',message:'نتیجهٔ تحویل برای اصلاح برگشت داده شد.'});
     row={...row,status:'in_progress'};
    }
