@@ -1,4 +1,4 @@
 {
   "mode": "online",
-  "reason": "094 additive migration + blog content-model (admin DTO split, preview route, writer notes, FAQ/tips/CTA/sources) + redesigned Blog UI + 24 researched draft articles (drafts only) + internal link graph (51 links, 0 broken, every article ≥1 inbound) + SSR static-shadow fix (express.static redirect:false for dist/blog) + 24 covers & 6 inline WebP. Verified: tsc api+web, focused tests 11/4, SSR /blog 200 + category 200 + draft 404."
+  "reason": "094 additive migration + blog content-model (admin DTO split, preview route, writer notes, FAQ/tips/CTA/sources) + redesigned Blog UI + 24 researched draft articles (drafts only) + internal link graph (51 links, 0 broken, every article >=1 inbound) + SSR static-shadow fix (express.static redirect:false for dist/blog) + full image set (24 covers + 49 inline WebP, logo-badged). Verified: tsc api+web, focused tests 11/4, SSR /blog 200 + category 200 + draft 404, all img srcs resolve to files."
 }
