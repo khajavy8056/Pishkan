@@ -10,7 +10,7 @@
 #   pishkan rollback [--to <release-id>]
 #   pishkan backup [--dest <dir>] [--quiet]
 #   pishkan restore <backup-file> [--yes]
-#   pishkan migrate | seed [--catalog-only] | reset-admin
+#   pishkan migrate | seed [--catalog-only] | seed blog --if-empty | reset-admin
 #   pishkan provision [--tls]
 #   pishkan maintenance [on [CODE] [--minutes N]|off|status]
 #   `pishkan update` reads the verified release's deploy/update-policy.json.
@@ -75,6 +75,7 @@ Pishkan — install lifecycle management
   pishkan restore FILE --recovery-file FILE --emergency-no-db-backup --ack-emergency NO_DATABASE_BACKUP
   pishkan migrate                run versioned migrations
   pishkan seed [--catalog-only]  load/refresh the sample catalogue
+  pishkan seed blog --if-empty  publish starter articles only on an empty blog
   pishkan reset-admin            new password for the super-admin (shown once)
   pishkan reset-admin-mfa        interactive super-admin MFA recovery (root only)
   pishkan maintenance on [CODE] [--minutes N]  hold the site behind the holding page (owner bypass code)
@@ -2700,6 +2701,14 @@ cmd_seed() {
   require_root
   local release
   release="$(current_release)"
+  if [ "${1:-}" = "blog" ]; then
+    shift
+    [ "$#" -eq 1 ] && [ "$1" = "--if-empty" ] \
+      || die "Usage: pishkan seed blog --if-empty (publishes only when there are zero blog posts)"
+    run_cli_script "$release" seed-blog --if-empty
+    ok "Starter blog published if empty; existing editorial state preserved."
+    return 0
+  fi
   run_cli_script "$release" seed "$@"
   ok "Seed data / catalogue refreshed."
 }
