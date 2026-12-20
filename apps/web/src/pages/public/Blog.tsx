@@ -234,6 +234,7 @@ function SupportBanner() {
 
 export function BlogHome() {
   const brand = useBrand();
+  const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const { categorySlug } = useParams();
   const navigateCategory = useNavigate();
@@ -321,11 +322,15 @@ export function BlogHome() {
           setTotal(items.length);
         })
         .catch((err) => {
-          if (active) {
-            setError(err instanceof ApiFailure && err.status === 401
-              ? 'برای پیش‌نمایش مقالات پیش‌نویس، ابتدا وارد پنل کاربری شوید.'
-              : err instanceof ApiFailure ? err.message : 'خطا در دریافت مطالب');
+          if (!active) return;
+          if (err instanceof ApiFailure && err.status === 401) {
+            // Drafts need a staff session — take the visitor to the staff door
+            // and bring them back to this exact preview URL after login.
+            const here = window.location.pathname + window.location.search;
+            navigate(`/login-admin?next=${encodeURIComponent(here)}`, { replace: true });
+            return;
           }
+          setError(err instanceof ApiFailure ? err.message : 'خطا در دریافت مطالب');
         });
       return () => { active = false; };
     }
@@ -401,6 +406,18 @@ export function BlogHome() {
               پاک کردن فیلترها
             </button>
           </p>
+        )}
+
+        {!isPreview && user && user.kind !== 'customer' && (
+          <div className="mt-4 flex justify-end">
+            <Link
+              to={`${typeof window !== 'undefined' ? window.location.pathname : '/blog'}?${
+                (() => { const p = new URLSearchParams(params); p.set('preview', '1'); return p.toString(); })()
+              }`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/70 bg-amber-50 px-3.5 py-1.5 text-xs font-black text-amber-800 transition hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+              <Star className="size-3.5" /> پیش‌نمایش پیش‌نویس‌ها
+            </Link>
+          </div>
         )}
 
         <div id="articles" className="mt-7 grid scroll-mt-28 gap-6 lg:grid-cols-3">
@@ -707,7 +724,15 @@ export function BlogPostPage() {
       : api.get<{ data: any }>(`/api/public/blog/posts/${encodeURIComponent(slug)}`);
     req
       .then((r) => setData(r.data))
-      .catch((err) => setError(err instanceof ApiFailure ? err.message : 'خطا در دریافت مطلب'));
+      .catch((err) => {
+        if (err instanceof ApiFailure && err.status === 401
+            && new URLSearchParams(window.location.search).get('preview') === '1') {
+          const here = window.location.pathname + window.location.search;
+          navigate(`/login-admin?next=${encodeURIComponent(here)}`, { replace: true });
+          return;
+        }
+        setError(err instanceof ApiFailure ? err.message : 'خطا در دریافت مطلب');
+      });
   };
   useEffect(load, [slug]);
   useEffect(() => {

@@ -1,4 +1,4 @@
 {
   "mode": "online",
-  "reason": "094 additive migration + blog content-model (admin DTO split, preview route, writer notes, FAQ/tips/CTA/sources) + redesigned Blog UI + 24 researched draft articles (drafts only) + internal link graph (51 links, 0 broken, every article >=1 inbound) + SSR static-shadow fix + full image set (24 covers + 49 inline WebP) + blog home ?preview=1 (lists drafts for blog.view holders, noindex) + excerpt de-templating (removed repetitive frame from all 23 excerpts). Verified: tsc api+web, focused tests 11/4, SSR /blog 200, admin preview endpoints 200/401."
+  "reason": "094 additive migration + blog content-model + redesigned Blog UI + 24 researched draft articles (drafts only) + internal link graph (51 links) + SSR static-shadow fix + full image set (24 covers + 49 inline WebP) + blog home ?preview=1 (drafts for blog.view holders, noindex) + excerpt de-templating + smooth preview login flow (401 -> /login-admin?next=..., staff discovery chip on public home). Verified: tsc api+web, focused tests 11/4, SSR /blog 200."
 }
