@@ -1,4 +1,4 @@
 {
   "mode": "online",
-  "reason": "094 additive migration + blog content-model + redesigned Blog UI + 24 researched draft articles (drafts only) + internal link graph (51 links) + SSR static-shadow fix + full image set (24 covers + 49 inline WebP) + blog home ?preview=1 (drafts for blog.view holders, noindex) + excerpt de-templating + smooth preview login flow (401 -> /login-admin?next=..., staff discovery chip on public home). Verified: tsc api+web, focused tests 11/4, SSR /blog 200."
+  "reason": "Blog release: 094 additive migration (already online-safe) + content model + 24 researched articles + link graph + images + preview UX + excerpt pass, now with PUBLISHED articles: local seed --publish and a fresh-install boot seed (seedBlogIfEmpty runs only while blog_posts is empty, never touches existing rows). Checked: no destructive schema op, no offline data conversion, no config switch — boot seed is idempotent and guarded by an empty-table check, API restart drains requests per policy. Verified: tsc api+web, focused tests 11/4, public list 24, SSR /blog + post 200."
 }
