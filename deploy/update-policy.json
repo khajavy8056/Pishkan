@@ -1,4 +1,4 @@
 {
   "mode": "online",
-  "reason": "Blog release: 094 additive migration (already online-safe) + content model + 24 researched articles + link graph + images + preview UX + excerpt pass, now with PUBLISHED articles: local seed --publish and a fresh-install boot seed (seedBlogIfEmpty runs only while blog_posts is empty, never touches existing rows). Checked: no destructive schema op, no offline data conversion, no config switch — boot seed is idempotent and guarded by an empty-table check, API restart drains requests per policy. Verified: tsc api+web, focused tests 11/4, public list 24, SSR /blog + post 200."
+  "reason": "Online-safe: migration 094 adds defaulted columns and a link-suggestions table; no destructive conversion or config switch. The transactional deploy seed publishes the starter articles only when blog_posts is empty; existing drafts and admin unpublishes are preserved. API restart drains active requests. Verified: api/web tsc; focused tests 11+4; local public list 24 and SSR home/article 200."
 }
