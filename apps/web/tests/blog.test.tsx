@@ -50,6 +50,8 @@ const post2 = {
   ...post, id: 'post_2', slug: 'unemployment-insurance-guide', featured: false,
   title: 'راهنمای بیمه بیکاری', viewsCount: 120, commentsCount: 0,
 };
+const post3 = { ...post, id: 'post_3', slug: 'national-id-guide', title: 'راهنمای دریافت کارت ملی', featured: false };
+const post4 = { ...post, id: 'post_4', slug: 'insurance-guide', title: 'راهنمای خدمات بیمه', featured: false };
 
 const comment = {
   id: 'bcmt_1', parentId: null, authorName: 'خواننده نمونه', body: 'خیلی کاربردی بود، ممنون!',
@@ -93,7 +95,7 @@ function installApi() {
     if (path.startsWith('/api/public/blog/popular')) return json([post]);
     if (path.match(/^\/api\/public\/blog\/posts\/[^/]+\/comments$/)) return json({ id: 'bcmt_2', status: 'pending' }, 201);
     if (path.match(/^\/api\/public\/blog\/posts\/[^/]+$/)) return json({ post, related: [], comments: [comment] });
-    if (path.startsWith('/api/public/blog/posts')) return json([post, post2], 200, { total: 2, page: 1, pageSize: 9 });
+    if (path.startsWith('/api/public/blog/posts')) return json([post, post2, post3, post4], 200, { total: 4, page: 1, pageSize: 9 });
     if (path.startsWith('/api/public/blog/subscribe')) return json({ subscribed: true, already: false }, 201);
     if (path.startsWith('/api/blog/stats')) return json({ posts: { draft: 1, published: 2, archived: 0, total: 3 }, totalViews: 500, pendingComments: 2, subscribers: 4 });
     if (path.startsWith('/api/blog/posts')) return json([post], 200, { total: 1, page: 1, pageSize: 15 });
@@ -133,8 +135,12 @@ describe('public blog', () => {
     expect(screen.getByText(/بلاگ تک پیشخوان/)).toBeTruthy();
     // redesigned home: inline search hero, categories panel, latest grid
     expect(screen.getByPlaceholderText(/جستجوی مقاله/)).toBeTruthy();
-    expect(screen.getByText('دستهبندی مقالات')).toBeTruthy();
+    expect(screen.getByText('دسته‌بندی مقالات')).toBeTruthy();
     expect(screen.getByText('جدیدترین مقالات')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'مقالات ویژه' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'مقاله ویژه بعدی' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'مقاله ویژه بعدی' }));
+    expect(await screen.findByRole('heading', { name: 'راهنمای بیمه بیکاری' })).toBeTruthy();
     expect(screen.getAllByText('مطالعه مقاله').length).toBeGreaterThan(0);
     // the blog joined the public header navigation
     expect(screen.getAllByRole('link', { name: /بلاگ/ }).length).toBeGreaterThan(0);
@@ -147,7 +153,7 @@ describe('public blog', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'راهنمای کامل تعویض پلاک خودرو' })).toBeTruthy());
     expect(screen.getByText('مدارک لازم')).toBeTruthy();
     expect(screen.getByText('خیلی کاربردی بود، ممنون!')).toBeTruthy();
-    expect(document.title).toContain('تعویض پلاک');
+    await waitFor(() => expect(document.title).toContain('تعویض پلاک'));
 
     fireEvent.change(screen.getByPlaceholderText('نام و نام خانوادگی *'), { target: { value: 'مهمان آزمون' } });
     fireEvent.change(screen.getByPlaceholderText('دیدگاهتان را بنویسید…'), { target: { value: 'نظر آزمایشی من' } });
