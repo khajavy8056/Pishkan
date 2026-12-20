@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import request from 'supertest';
 
 import { getServiceBySlug } from '../src/modules/catalog/service.js';
-import { one, q } from '../src/db/index.js';
+import { one, q, run } from '../src/db/index.js';
+import { updateSettings } from '../src/modules/settings/service.js';
+import { saveSmsTemplate } from '../src/modules/sms/templates.js';
+import { notifyActiveTimedServiceWatchers } from '../src/modules/catalog/timed-services.js';
 import { adminSession, app, CUSTOMER, customerSession } from './helpers.js';
 
 /**
@@ -91,5 +94,65 @@ describe('timed service watchers', () => {
       .expect(200);
     const created = await q<{ title: string }>('SELECT title FROM notifications WHERE title LIKE \'فرصت محدود جدید%\'');
     expect(created.length).toBeGreaterThan(0);
+  });
+
+  it('sends the reactivation SMS when a scheduled window becomes active', async () => {
+    const server = await app();
+    const admin = await adminSession();
+    const customer = await customerSession();
+    const service = await getServiceBySlug('insurance-history');
+    if (!service) throw new Error('expected the seeded timed service fixture');
+    const actor = { id: 'timed-watcher-sms-test' };
+    await updateSettings({
+      'sms.enabled': true,
+      'sms.notify_enabled': true,
+      'sms.provider': 'console',
+    }, actor);
+    await saveSmsTemplate({
+      eventCode: 'timed_service_reactivated',
+      bodyId: '95123',
+      patternText: 'خدمت {service_title} تا {deadline}',
+      enabled: true,
+    }, actor);
+
+    const closedStart = new Date(Date.now() - 2 * 60_000).toISOString();
+    const closedEnd = new Date(Date.now() - 60_000).toISOString();
+    await request(server).put(`/api/catalog/admin/timed-services/${service.id}`)
+      .set('Cookie', admin.cookie)
+      .send({ title: 'پنجره قدیمی', startsAt: closedStart, endsAt: closedEnd, isTestData: true })
+      .expect(200);
+    await request(server).post(`/api/public/timed-services/${service.id}/watch`)
+      .set('Cookie', customer.cookie).expect(200);
+
+    const futureStart = new Date(Date.now() + 60 * 60_000).toISOString();
+    const futureEnd = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
+    await request(server).put(`/api/catalog/admin/timed-services/${service.id}`)
+      .set('Cookie', admin.cookie)
+      .send({ title: 'پنجره برنامه‌ریزی‌شده', startsAt: futureStart, endsAt: futureEnd, isTestData: true })
+      .expect(200);
+    const scheduled = await one<any>(
+      'SELECT last_notified_status,last_notified_ends_at FROM timed_service_watchers WHERE service_id=?', [service.id],
+    );
+    expect(scheduled).toMatchObject({ last_notified_status: 'scheduled', last_notified_ends_at: futureEnd });
+
+    // Move only the start time to model the service becoming active while the
+    // office is not saving the form; the scheduler reconciliation detects it.
+    const liveStart = new Date(Date.now() - 30_000).toISOString();
+    await run('UPDATE timed_services SET starts_at=? WHERE service_id=?', [liveStart, service.id]);
+    expect(await notifyActiveTimedServiceWatchers()).toBe(1);
+
+    const customerRow = await one<{ id: string }>("SELECT id FROM users WHERE mobile=? AND kind='customer'", [CUSTOMER.mobile]);
+    if (!customerRow) throw new Error('expected the fixture customer');
+    const sms = await one<any>(
+      "SELECT status,purpose FROM sms_logs WHERE purpose='timed_service_reactivated' ORDER BY created_at DESC LIMIT 1",
+    );
+    expect(sms).toMatchObject({ status: 'sent', purpose: 'timed_service_reactivated' });
+    const notices = await q<any>(
+      'SELECT title,body FROM notifications WHERE user_id=? AND dedupe_key LIKE ?',
+      [customerRow.id, `timed-watch:${service.id}:${futureEnd}:active:%`],
+    );
+    expect(notices).toHaveLength(1);
+    expect(notices[0].body).toContain('دوباره فعال شد');
+    expect(await notifyActiveTimedServiceWatchers()).toBe(0);
   });
 });

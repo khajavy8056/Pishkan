@@ -4,7 +4,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ClipboardList, FileText, Clock, AlertTriangle, CheckCircle2, UserPlus, UploadCloud, Send,
   Users, CalendarClock, ArrowRight, Wallet, RefreshCw, LogIn, LogOut, Search, MessageSquare,
-  ShieldAlert, Download, BadgeCheck, FileCheck2, XCircle, Landmark, PackageCheck, Paperclip, History,
+  ShieldAlert, Download, BadgeCheck, FileCheck2, XCircle, Landmark, PackageCheck, Paperclip, History, KeyRound,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { AppShell, PageHeader } from '../../components/shell';
@@ -637,6 +637,14 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
             )}
           </Card>
 
+          <RequestVerificationCodePanel
+            request={request}
+            canRequest={can('requests.edit') && managerCanWork && request.assignedTo === user?.id}
+            canAct={can('requests.edit') && ((managerCanWork && request.assignedTo === user?.id)
+              || (managerExecutor && office && can('requests.approve')))}
+            onChange={(next: any) => setRequest((current: any) => ({ ...current, verificationCode: next }))}
+          />
+
           <CaseAutomation request={request} onChange={load} />
           {can('payroll.contracts.edit') && <CommissionSharesCard requestId={request.id} />}
           <Card data-tour="case-documents">
@@ -915,6 +923,130 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
   );
 }
 
+function RequestVerificationCodePanel({
+  request,
+  canRequest,
+  canAct,
+  onChange,
+}: {
+  request: any;
+  canRequest: boolean;
+  canAct: boolean;
+  onChange: (state: any) => void;
+}) {
+  const { notify } = useToast();
+  const [busy, setBusy] = useState(false);
+  const [revealedCode, setRevealedCode] = useState('');
+  const state = request.verificationCode ?? null;
+  const status = state?.status ?? '';
+  const terminal = ['completed', 'cancelled', 'rejected'].includes(request.status);
+  const active = ['requested', 'submitted'].includes(status);
+
+  useEffect(() => {
+    if (status !== 'submitted' || terminal) setRevealedCode('');
+  }, [request.status, state?.id, status, terminal]);
+  const canStart = canRequest && request.currentStepRequiresVerificationCode && !terminal && !request.preRegistration
+    && ['assigned', 'in_progress', 'waiting_documents', 'waiting_customer', 'under_review'].includes(request.status)
+    && !active;
+
+  if (!request.serviceRequiresVerificationCode || (!request.currentStepRequiresVerificationCode && !state)) return null;
+
+  const startRequest = async () => {
+    setBusy(true);
+    try {
+      const response = await api.post<{ data: any }>(`/api/requests/${request.id}/verification-code/request`, {});
+      setRevealedCode('');
+      onChange(response.data);
+      notify('درخواست کد در همین پرونده ثبت و به مشتری اعلان شد.', 'success');
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'درخواست کد ناموفق بود.', 'error');
+    } finally { setBusy(false); }
+  };
+
+  const reveal = async () => {
+    if (!state?.id) return;
+    setBusy(true);
+    try {
+      const response = await api.post<{ data: { code: string; state: any } }>(
+        `/api/requests/${request.id}/verification-code/${state.id}/reveal`, {},
+      );
+      setRevealedCode(response.data.code);
+      onChange(response.data.state);
+    } catch (err) {
+      setRevealedCode('');
+      notify(err instanceof ApiFailure ? err.message : 'مشاهدهٔ کد ممکن نشد.', 'error');
+    } finally { setBusy(false); }
+  };
+
+  const finish = async (outcome: 'used' | 'invalidated' | 'cancelled') => {
+    if (!state?.id) return;
+    setBusy(true);
+    try {
+      const response = await api.post<{ data: any }>(
+        `/api/requests/${request.id}/verification-code/${state.id}/complete`, { outcome },
+      );
+      setRevealedCode('');
+      onChange(response.data);
+      notify(outcome === 'used' ? 'کد برای همین مرحله مصرف و از پرونده پاک شد.'
+        : outcome === 'invalidated' ? 'کد نامعتبر ثبت و از پرونده پاک شد.' : 'درخواست کد لغو و هر کد ثبت‌شده پاک شد.', 'success');
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'ثبت نتیجه ناموفق بود.', 'error');
+    } finally { setBusy(false); }
+  };
+
+  const statusLabel = status === 'requested' ? 'منتظر ثبت مشتری' : status === 'submitted' ? 'ثبت‌شده؛ منتظر استفاده'
+    : status === 'used' ? 'استفاده و پاک شد' : status === 'invalidated' ? 'نامعتبر و پاک شد'
+      : status === 'expired' ? 'منقضی و پاک شد' : status === 'cancelled' ? 'لغو و پاک شد' : 'هنوز درخواستی ثبت نشده';
+
+  return (
+    <Card className="border-amber-200 bg-amber-50/50">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="flex items-center gap-2 font-bold text-amber-950"><KeyRound className="size-4" /> کد تأییدِ حین انجام خدمت</h2>
+          <p className="mt-1 text-[11px] leading-6 text-amber-950">
+            درخواست دستی از همین پرونده است؛ اعلان کد ندارد. کد فقط در این بخش، برای کارشناس مسئول یا مدیرِ مجاز دفتر قابل بازیابی است و پس از مصرف، رد، لغو، تغییر مرحله یا انقضا پاک می‌شود. آن را در یادداشت، پیام یا اعلان منتقل نکنید.
+          </p>
+        </div>
+        <Badge tone={active ? 'warning' : status === 'used' ? 'success' : 'default'}>{statusLabel}</Badge>
+      </div>
+      {state && (
+        <div className="mt-3 rounded-xl bg-white/80 p-3 text-[11px] leading-6 text-amber-950 ring-1 ring-amber-200">
+          <p>مرحله: <b>{state.stageTitle}</b> • درخواست {faDateTime(state.requestedAt)} • اعتبار تا {faDateTime(state.expiresAt)}</p>
+          {state.submittedAt && <p>ثبت مشتری: {faDateTime(state.submittedAt)}</p>}
+        </div>
+      )}
+      {status === 'requested' && <p className="mt-3 text-xs text-amber-900">اعلان فقط به مشتری گفته شد که در همین پرونده کدی لازم است. منتظر بمانید تا مشتری آن را همین‌جا ثبت کند.</p>}
+      {status === 'submitted' && (
+        <div className="mt-3 space-y-2">
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" loading={busy} disabled={!canAct} onClick={() => void reveal()}><KeyRound className="size-4" /> مشاهدهٔ کد (با ثبت audit)</Button>
+            <Button size="sm" variant="soft" loading={busy} disabled={!canAct} onClick={() => void finish('used')}>مصرف شد و پاک شود</Button>
+            <Button size="sm" variant="ghost" loading={busy} disabled={!canAct} onClick={() => void finish('invalidated')}>کد نامعتبر بود؛ پاک شود</Button>
+          </div>
+          {revealedCode && (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-white p-3">
+              <span className="text-xs text-amber-900">فقط برای اقدام فعلی در سامانهٔ مقصد:</span>
+              <code dir="ltr" className="select-all rounded bg-amber-50 px-3 py-1 text-lg font-bold tracking-widest text-navy-900">{revealedCode}</code>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRevealedCode('')}>پنهان‌کردن</Button>
+            </div>
+          )}
+          <p className="text-[10px] leading-5 text-amber-800">با «مصرف شد» یا «نامعتبر بود»، ciphertext بلافاصله حذف می‌شود. اگر عملیات هنوز انجام نشده، نتیجه را ثبت نکنید؛ کد بعد از پنج دقیقه منقضی و پاک خواهد شد.</p>
+        </div>
+      )}
+      {active && canAct && (
+        <Button size="sm" variant="ghost" className="mt-3" loading={busy} disabled={busy}
+          onClick={() => void finish('cancelled')}>لغو درخواست و پاک‌سازی</Button>
+      )}
+      {canStart && (
+        <Button size="sm" className="mt-3" loading={busy} disabled={busy} onClick={() => void startRequest()}>
+          <KeyRound className="size-4" /> درخواست کد از مشتری در همین پرونده
+        </Button>
+      )}
+      {request.preRegistration && <p className="mt-3 text-[11px] text-navy-500">تا شروع زمان خدمت نمی‌توان درخواست کد ارسال کرد.</p>}
+    </Card>
+  );
+}
+
 /* ----------------------------- documents queue ---------------------------- */
 
 export function StaffDocuments() {
@@ -1179,7 +1311,7 @@ export function StaffCustomService() {
   const emptyForm = {
     customerId: '', title: '', description: '', baseFee: 0, estimatedMinutes: 4320, durationUnit: 'day',
     message: '', expiryHours: 72, documents: '', steps: '', assignment: 'pool', customRequestId: '',
-    hasExternalCosts: false,
+    hasExternalCosts: false, requiresVerificationCode: false,
   };
   const [form, setForm] = useState(emptyForm);
   const [intakes, setIntakes] = useState<any[]>([]);
@@ -1234,6 +1366,7 @@ export function StaffCustomService() {
         documents: form.documents.split('\n').map((t) => t.trim()).filter(Boolean).map((title) => ({ title, required: true })),
         workflow: form.steps.split('\n').map((t) => t.trim()).filter(Boolean).map((title) => ({ title })),
         hasExternalCosts: form.hasExternalCosts,
+        requiresVerificationCode: form.requiresVerificationCode,
         assignToCreator: form.assignment === 'self',
         customRequestId: form.customRequestId || undefined,
       });
@@ -1310,6 +1443,14 @@ export function StaffCustomService() {
               </div>
               <Switch checked={form.hasExternalCosts} label={form.hasExternalCosts ? 'دارد' : 'ندارد'}
                 onChange={(checked) => setForm({ ...form, hasExternalCosts: checked })} />
+            </div>
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-surface-3 px-3 py-2.5">
+              <div>
+                <p className="text-xs font-bold text-navy-800">این خدمت برای انجام کار به کد تأییدِ تازه از مشتری نیاز دارد</p>
+                <p className="text-[10px] leading-5 text-navy-500">فقط با شاهد معتبر همان خدمت فعال کنید؛ کد ورود یا کد رهگیری شامل این گزینه نیست.</p>
+              </div>
+              <Switch checked={form.requiresVerificationCode} label={form.requiresVerificationCode ? 'دارد' : 'ندارد'}
+                onChange={(checked) => setForm({ ...form, requiresVerificationCode: checked })} />
             </div>
             <Field label="پس از تأیید و پرداخت مشتری، انجام کار با کیست؟">
               <Select value={form.assignment} onChange={(e) => setForm({ ...form, assignment: e.target.value })}

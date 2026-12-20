@@ -481,6 +481,10 @@ export function CustomerRequestDetail() {
   const [reuseDocId, setReuseDocId] = useState('');
   const [reuseConfirm, setReuseConfirm] = useState(false);
   const [requirementKey, setRequirementKey] = useState('');
+  const [verificationCode, setVerificationCode] = useState('');
+  const [verificationConsent, setVerificationConsent] = useState(false);
+  const [verificationBusy, setVerificationBusy] = useState(false);
+  const verificationChallengeRef = useRef('');
   const fileInput = useRef<HTMLInputElement>(null);
 
   const load = (showLoading = true) => {
@@ -490,6 +494,16 @@ export function CustomerRequestDetail() {
       .catch((err) => { if (showLoading) setError(err instanceof ApiFailure ? err.message : 'خطا'); })
       .finally(() => { if (showLoading) setLoading(false); });
   };
+  useEffect(() => {
+    const challengeId = request?.verificationCode?.id ?? '';
+    const challengeStatus = request?.verificationCode?.status ?? '';
+    if (verificationChallengeRef.current !== challengeId || challengeStatus !== 'requested') {
+      setVerificationCode('');
+      setVerificationConsent(false);
+    }
+    verificationChallengeRef.current = challengeId;
+  }, [request?.verificationCode?.id, request?.verificationCode?.status]);
+
   useEffect(() => {
     load();
     const timer = window.setInterval(() => load(false), 20_000);
@@ -507,6 +521,25 @@ export function CustomerRequestDetail() {
       load();
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'خطا', 'error');
+    }
+  };
+
+  const submitVerificationCode = async () => {
+    const challenge = request?.verificationCode;
+    if (challenge?.status !== 'requested') return;
+    if (!verificationConsent) { notify('برای ثبت کد، تأیید آگاهی از نوع و مجازبودن آن لازم است.', 'error'); return; }
+    setVerificationBusy(true);
+    try {
+      await api.post(`/api/requests/${id}/verification-code/${challenge.id}/submit`, { code: verificationCode, consent: true });
+      setVerificationCode('');
+      setVerificationConsent(false);
+      notify('کد در همین پرونده برای کارشناس مسئول ثبت شد.', 'success');
+      load();
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'ثبت کد ناموفق بود.', 'error');
+      load(false);
+    } finally {
+      setVerificationBusy(false);
     }
   };
 
@@ -676,6 +709,40 @@ export function CustomerRequestDetail() {
               </div>
             )}
           </Card>
+
+          {request.serviceRequiresVerificationCode && request.verificationCode && (
+            <Card className="border-amber-200 bg-amber-50/60">
+              <h2 className="mb-2 flex items-center gap-2 font-bold text-amber-950"><ShieldCheck className="size-4" /> کد تأییدِ لازم برای همین پرونده</h2>
+              {request.verificationCode.status === 'requested' ? (
+                <div className="space-y-3">
+                  <p className="text-xs leading-6 text-amber-950">
+                    کارشناس مسئول در مرحلهٔ «{request.verificationCode.stageTitle}» درخواست کد کرده است. فقط کدی را وارد کنید که برای اقدام همین خدمت و در همین زمان از سامانهٔ مقصد گرفته‌اید؛ کد ورود پیکشان، رمز ثابت، کد دسترسی، کد پیگیری یا کد خروجی خدمت نیست.
+                  </p>
+                  <Field label="کد یک‌بارمصرف" required hint="اگر پیام سامانهٔ مقصد می‌گوید کد را با دیگران به اشتراک نگذارید، آن را اینجا ثبت نکنید.">
+                    <Input value={verificationCode} onChange={(event) => setVerificationCode(event.target.value)}
+                      inputMode="numeric" autoComplete="one-time-code" maxLength={12} dir="ltr" className="text-left"
+                      placeholder="کد پیامک‌شده برای همین اقدام" />
+                  </Field>
+                  <label className="flex items-start gap-2 rounded-xl bg-white/80 p-3 text-[11px] leading-6 text-amber-950 ring-1 ring-amber-200">
+                    <input type="checkbox" className="mt-1 size-4" checked={verificationConsent} onChange={(event) => setVerificationConsent(event.target.checked)} />
+                    <span>تأیید می‌کنم این کد برای اقدام مشخص همین پرونده صادر شده و ارائهٔ آن به کارشناس مجاز است؛ هیچ رمز ورود، کد رهگیری یا کدی را که سامانه صریحاً منع اشتراک آن را گفته ثبت نمی‌کنم.</span>
+                  </label>
+                  <Button size="sm" loading={verificationBusy} disabled={!verificationCode.trim() || !verificationConsent}
+                    onClick={() => void submitVerificationCode()}>ثبت کد در پرونده</Button>
+                  <p className="text-[10px] text-amber-800">درخواست در {faDateTime(request.verificationCode.requestedAt)} ثبت شده و تا {faDateTime(request.verificationCode.expiresAt)} معتبر است. کد در پیامک یا اعلان نمایش داده نمی‌شود.</p>
+                </div>
+              ) : request.verificationCode.status === 'submitted' ? (
+                <p className="text-xs leading-6 text-amber-950">کد در پرونده ثبت شده است و فقط کارشناس مسئول یا مدیرِ مجاز دفتر می‌تواند برای ادامهٔ همین مرحله آن را ببیند. برای امنیت، در یادداشت یا گفت‌وگو دوباره نفرستید.</p>
+              ) : (
+                <p className="text-xs leading-6 text-amber-950">
+                  {request.verificationCode.status === 'used' ? 'کارشناس ثبت کرده که کد برای همین مرحله استفاده شد.'
+                    : request.verificationCode.status === 'invalidated' ? 'کارشناس ثبت کرده که کد پذیرفته نشد؛ اگر نیاز به کد تازه باشد، درخواست جدیدی در همین پرونده می‌بینید.'
+                      : request.verificationCode.status === 'expired' ? 'مهلت این درخواست تمام شده است. اگر کار ادامه دارد، از کارشناس بخواهید درخواست تازه‌ای در همین پرونده ثبت کند.'
+                        : 'این درخواست کد لغو شده است.'}
+                </p>
+              )}
+            </Card>
+          )}
 
           {(() => {
             const delivery = [...(request.events ?? [])].reverse().find((event: any) => event.type === 'delivery');

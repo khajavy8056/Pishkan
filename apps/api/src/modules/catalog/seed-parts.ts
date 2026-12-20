@@ -41,6 +41,8 @@ export interface WorkflowStep {
   description?: string;
   role?: string;
   requiresDocument?: boolean;
+  /** Ask the customer for a third-party one-time code only at this stage. */
+  requiresVerificationCode?: boolean;
   kind?: WorkflowStepKind;
 }
 

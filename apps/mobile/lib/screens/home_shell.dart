@@ -6,6 +6,8 @@ import '../core/home_navigation.dart';
 import '../core/payment_return.dart';
 import '../core/motion.dart';
 import '../core/tour.dart';
+import '../core/theme.dart';
+import '../models/models.dart';
 import '../services/notifier.dart';
 import '../services/push.dart';
 import '../services/services.dart';
@@ -41,6 +43,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   final List<AppNotificationEvent> _bannerQueue = [];
   AppNotificationEvent? _visibleBanner;
   int _unread = 0;
+  bool _mandatoryVerificationCheckRunning = false;
+  bool _mandatoryVerificationDialogOpen = false;
 
   /// Tabs are addressed by the home shortcuts too (ثبت درخواست → خدمات…).
   void selectTab(int index) => setState(() => _index = index);
@@ -59,7 +63,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     homeNavigationRequests.addListener(_returnHome);
     homeTabRequests.addListener(_onTabRequest);
     PaymentReturnStore.pending.addListener(_paymentReturnChanged);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _paymentReturnChanged());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _paymentReturnChanged();
+      unawaited(_checkMandatoryVerificationCodes());
+    });
     NotifierService.onTapLink = _openLink;
     // Native push has its own tap channel: a notification tapped while the app
     // was closed never went through the polling service, so without this the
@@ -118,7 +125,36 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       // row the server pruned while we were away heals here, without waiting
       // for the next cold start.
       unawaited(PushService.refreshToken());
+      unawaited(_checkMandatoryVerificationCodes());
       return;
+    }
+  }
+
+  /// A pending customer code is a blocking, case-specific task. Recheck on
+  /// every cold start and every resume, and keep asking for the next one until
+  /// each challenge is submitted or has expired on the server.
+  Future<void> _checkMandatoryVerificationCodes() async {
+    if (!mounted || !session.isSignedIn || _mandatoryVerificationCheckRunning || _mandatoryVerificationDialogOpen) return;
+    _mandatoryVerificationCheckRunning = true;
+    try {
+      while (mounted && session.isSignedIn) {
+        final pending = await fetchPendingRequestVerificationCodes();
+        if (!mounted || pending.isEmpty) break;
+        _mandatoryVerificationDialogOpen = true;
+        final submitted = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => MandatoryVerificationCodeDialog(challenge: pending.first),
+        );
+        _mandatoryVerificationDialogOpen = false;
+        if (submitted != true) break;
+      }
+    } catch (_) {
+      // The app must remain usable when the server is temporarily unreachable;
+      // the next resume retries before any new challenge can be overlooked.
+    } finally {
+      _mandatoryVerificationDialogOpen = false;
+      _mandatoryVerificationCheckRunning = false;
     }
   }
 
@@ -279,6 +315,141 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               },
               onDismiss: _dismissBanner,
             ),
+      ),
+    );
+  }
+}
+
+/// Non-dismissible launch gate for customer-entered third-party codes.
+///
+/// The notification itself never contains a secret; this dialog asks for the
+/// code only after the customer is authenticated and before they can continue
+/// using the app. The request detail page remains available from the notice too.
+class MandatoryVerificationCodeDialog extends StatefulWidget {
+  const MandatoryVerificationCodeDialog({super.key, required this.challenge});
+
+  final Map<String, dynamic> challenge;
+
+  @override
+  State<MandatoryVerificationCodeDialog> createState() => _MandatoryVerificationCodeDialogState();
+}
+
+class _MandatoryVerificationCodeDialogState extends State<MandatoryVerificationCodeDialog> {
+  final TextEditingController _code = TextEditingController();
+  Timer? _expiryTimer;
+  bool _consent = false;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final expiresAt = DateTime.tryParse(asStr(widget.challenge['expiresAt']));
+    if (expiresAt != null) {
+      final remaining = expiresAt.difference(DateTime.now());
+      _expiryTimer = Timer(remaining.isNegative ? Duration.zero : remaining, () {
+        if (mounted) Navigator.of(context).pop(true);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _expiryTimer?.cancel();
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy || !_consent || _code.text.trim().isEmpty) return;
+    setState(() { _busy = true; _error = null; });
+    final requestId = asStr(widget.challenge['requestId']);
+    final challengeId = asStr(widget.challenge['id']);
+    try {
+      await submitRequestVerificationCode(requestId, challengeId, _code.text.trim());
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (_) {
+      // Expired or cancelled challenges are no longer returned by the server.
+      // In that case the gate can close; otherwise leave it open and let the
+      // customer retry without discarding what they typed.
+      try {
+        final pending = await fetchPendingRequestVerificationCodes();
+        final stillPending = pending.any((item) => asStr(item['id']) == challengeId);
+        if (mounted && !stillPending) {
+          Navigator.of(context).pop(true);
+          return;
+        }
+      } catch (_) {}
+      if (mounted) setState(() => _error = 'ثبت کد انجام نشد. اتصال را بررسی کنید و دوباره تلاش کنید.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final serviceTitle = asStr(widget.challenge['serviceTitle']);
+    final stageTitle = asStr(widget.challenge['stageTitle']);
+    final trackingCode = asStr(widget.challenge['trackingCode']);
+    return PopScope(
+      canPop: false,
+      child: AlertDialog(
+        icon: const Icon(Icons.lock_clock_rounded),
+        title: const Text('برای ادامه، کد این پرونده را ثبت کنید'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('خدمت: $serviceTitle', style: const TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text('پرونده: $trackingCode • مرحله: $stageTitle', style: const TextStyle(fontSize: 12)),
+              const SizedBox(height: 12),
+              const Text(
+                'کد را از سامانهٔ مقصد دریافت کنید، سپس همین‌جا در اپ تک‌پیشخوان وارد کنید. این کد، کد ورود پیکشان یا کد پیگیری نیست؛ اگر سامانهٔ مقصد گفته کد را با دیگران به اشتراک نگذارید، آن را وارد نکنید.',
+                style: TextStyle(fontSize: 12, height: 1.8),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _code,
+                onChanged: (_) => setState(() {}),
+                keyboardType: TextInputType.number,
+                autofillHints: const [AutofillHints.oneTimeCode],
+                maxLength: 12,
+                textAlign: TextAlign.center,
+                enabled: !_busy,
+                decoration: const InputDecoration(labelText: 'کد یک‌بارمصرف سامانهٔ مقصد', hintText: '۴ تا ۱۲ رقم'),
+              ),
+              CheckboxListTile(
+                value: _consent,
+                onChanged: _busy ? null : (value) => setState(() => _consent = value ?? false),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text(
+                  'تأیید می‌کنم کد برای همین پرونده صادر شده و ارائهٔ آن مجاز است.',
+                  style: TextStyle(fontSize: 11, height: 1.7),
+                ),
+              ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(_error!, style: const TextStyle(color: PishkanColors.danger, fontSize: 12)),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: _busy || !_consent || _code.text.trim().isEmpty ? null : _submit,
+              child: _busy
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('ثبت امن کد و ادامه'),
+            ),
+          ),
+        ],
       ),
     );
   }

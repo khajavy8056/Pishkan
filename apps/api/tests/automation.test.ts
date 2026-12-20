@@ -12,7 +12,7 @@ beforeAll(async()=>{
  manager=await createStaff('manager',{username:'auto_manager',password:'Manager#Pass123',fullName:'سرپرست دفتر'});
  admin=await adminSession();workerId=(await request(server).get('/api/auth/me').set('Cookie',operator.cookie)).body.data.id;
  await updateSettings({'services.auto_assign':false}, {id:'system',name:'automation test'});
- const service=await request(server).post('/api/catalog/services').set('Cookie',admin.cookie).send({title:'خدمت گردش اداری',baseFee:500000,form:[],documents:[],workflow:[],requiresManagerApproval:true});expect(service.status).toBe(201);
+ const service=await request(server).post('/api/catalog/services').set('Cookie',admin.cookie).send({title:'خدمت گردش اداری',baseFee:500000,form:[],documents:[],workflow:[],requiresManagerApproval:true,requiresVerificationCode:true});expect(service.status).toBe(201);
  const r=await request(server).post('/api/requests').set('Cookie',customer.cookie).send({serviceId:service.body.data.id,formData:{},paymentMethod:'online'});expect(r.status).toBe(201);requestId=r.body.data.id;
  await run("UPDATE requests SET assigned_to=?,status='in_progress' WHERE id=?",[workerId,requestId]);
  const pdfFixture=Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\nstartxref\n0\n%%EOF\n');
@@ -57,7 +57,12 @@ describe('role-aware professional case automation',()=>{
   expect((await one<any>('SELECT status FROM requests WHERE id=?',[requestId])).status).toBe('in_progress');
  });
  it('submits private output for management review and prevents premature completion or publication',async()=>{
+  const challenge=await request(server).post(`/api/requests/${requestId}/verification-code/request`).set('Cookie',operator.cookie).send({}).expect(200);
+  await request(server).post(`/api/requests/${requestId}/verification-code/${challenge.body.data.id}/submit`)
+   .set('Cookie',customer.cookie).send({code:'778899',consent:true}).expect(200);
   const sent=await request(server).post(`/api/requests/${requestId}/deliver`).set('Cookie',operator.cookie).send({files:[{fileId,title:'نتیجه خدمت'}],summary:'عملیات انجام شد؛ نتیجه برای تأیید نهایی'});expect(sent.status).toBe(200);expect(sent.body.data.status).toBe('under_review');managementId=sent.body.data.handoffId;
+  const invalidated=await one<any>('SELECT status,encrypted_code,completion_reason FROM request_verification_codes WHERE id=?',[challenge.body.data.id]);
+  expect(invalidated).toMatchObject({status:'cancelled',encrypted_code:null,completion_reason:'status_changed'});
   const accountantView=await request(server).get(`/api/requests/${requestId}`).set('Cookie',accountant.cookie).expect(200);expect(accountantView.body.data.documents).toEqual([]);expect(accountantView.body.data.events.some((e:any)=>e.type==='document')).toBe(false);
   const resultDocument=await one<any>("SELECT id FROM request_documents WHERE request_id=? AND kind='staff' ORDER BY created_at DESC LIMIT 1",[requestId]);expect(resultDocument).toBeTruthy();
   const roleId='role_docs_approve_without_view';const ts=new Date().toISOString();

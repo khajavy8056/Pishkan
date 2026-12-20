@@ -214,7 +214,7 @@ describe('admin settings', () => {
     }).expect(200);
     const groupedTemplates = await request(server).get('/api/settings/sms/templates').query({provider:'payam_resan'}).set('Cookie', admin.cookie).expect(200);
     expect(groupedTemplates.body.data.find((item: any) => item.eventCode === 'request_created')).toMatchObject({bodyId:'commonCase',enabled:true});
-    expect(groupedTemplates.body.data.find((item: any) => item.eventCode === 'request_status')).toMatchObject({bodyId:'commonCase',enabled:false});
+    expect(groupedTemplates.body.data.find((item: any) => item.eventCode === 'request_status')).toMatchObject({bodyId:'commonCase',enabled:true});
 
     const credentials = await request(server).get('/api/settings/sms/credentials').set('Cookie', admin.cookie).expect(200);
     expect(JSON.stringify(credentials.body)).not.toContain('private-panel-user');

@@ -13,6 +13,8 @@ import { startMetricsCollector, stopMetricsCollector } from './modules/monitorin
 import { evaluateAlerts } from './modules/monitoring/alerts.js';
 import { startAlertScheduler, stopAlertScheduler } from './modules/monitoring/scheduler.js';
 import { startAssignmentScheduler, stopAssignmentScheduler } from './modules/requests/scheduler.js';
+import { startRequestVerificationCodeSweeper, stopRequestVerificationCodeSweeper } from './modules/requests/verification-code.js';
+import { startTimedServiceScheduler, stopTimedServiceScheduler } from './modules/catalog/timed-service-scheduler.js';
 import { startBackupScheduler, stopBackupScheduler } from './modules/system/scheduler.js';
 import { startDeliverySweeper, stopDeliverySweeper } from './modules/notifications/sweeper.js';
 import { startGuardScheduler, stopGuardScheduler } from './modules/guard/scheduler.js';
@@ -169,6 +171,8 @@ async function bootstrap() {
   startAlertScheduler();
   startAssignmentScheduler();
   startBackupScheduler();
+  startRequestVerificationCodeSweeper();
+  startTimedServiceScheduler();
   // Re-sends notices that never reached a device, and escalates the urgent ones to
   // SMS. Safe to leave running: with nothing unconfirmed it is one indexed query a minute.
   startDeliverySweeper();
@@ -238,8 +242,6 @@ async function bootstrap() {
 
   let shuttingDown = false;
   let leaseTimer: NodeJS.Timeout | null = null;
-  // Upper bound for the graceful HTTP drain — see the shutdown() body below.
-  const DRAIN_GRACE_MS = 20_000;
   const shutdown = (signal: string, exitCode = 0) => {
     if (shuttingDown) return;
     shuttingDown = true;
@@ -250,6 +252,8 @@ async function bootstrap() {
     stopAssignmentScheduler();
     stopBackupScheduler();
     stopDeliverySweeper();
+    stopRequestVerificationCodeSweeper();
+    stopTimedServiceScheduler();
     stopGuardScheduler();
     stopCampaignWorker();
     stopBroadcastQueueWorker();
@@ -263,28 +267,27 @@ async function bootstrap() {
     void import('./modules/notifications/delivery.js').then(({ liveHub }) => liveHub.closeAll()).catch(() => undefined);
     console.log(`[shutdown] received ${signal}; waiting for ${requestDrain.count} active HTTP request(s)`);
     // Stop accepting new connections, then wait for every in-flight response.
-    // The wait is bounded: a half-open socket (a client that vanished without
-    // FIN) can pin the drain forever — an unbounded stop job once held the
-    // whole site down for hours. Normal responses finish in milliseconds;
-    // past the grace period we exit so systemd can complete the restart.
-    const drainGrace = setTimeout(() => {
-      console.error(`[shutdown] HTTP drain still pending after ${DRAIN_GRACE_MS}ms — exiting so the service can recover`);
-      void logEvent({
-        level: 'EMERGENCY', category: 'server', action: 'server.shutdown.drain_timeout', result: 'failure',
-        message: `HTTP drain exceeded ${DRAIN_GRACE_MS}ms; the process exited to unblock the service.`,
-        errorCode: 'http_drain_timeout', details: { stage: 'shutdown', signal, exitCode },
-      }).catch(() => undefined);
-      process.exit(exitCode);
-    }, DRAIN_GRACE_MS);
-    void closeServerAfterDrain(server, requestDrain).then(() => {
-      clearTimeout(drainGrace);
+    // If the listener cannot confirm a complete drain, keep the database open
+    // and leave this process alive for operator intervention rather than
+    // sacrificing a request that may still be writing durable work.
+    void closeServerAfterDrain(server, requestDrain).then(async () => {
       console.log('[shutdown] active HTTP requests drained; closing the database');
-      return closeDb().catch(() => undefined).finally(() => process.exit(exitCode));
+      try {
+        await closeDb();
+        console.log('[shutdown] database closed; waiting for the process to become idle');
+      } catch (error) {
+        console.error(`[shutdown] database close failed; process remains alive: ${safeErrorText(error)}`);
+        void logEvent({
+          level: 'EMERGENCY', category: 'server', action: 'server.shutdown.database_close_failed', result: 'failure',
+          message: 'The database could not be confirmed closed after the HTTP drain.',
+          errorCode: 'database_close_failed', details: { stage: 'shutdown', signal, error: safeErrorText(error, 800) },
+        }).catch(() => undefined);
+      }
     }).catch((error) => {
-      console.error(`[shutdown] could not confirm a safe HTTP drain; exiting after the ${DRAIN_GRACE_MS}ms grace period: ${safeErrorText(error)}`);
+      console.error(`[shutdown] could not confirm a safe HTTP drain; waiting for operator intervention: ${safeErrorText(error)}`);
       void logEvent({
         level: 'EMERGENCY', category: 'server', action: 'server.shutdown.drain_failed', result: 'failure',
-        message: 'The HTTP server did not confirm a safe drain; the process was not force-terminated.',
+        message: 'The HTTP server did not confirm a safe drain; the process remains alive for operator intervention.',
         errorCode: 'http_drain_unconfirmed', details: { stage: 'shutdown', signal, error: safeErrorText(error, 800) },
       }).catch(() => undefined);
     });

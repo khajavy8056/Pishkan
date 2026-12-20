@@ -168,6 +168,7 @@ describe('services full excel', () => {
       policy.sheet.getCell(policyRow, policy.col('externalCostsNote')).value = 'هزینهٔ دفترچه';
       policy.sheet.getCell(policyRow, policy.col('externalCostItems')).value = 'دفترچه=150000 | عوارض=50000';
       policy.sheet.getCell(policyRow, policy.col('requiresManagerApproval')).value = 'بله';
+      policy.sheet.getCell(policyRow, policy.col('requiresVerificationCode')).value = 'بله';
       policy.sheet.getCell(policyRow, policy.col('needsReview')).value = 'خیر';
       // form — keep only the first row of this slug and turn it into one date field
       const formRows: number[] = [];
@@ -238,7 +239,7 @@ describe('services full excel', () => {
     expect(change).toBeTruthy();
     const fields = change.fields.map((f: any) => f.field);
     for (const field of ['summary', 'tags', 'sortOrder', 'baseFee', 'urgentEnabled', 'urgentPercent', 'coverage', 'cityIds',
-      'paymentMethods', 'contactNotice', 'hasExternalCosts', 'externalCostItems', 'requiresManagerApproval', 'needsReview',
+      'paymentMethods', 'contactNotice', 'hasExternalCosts', 'externalCostItems', 'requiresManagerApproval', 'requiresVerificationCode', 'needsReview',
       'form', 'documents', 'workflow', 'seo', 'guide']) {
       if (['urgentEnabled', 'urgentPercent'].includes(field)) continue;
       expect(fields, `expected change in ${field}`).toContain(field);
@@ -267,6 +268,7 @@ describe('services full excel', () => {
       hasExternalCosts: Boolean(detailRow.has_external_costs),
       externalCostItems: JSON.parse(detailRow.external_cost_items),
       requiresManagerApproval: Boolean(detailRow.requires_manager_approval),
+      requiresVerificationCode: Boolean(detailRow.requires_verification_code),
       needsReview: Boolean(detailRow.needs_review),
       form: JSON.parse(detailRow.form_schema),
       documents: JSON.parse(detailRow.documents),
@@ -289,6 +291,7 @@ describe('services full excel', () => {
     expect(detail.hasExternalCosts).toBe(true);
     expect(detail.externalCostItems).toEqual([{ title: 'دفترچه', amount: 150000 }, { title: 'عوارض', amount: 50000 }]);
     expect(detail.requiresManagerApproval).toBe(true);
+    expect(detail.requiresVerificationCode).toBe(true);
     expect(detail.needsReview).toBe(false);
     expect(detail.form).toEqual([expect.objectContaining({ key: 'birth_date', label: 'تاریخ تولد', type: 'date', required: true })]);
     expect(detail.documents).toEqual([expect.objectContaining({ key: 'photo', title: 'عکس پرسنلی', required: true, documentType: 'personal_photo' })]);

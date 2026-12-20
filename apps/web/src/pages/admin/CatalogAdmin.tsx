@@ -46,7 +46,7 @@ export function AdminServices() {
   const [fullSectionList, setFullSectionList] = useState<{ key: string; title: string; description: string }[]>([
     { key: 'base', title: 'اطلاعات پایه', description: 'عنوان، اسلاگ، دسته، خلاصه، توضیح، تصویر، آیکون، برچسب‌ها' },
     { key: 'pricing', title: 'قیمت و زمان', description: 'قیمت پایه، تخفیف، مدت انجام و تنظیمات فوری' },
-    { key: 'policy', title: 'تنظیمات و خط‌مشی', description: 'پوشش و شهرها، روش پرداخت، اعلان تماس، هزینه‌های سازمانی، انتشار و پذیرش' },
+    { key: 'policy', title: 'تنظیمات و خط‌مشی', description: 'پوشش و شهرها، روش پرداخت، اعلان تماس، هزینه‌های سازمانی، درخواست کد تأییدِ حین انجام، انتشار و پذیرش' },
     { key: 'form', title: 'فیلدهای فرم', description: 'فیلدهای فرم درخواست؛ هر ردیف یک فیلد' },
     { key: 'documents', title: 'مدارک لازم', description: 'مدارک موردنیاز؛ هر ردیف یک مدرک' },
     { key: 'workflow', title: 'گردش کار', description: 'مراحل انجام کار؛ هر ردیف یک مرحله' },
@@ -528,6 +528,7 @@ const emptyService = {
   coverage:'nationwide',cityIds:[] as string[],urgentEnabled:true,urgentPercent:30,urgentMinutes:15,urgentDays:1,urgentCapacity:5,
   baseFee: 0, discountPercent: 0, estimatedMinutes: 60, estimatedDays: 1, paymentMethods: ['online', 'wallet'] as string[],
   tags: [] as string[], contactNotice: '', isPublished: true, acceptingRequests: true, needsReview: true, sortOrder: 100,
+  requiresVerificationCode: false,
   form: [] as FormField[], documents: [] as DocItem[], workflow: [] as WorkflowStep[],
   seo: { ...emptySeo },
   guide: { ...emptyGuide },
@@ -813,6 +814,9 @@ export function AdminServiceEditor() {
                     hint="کارت خدمت دیده می‌شود ولی امکان ثبت درخواست وجود ندارد." />
                   <Switch checked={service.needsReview} onChange={(v) => set({ needsReview: v })} label="هزینه/شرایط نمونه است"
                     hint="در UI برچسب «نیازمند تأیید» نمایش داده می‌شود." />
+                  <Switch checked={Boolean(service.requiresVerificationCode)} onChange={(v) => set({ requiresVerificationCode: v })}
+                    label="درخواست کد در همهٔ مراحل این خدمت"
+                    hint="روش کلی برای خدمت‌هایی که همهٔ مراحلشان به کد نیاز دارد. برای کنترل دقیق‌تر، گزینهٔ کد را فقط در مرحلهٔ مربوط روشن کنید. پیش‌فرض خاموش است؛ فقط پس از تأیید شاهد معتبر همان خدمت فعال کنید." />
                   <Switch checked={timedEnabled} onChange={(v) => { setTimedEnabled(v); if (v && !timed.title) setTimed({ ...timed, title: service.title || '' });  }} label="این خدمت دارای مهلت زمانی مشخص است"
                     hint="خدمت زمان‌دار به همین خدمت، فرم، مدارک، قیمت و مسیر ثبت درخواست متصل می‌ماند." />
                 </div>
@@ -974,7 +978,7 @@ export function AdminServiceEditor() {
               <div className="mb-3 flex items-center justify-between">
                 <div>
                   <h2 className="font-bold text-navy-900">مراحل رسیدگی</h2>
-                  <p className="text-[11px] text-navy-500">ترتیب مراحل برای مشتری نمایش داده می‌شود و مبنای پیشرفت پرونده است. «نوع مرحله» مشخص می‌کند الان نوبت کیست؛ سیستم از روی آن ظرفیت واقعی هر کارشناس و دستهٔ پرونده در پنل کارکنان را حساب می‌کند.</p>
+                  <p className="text-[11px] text-navy-500">ترتیب مراحل برای مشتری نمایش داده می‌شود و مبنای پیشرفت پرونده است. «نوع مرحله» مشخص می‌کند الان نوبت کیست؛ سیستم از روی آن ظرفیت واقعی هر کارشناس و دستهٔ پرونده در پنل کارکنان را حساب می‌کند. گزینهٔ کد برای هر مرحله جدا و پیش‌فرض خاموش است؛ فقط برای کدی که در همان مرحله از سامانهٔ ثالث صادر می‌شود و استفاده از آن مجاز است روشن کنید.</p>
                 </div>
                 <Button size="sm" variant="ghost" onClick={addStep}><Plus className="size-4" /> افزودن مرحله</Button>
               </div>
@@ -996,6 +1000,12 @@ export function AdminServiceEditor() {
                         <Select value={step.kind ?? 'action'} onChange={(e) => updateStep(index, { kind: e.target.value as WorkflowStepKind })}
                           options={Object.entries(STEP_KIND_LABELS).map(([value, label]) => ({ value, label }))} className="w-40" />
                       </label>
+                      <Switch
+                        checked={Boolean(step.requiresVerificationCode)}
+                        onChange={(value) => updateStep(index, { requiresVerificationCode: value })}
+                        label={step.requiresVerificationCode ? 'کد در این مرحله لازم است' : 'درخواست کد خاموش'}
+                        hint="فقط برای کد تازه و مجازِ سامانهٔ مقصد؛ OTP ورود، رمز ثابت، کد پیگیری و کد خروجی خدمت نیست."
+                      />
                     </div>
                   </div>
                 ))}
