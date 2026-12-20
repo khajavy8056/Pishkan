@@ -1022,6 +1022,24 @@ fresh_blog_seed_is_transactional_before_activation() {
 check "fresh blog seed is transactional, empty-only, and precedes release activation" \
   fresh_blog_seed_is_transactional_before_activation
 
+legacy_updater_gets_a_post_update_blog_seed() {
+  local body update seed probes
+  body="$(awk '/^action_update\(\)/,/^}/' "$REPO_ROOT/scripts/ci/remote-deploy.sh")"
+  update="$(grep -nF 'pishkan update --ref "$ref"' <<<"$body" | head -1 | cut -d: -f1)"
+  seed="$(grep -nF 'pishkan seed blog --if-empty' <<<"$body" | head -1 | cut -d: -f1)"
+  probes="$(grep -nF 'run_seo_probes AFTER' <<<"$body" | head -1 | cut -d: -f1)"
+  [ -n "$update" ] && [ -n "$seed" ] && [ -n "$probes" ] \
+    && [ "$update" -lt "$seed" ] && [ "$seed" -lt "$probes" ] \
+    && grep -q 'Starter blog published if empty' "$PB" \
+    && grep -q 'blog ItemList items=' "$REPO_ROOT/scripts/ci/remote-deploy.sh" \
+    && grep -q 'Article schema=' "$REPO_ROOT/scripts/ci/remote-deploy.sh"
+}
+check "deploy retries the empty-only blog seed after update for older installed CLIs" \
+  legacy_updater_gets_a_post_update_blog_seed
+
+check "CTA seed failures report safe missing service slugs for diagnosis" \
+  grep -q 'CTA validation missing published services' "$REPO_ROOT/apps/api/src/modules/blog/seed.ts"
+
 check "the pre-flight subcommand is dispatched" \
   grep -q 'nginx-preflight) cmd_nginx_preflight' "$PB"
 

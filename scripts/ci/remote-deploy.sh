@@ -313,7 +313,32 @@ PY
   _line "homepage title: ${_htitle} (chars: $(node -e 'console.log(String(process.argv[1] ?? "").length)' "${_htitle}" 2>/dev/null || echo '?'))"
   _line "homepage BreadcrumbList=$(grep -c '"@type":"BreadcrumbList"' "${tmp}/body" 2>/dev/null || true) FAQPage-with-name=$(grep -c '"@type":"FAQPage","@id":"[^"]*","name"' "${tmp}/body" 2>/dev/null || true)"
   _probe "/blog" >/dev/null
-  _line "blog ItemList=$(grep -c '"@type":"ItemList"' "${tmp}/body" 2>/dev/null || true)"
+  local blog_item_count blog_article_path blog_article_metrics blog_article_schema
+  blog_item_count="$(python3 - "${tmp}/body" <<'PY' 2>/dev/null || echo 0
+import json, re, sys
+html = open(sys.argv[1], encoding='utf-8', errors='replace').read()
+for block in re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S):
+    try:
+        data = json.loads(block)
+    except Exception:
+        continue
+    nodes = data.get('@graph', [data]) if isinstance(data, dict) else data if isinstance(data, list) else []
+    for node in nodes:
+        if isinstance(node, dict) and node.get('@type') == 'ItemList':
+            print(len(node.get('itemListElement', [])))
+            raise SystemExit(0)
+print(0)
+PY
+  )"
+  _line "blog ItemList items=${blog_item_count:-0}"
+  blog_article_path="$(grep -oE 'href="/blog/[^"?#]+' "${tmp}/body" 2>/dev/null | sed 's/^href="//' | grep -v '^/blog/category/' | head -1 || true)"
+  if [ -n "$blog_article_path" ]; then
+    blog_article_metrics="$(_probe "$blog_article_path")"
+    blog_article_schema="$(grep -c '"@type":"Article"' "${tmp}/body" 2>/dev/null || true)"
+    _line "GET ${blog_article_path} → code=${blog_article_metrics%% *} Article schema=${blog_article_schema}"
+  else
+    _line "blog first-article href: MISSING"
+  fi
   _probe "/assistant" >/dev/null
   _line "assistant SoftwareApplication=$(grep -c '"@type":"SoftwareApplication"' "${tmp}/body" 2>/dev/null || true)"
   _line "security.txt: $(curl -s -m 8 -o /dev/null -w '%{http_code} %{content_type}' "${base}/.well-known/security.txt" 2>/dev/null || echo curl-failed)"
@@ -441,9 +466,16 @@ action_update() {
   local rc=0
   pishkan update --ref "$ref" || rc=$?
   if [ "$rc" -eq 0 ]; then
+    # Older installed updater versions do not know the pre-activation blog
+    # seed hook yet. Run the same transactional, empty-only guard after the
+    # release switch so the very first rollout gets the starter blog too.
+    # Newer updater releases may already have seeded it; this safely no-ops.
+    pishkan seed blog --if-empty || rc=$?
+  fi
+  if [ "$rc" -eq 0 ]; then
     run_seo_probes AFTER "$domain"
   else
-    say "seo-probes[AFTER]: update failed (rc=$rc) — skipped"
+    say "seo-probes[AFTER]: update or fresh-blog seed failed (rc=$rc) — skipped"
   fi
   return "$rc"
 }

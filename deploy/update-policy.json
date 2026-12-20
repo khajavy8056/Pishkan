@@ -1,4 +1,4 @@
 {
   "mode": "online",
-  "reason": "Online-safe: migration 094 adds defaulted columns and a link-suggestions table; no destructive conversion or config switch. The transactional deploy seed publishes the starter articles only when blog_posts is empty; existing drafts and admin unpublishes are preserved. API restart drains active requests. Verified: api/web tsc; focused tests 11+4; local public list 24 and SSR home/article 200."
+  "reason": "Online-safe: migration 094 adds defaulted columns and a link-suggestions table; no destructive conversion or config switch. Deploy runs the transactional starter seed before activation and retries it after update for an older installed CLI; both publish only when blog_posts is empty, preserving drafts/unpublishes. API restart drains requests."
 }

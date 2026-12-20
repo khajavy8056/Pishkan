@@ -55,7 +55,7 @@ async function ensureCategories(actor: { id: string; name: string }, log: Log) {
   return new Map(fresh.map((c) => [c.slug, c.id]));
 }
 
-async function verifyCtaSlugs(articles: SeedArticle[]) {
+async function verifyCtaSlugs(articles: SeedArticle[], log: Log) {
   const missing: string[] = [];
   for (const article of articles) {
     const row = await one<{ slug: string }>(
@@ -65,6 +65,9 @@ async function verifyCtaSlugs(articles: SeedArticle[]) {
     if (!row) missing.push(`${article.slug} -> ${article.cta.serviceSlug}`);
   }
   if (missing.length) {
+    // Service/article slugs are non-sensitive and tell the operator exactly
+    // which editorial CTA needs a published catalogue target before retrying.
+    log(`[seed-blog] CTA validation missing published services: ${missing.join(', ')}`);
     throw new Error(`CTA points at a service that is not published (seed the catalogue first):\n  ${missing.join('\n  ')}`);
   }
 }
@@ -84,7 +87,7 @@ async function seedBlogArticlesInTransaction(opts: SeedBlogOptions) {
     stage = 'category preparation';
     const categories = await ensureCategories(author, log);
     stage = 'CTA verification';
-    await verifyCtaSlugs(SEED_ARTICLES);
+    await verifyCtaSlugs(SEED_ARTICLES, log);
 
     let created = 0;
     let updated = 0;
