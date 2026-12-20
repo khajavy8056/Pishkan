@@ -153,7 +153,7 @@ describe('public blog', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'راهنمای کامل تعویض پلاک خودرو' })).toBeTruthy());
     expect(screen.getByText('مدارک لازم')).toBeTruthy();
     expect(screen.getByText('خیلی کاربردی بود، ممنون!')).toBeTruthy();
-    expect(document.title).toContain('تعویض پلاک');
+    await waitFor(() => expect(document.title).toContain('تعویض پلاک'));
 
     fireEvent.change(screen.getByPlaceholderText('نام و نام خانوادگی *'), { target: { value: 'مهمان آزمون' } });
     fireEvent.change(screen.getByPlaceholderText('دیدگاهتان را بنویسید…'), { target: { value: 'نظر آزمایشی من' } });

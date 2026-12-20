@@ -114,7 +114,6 @@ function FeaturedCarousel({ posts }: { posts: BlogPost[] }) {
   const ids = posts.map((post) => post.id).join('|');
   const current = posts[activeIndex] ?? posts[0];
 
-  useEffect(() => { setActiveIndex(0); }, [ids]);
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     if (!media) return undefined;
@@ -556,7 +555,9 @@ export function BlogHome() {
               <EmptyState title={isPreview ? 'پیش‌نویسی برای نمایش نیست' : 'هنوز مقاله‌ای اینجا نیست'}
                 description={query || category || tag ? 'برای این فیلتر مطلبی پیدا نشد؛ فیلترها را تغییر دهید.' : isPreview ? 'پیش‌نویسی در این دسته ثبت نشده است.' : 'به‌زودی نخستین مطالب بلاگ منتشر می‌شود.'} />
             )}
-            {featuredSlides.length > 0 && <FeaturedCarousel posts={featuredSlides} />}
+            {featuredSlides.length > 0 && (
+              <FeaturedCarousel key={featuredSlides.map((post) => post.id).join('|')} posts={featuredSlides} />
+            )}
 
             {latest.length > 0 && (
               <section aria-labelledby="latest-blog-heading">
