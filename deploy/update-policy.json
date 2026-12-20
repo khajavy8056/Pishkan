@@ -1,4 +1,4 @@
 {
   "mode": "online",
-  "reason": "Online-safe: migration 094 adds defaulted columns and a link-suggestions table; no destructive conversion or config switch. Deploy runs the transactional starter seed before activation and retries it after update for an older installed CLI; both publish only when blog_posts is empty, preserving drafts/unpublishes. API restart drains requests."
+  "reason": "Online-safe: this release changes only the public blog React views, their CSS, and focused web tests. It introduces no API or database schema changes, data conversion, environment/config switch, or traffic-dependent operation; the existing API contract is unchanged, so old and new web assets can safely overlap during online activation."
 }

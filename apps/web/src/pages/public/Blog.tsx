@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, CalendarDays, ChevronDown, ChevronLeft, CircleHelp, Clock3, ClipboardCheck, Eye, Flame,
-  LayoutGrid, Lightbulb, Link2, Mail, Megaphone, MessageSquare, Search, Send, ShieldCheck, Star,
+  ArrowLeft, BookOpen, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, ClipboardCheck, Eye, Flame,
+  LayoutGrid, Lightbulb, Link2, Mail, Megaphone, MessageSquare, Pause, Play, Search, Send, ShieldCheck, Star,
   Tag, User,
 } from 'lucide-react';
 import clsx from 'clsx';
@@ -60,7 +60,7 @@ function PostCover({ post, className, glyphClassName }: { post: BlogPost; classN
 
 function PostMeta({ post, showViews }: { post: BlogPost; showViews?: boolean }) {
   return (
-    <span className="flex items-center gap-2.5 text-[11px] text-navy-400">
+    <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-navy-400">
       {showViews && <span className="flex items-center gap-1"><Eye className="size-3.5" /> {faNum(post.viewsCount)}</span>}
       <span className="flex items-center gap-1"><Clock3 className="size-3.5" /> {faNum(post.readingMinutes)} دقیقه</span>
       <span className="flex items-center gap-1"><CalendarDays className="size-3.5" /> {faDate(post.publishedAt ?? post.createdAt)}</span>
@@ -69,29 +69,29 @@ function PostMeta({ post, showViews }: { post: BlogPost; showViews?: boolean }) 
 }
 
 function PostCard({ post }: { post: BlogPost }) {
+  const href = `/blog/${encodeURIComponent(post.slug)}`;
   return (
-    <article className="lift group flex flex-col overflow-hidden rounded-[1.4rem] bg-surface shadow-soft ring-1 ring-navy-900/5">
-      <Link to={`/blog/${encodeURIComponent(post.slug)}`} className="relative block">
-        <PostCover post={post} className="h-44 w-full transition duration-500 group-hover:scale-[1.03]" />
+    <article className="blog-post-card lift group min-w-0 overflow-hidden rounded-[1.35rem] bg-surface shadow-soft ring-1 ring-navy-900/5">
+      <Link to={href} className="blog-post-card__cover relative block overflow-hidden">
+        <PostCover post={post} className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]" />
         {post.categoryTitle && (
-          <span className="absolute right-3 top-3 rounded-full bg-[#071a2e]/85 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur">
+          <span className="absolute right-2.5 top-2.5 max-w-[85%] truncate rounded-full bg-surface/95 px-2.5 py-1 text-[10px] font-black text-navy-800 shadow-soft backdrop-blur">
             {post.categoryTitle}
           </span>
         )}
         {post.status && post.status !== 'published' && (
-          <span className="absolute left-3 top-3 rounded-full bg-amber-400/95 px-2.5 py-1 text-[11px] font-black text-amber-950 backdrop-blur">
+          <span className="absolute left-2 top-2 rounded-full bg-amber-400 px-2 py-1 text-[10px] font-black text-amber-950 shadow-soft">
             {post.statusLabel || 'پیش‌نویس'}
           </span>
         )}
       </Link>
-      <div className="flex flex-1 flex-col p-4">
-        <Link to={`/blog/${encodeURIComponent(post.slug)}`}>
-          <h3 className="line-clamp-2 min-h-12 text-[15px] font-black leading-7 text-navy-900 transition group-hover:text-brand-700">{post.title}</h3>
+      <div className="flex min-w-0 flex-col p-3.5 sm:p-4">
+        <Link to={href} className="min-w-0">
+          <h3 className="line-clamp-2 min-h-11 text-[14px] font-black leading-6 text-navy-900 transition group-hover:text-brand-700 sm:text-[15px]">{post.title}</h3>
         </Link>
-        <p className="mt-1.5 line-clamp-2 text-xs leading-6 text-navy-500">{post.excerpt}</p>
-        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4">
-          <Link to={`/blog/${encodeURIComponent(post.slug)}`}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-700 transition group-hover:text-brand-800">
+        <p className="mt-1 line-clamp-2 text-xs leading-6 text-navy-500">{post.excerpt}</p>
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-2 pt-3">
+          <Link to={href} className="inline-flex items-center gap-1 text-[11px] font-black text-brand-700 transition group-hover:text-brand-800">
             مطالعه مقاله <ArrowLeft className="size-3.5" />
           </Link>
           <PostMeta post={post} />
@@ -101,40 +101,116 @@ function PostCard({ post }: { post: BlogPost }) {
   );
 }
 
-/** Large «مقاله ویژه» card — the anchor of the blog home (reference layout). */
-function FeaturedCard({ post }: { post: BlogPost }) {
+/** Accessible feature slider: a clear image/text split keeps article titles legible in both themes. */
+function FeaturedCarousel({ posts }: { posts: BlogPost[] }) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  const ids = posts.map((post) => post.id).join('|');
+  const current = posts[activeIndex] ?? posts[0];
+
+  useEffect(() => { setActiveIndex(0); }, [ids]);
+  useEffect(() => {
+    const media = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (!media) return undefined;
+    const update = () => setReducedMotion(media.matches);
+    if (typeof media.addEventListener === 'function') media.addEventListener('change', update);
+    else media.addListener(update);
+    return () => {
+      if (typeof media.removeEventListener === 'function') media.removeEventListener('change', update);
+      else media.removeListener(update);
+    };
+  }, []);
+  useEffect(() => {
+    if (posts.length < 2 || hovered || focused || paused || reducedMotion) return undefined;
+    const timer = window.setInterval(() => setActiveIndex((index) => (index + 1) % posts.length), 7000);
+    return () => window.clearInterval(timer);
+  }, [posts.length, ids, hovered, focused, paused, reducedMotion]);
+
+  if (!current) return null;
+  const move = (delta: number) => setActiveIndex((index) => (index + delta + posts.length) % posts.length);
+  const articleHref = `/blog/${encodeURIComponent(current.slug)}`;
+
   return (
-    <article className="lift group overflow-hidden rounded-[1.4rem] bg-surface shadow-soft ring-1 ring-navy-900/5">
-      <div className="grid md:grid-cols-2">
-        <div className="order-first md:order-none relative min-h-52">
-          <PostCover post={post} className="h-full min-h-52 w-full transition duration-500 group-hover:scale-[1.02]" />
-          <span className="absolute left-3 top-3 z-10 flex items-center gap-1.5 rounded-full bg-brand-600 px-3 py-1.5 text-[11px] font-black text-white shadow-lg shadow-brand-900/25">
-            <Star className="size-3.5 fill-current" /> مقاله ویژه
-          </span>
-        </div>
-        <div className="flex flex-col p-5 sm:p-6">
-          {post.categoryTitle && (
-            <Link to={`/blog/category/${encodeURIComponent(post.categorySlug ?? '')}`}
-              className="mb-3 inline-flex w-fit items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1.5 text-[11px] font-black text-brand-800 ring-1 ring-brand-100">
-              <LayoutGrid className="size-3.5" /> {post.categoryTitle}
-            </Link>
-          )}
-          <Link to={`/blog/${encodeURIComponent(post.slug)}`}>
-            <h2 className="text-xl font-black leading-9 text-navy-900 transition group-hover:text-brand-700 sm:text-2xl">
-              {post.title}
-            </h2>
+    <section
+      className="blog-featured-slider"
+      aria-label="مقالات ویژه"
+      aria-roledescription="اسلایدر"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocusCapture={() => setFocused(true)}
+      onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false); }}
+    >
+      <article className="blog-featured-slide overflow-hidden rounded-[1.65rem] bg-surface shadow-soft ring-1 ring-navy-900/10">
+        <div className="blog-featured-slide__layout" dir="ltr">
+          <Link to={articleHref} className="blog-featured-slide__image group relative block overflow-hidden" aria-label={`مطالعه ${current.title}`}>
+            <PostCover post={current} className="h-full w-full object-cover transition duration-700 group-hover:scale-[1.035]" />
+            <span className="absolute right-4 top-4 flex items-center gap-1.5 rounded-full bg-brand-600 px-3 py-1.5 text-[11px] font-black text-white shadow-lg shadow-brand-950/25">
+              <Star className="size-3.5 fill-current" /> مقاله ویژه
+            </span>
+            <span className="absolute bottom-4 left-4 rounded-full border border-white/60 bg-[#071a2e]/75 px-3 py-1.5 text-[11px] font-bold text-white backdrop-blur">
+              {faNum(activeIndex + 1)} از {faNum(posts.length)}
+            </span>
           </Link>
-          <p className="mt-2.5 line-clamp-3 text-sm leading-7 text-navy-600">{post.excerpt}</p>
-          <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-5">
-            <PostMeta post={post} showViews />
-            <Link to={`/blog/${encodeURIComponent(post.slug)}`}
-              className="btn-gradient btn-md shrink-0">
-              مطالعه مقاله <ArrowLeft className="size-4" />
+          <div className="blog-featured-slide__copy flex min-w-0 flex-col p-5 sm:p-7" dir="rtl">
+            <div className="flex flex-wrap items-center gap-2">
+              {current.categoryTitle && (
+                <Link to={`/blog/category/${encodeURIComponent(current.categorySlug ?? '')}`}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1.5 text-[11px] font-black text-brand-800 ring-1 ring-brand-100">
+                  <LayoutGrid className="size-3.5" /> {current.categoryTitle}
+                </Link>
+              )}
+              <span className="text-[11px] font-bold text-navy-400">پیشنهاد تحریریه</span>
+            </div>
+            <Link to={articleHref} className="mt-3">
+              <h2 className="line-clamp-3 text-xl font-black leading-9 text-navy-900 transition hover:text-brand-700 sm:text-[1.65rem] sm:leading-[2.7rem]">
+                {current.title}
+              </h2>
             </Link>
+            {current.subtitle && <p className="mt-2 line-clamp-2 text-sm font-bold leading-7 text-navy-700">{current.subtitle}</p>}
+            <p className="mt-2 line-clamp-3 text-sm leading-7 text-navy-600">{current.excerpt}</p>
+            <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-5">
+              <PostMeta post={current} showViews />
+              <Link to={articleHref} className="btn-gradient btn-md shrink-0">
+                مطالعه مقاله <ArrowLeft className="size-4" />
+              </Link>
+            </div>
           </div>
         </div>
-      </div>
-    </article>
+      </article>
+
+      {posts.length > 1 && (
+        <div className="blog-slider-controls flex items-center justify-between gap-3 px-1 pt-3" dir="ltr">
+          <button type="button" onClick={() => move(-1)} className="blog-slider-arrow" aria-label="مقاله ویژه قبلی">
+            <ChevronLeft className="size-4" />
+          </button>
+          <div className="flex items-center justify-center gap-2" role="group" aria-label="انتخاب مقاله ویژه">
+            {posts.map((post, index) => (
+              <button key={post.id} type="button" onClick={() => setActiveIndex(index)}
+                className={clsx('blog-slider-dot', index === activeIndex && 'is-active')}
+                aria-label={`نمایش مقاله ${faNum(index + 1)}: ${post.title}`} aria-pressed={index === activeIndex} />
+            ))}
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="hidden text-[11px] font-bold text-navy-400 sm:inline">{faNum(activeIndex + 1)} / {faNum(posts.length)}</span>
+            {!reducedMotion && (
+              <button type="button" onClick={() => setPaused((value) => !value)} className="blog-slider-arrow"
+                aria-label={paused ? 'ادامهٔ پخش اسلایدر' : 'توقف پخش اسلایدر'}>
+                {paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
+              </button>
+            )}
+            <button type="button" onClick={() => move(1)} className="blog-slider-arrow" aria-label="مقاله ویژه بعدی">
+              <ChevronRight className="size-4" />
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -169,63 +245,94 @@ function NewsletterCard() {
   );
 }
 
-/** «دستهبندی مقالات» panel with live counts (sidebar of the blog home). */
+/** Live-count category rail on desktop. The mobile version becomes swipeable chips. */
 function CategoriesPanel({ categories, active, totalAll, onPick }: {
   categories: BlogCategory[]; active: string; totalAll: number; onPick: (slug: string) => void;
 }) {
+  const [showAll, setShowAll] = useState(false);
+  const ranked = useMemo(() => [...categories].sort((a, b) => (b.postsCount ?? 0) - (a.postsCount ?? 0)), [categories]);
+  const activeCategory = ranked.find((category) => category.slug === active);
+  const visible = showAll || ranked.length <= 6
+    ? ranked
+    : [...ranked.slice(0, 5), ...(activeCategory && !ranked.slice(0, 5).some((c) => c.id === activeCategory.id) ? [activeCategory] : [ranked[5]])];
   if (categories.length === 0) return null;
   return (
-    <section className="rounded-[1.4rem] bg-surface p-5 shadow-soft ring-1 ring-navy-900/5">
-      <h3 className="mb-4 flex items-center gap-2 font-black text-navy-900">
-        <LayoutGrid className="size-5 text-brand-600" /> دستهبندی مقالات
-      </h3>
-      <ul className="space-y-1.5">
+    <section className="blog-category-panel rounded-[1.55rem] bg-surface p-4 shadow-soft ring-1 ring-navy-900/10 sm:p-5">
+      <div className="mb-3 flex items-center justify-between gap-2 border-b border-line pb-3">
+        <h2 className="flex items-center gap-2 font-black text-navy-900">
+          <LayoutGrid className="size-5 text-brand-600" /> دسته‌بندی مقالات
+        </h2>
+        <span className="rounded-full bg-brand-50 px-2.5 py-1 text-[10px] font-black text-brand-800">{faNum(totalAll)} مطلب</span>
+      </div>
+      <ul className="space-y-1">
         <li>
           <button type="button" onClick={() => onPick('')}
             className={clsx('flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start text-[13px] font-bold transition',
               !active ? 'bg-brand-50 text-brand-800 ring-1 ring-brand-100' : 'text-navy-600 hover:bg-surface-3')}>
-            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-3 text-navy-400">
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-3 text-brand-600">
               <LayoutGrid className="size-4" />
             </span>
-            همه مقالات
-            <span className="ms-auto rounded-full bg-surface-3 px-2 py-0.5 text-[11px] font-black text-navy-500">{faNum(totalAll)}</span>
+            <span>همهٔ مقالات</span>
+            <span className="ms-auto min-w-8 rounded-full bg-surface-3 px-2 py-1 text-center text-[11px] font-black text-navy-500">{faNum(totalAll)}</span>
           </button>
         </li>
-        {categories.map((c) => (
-          <li key={c.id}>
-            <button type="button" onClick={() => onPick(c.slug)}
+        {visible.map((category) => (
+          <li key={category.id}>
+            <button type="button" onClick={() => onPick(category.slug)}
               className={clsx('flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start text-[13px] font-bold transition',
-                active === c.slug ? 'bg-brand-50 text-brand-800 ring-1 ring-brand-100' : 'text-navy-600 hover:bg-surface-3')}>
-              <CategoryArt name={c.icon} color={c.color} className="size-9 shrink-0" glyphClassName="size-4" />
-              <span className="min-w-0 truncate">{c.title}</span>
-              <span className="ms-auto rounded-full bg-surface-3 px-2 py-0.5 text-[11px] font-black text-navy-500">
-                {faNum(c.postsCount ?? 0)}
-              </span>
+                active === category.slug ? 'bg-brand-50 text-brand-800 ring-1 ring-brand-100' : 'text-navy-600 hover:bg-surface-3')}>
+              <CategoryArt name={category.icon} color={category.color} className="size-9 shrink-0" glyphClassName="size-4" />
+              <span className="min-w-0 flex-1 truncate">{category.title}</span>
+              <span className="min-w-8 rounded-full bg-surface-3 px-2 py-1 text-center text-[11px] font-black text-navy-500">{faNum(category.postsCount ?? 0)}</span>
             </button>
           </li>
         ))}
       </ul>
+      {ranked.length > 6 && (
+        <button type="button" onClick={() => setShowAll((value) => !value)}
+          className="mt-3 w-full rounded-xl border border-line px-3 py-2 text-xs font-black text-brand-700 transition hover:border-brand-300 hover:bg-brand-50">
+          {showAll ? 'نمایش دسته‌های کمتر' : 'مشاهدهٔ همهٔ دسته‌ها'}
+        </button>
+      )}
     </section>
   );
 }
 
-/** Full-width support CTA banner under the article grid. */
+function MobileCategoryStrip({ categories, active, totalAll, onPick }: {
+  categories: BlogCategory[]; active: string; totalAll: number; onPick: (slug: string) => void;
+}) {
+  const items = useMemo(() => [...categories].sort((a, b) => (b.postsCount ?? 0) - (a.postsCount ?? 0)), [categories]);
+  return (
+    <nav className="blog-category-strip -mx-4 flex gap-2 overflow-x-auto px-4 pb-2 lg:hidden" aria-label="دسته‌بندی مقالات">
+      <button type="button" onClick={() => onPick('')} aria-pressed={!active}
+        className={clsx('blog-category-chip shrink-0', !active && 'is-active')}>
+        <LayoutGrid className="size-4" /> همهٔ مقالات <span>{faNum(totalAll)}</span>
+      </button>
+      {items.map((category) => (
+        <button key={category.id} type="button" onClick={() => onPick(category.slug)} aria-pressed={active === category.slug}
+          className={clsx('blog-category-chip shrink-0', active === category.slug && 'is-active')}>
+          <CategoryArt name={category.icon} color={category.color} className="size-5" glyphClassName="size-3.5" />
+          {category.title} <span>{faNum(category.postsCount ?? 0)}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+/** Branded service discovery banner under the article grid. */
 function SupportBanner() {
   return (
-    <section className="mt-8 overflow-hidden rounded-[1.4rem] bg-gradient-to-l from-brand-50 via-surface-2 to-brand-100/70 ring-1 ring-brand-100">
-      <div className="flex flex-col items-center gap-5 p-6 sm:flex-row sm:justify-between sm:p-7">
-        <div className="flex items-center gap-4 text-center sm:text-start">
-          <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-brand-600 text-white shadow-lg shadow-brand-600/30">
-            <Megaphone className="size-7" />
-          </span>
-          <div>
-            <h2 className="text-lg font-black text-navy-900">سوالی درباره خدمات دارید؟</h2>
-            <p className="mt-1 text-sm leading-6 text-navy-600">از دستیار هوشمند ما بپرسید و پاسخ خود را سریع‌تر دریافت کنید.</p>
-          </div>
+    <section className="blog-support-banner mt-7 overflow-hidden rounded-[1.55rem] shadow-soft ring-1 ring-brand-400/20">
+      <div className="relative flex flex-col items-center gap-4 px-5 py-5 text-center sm:flex-row sm:justify-between sm:px-7 sm:py-6 sm:text-start" dir="ltr">
+        <span aria-hidden="true" className="blog-support-banner__art grid size-14 shrink-0 place-items-center rounded-2xl">
+          <Megaphone className="size-7" />
+        </span>
+        <div className="min-w-0 flex-1" dir="rtl">
+          <h2 className="text-lg font-black text-navy-900">برای استفاده از خدمات تک پیشخوان آماده‌اید؟</h2>
+          <p className="mt-1 text-sm leading-6 text-navy-600">همین حالا خدمت موردنیازتان را پیدا کنید و مراحلش را یک‌جا ببینید.</p>
         </div>
-        <Link to="/assistant"
-          className="inline-flex shrink-0 items-center gap-2 rounded-full bg-surface px-5 py-3 text-sm font-black text-brand-700 shadow-soft ring-1 ring-brand-200 transition hover:bg-white dark:hover:bg-surface-2">
-          مشاوره با دستیار هوشمند <ArrowLeft className="size-4" />
+        <Link to="/services" dir="rtl" className="blog-primary-link inline-flex shrink-0 items-center gap-2 rounded-full px-5 py-3 text-sm font-black transition hover:-translate-y-0.5">
+          مشاهدهٔ خدمات <ArrowLeft className="size-4" />
         </Link>
       </div>
     </section>
@@ -353,42 +460,54 @@ export function BlogHome() {
     }
   };
 
-  // Featured = the flagged post (or simply the newest) on an unfiltered first page.
-  const featured = useMemo(() => {
-    if (!posts?.length || page !== 1 || query || tag) return null;
-    return posts.find((p) => p.featured) ?? posts[0];
-  }, [posts, page, query, tag]);
+  // On the unfiltered first page, rotate three editorial picks in a real
+  // carousel and keep the remaining six as the newest-articles grid.
+  const featuredSlides = useMemo(() => {
+    if (!posts?.length || page !== 1 || query || tag || category) return [];
+    const first = posts.find((post) => post.featured) ?? posts[0];
+    const slidesToShow = Math.min(3, Math.max(1, posts.length - 1));
+    return [first, ...posts.filter((post) => post.id !== first.id)].slice(0, slidesToShow);
+  }, [posts, page, query, tag, category]);
+  const featuredIds = useMemo(() => new Set(featuredSlides.map((post) => post.id)), [featuredSlides]);
   const latest = useMemo(
-    () => (featured ? (posts ?? []).filter((p) => p.id !== featured.id) : (posts ?? [])),
-    [posts, featured],
+    () => (posts ?? []).filter((post) => !featuredIds.has(post.id)),
+    [posts, featuredIds],
   );
-  const totalAll = categories.reduce((sum, c) => sum + (c.postsCount ?? 0), 0) || total;
+  const totalAll = categories.reduce((sum, categoryItem) => sum + (categoryItem.postsCount ?? 0), 0) || total;
 
   return (
     <PublicLayout>
       <main className="mx-auto w-full max-w-7xl px-4 pb-24 sm:px-6 lg:pb-16">
-        {/* hero with search */}
-        <section className="relative isolate mt-4 overflow-hidden rounded-[1.8rem] shadow-soft ring-1 ring-navy-900/5">
-          <img src="/images/blog-hero.jpg" alt="" className="absolute inset-0 -z-20 h-full w-full object-cover object-left" />
-          <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-l from-white/90 via-white/60 to-white/20 dark:from-[#060c17]/92 dark:via-[#060c17]/72 dark:to-[#060c17]/35" />
-          <div className="relative mx-auto max-w-3xl px-5 py-10 text-center sm:py-14">
-            <span className="chip-soft">بلاگ و آموزش</span>
-            <h1 className="mt-3 text-3xl font-black leading-snug tracking-tight text-navy-900 sm:text-4xl">بلاگ {brand.name}</h1>
-            <p className="mt-2 text-base font-bold text-navy-700">دانش، تجربه و نکات کاربردی برای موفقیت بیشتر</p>
-            <p className="mx-auto mt-2 max-w-xl text-sm leading-7 text-navy-600">
-              راهنمای قدم‌به‌قدم خدمات دولتی، اخبار و آموزش‌های کاربردی را اینجا بخوانید.
+        {/* Clear split hero: artwork and text never compete for contrast. */}
+        <section className="blog-intro mt-4 grid overflow-hidden rounded-[1.8rem] bg-surface shadow-soft ring-1 ring-navy-900/10" aria-labelledby="blog-title" dir="ltr">
+          <div className="blog-intro__art relative overflow-hidden" aria-hidden="true">
+            <img src="/images/blog-hero.jpg" alt="" className="absolute inset-0 h-full w-full object-cover object-[22%_center]" />
+            <span className="blog-intro__art-glow absolute inset-0" />
+            <span className="blog-intro__art-label absolute bottom-4 left-4 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-black">
+              <BookOpen className="size-3.5" /> راهنمای خدمات شهروندی
+            </span>
+          </div>
+          <div className="blog-intro__copy flex min-w-0 flex-col justify-center p-5 sm:p-7 lg:p-8" dir="rtl">
+            <span className="blog-eyebrow inline-flex w-fit items-center gap-2 rounded-full px-3 py-1.5 text-xs font-black">
+              <Star className="size-3.5 fill-current" /> دانش و راهنمای کاربردی
+            </span>
+            <h1 id="blog-title" className="mt-3 text-2xl font-black leading-tight tracking-tight text-navy-900 sm:text-3xl lg:text-[2.1rem]">
+              بلاگ {brand.name}
+            </h1>
+            <p className="mt-2 text-sm font-bold leading-7 text-navy-700 sm:text-base">
+              راهنمای قدم‌به‌قدم خدمات دولتی، آموزش‌های کاربردی و نکته‌هایی که کارها را ساده‌تر می‌کنند.
             </p>
             <form
-              className="mx-auto mt-6 flex max-w-xl items-center gap-2 rounded-full border border-line bg-surface/95 py-1.5 pe-1.5 ps-5 shadow-soft backdrop-blur"
+              className="blog-search mt-5 flex min-w-0 items-center gap-2 rounded-full border border-line bg-surface-2 px-2 py-1.5 shadow-xs"
               onSubmit={(e) => { e.preventDefault(); setParam('q', searchInput.trim()); }}
               role="search"
             >
-              <Search className="size-4 shrink-0 text-navy-400" />
+              <Search className="ms-2 size-4 shrink-0 text-brand-600" />
               <input value={searchInput} onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="جستجوی مقاله در بلاگ…" aria-label="جستجو در مقالات"
                 className="min-w-0 flex-1 bg-transparent py-2 text-sm text-navy-900 outline-none placeholder:text-navy-400" />
               <button type="submit" aria-label="جستجو"
-                className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-600 text-white transition hover:bg-brand-700">
+                className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-600 text-white shadow-md shadow-brand-900/20 transition hover:bg-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500">
                 <Search className="size-4" />
               </button>
             </form>
@@ -420,8 +539,11 @@ export function BlogHome() {
           </div>
         )}
 
-        <div id="articles" className="mt-7 grid scroll-mt-28 gap-6 lg:grid-cols-3">
-          <div className="space-y-6 lg:col-span-2">
+        <MobileCategoryStrip categories={categories} active={category} totalAll={totalAll}
+          onPick={(slug) => setParam('category', slug)} />
+
+        <div id="articles" className="mt-5 grid scroll-mt-28 gap-5 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:gap-7" dir="ltr">
+          <div className="min-w-0 space-y-6" dir="rtl">
             {isPreview && !error && (
               <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
                 <strong>پیش‌نمایش پیش‌نویس‌ها</strong>
@@ -434,20 +556,23 @@ export function BlogHome() {
               <EmptyState title={isPreview ? 'پیش‌نویسی برای نمایش نیست' : 'هنوز مقاله‌ای اینجا نیست'}
                 description={query || category || tag ? 'برای این فیلتر مطلبی پیدا نشد؛ فیلترها را تغییر دهید.' : isPreview ? 'پیش‌نویسی در این دسته ثبت نشده است.' : 'به‌زودی نخستین مطالب بلاگ منتشر می‌شود.'} />
             )}
-            {featured && <FeaturedCard post={featured} />}
+            {featuredSlides.length > 0 && <FeaturedCarousel posts={featuredSlides} />}
 
             {latest.length > 0 && (
-              <section>
-                <div className="mb-4 flex items-center justify-between gap-3">
-                  <h2 className="flex items-center gap-2 text-lg font-black text-navy-900 sm:text-xl">
-                    <Flame className="size-5 text-rose-500" /> جدیدترین مقالات
-                  </h2>
+              <section aria-labelledby="latest-blog-heading">
+                <div className="blog-section-heading mb-4 flex items-end justify-between gap-3">
+                  <div>
+                    <span className="text-[11px] font-black text-brand-700">تازه‌های تحریریه</span>
+                    <h2 id="latest-blog-heading" className="mt-1 flex items-center gap-2 text-lg font-black text-navy-900 sm:text-xl">
+                      <Flame className="size-5 text-orange-500" /> جدیدترین مقالات
+                    </h2>
+                  </div>
                   <button type="button" onClick={() => { setParams(new URLSearchParams(), { replace: true }); setSearchInput(''); }}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-700 hover:underline">
-                    مشاهده همه مقالات <ArrowLeft className="size-3.5" />
+                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-black text-brand-700 transition hover:bg-brand-50 hover:underline">
+                    مشاهدهٔ همه <ArrowLeft className="size-3.5" />
                   </button>
                 </div>
-                <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+                <div className="blog-post-grid grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                   {latest.map((post) => <PostCard key={post.id} post={post} />)}
                 </div>
               </section>
@@ -455,12 +580,12 @@ export function BlogHome() {
 
             {total > PAGE_SIZE && (
               <div className="mt-7 flex justify-end">
-                <Pagination page={page} pageSize={PAGE_SIZE} total={total} onChange={(p) => setParam('page', String(p))} />
+                <Pagination page={page} pageSize={PAGE_SIZE} total={total} onChange={(nextPage) => setParam('page', String(nextPage))} />
               </div>
             )}
           </div>
 
-          <aside className="space-y-5">
+          <aside className="hidden min-w-0 space-y-5 lg:block" dir="rtl">
             <CategoriesPanel categories={categories} active={category} totalAll={totalAll}
               onPick={(slug) => setParam('category', slug)} />
             <NewsletterCard />
@@ -561,14 +686,14 @@ function TableOfContents({ items, active }: { items: TocItem[]; active: string }
   return (
     <>
       {/* desktop: sticky sidebar */}
-      <nav aria-label="فهرست مطالب" className="sticky top-6 hidden rounded-[1.4rem] bg-surface p-5 shadow-soft ring-1 ring-navy-900/5 lg:block">
+      <nav aria-label="فهرست مطالب" className="blog-toc sticky top-6 hidden rounded-[1.4rem] bg-surface p-5 shadow-soft ring-1 ring-navy-900/5 lg:block" dir="rtl">
         <h3 className="mb-4 flex items-center gap-2 font-black text-navy-900">
           <LayoutGrid className="size-5 text-brand-600" /> فهرست مطالب
         </h3>
         <TocList items={items} active={active} />
       </nav>
       {/* mobile: collapsible */}
-      <details className="group rounded-[1.4rem] bg-surface p-4 shadow-soft ring-1 ring-navy-900/5 lg:hidden">
+      <details className="blog-toc-mobile group rounded-[1.4rem] bg-surface p-4 shadow-soft ring-1 ring-navy-900/5 lg:hidden" dir="rtl">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-black text-navy-900">
           <span className="flex items-center gap-2"><LayoutGrid className="size-5 text-brand-600" /> فهرست مطالب</span>
           <ChevronDown className="size-4 text-navy-400 transition group-open:rotate-180" />
@@ -585,18 +710,22 @@ function TableOfContents({ items, active }: { items: TocItem[]; active: string }
 
 function ServiceCtaBox({ cta }: { cta: PostCta }) {
   return (
-    <section className="flex flex-col gap-4 rounded-[1.4rem] bg-gradient-to-l from-brand-50 via-surface-2 to-brand-100/70 p-6 ring-1 ring-brand-100 sm:flex-row sm:items-center">
-      <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-brand-600 text-white shadow-lg shadow-brand-600/25">
-        <ClipboardCheck className="size-7" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <h2 className="text-base font-black leading-7 text-navy-900 sm:text-lg">{cta.title}</h2>
-        {cta.body && <p className="mt-1 text-sm leading-6 text-navy-600">{cta.body}</p>}
+    <section className="blog-service-cta relative isolate overflow-hidden rounded-[1.55rem] shadow-soft ring-1 ring-brand-400/25">
+      <span aria-hidden="true" className="blog-service-cta__orb absolute -end-12 -top-16 size-48 rounded-full" />
+      <div className="relative flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:gap-5 sm:p-6" dir="ltr">
+        <span aria-hidden="true" className="blog-service-cta__icon grid size-14 shrink-0 place-items-center rounded-2xl shadow-lg">
+          <ClipboardCheck className="size-7" />
+        </span>
+        <div className="min-w-0 flex-1" dir="rtl">
+          <span className="blog-service-cta__kicker text-[11px] font-black">خدمت مرتبط در تک پیشخوان</span>
+          <h2 className="mt-1 text-base font-black leading-7 text-navy-900 sm:text-lg">{cta.title}</h2>
+          {cta.body && <p className="mt-1 text-sm leading-7 text-navy-700">{cta.body}</p>}
+        </div>
+        <Link to={`/services/${encodeURIComponent(cta.serviceSlug)}`} dir="rtl"
+          className="blog-primary-link inline-flex shrink-0 items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-black transition hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500">
+          {cta.buttonText || 'مشاهدهٔ خدمت'} <ArrowLeft className="size-4" />
+        </Link>
       </div>
-      <Link to={`/services/${encodeURIComponent(cta.serviceSlug)}`}
-        className="inline-flex shrink-0 items-center gap-2 rounded-full bg-surface px-5 py-3 text-sm font-black text-brand-700 shadow-soft ring-1 ring-brand-200 transition hover:bg-white dark:hover:bg-surface-2">
-        {cta.buttonText || 'مشاهده خدمت'} <ArrowLeft className="size-4" />
-      </Link>
     </section>
   );
 }
@@ -604,7 +733,7 @@ function ServiceCtaBox({ cta }: { cta: PostCta }) {
 function FaqSection({ faq }: { faq: PostFaqItem[] }) {
   if (faq.length === 0) return null;
   return (
-    <section className="rounded-[1.4rem] bg-surface p-5 shadow-soft ring-1 ring-navy-900/5">
+    <section className="blog-faq rounded-[1.4rem] bg-surface p-5 shadow-soft ring-1 ring-navy-900/5">
       <h2 className="flex items-center gap-2 text-lg font-black text-navy-900">
         <CircleHelp className="size-5 text-brand-600" /> سؤالات متداول
       </h2>
@@ -626,7 +755,7 @@ function FaqSection({ faq }: { faq: PostFaqItem[] }) {
 function TipsBox({ tips }: { tips: string[] }) {
   if (tips.length === 0) return null;
   return (
-    <aside className="rounded-[1.4rem] bg-gradient-to-b from-amber-50 to-orange-50 p-5 ring-1 ring-amber-200/70">
+    <aside className="blog-tips-box rounded-[1.4rem] bg-gradient-to-b from-amber-50 to-orange-50 p-5 ring-1 ring-amber-200/70">
       <h2 className="flex items-center gap-2 font-black text-amber-900">
         <Lightbulb className="size-5 text-amber-500" /> نکات مهم
       </h2>
@@ -645,7 +774,7 @@ function TipsBox({ tips }: { tips: string[] }) {
 function SourcesCard({ sources, reviewDate }: { sources: PostSource[]; reviewDate?: string | null }) {
   if (sources.length === 0 && !reviewDate) return null;
   return (
-    <section className="rounded-[1.4rem] bg-surface-3 p-5 ring-1 ring-line">
+    <section className="blog-sources rounded-[1.4rem] bg-surface-3 p-5 ring-1 ring-line">
       <h2 className="flex items-center gap-2 font-black text-navy-900">
         <ShieldCheck className="size-5 text-emerald-600" /> منابع و مراجع
       </h2>
@@ -675,21 +804,30 @@ function SourcesCard({ sources, reviewDate }: { sources: PostSource[]; reviewDat
 function RelatedRow({ related }: { related: BlogPost[] }) {
   if (related.length === 0) return null;
   return (
-    <section>
-      <h2 className="flex items-center gap-2 text-lg font-black text-navy-900 sm:text-xl">
-        <Flame className="size-5 text-rose-500" /> مقالات مرتبط
-      </h2>
-      <div className="mt-4 grid gap-4 sm:grid-cols-3">
-        {related.map((p) => (
-          <Link key={p.id} to={`/blog/${encodeURIComponent(p.slug)}`}
-            className="group flex gap-3 rounded-2xl bg-surface p-3 shadow-soft ring-1 ring-navy-900/5 transition hover:ring-brand-200">
-            <div className="min-w-0 flex-1">
-              <h3 className="line-clamp-2 text-[13px] font-black leading-6 text-navy-900 transition group-hover:text-brand-700">{p.title}</h3>
+    <section className="blog-related" aria-labelledby="related-blog-heading">
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <span className="text-[11px] font-black text-brand-700">برای ادامهٔ مطالعه</span>
+          <h2 id="related-blog-heading" className="mt-1 flex items-center gap-2 text-lg font-black text-navy-900 sm:text-xl">
+            <Link2 className="size-5 text-brand-600" /> مقالات مرتبط
+          </h2>
+        </div>
+        <Link to="/blog" className="hidden items-center gap-1 rounded-full px-3 py-2 text-xs font-black text-brand-700 transition hover:bg-brand-50 sm:inline-flex">
+          همهٔ مقالات <ArrowLeft className="size-3.5" />
+        </Link>
+      </div>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {related.slice(0, 3).map((relatedPost) => (
+          <Link key={relatedPost.id} to={`/blog/${encodeURIComponent(relatedPost.slug)}`}
+            className="blog-related-card group block min-w-0 overflow-hidden rounded-[1.25rem] bg-surface shadow-soft ring-1 ring-navy-900/10 transition hover:-translate-y-0.5 hover:ring-brand-300">
+            <PostCover post={relatedPost} className="h-28 w-full object-cover transition duration-500 group-hover:scale-[1.03]" glyphClassName="size-6" />
+            <div className="p-3.5">
+              {relatedPost.categoryTitle && <span className="text-[10px] font-black text-brand-700">{relatedPost.categoryTitle}</span>}
+              <h3 className="mt-1 line-clamp-2 min-h-11 text-[13px] font-black leading-6 text-navy-900 transition group-hover:text-brand-700">{relatedPost.title}</h3>
               <span className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-black text-brand-700">
-                مطالعه مقاله <ArrowLeft className="size-3" />
+                مطالعهٔ مقاله <ArrowLeft className="size-3" />
               </span>
             </div>
-            <PostCover post={p} className="h-16 w-20 shrink-0 rounded-xl" glyphClassName="size-5" />
           </Link>
         ))}
       </div>
@@ -851,58 +989,68 @@ export function BlogPostPage() {
                 </span>
               </div>
             )}
-            {/* hero: breadcrumb + title + meta + cover */}
-            <section className="mt-4 overflow-hidden rounded-[1.8rem] bg-gradient-to-l from-brand-50 via-surface to-surface ring-1 ring-navy-900/5 shadow-soft">
-              <div className="p-5 sm:p-8">
-                <nav aria-label="مسیر" className="flex flex-wrap items-center gap-1.5 text-xs text-navy-400">
-                  <Link to="/" className="hover:text-navy-700">خانه</Link>
+            {/* Magazine-style article header. Image and copy remain separate so type never overlays busy artwork. */}
+            <section className="blog-article-hero mt-4 overflow-hidden rounded-[1.8rem] bg-surface shadow-soft ring-1 ring-navy-900/10" aria-labelledby="article-title" dir="ltr">
+              <div className="blog-article-hero__image relative overflow-hidden">
+                {post.coverUrl ? (
+                  <img src={post.coverUrl} alt={post.coverAlt ?? post.title} fetchPriority="high"
+                    className="absolute inset-0 h-full w-full object-cover" />
+                ) : (
+                  <PostCover post={post} className="absolute inset-0 h-full w-full" glyphClassName="size-16" />
+                )}
+                <span aria-hidden="true" className="blog-article-hero__image-mark absolute bottom-4 left-4 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-black">
+                  <BookOpen className="size-3.5" /> راهنمای تک پیشخوان
+                </span>
+              </div>
+              <div className="blog-article-hero__copy min-w-0 p-5 sm:p-7 lg:p-8" dir="rtl">
+                <nav aria-label="مسیر راهنما" className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-navy-500">
+                  <Link to="/" className="transition hover:text-brand-700">خانه</Link>
                   <ChevronLeft className="size-3.5" />
-                  <Link to="/blog" className="hover:text-navy-700">بلاگ</Link>
+                  <Link to="/blog" className="transition hover:text-brand-700">بلاگ</Link>
                   {post.categorySlug && (
                     <>
                       <ChevronLeft className="size-3.5" />
-                      <Link to={`/blog/category/${encodeURIComponent(post.categorySlug)}`} className="hover:text-navy-700">{post.categoryTitle}</Link>
+                      <Link to={`/blog/category/${encodeURIComponent(post.categorySlug)}`} className="transition hover:text-brand-700">{post.categoryTitle}</Link>
                     </>
                   )}
                   <ChevronLeft className="size-3.5" />
-                  <span className="max-w-64 truncate font-medium text-navy-600">{post.title}</span>
+                  <span className="max-w-64 truncate text-navy-700">{post.title}</span>
                 </nav>
 
-                <div className="mt-5 grid gap-6 md:grid-cols-[1.3fr_1fr] md:items-center">
-                  <div className="min-w-0">
+                <div className="mt-5">
+                  <div className="flex flex-wrap items-center gap-2">
                     {post.categoryTitle && (
                       <Link to={`/blog/category/${encodeURIComponent(post.categorySlug ?? '')}`}
-                        className="inline-flex rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-800 ring-1 ring-brand-100">
-                        {post.categoryTitle}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1.5 text-xs font-black text-brand-800 ring-1 ring-brand-100">
+                        <LayoutGrid className="size-3.5" /> {post.categoryTitle}
                       </Link>
                     )}
-                    <h1 className="mt-3 text-2xl font-black leading-snug tracking-tight text-navy-900 sm:text-3xl lg:text-4xl">{post.title}</h1>
-                    {post.subtitle && <p className="mt-3 text-sm font-medium leading-8 text-navy-600 sm:text-base">{post.subtitle}</p>}
-
-                    <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-bold text-navy-500">
-                      <span className="flex items-center gap-1.5"><Clock3 className="size-4 text-brand-600" /> {faNum(post.readingMinutes)} دقیقه مطالعه</span>
-                      <span className="flex items-center gap-1.5"><CalendarDays className="size-4 text-brand-600" /> منتشر شده: {faDate(post.publishedAt ?? post.createdAt)}</span>
-                      {updatedDifferent && (
-                        <span className="flex items-center gap-1.5"><ShieldCheck className="size-4 text-emerald-600" /> به‌روزرسانی: {faDate(post.updatedAt)}</span>
-                      )}
-                      <span className="flex items-center gap-1.5"><Eye className="size-4 text-brand-600" /> {faNum(post.viewsCount)} بازدید</span>
-                      <span className="flex items-center gap-1.5"><User className="size-4 text-brand-600" /> {post.authorName ?? brand.name}</span>
-                      <button type="button" onClick={() => void share()} className="flex items-center gap-1.5 font-black text-brand-700 hover:underline">
-                        <Link2 className="size-4" /> اشتراک‌گذاری
-                      </button>
-                    </div>
+                    <span className="blog-eyebrow inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-black">
+                      <ShieldCheck className="size-3.5" /> راهنمای خدمات
+                    </span>
                   </div>
-                  {post.coverUrl && (
-                    <img src={post.coverUrl} alt={post.coverAlt ?? post.title}
-                      className="max-h-72 w-full rounded-[1.4rem] object-cover shadow-soft ring-1 ring-navy-900/5" />
-                  )}
+                  <h1 id="article-title" className="mt-3 text-2xl font-black leading-snug tracking-tight text-navy-900 sm:text-3xl lg:text-[2.15rem]">{post.title}</h1>
+                  {post.subtitle && <p className="mt-3 max-w-3xl text-sm font-bold leading-8 text-navy-700 sm:text-base">{post.subtitle}</p>}
+
+                  <div className="blog-article-meta mt-5 flex flex-wrap items-center gap-x-2 gap-y-2 text-xs font-bold text-navy-600">
+                    <span className="blog-article-meta__item"><Clock3 className="size-4 text-brand-600" /> {faNum(post.readingMinutes)} دقیقه مطالعه</span>
+                    <span className="blog-article-meta__item"><CalendarDays className="size-4 text-brand-600" /> انتشار: {faDate(post.publishedAt ?? post.createdAt)}</span>
+                    {updatedDifferent && (
+                      <span className="blog-article-meta__item"><ShieldCheck className="size-4 text-emerald-600" /> به‌روزرسانی: {faDate(post.updatedAt)}</span>
+                    )}
+                    <span className="blog-article-meta__item"><Eye className="size-4 text-brand-600" /> {faNum(post.viewsCount)} بازدید</span>
+                    <span className="blog-article-meta__item"><User className="size-4 text-brand-600" /> {post.authorName ?? brand.name}</span>
+                    <button type="button" onClick={() => void share()} className="blog-article-meta__share inline-flex items-center gap-1.5 font-black text-brand-700 transition hover:underline">
+                      <Link2 className="size-4" /> اشتراک‌گذاری
+                    </button>
+                  </div>
                 </div>
               </div>
             </section>
 
-            <div className="mt-8 grid gap-8 lg:grid-cols-3">
-              <article className="min-w-0 space-y-8 lg:col-span-2">
-                <div id="article-body" className="blog-content text-[15.5px] leading-9 text-navy-800" dangerouslySetInnerHTML={{ __html: safeContent }} />
+            <div className="blog-article-layout mt-7 grid gap-6 scroll-mt-24 lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start lg:gap-8" dir="ltr">
+              <article className="blog-article-main min-w-0 space-y-7" dir="rtl">
+                <div id="article-body" className="blog-content blog-content-card text-[15.5px] leading-9 text-navy-800" dangerouslySetInnerHTML={{ __html: safeContent }} />
 
                 {post.tags.length > 0 && (
                   <div className="flex flex-wrap items-center gap-2">
@@ -930,7 +1078,7 @@ export function BlogPostPage() {
                 <RelatedRow related={data.related} />
 
                 {/* comments */}
-                <section>
+                <section className="blog-comments">
                   <h2 className="flex items-center gap-2 text-xl font-black text-navy-900">
                     <MessageSquare className="size-5 text-accent" /> دیدگاه‌ها
                     <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-black text-brand-700">{faNum(post.commentsCount)}</span>
@@ -974,10 +1122,10 @@ export function BlogPostPage() {
                 </section>
               </article>
 
-              <aside className="space-y-5">
+              <aside className="blog-article-sidebar min-w-0 space-y-5" dir="rtl">
                 <TableOfContents items={tocItems} active={tocActive} />
 
-                <section className="rounded-[1.4rem] bg-surface p-5 shadow-soft ring-1 ring-navy-900/5">
+                <section className="blog-popular rounded-[1.4rem] bg-surface p-5 shadow-soft ring-1 ring-navy-900/5">
                   <h3 className="mb-4 flex items-center gap-2 font-black text-navy-900"><Flame className="size-5 text-rose-500" /> محبوب‌ترین مطالب</h3>
                   <ol className="space-y-3">
                     {popular.filter((p) => p.id !== post.id).slice(0, 5).map((p, i) => (
