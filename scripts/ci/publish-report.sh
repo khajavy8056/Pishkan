@@ -6,8 +6,9 @@
 # sandbox, so the agent cannot download run logs directly. This script copies
 # the captured output to the `pishkan-deploy-reports` branch via the GitHub
 # contents API (api.github.com), which the agent CAN read. The repository is
-# public, so the server IP is redacted before publishing; the SSH key is never
-# printed by the deploy scripts, and the installer report is already sanitized.
+# public, so server IPs and temporary maintenance bypass cookies are redacted
+# before publishing; the SSH key is never printed by deploy scripts, and the
+# installer report is already sanitized.
 #
 # Runs in the workflow's "Publish deploy report" step (if: always()).
 #   publish-report.sh <captured-output-file>
@@ -24,12 +25,15 @@ BRANCH="pishkan-deploy-reports"
 [ -f "$OUTPUT" ] || { echo "publish-report: no output file; nothing to publish"; exit 0; }
 if [ -z "${GH_TOKEN:-}" ]; then echo "publish-report: GH_TOKEN not set; skipping"; exit 0; fi
 
-# Redact the server IP (a mild identifier) before publishing to a public branch.
+# Redact the server IP and the short-lived maintenance bypass cookie before
+# publishing to a public branch. The latter grants access through the temporary
+# maintenance gate, so it must never be preserved in the public report.
 # VPS_USER is usually "root" and redacting it would mangle paths, so it is left.
 if [ -n "${VPS_HOST:-}" ]; then
   esc="$(printf '%s' "$VPS_HOST" | sed -e 's/[\\&|]/\\&/g')"
   sed -i "s|${esc}|[server-ip]|g" "$OUTPUT" || true
 fi
+sed -i -E 's/(pishkan_maintenance_bypass=)[^[:space:];|)"]+/\1[redacted]/g' "$OUTPUT"
 
 # Keep only the last 500KB so the contents API (1MB limit) always accepts it.
 tail -c 500000 "$OUTPUT" > "${OUTPUT}.pub"
@@ -51,7 +55,7 @@ existing_sha="$(gh api "repos/$REPO/contents/$file?ref=$BRANCH" --jq '.sha' 2>/d
 # E2BIG, reported by bash as exit 126. That silently lost every report
 # whose output grew past ~96KB raw. `gh api --input` streams the body.
 BODY="${OUTPUT}.body.json"
-python3 - "$OUTPUT" "$BODY" "deploy report: run $RUN_ID" "$BRANCH" "$existing_sha" <<'PY'
+python3 - "${OUTPUT}.pub" "$BODY" "deploy report: run $RUN_ID" "$BRANCH" "$existing_sha" <<'PY'
 import base64, json, sys
 src, body, message, branch, sha = sys.argv[1:6]
 payload = {

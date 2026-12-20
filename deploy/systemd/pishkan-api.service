@@ -19,11 +19,10 @@ Environment=PISHKAN_CONFIG_DIR=/etc/pishkan
 ExecStart=/usr/bin/node dist/index.js
 Restart=always
 RestartSec=5
-# The API exits after its in-flight HTTP requests drain (the app bounds its own
-# drain at 20s). The finite deadline is a last-resort guard: an unbounded stop
-# once let a half-open connection pin the service in "deactivating" forever and
-# block every subsequent deploy.
-TimeoutStopSec=60s
+# The API tracks in-flight HTTP requests and closes the database only after a
+# confirmed drain. Do not let systemd force-kill a process whose requests cannot
+# be drained; leave it alive for operator intervention instead.
+TimeoutStopSec=infinity
 KillSignal=SIGTERM
 StandardOutput=journal
 StandardError=journal

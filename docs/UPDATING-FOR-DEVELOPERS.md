@@ -99,8 +99,9 @@ DROP COLUMN old_field;
    # ✅
    APP_URL="$(config_app_url)"
    ```
-2. **اگر فایل قالب nginx را تغییر دادید، بعد از تغییر یک `provision` بزنید** تا مطمئن شوید رندر می‌شود. `check_deploy.sh` این را هم می‌سنجد.
-3. **اگر یک بخش دامنهٔ جدید اضافه کردید** (مثل `/shop` که می‌خواهد روی `shop.example.ir` باشد)، الگو این است:
+2. **گیت maintenance را با `if` فقط-بازگشت پیاده کنید:** شرط منفی روی cookie که فقط در نبود bypass `return 503` می‌کند. از `set` و شاخهٔ موفقِ `if` پرهیز کنید؛ Nginx ممکن است برای آن یک location ضمنی بسازد و `try_files`/`proxy_pass` بعدی را از دست بدهد، درحالی‌که `/` هنوز با فایل `index.html` پاسخ می‌دهد و مسیرهایی مثل `/services` به 404 می‌رسند. برای هر تغییر، تست bypass مسیر SPA را هم بگیرید.
+3. **اگر فایل قالب nginx را تغییر دادید، بعد از تغییر یک `provision` بزنید** تا مطمئن شوید رندر می‌شود. `check_deploy.sh` این را هم می‌سنجد.
+4. **اگر یک بخش دامنهٔ جدید اضافه کردید** (مثل `/shop` که می‌خواهد روی `shop.example.ir` باشد)، الگو این است:
    - یک کلید در `deploy.conf` (`SHOP_MODE`, `SHOP_SUBDOMAIN`)
    - اعتبارسنجی در `config_validate`
    - یک `config_*_subdomain()` که زیردامنه را برمی‌گرداند
@@ -237,6 +238,11 @@ psql -U pishkan -d pishkan -c "SELECT count(*) FROM requests"
 می‌خواند. APK یک خط انتشار مستقل دارد: با checkbox اختیاری workflow می‌توان asset
 رسمی را در GitHub Release گذاشت؛ `pishkan update` آن را به‌صورت داخلی به مسیر ثابت
 سرور handoff می‌کند. GitHub لینک دانلود مشتری نیست و APK وارد Git history نمی‌شود.
+
+**سازگاری خط‌مشی دیپلوی:** مقدار `reason` در `deploy/update-policy.json` حداکثر ۵۰۰
+نویسه باشد. `pishkan update` پیش از فعال‌کردن نسخهٔ مقصد، policy را با parser نسخهٔ
+نصب‌شده می‌خواند؛ بنابراین افزایش سقف در نسخهٔ مقصد، parser قدیمی‌تر را به‌روز نمی‌کند.
+جزئیات کامل rationale را در changelog یا مستند rollout نگه دارید.
 
 1. کار روی branch خودتان تمام شده و `npm run verify` سبز است.
 2. `<build>` را در محل‌های سرور بالا ببرید؛ محل‌های اندروید را فقط برای انتشار واقعی APK تغییر دهید. سپس `python3 tools/checks/version_consistency.py` را بگیرید.

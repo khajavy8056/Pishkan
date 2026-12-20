@@ -1285,9 +1285,10 @@ try:
     mode, reason = value.get('mode'), value.get('reason')
     if mode not in ('online', 'maintenance-required'):
         raise ValueError('unknown mode')
-    # The reason is operator-facing rollout documentation, not a shell command.
-    # Keep a generous finite cap while allowing detailed safety rationale.
-    max_reason_length = 2048
+    # The currently installed updater reads the candidate policy before the
+    # candidate release is activated. Keep this at the legacy 500-char limit so
+    # releases remain readable by older installed copies of this script.
+    max_reason_length = 500
     if not isinstance(reason, str) or not reason.strip() or len(reason.strip()) > max_reason_length:
         raise ValueError('reason is missing or too long')
     if any(ord(char) < 32 for char in reason):
@@ -2488,11 +2489,10 @@ cmd_maintenance() {
 # Managed by \`pishkan maintenance\` — do not edit by hand.
 # Delete by running: sudo pishkan maintenance off
 error_page 503 /maintenance.html;
-set \$pishkan_maintenance_bypass 0;
-if (\$http_cookie ~ "(^|;[ ]*)${MAINTENANCE_COOKIE}=${code}(;|\$)") {
-    set \$pishkan_maintenance_bypass 1;
-}
-if (\$pishkan_maintenance_bypass = 0) {
+# Keep this a return-only `if` with a negated cookie match. A successful
+# set-based `if` can switch Nginx to an implicit location config and lose the
+# later try_files/proxy_pass directives, making bypassed SPA paths return 404.
+if (\$http_cookie !~ "(^|;[ ]*)${MAINTENANCE_COOKIE}=${code}(;|\$)") {
     return 503;
 }
 EOF
