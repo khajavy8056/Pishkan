@@ -397,6 +397,10 @@ export async function createApp(): Promise<Express> {
   if (dist) {
     app.use(express.static(dist, {
       index: false,
+      // `dist/blog/` holds the uploaded blog images (covers/inline). Without
+      // this, express would 301 /blog → /blog/ and the SPA fallback would
+      // strip the slash back — a redirect loop that masks the SSR blog list.
+      redirect: false,
       maxAge: '1h',
       setHeaders: (res, filePath) => {
         const normalized = filePath.split(path.sep).join('/');
@@ -837,12 +841,22 @@ export async function createApp(): Promise<Express> {
                   keywords: Array.isArray((post as any).tags) && (post as any).tags.length ? (post as any).tags.join(', ') : undefined,
                   articleSection: (post as any).categoryTitle || undefined,
                 },
+                // Real Q&A only — emitted when the article genuinely carries FAQ items.
+                ...(Array.isArray((post as any).faq) && (post as any).faq.length ? [{
+                  '@type': 'FAQPage',
+                  mainEntity: (post as any).faq.map((f: any) => ({
+                    '@type': 'Question',
+                    name: String(f.q),
+                    acceptedAnswer: { '@type': 'Answer', text: String(f.a) },
+                  })),
+                }] : []),
                 {
                   '@type': 'BreadcrumbList',
                   itemListElement: [
                     { '@type': 'ListItem', position: 1, name: 'خانه', item: `${base}/` },
                     { '@type': 'ListItem', position: 2, name: 'بلاگ', item: `${base}/blog` },
-                    { '@type': 'ListItem', position: 3, name: post.title, item: canonical },
+                    ...(post.categoryTitle ? [{ '@type': 'ListItem', position: 3, name: String(post.categoryTitle), item: `${base}/blog/category/${encodeURIComponent(String(post.categorySlug || ''))}` }] : []),
+                    { '@type': 'ListItem', position: post.categoryTitle ? 4 : 3, name: post.title, item: canonical },
                   ],
                 },
               ],

@@ -17,6 +17,21 @@ const DROP_SUBTREE = new Set([
   'TEXTAREA', 'LINK', 'META', 'BASE', 'TITLE', 'NOSCRIPT', 'SVG', 'MATH', 'VIDEO', 'AUDIO', 'SOURCE',
 ]);
 
+/**
+ * Curated class vocabulary for article bodies — mirrors BLOG_CONTENT_CLASSES
+ * in the API sanitizer. Tip/warning callouts, checklists and step lists are
+ * the only styling hooks that survive the editor round-trip.
+ */
+const ALLOWED_CLASSES = new Set([
+  'lead', 'callout', 'callout-tip', 'callout-warning', 'callout-info',
+  'checklist', 'steps', 'no-bullet', 'table-wrap',
+]);
+
+function safeClasses(el: Element): string | null {
+  const raw = (el.getAttribute('class') ?? '').split(/\s+/).filter((c) => ALLOWED_CLASSES.has(c));
+  return raw.length ? raw.join(' ') : null;
+}
+
 export function isSafeArticleUrl(value: string, image = false): boolean {
   // Backslashes and control characters can be normalized into a different URL
   // by browsers; protocol-relative URLs escape the site's origin.
@@ -50,6 +65,8 @@ function cleanNode(node: Node, doc: Document): Node | null {
   }
 
   const out = doc.createElement(tag.toLowerCase());
+  const classes = safeClasses(el);
+  if (classes) out.setAttribute('class', classes);
   if (tag === 'A') {
     const href = el.getAttribute('href') ?? '';
     if (isSafeArticleUrl(href)) {

@@ -776,6 +776,40 @@
 .blog-content code { background: var(--surface-3); border-radius: 0.4rem; padding: 0.1rem 0.35rem; font-size: 0.88em; }
 .blog-content pre { background: var(--surface-3); border-radius: 0.9rem; padding: 0.9rem 1rem; overflow-x: auto; margin: 1rem 0; }
 
+/* --- article content model (094): lead, callouts, checklists, steps --- */
+.blog-content h2, .blog-content h3, .blog-content h4 { scroll-margin-top: 6rem; }
+.blog-content .lead { font-size: 1.08rem; font-weight: 600; color: var(--navy-700); line-height: 2.1; }
+.blog-content .callout {
+  margin: 1.4rem 0; padding: 1rem 1.2rem; border-radius: 1rem;
+  border-inline-start: 4px solid var(--primary);
+  background: color-mix(in oklab, var(--primary) 6%, var(--surface));
+}
+.blog-content .callout p { margin: 0.35rem 0; }
+.blog-content .callout p:first-child { font-weight: 800; }
+.blog-content .callout-tip { border-inline-start-color: #10b981; background: color-mix(in oklab, #10b981 8%, var(--surface)); }
+.blog-content .callout-warning { border-inline-start-color: #f59e0b; background: color-mix(in oklab, #f59e0b 10%, var(--surface)); }
+.blog-content .callout-info { border-inline-start-color: #3b82f6; background: color-mix(in oklab, #3b82f6 7%, var(--surface)); }
+.blog-content .checklist { list-style: none; padding-inline-start: 0; }
+.blog-content .checklist li {
+  position: relative; padding-inline-start: 1.9rem; margin: 0.55rem 0; line-height: 2;
+}
+.blog-content .checklist li::before {
+  content: '✓'; position: absolute; inset-inline-start: 0; top: 0.45rem;
+  display: grid; place-items: center; width: 1.15rem; height: 1.15rem; border-radius: 999px;
+  background: var(--primary); color: #fff; font-size: 0.7rem; font-weight: 900; line-height: 1;
+}
+.blog-content ol.steps { list-style: none; counter-reset: pishkan-step; padding-inline-start: 0; }
+.blog-content ol.steps li {
+  position: relative; counter-increment: pishkan-step;
+  padding-inline-start: 2.1rem; margin: 0.7rem 0; line-height: 2;
+}
+.blog-content ol.steps li::before {
+  content: counter(pishkan-step); position: absolute; inset-inline-start: 0; top: 0.35rem;
+  display: grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 999px;
+  background: var(--primary); color: #fff; font-size: 0.72rem; font-weight: 900; line-height: 1;
+}
+.blog-content .no-bullet { list-style: none; padding-inline-start: 0; }
+
 /* ==========================================================================
    Landing page — scroll & pointer choreography
    --------------------------------------------------------------------------

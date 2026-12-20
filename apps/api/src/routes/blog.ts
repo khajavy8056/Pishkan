@@ -10,7 +10,7 @@ import { hasPermission } from '../lib/permissions.js';
 import { getFile, resolveStoragePath } from '../modules/media/service.js';
 import {
   blogStats, createCategory, createComment, createPost, decideComment, deleteCategory, deleteComment,
-  deletePost, getAdminPost, getPublicPost, listAdminComments, listAdminPosts, listCategories,
+  deletePost, getAdminPost, getPreviewPost, getPublicPost, listAdminComments, listAdminPosts, listCategories,
   listPublicPosts, listSubscribers, mediaReferencedByBlog, popularPosts, setSubscriberActive,
   sanitizeBlogHtml, slugifyFa, sitemapPosts, subscribe, updateCategory, updatePost,
 } from '../modules/blog/service.js';
@@ -132,6 +132,34 @@ const postSchema = z.object({
   noindex: z.boolean().optional(),
   allowComments: z.boolean().optional(),
   featured: z.boolean().optional(),
+  // content model (094): public structured sections
+  sources: z.array(z.object({
+    title: z.string().trim().min(1).max(300),
+    url: z.string().trim().min(1).max(1000),
+  })).max(30).optional(),
+  reviewDate: z.string().trim().max(40).nullable().optional(),
+  faq: z.array(z.object({
+    q: z.string().trim().min(2).max(400),
+    a: z.string().trim().min(2).max(4000),
+  })).max(20).optional(),
+  tips: z.array(z.string().trim().min(1).max(500)).max(10).optional(),
+  cta: z.object({
+    serviceSlug: z.string().trim().min(1).max(160),
+    title: z.string().trim().min(2).max(200),
+    body: z.string().trim().max(600),
+    buttonText: z.string().trim().min(1).max(80),
+  }).nullable().optional(),
+  // content model (094): PRIVATE — admin surface only, never rendered publicly
+  writerNotes: z.string().max(20_000).nullable().optional(),
+  linkSuggestions: z.array(z.object({
+    proposedTitle: z.string().trim().min(1).max(300),
+    mainKeyword: z.string().trim().max(160).nullable().optional(),
+    anchorText: z.string().trim().min(1).max(200),
+    location: z.string().trim().max(300).nullable().optional(),
+    reason: z.string().trim().max(600).nullable().optional(),
+    priority: z.enum(['high', 'medium', 'low']).optional(),
+    status: z.enum(['suggested', 'planned', 'produced', 'linked']).optional(),
+  })).max(100).optional(),
 });
 
 blogRouter.get('/stats', requirePermission('blog.view'), asyncRoute(async (req, res) => {
@@ -204,6 +232,13 @@ blogRouter.post('/draft-import', requirePermission('blog.create'),
 
 blogRouter.get('/posts/:id', requirePermission('blog.view'), asyncRoute(async (req, res) => {
   ok(res, await getAdminPost(param(req, 'id'), req.auth!.user.id, canManage(req)));
+}));
+
+// Draft/archived preview: same payload shape as the public article endpoint
+// so `/blog/<slug>?preview=1` renders the real page. Requires blog.view and
+// passes the author scope; never increments the views counter.
+blogRouter.get('/posts/:slug/preview', requirePermission('blog.view'), asyncRoute(async (req, res) => {
+  ok(res, await getPreviewPost(param(req, 'slug'), req.auth!.user.id, canManage(req)));
 }));
 
 blogRouter.patch('/posts/:id', requirePermission('blog.edit'), asyncRoute(async (req, res) => {

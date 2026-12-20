@@ -69,6 +69,13 @@ async function bootstrap() {
   const upgradedRoles = await syncSystemRolePermissions();
   if (upgradedRoles) console.log(`[boot] roles: ${upgradedRoles} system role(s) received the wallet/monitoring permission set`);
   await seedCatalog((m) => console.log(`[boot] ${m}`));
+  // Ship the researched blog with a completely fresh install — ONLY while not
+  // a single article exists (same idempotent idea as the catalogue seed), so a
+  // later restart never touches the office's drafts, edits or unpublishes.
+  const { seedBlogIfEmpty } = await import('./modules/blog/seed.js');
+  await seedBlogIfEmpty({ log: (m) => console.log(`[boot] ${m}`) })
+    .then((seeded) => { if (seeded) console.log('[boot] blog: starter articles seeded and published'); })
+    .catch((error) => { console.error(`[boot] blog seed failed: ${safeErrorText(error)}`); });
   // Starter banners for the customer app on a completely fresh install
   // (no-op afterwards; the same idempotent pattern as the catalogue seed).
   const { seedDefaultBanners, upgradeStarterBanners } = await import('./modules/mobile/service.js');

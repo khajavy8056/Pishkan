@@ -46,6 +46,11 @@ const post = {
   createdAt: '2026-10-19T08:00:00.000Z', updatedAt: '2026-10-20T08:00:00.000Z',
 };
 
+const post2 = {
+  ...post, id: 'post_2', slug: 'unemployment-insurance-guide', featured: false,
+  title: 'راهنمای بیمه بیکاری', viewsCount: 120, commentsCount: 0,
+};
+
 const comment = {
   id: 'bcmt_1', parentId: null, authorName: 'خواننده نمونه', body: 'خیلی کاربردی بود، ممنون!',
   createdAt: '2026-10-21T08:00:00.000Z', isStaff: false, replies: [],
@@ -88,7 +93,7 @@ function installApi() {
     if (path.startsWith('/api/public/blog/popular')) return json([post]);
     if (path.match(/^\/api\/public\/blog\/posts\/[^/]+\/comments$/)) return json({ id: 'bcmt_2', status: 'pending' }, 201);
     if (path.match(/^\/api\/public\/blog\/posts\/[^/]+$/)) return json({ post, related: [], comments: [comment] });
-    if (path.startsWith('/api/public/blog/posts')) return json([post], 200, { total: 1, page: 1, pageSize: 9 });
+    if (path.startsWith('/api/public/blog/posts')) return json([post, post2], 200, { total: 2, page: 1, pageSize: 9 });
     if (path.startsWith('/api/public/blog/subscribe')) return json({ subscribed: true, already: false }, 201);
     if (path.startsWith('/api/blog/stats')) return json({ posts: { draft: 1, published: 2, archived: 0, total: 3 }, totalViews: 500, pendingComments: 2, subscribers: 4 });
     if (path.startsWith('/api/blog/posts')) return json([post], 200, { total: 1, page: 1, pageSize: 15 });
@@ -126,9 +131,11 @@ describe('public blog', () => {
 
     await waitFor(() => expect(screen.getAllByText('راهنمای کامل تعویض پلاک خودرو').length).toBeGreaterThan(0));
     expect(screen.getByText(/بلاگ تک پیشخوان/)).toBeTruthy();
-    expect(screen.getByText('محبوب‌ترین مطالب')).toBeTruthy();
-    expect(screen.getByText('عضویت در خبرنامه')).toBeTruthy();
-    expect(screen.getByText('مطالعه بیشتر')).toBeTruthy();
+    // redesigned home: inline search hero, categories panel, latest grid
+    expect(screen.getByPlaceholderText(/جستجوی مقاله/)).toBeTruthy();
+    expect(screen.getByText('دستهبندی مقالات')).toBeTruthy();
+    expect(screen.getByText('جدیدترین مقالات')).toBeTruthy();
+    expect(screen.getAllByText('مطالعه مقاله').length).toBeGreaterThan(0);
     // the blog joined the public header navigation
     expect(screen.getAllByRole('link', { name: /بلاگ/ }).length).toBeGreaterThan(0);
   });
