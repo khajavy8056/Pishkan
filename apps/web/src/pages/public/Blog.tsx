@@ -78,6 +78,11 @@ function PostCard({ post }: { post: BlogPost }) {
             {post.categoryTitle}
           </span>
         )}
+        {post.status && post.status !== 'published' && (
+          <span className="absolute left-3 top-3 rounded-full bg-amber-400/95 px-2.5 py-1 text-[11px] font-black text-amber-950 backdrop-blur">
+            {post.statusLabel || 'پیش‌نویس'}
+          </span>
+        )}
       </Link>
       <div className="flex flex-1 flex-col p-4">
         <Link to={`/blog/${encodeURIComponent(post.slug)}`}>
@@ -237,6 +242,8 @@ export function BlogHome() {
   const tag = params.get('tag') ?? '';
   const query = params.get('q') ?? '';
   const page = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1);
+  // ?preview=1 → authenticated studio preview: drafts are listed too (blog.view).
+  const isPreview = params.get('preview') === '1';
   const [searchInput, setSearchInput] = useState(query);
   const [categories, setCategories] = useState<BlogCategory[]>([]);
   const [posts, setPosts] = useState<BlogPost[] | null>(null);
@@ -261,7 +268,7 @@ export function BlogHome() {
     description: blogDescription,
     canonical: listCanonical,
     type: 'website',
-    noindex: hasFilter,
+    noindex: hasFilter || isPreview,
     ogTitle: blogTitle,
     ogDescription: blogDescription,
     siteName: brand.name,
@@ -290,18 +297,44 @@ export function BlogHome() {
   });
 
   useEffect(() => {
-    api.get<{ data: BlogCategory[] }>('/api/public/blog/categories').then((r) => setCategories(r.data)).catch(() => undefined);
-  }, []);
+    const url = isPreview ? '/api/blog/categories' : '/api/public/blog/categories';
+    api.get<{ data: BlogCategory[] }>(url).then((r) => setCategories(r.data)).catch(() => undefined);
+  }, [isPreview]);
 
   useEffect(() => {
     let active = true;
     setError('');
+    if (isPreview) {
+      // Admin list (all statuses) filtered client-side; preview is a small set.
+      api.list<BlogPost>('/api/blog/posts', { page: 1, pageSize: 100 })
+        .then((res) => {
+          if (!active) return;
+          let items = res.data;
+          if (category) items = items.filter((p) => p.categorySlug === category);
+          if (tag) items = items.filter((p) => (p.tags || []).includes(tag));
+          if (query) {
+            const needle = query.trim();
+            items = items.filter((p) => `${p.title} ${p.subtitle ?? ''} ${p.excerpt}`.includes(needle));
+          }
+          const start = (page - 1) * PAGE_SIZE;
+          setPosts(items.slice(start, start + PAGE_SIZE));
+          setTotal(items.length);
+        })
+        .catch((err) => {
+          if (active) {
+            setError(err instanceof ApiFailure && err.status === 401
+              ? 'برای پیش‌نمایش مقالات پیش‌نویس، ابتدا وارد پنل کاربری شوید.'
+              : err instanceof ApiFailure ? err.message : 'خطا در دریافت مطالب');
+          }
+        });
+      return () => { active = false; };
+    }
     api.list<BlogPost>('/api/public/blog/posts', {
       category: category || undefined, tag: tag || undefined, q: query || undefined, page, pageSize: PAGE_SIZE,
     }).then((res) => { if (active) { setPosts(res.data); setTotal(res.total); } })
       .catch((err) => { if (active) setError(err instanceof ApiFailure ? err.message : 'خطا در دریافت مطالب'); });
     return () => { active = false; };
-  }, [category, tag, query, page]);
+  }, [isPreview, category, tag, query, page]);
 
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -372,11 +405,17 @@ export function BlogHome() {
 
         <div id="articles" className="mt-7 grid scroll-mt-28 gap-6 lg:grid-cols-3">
           <div className="space-y-6 lg:col-span-2">
+            {isPreview && !error && (
+              <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+                <strong>پیش‌نمایش پیش‌نویس‌ها</strong>
+                <span>این فهرست شامل مقالات منتشرنشده است؛ فقط دارندگان مجوز blog.view آن را می‌بینند.</span>
+              </div>
+            )}
             {error && <ErrorState message={error} />}
             {!posts && !error && <Loading rows={4} />}
             {posts?.length === 0 && (
-              <EmptyState title="هنوز مقاله‌ای اینجا نیست"
-                description={query || category || tag ? 'برای این فیلتر مطلبی پیدا نشد؛ فیلترها را تغییر دهید.' : 'به‌زودی نخستین مطالب بلاگ منتشر می‌شود.'} />
+              <EmptyState title={isPreview ? 'پیش‌نویسی برای نمایش نیست' : 'هنوز مقاله‌ای اینجا نیست'}
+                description={query || category || tag ? 'برای این فیلتر مطلبی پیدا نشد؛ فیلترها را تغییر دهید.' : isPreview ? 'پیش‌نویسی در این دسته ثبت نشده است.' : 'به‌زودی نخستین مطالب بلاگ منتشر می‌شود.'} />
             )}
             {featured && <FeaturedCard post={featured} />}
 
