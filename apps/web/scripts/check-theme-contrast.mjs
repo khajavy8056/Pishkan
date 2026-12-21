@@ -48,6 +48,9 @@ function tokens(source) {
 // only contributes its own scoped tokens (--lp-shell-*, and the footer stops
 // resolved below), so the landing page's copies never shadow the app tokens.
 const light = { ...tokens(block(landingCss, '\n.landing-shell {')), ...tokens(block(css, ':root {')) };
+// Tailwind's built-in orange-50 is supplied by @theme rather than :root, so
+// spell it out here for the gradient's light-theme end stop.
+light['--color-orange-50'] = '#fff7ed';
 const dark = {
   ...light,
   ...tokens(block(landingCss, '\n.dark .landing-shell,')),
@@ -95,6 +98,8 @@ const pairs = [
   ['Success badge', '--color-emerald-700', '--color-emerald-50', 4.5],
   ['Error badge', '--color-rose-700', '--color-rose-50', 4.5],
   ['Acceptance warning', '--color-amber-900', '--color-amber-50', 4.5],
+  ['Blog tips text on amber gradient stop', '--color-amber-900', '--color-amber-50', 4.5],
+  ['Blog tips text on orange gradient stop', '--color-amber-900', '--color-orange-50', 4.5],
   ['OTP selected', '--brand-900', '--brand-50', 4.5],
   ['OTP empty', '--navy-900', '--surface', 4.5],
   ['Error text on surface', '--color-rose-700', '--surface', 4.5],

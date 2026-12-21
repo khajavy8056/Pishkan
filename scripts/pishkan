@@ -10,7 +10,7 @@
 #   pishkan rollback [--to <release-id>]
 #   pishkan backup [--dest <dir>] [--quiet]
 #   pishkan restore <backup-file> [--yes]
-#   pishkan migrate | seed [--catalog-only] | seed blog --if-empty | reset-admin
+#   pishkan migrate | seed [--catalog-only] | seed blog --if-empty|--schedule | reset-admin
 #   pishkan provision [--tls]
 #   pishkan maintenance [on [CODE] [--minutes N]|off|status]
 #   `pishkan update` reads the verified release's deploy/update-policy.json.
@@ -76,6 +76,7 @@ Pishkan — install lifecycle management
   pishkan migrate                run versioned migrations
   pishkan seed [--catalog-only]  load/refresh the sample catalogue
   pishkan seed blog --if-empty  publish starter articles only on an empty blog
+  pishkan seed blog --schedule  insert missing scheduled posts without changing editorial rows
   pishkan reset-admin            new password for the super-admin (shown once)
   pishkan reset-admin-mfa        interactive super-admin MFA recovery (root only)
   pishkan maintenance on [CODE] [--minutes N]  hold the site behind the holding page (owner bypass code)
@@ -1898,6 +1899,19 @@ cmd_update() {
   fi
   update_progress done "Starter blog seed completed (empty table only)"
 
+  # Unlike the fresh-install starter set, these five posts must be added even
+  # when the editorial blog is already populated. The scheduled seeder inserts
+  # only missing slugs as published rows with their future published_at values;
+  # it never overwrites an existing draft, published post or unpublish decision.
+  update_progress running "Schedule missing blog articles"
+  if ! run_cli_script "$new_dir" seed-blog --schedule; then
+    update_progress failed "Schedule missing blog articles"
+    err "The scheduled blog seed failed; the current API release remains active. The migration is safe and the schedule seed can be retried after the reported issue is fixed."
+    rm -rf "$new_dir"
+    exit 1
+  fi
+  update_progress done "Scheduled blog articles prepared"
+
   update_progress running "Activate release and drain the API before restart"
   log "Activating the new version…"
   if ! ln -sfn "$old_release" "${APP_ROOT}/previous"; then
@@ -2706,10 +2720,18 @@ cmd_seed() {
   release="$(current_release)"
   if [ "${1:-}" = "blog" ]; then
     shift
-    [ "$#" -eq 1 ] && [ "$1" = "--if-empty" ] \
-      || die "Usage: pishkan seed blog --if-empty (publishes only when there are zero blog posts)"
-    run_cli_script "$release" seed-blog --if-empty
-    ok "Starter blog published if empty; existing editorial state preserved."
+    [ "$#" -eq 1 ] || die "Usage: pishkan seed blog --if-empty|--schedule"
+    case "$1" in
+      --if-empty)
+        run_cli_script "$release" seed-blog --if-empty
+        ok "Starter blog published if empty; existing editorial state preserved."
+        ;;
+      --schedule)
+        run_cli_script "$release" seed-blog --schedule
+        ok "Missing scheduled articles inserted; existing editorial state preserved."
+        ;;
+      *) die "Usage: pishkan seed blog --if-empty|--schedule" ;;
+    esac
     return 0
   fi
   run_cli_script "$release" seed "$@"

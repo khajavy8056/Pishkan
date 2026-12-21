@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from '../src/lib/auth';
@@ -44,6 +46,7 @@ const post = {
   canonicalUrl: null, noindex: false, allowComments: true, featured: false,
   readingMinutes: 4, viewsCount: 320, commentsCount: 1, pendingComments: 0,
   createdAt: '2026-10-19T08:00:00.000Z', updatedAt: '2026-10-20T08:00:00.000Z',
+  tips: ['مدارک را پیش از مراجعه یک‌بار دیگر بررسی کنید.'],
 };
 
 const post2 = {
@@ -52,6 +55,10 @@ const post2 = {
 };
 const post3 = { ...post, id: 'post_3', slug: 'national-id-guide', title: 'راهنمای دریافت کارت ملی', featured: false };
 const post4 = { ...post, id: 'post_4', slug: 'insurance-guide', title: 'راهنمای خدمات بیمه', featured: false };
+const marriageLoanPost = {
+  ...post, id: 'post_marriage_loan', slug: 'وام-ازدواج', title: 'راهنمای دریافت وام ازدواج',
+  coverUrl: null, coverAlt: 'تصویر راهنمای دریافت وام ازدواج',
+};
 
 const comment = {
   id: 'bcmt_1', parentId: null, authorName: 'خواننده نمونه', body: 'خیلی کاربردی بود، ممنون!',
@@ -79,7 +86,7 @@ function json(data: unknown, status = 200, meta?: unknown) {
   } as unknown as Response;
 }
 
-function installApi() {
+function installApi(publicPosts: unknown[] = [post, post2, post3, post4]) {
   const calls: Call[] = [];
   fetchMock.mockImplementation(async (input: any, init?: any) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : String(input.url);
@@ -95,7 +102,7 @@ function installApi() {
     if (path.startsWith('/api/public/blog/popular')) return json([post]);
     if (path.match(/^\/api\/public\/blog\/posts\/[^/]+\/comments$/)) return json({ id: 'bcmt_2', status: 'pending' }, 201);
     if (path.match(/^\/api\/public\/blog\/posts\/[^/]+$/)) return json({ post, related: [], comments: [comment] });
-    if (path.startsWith('/api/public/blog/posts')) return json([post, post2, post3, post4], 200, { total: 4, page: 1, pageSize: 9 });
+    if (path.startsWith('/api/public/blog/posts')) return json(publicPosts, 200, { total: publicPosts.length, page: 1, pageSize: 9 });
     if (path.startsWith('/api/public/blog/subscribe')) return json({ subscribed: true, already: false }, 201);
     if (path.startsWith('/api/blog/stats')) return json({ posts: { draft: 1, published: 2, archived: 0, total: 3 }, totalViews: 500, pendingComments: 2, subscribers: 4 });
     if (path.startsWith('/api/blog/posts')) return json([post], 200, { total: 1, page: 1, pageSize: 15 });
@@ -146,6 +153,37 @@ describe('public blog', () => {
     expect(screen.getAllByRole('link', { name: /بلاگ/ }).length).toBeGreaterThan(0);
   });
 
+  it('uses the checked-in cover when a published post has no cover URL', async () => {
+    installApi([marriageLoanPost, post2, post3, post4]);
+    renderBlog(<BlogHome />);
+
+    const cover = await screen.findByRole('img', { name: 'تصویر راهنمای دریافت وام ازدواج' });
+    expect(existsSync(join(process.cwd(), 'public/blog/covers/وام-ازدواج.webp'))).toBe(true);
+    expect(cover.getAttribute('src')).toBe(`/blog/covers/${encodeURIComponent('وام-ازدواج')}.webp`);
+    expect(cover.getAttribute('loading')).toBe('eager');
+    expect(cover.getAttribute('fetchpriority')).toBe('high');
+  });
+
+  it('normalizes Persian cover paths returned by the API without double-encoding them', async () => {
+    const rawCoverPost = { ...marriageLoanPost, coverUrl: '/blog/covers/وام-ازدواج.webp' };
+    installApi([rawCoverPost, post2, post3, post4]);
+    renderBlog(<BlogHome />);
+
+    const cover = await screen.findByRole('img', { name: 'تصویر راهنمای دریافت وام ازدواج' });
+    expect(cover.getAttribute('src')).toBe(`/blog/covers/${encodeURIComponent('وام-ازدواج')}.webp`);
+  });
+
+  it('recovers from a stale uploaded cover URL using the local article cover', async () => {
+    const staleCoverPost = { ...marriageLoanPost, coverUrl: '/api/public/blog/media/missing-cover' };
+    installApi([staleCoverPost, post2, post3, post4]);
+    renderBlog(<BlogHome />);
+
+    const cover = await screen.findByRole('img', { name: 'تصویر راهنمای دریافت وام ازدواج' });
+    expect(cover.getAttribute('src')).toBe('/api/public/blog/media/missing-cover');
+    fireEvent.error(cover);
+    await waitFor(() => expect(cover.getAttribute('src')).toBe(`/blog/covers/${encodeURIComponent('وام-ازدواج')}.webp`));
+  });
+
   it('renders the article with sanitized content and a moderation-aware comment form', async () => {
     const calls = installApi();
     renderBlog(<BlogPostPage />, '/blog/plate-exchange-guide');
@@ -153,6 +191,7 @@ describe('public blog', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'راهنمای کامل تعویض پلاک خودرو' })).toBeTruthy());
     expect(screen.getByText('مدارک لازم')).toBeTruthy();
     expect(screen.getByText('خیلی کاربردی بود، ممنون!')).toBeTruthy();
+    expect(screen.getByText('مدارک را پیش از مراجعه یک‌بار دیگر بررسی کنید.').getAttribute('class')).toContain('text-amber-900');
     await waitFor(() => expect(document.title).toContain('تعویض پلاک'));
 
     fireEvent.change(screen.getByPlaceholderText('نام و نام خانوادگی *'), { target: { value: 'مهمان آزمون' } });

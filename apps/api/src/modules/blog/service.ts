@@ -228,6 +228,7 @@ function postDto(row: any, opts: { admin?: boolean } = {}) {
     categoryId: row.category_id, categoryTitle: row.category_title ?? null, categorySlug: row.category_slug ?? null,
     categoryIcon: row.category_icon ?? null, categoryColor: row.category_color ?? null,
     tags: tagsOf(row),
+    mainKeyword: row.main_keyword ?? null,
     coverUrl: row.cover_url, coverAlt: row.cover_alt,
     authorName: row.author_name ?? null,
     status: row.status as PostStatus,
@@ -322,6 +323,7 @@ export interface PostInput {
   content: string;
   categoryId?: string | null;
   tags?: string[];
+  mainKeyword?: string | null;
   coverUrl?: string | null;
   coverAlt?: string | null;
   status?: PostStatus;
@@ -371,14 +373,15 @@ export async function createPost(input: PostInput, author: Actor, canPublish: bo
   const ctaSlug = input.cta?.serviceSlug ? await assertRealService(input.cta.serviceSlug) : null;
   const postId = id('post');
   await run(
-    `INSERT INTO blog_posts (id, slug, title, subtitle, excerpt, content, category_id, tags, cover_url, cover_alt,
+    `INSERT INTO blog_posts (id, slug, title, subtitle, excerpt, content, category_id, tags, main_keyword, cover_url, cover_alt,
        author_id, status, published_at, seo_title, seo_description, canonical_url, noindex, allow_comments,
        featured, reading_minutes, views_count, created_at, updated_at,
        writer_notes, sources, review_date, faq, tips, cta_service_slug, cta_title, cta_body, cta_button_text)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?,
        ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [postId, slug, input.title, input.subtitle ?? null, input.excerpt?.trim() || excerptFrom(content), content,
       input.categoryId ?? null, jsonStringify((input.tags ?? []).map((t) => t.trim()).filter(Boolean).slice(0, 30)),
+      input.mainKeyword?.trim().slice(0, 160) || null,
       input.coverUrl ?? null, input.coverAlt ?? null, author.id, status, publishedAt,
       input.seoTitle ?? null, input.seoDescription ?? null, input.canonicalUrl ?? null,
       input.noindex ? 1 : 0, input.allowComments === false ? 0 : 1, input.featured ? 1 : 0,
@@ -416,7 +419,7 @@ export async function updatePost(postId: string, input: PostInput, actor: Actor,
     ? (existing.cta_service_slug ?? null)
     : (input.cta?.serviceSlug ? await assertRealService(input.cta.serviceSlug) : null);
   await run(
-    `UPDATE blog_posts SET slug = ?, title = ?, subtitle = ?, excerpt = ?, content = ?, category_id = ?, tags = ?,
+    `UPDATE blog_posts SET slug = ?, title = ?, subtitle = ?, excerpt = ?, content = ?, category_id = ?, tags = ?, main_keyword = ?,
        cover_url = ?, cover_alt = ?, status = ?, published_at = ?, seo_title = ?, seo_description = ?,
        canonical_url = ?, noindex = ?, allow_comments = ?, featured = ?, reading_minutes = ?, updated_at = ?,
        writer_notes = ?, sources = ?, review_date = ?, faq = ?, tips = ?,
@@ -424,6 +427,7 @@ export async function updatePost(postId: string, input: PostInput, actor: Actor,
      WHERE id = ?`,
     [slug, input.title, input.subtitle ?? null, input.excerpt?.trim() || excerptFrom(content), content,
       input.categoryId ?? null, jsonStringify((input.tags ?? []).map((t) => t.trim()).filter(Boolean).slice(0, 30)),
+      input.mainKeyword === undefined ? (existing.main_keyword ?? null) : (input.mainKeyword?.trim().slice(0, 160) || null),
       input.coverUrl ?? null, input.coverAlt ?? null, status, publishedAt,
       input.seoTitle ?? null, input.seoDescription ?? null, input.canonicalUrl ?? null,
       input.noindex ? 1 : 0, input.allowComments === false ? 0 : 1, input.featured ? 1 : 0,

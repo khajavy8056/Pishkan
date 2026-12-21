@@ -47,14 +47,65 @@ interface BlogComment {
 
 const PAGE_SIZE = 9;
 
-function PostCover({ post, className, glyphClassName }: { post: BlogPost; className?: string; glyphClassName?: string }) {
-  if (post.coverUrl) {
-    return <img src={post.coverUrl} alt={post.coverAlt ?? post.title} loading="lazy" className={clsx('object-cover', className)} />;
-  }
+function CategoryCover({ post, className, glyphClassName }: { post: BlogPost; className?: string; glyphClassName?: string }) {
   return (
     <span className={clsx('grid place-items-center bg-gradient-to-b from-brand-50 to-brand-100/60', className)}>
       <CategoryArt name={post.categoryIcon} color={post.categoryColor} className="size-20" glyphClassName={glyphClassName ?? 'size-11'} />
     </span>
+  );
+}
+
+function imageHref(value: string) {
+  const url = value.trim();
+  // API content may contain Persian filenames. URL normalizes raw Unicode but
+  // preserves already-escaped %XX path segments (encodeURI would double-escape).
+  if (/^(?:https?:|data:|blob:|\/\/)/i.test(url)) return url;
+  try {
+    const parsed = new URL(url.startsWith('/') ? url : `/${url}`, 'https://pishkan.invalid');
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return url;
+  }
+}
+
+function PostCoverImage({
+  post, sources, className, glyphClassName, priority,
+}: {
+  post: BlogPost; sources: string[]; className?: string; glyphClassName?: string; priority?: boolean;
+}) {
+  const [sourceIndex, setSourceIndex] = useState(0);
+  const src = sources[sourceIndex];
+  if (!src) return <CategoryCover post={post} className={className} glyphClassName={glyphClassName} />;
+  return (
+    <img
+      src={src}
+      alt={post.coverAlt ?? post.title}
+      loading={priority ? 'eager' : 'lazy'}
+      fetchPriority={priority ? 'high' : undefined}
+      onError={() => setSourceIndex((index) => Math.min(index + 1, sources.length))}
+      className={clsx('object-cover', className)}
+    />
+  );
+}
+
+function PostCover({
+  post, className, glyphClassName, priority,
+}: { post: BlogPost; className?: string; glyphClassName?: string; priority?: boolean }) {
+  // Older/existing database rows may have no coverUrl (the bootstrap seeder
+  // intentionally leaves published rows untouched). Seeded article slugs match
+  // the checked-in /blog/covers/<slug>.webp assets, so try that stable path too.
+  const localCover = post.slug.trim() ? `/blog/covers/${encodeURIComponent(post.slug.trim())}.webp` : '';
+  const sources = [...new Set([post.coverUrl?.trim(), localCover].filter((value): value is string => Boolean(value)).map(imageHref))];
+  if (sources.length === 0) return <CategoryCover post={post} className={className} glyphClassName={glyphClassName} />;
+  return (
+    <PostCoverImage
+      key={`${post.id}:${sources.join('|')}`}
+      post={post}
+      sources={sources}
+      className={className}
+      glyphClassName={glyphClassName}
+      priority={priority}
+    />
   );
 }
 
@@ -148,7 +199,7 @@ function FeaturedCarousel({ posts }: { posts: BlogPost[] }) {
       <article className="blog-featured-slide overflow-hidden rounded-[1.65rem] bg-surface shadow-soft ring-1 ring-navy-900/10">
         <div className="blog-featured-slide__layout" dir="ltr">
           <Link to={articleHref} className="blog-featured-slide__image group relative block overflow-hidden" aria-label={`مطالعه ${current.title}`}>
-            <PostCover post={current} className="h-full w-full object-cover transition duration-700 group-hover:scale-[1.035]" />
+            <PostCover post={current} className="h-full w-full object-cover transition duration-700 group-hover:scale-[1.035]" priority />
             <span className="absolute right-4 top-4 flex items-center gap-1.5 rounded-full bg-brand-600 px-3 py-1.5 text-[11px] font-black text-white shadow-lg shadow-brand-950/25">
               <Star className="size-3.5 fill-current" /> مقاله ویژه
             </span>
@@ -762,7 +813,7 @@ function TipsBox({ tips }: { tips: string[] }) {
       </h2>
       <ul className="mt-3 space-y-2.5">
         {tips.map((tip, i) => (
-          <li key={i} className="flex items-start gap-2 text-sm leading-7 text-amber-950/85">
+          <li key={i} className="flex items-start gap-2 text-sm leading-7 text-amber-900">
             <span className="mt-1.5 grid size-4 shrink-0 place-items-center rounded-full bg-amber-400 text-[9px] font-black text-amber-950">✓</span>
             {tip}
           </li>
@@ -993,12 +1044,7 @@ export function BlogPostPage() {
             {/* Magazine-style article header. Image and copy remain separate so type never overlays busy artwork. */}
             <section className="blog-article-hero mt-4 overflow-hidden rounded-[1.8rem] bg-surface shadow-soft ring-1 ring-navy-900/10" aria-labelledby="article-title" dir="ltr">
               <div className="blog-article-hero__image relative overflow-hidden">
-                {post.coverUrl ? (
-                  <img src={post.coverUrl} alt={post.coverAlt ?? post.title} fetchPriority="high"
-                    className="absolute inset-0 h-full w-full object-cover" />
-                ) : (
-                  <PostCover post={post} className="absolute inset-0 h-full w-full" glyphClassName="size-16" />
-                )}
+                <PostCover post={post} className="absolute inset-0 h-full w-full" glyphClassName="size-16" priority />
                 <span aria-hidden="true" className="blog-article-hero__image-mark absolute bottom-4 left-4 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-black">
                   <BookOpen className="size-3.5" /> راهنمای تک پیشخوان
                 </span>

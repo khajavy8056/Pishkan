@@ -466,11 +466,15 @@ action_update() {
   local rc=0
   pishkan update --ref "$ref" || rc=$?
   if [ "$rc" -eq 0 ]; then
-    # Older installed updater versions do not know the pre-activation blog
-    # seed hook yet. Run the same transactional, empty-only guard after the
-    # release switch so the very first rollout gets the starter blog too.
-    # Newer updater releases may already have seeded it; this safely no-ops.
+    # Older installed updater versions may not know the pre-activation blog
+    # hooks. The empty-only guard bootstraps a fresh blog; the schedule hook
+    # inserts missing future-dated posts even on an already populated blog.
+    # Newer releases may have done both before activation; both commands are
+    # idempotent and preserve existing editorial rows.
     pishkan seed blog --if-empty || rc=$?
+  fi
+  if [ "$rc" -eq 0 ]; then
+    pishkan seed blog --schedule || rc=$?
   fi
   if [ "$rc" -eq 0 ]; then
     run_seo_probes AFTER "$domain"

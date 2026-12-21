@@ -7,18 +7,12 @@ import { SEED_BLOG_CATEGORIES, type SeedArticle } from './seed-articles/types.js
 import { SEED_ARTICLES } from './seed-articles/index.js';
 
 /**
- * Blog content seed — the researched starter articles plus their categories.
+ * Blog content seed — researched articles, categories and explicit schedules.
  *
- * Two entry points share the same idempotent upsert:
- *  - `seedBlogArticles()` — CLI (`npm run seed:blog`): refreshes drafts in
- *    place, never touches published/archived rows. With `publish: true` it
- *    creates/updates articles as published (explicit human approval).
- *  - `seedBlogIfEmpty()` — deployment/API bootstrap: runs ONLY while the table
- *    has zero articles, and publishes the complete starter set. Once anything
- *    exists the office's drafts and edits are never overwritten by a restart.
- *
- * The entire operation is transactional: a failed fresh-install seed leaves
- *    no partial categories/posts, so the next boot/deploy can safely retry.
+ * `seedBlogArticles()` refreshes drafts (or publishes when explicitly approved),
+ * while `seedBlogIfEmpty()` bootstraps a completely empty blog. The deploy-only
+ * `seedBlogScheduledArticles()` inserts only missing, future-dated articles and
+ * never overwrites any existing editorial row. All entry points are transactional.
  * CTA slugs are checked against the live catalogue before any write.
  */
 
@@ -72,6 +66,32 @@ async function verifyCtaSlugs(articles: SeedArticle[], log: Log) {
   }
 }
 
+function seedPayload(article: SeedArticle, categoryId: string, publish: boolean) {
+  return {
+    slug: article.slug,
+    title: article.title,
+    subtitle: article.subtitle,
+    excerpt: article.excerpt,
+    content: article.content,
+    categoryId,
+    tags: article.tags,
+    mainKeyword: article.mainKeyword,
+    coverUrl: article.coverUrl,
+    coverAlt: article.coverAlt,
+    status: (publish ? 'published' : 'draft') as 'published' | 'draft',
+    publishedAt: article.scheduledAt,
+    seoTitle: article.seoTitle,
+    seoDescription: article.seoDescription,
+    sources: article.sources,
+    reviewDate: article.reviewDate || REVIEW,
+    faq: article.faq,
+    tips: article.tips,
+    cta: article.cta,
+    writerNotes: article.writerNotes,
+    linkSuggestions: article.linkSuggestions,
+  };
+}
+
 export interface SeedBlogOptions {
   /** Create/update articles as published. Off = drafts only. */
   publish?: boolean;
@@ -102,27 +122,7 @@ async function seedBlogArticlesInTransaction(opts: SeedBlogOptions) {
       const categoryId = categories.get(article.categorySlug);
       if (!categoryId) throw new Error(`Category not found after ensure: ${article.categorySlug}`);
 
-      const payload = {
-        slug: article.slug,
-        title: article.title,
-        subtitle: article.subtitle,
-        excerpt: article.excerpt,
-        content: article.content,
-        categoryId,
-        tags: article.tags,
-        coverUrl: article.coverUrl,
-        coverAlt: article.coverAlt,
-        status: (publish ? 'published' : 'draft') as 'published' | 'draft',
-        seoTitle: article.seoTitle,
-        seoDescription: article.seoDescription,
-        sources: article.sources,
-        reviewDate: article.reviewDate || REVIEW,
-        faq: article.faq,
-        tips: article.tips,
-        cta: article.cta,
-        writerNotes: article.writerNotes,
-        linkSuggestions: article.linkSuggestions,
-      };
+      const payload = seedPayload(article, categoryId, publish);
 
       if (existing) {
         // Never touch published/archived posts from the seeder; refresh drafts in
@@ -158,6 +158,65 @@ export async function seedBlogArticles(opts: SeedBlogOptions = {}): Promise<{
   created: number; updated: number; published: number; skipped: number;
 }> {
   return tx(() => seedBlogArticlesInTransaction(opts));
+}
+
+/**
+ * Deployment hook for the explicitly scheduled series. Inserts missing rows as
+ * published with their future `published_at`; existing rows in every status are
+ * left untouched so an editorial draft or unpublish decision always wins.
+ */
+export async function seedBlogScheduledArticles(opts: SeedBlogOptions = {}): Promise<{
+  created: number; skipped: number; total: number;
+}> {
+  const articles = SEED_ARTICLES.filter((article) => article.scheduledAt);
+  const log: Log = opts.log ?? (() => {});
+  return tx(async () => {
+    let stage = 'schedule validation';
+    try {
+      for (const article of articles) {
+        const timestamp = article.scheduledAt;
+        if (!timestamp || !timestamp.endsWith('Z') || !Number.isFinite(Date.parse(timestamp))) {
+          throw new Error(`Scheduled article must have a valid ISO-8601 UTC timestamp: ${article.slug}`);
+        }
+      }
+
+      stage = 'author lookup';
+      const author = await ensureAuthor();
+      stage = 'category preparation';
+      const categories = await ensureCategories(author, log);
+      stage = 'CTA verification';
+      await verifyCtaSlugs(articles, log);
+
+      let created = 0;
+      let skipped = 0;
+      for (const article of articles) {
+        stage = `scheduled article ${article.slug}`;
+        const existing = await one<{ id: string; status: string }>(
+          'SELECT id, status FROM blog_posts WHERE slug = ?', [article.slug],
+        );
+        if (existing) {
+          skipped += 1;
+          log(`[seed-blog] schedule preserved existing ${existing.status}: ${article.slug}`);
+          continue;
+        }
+
+        const categoryId = categories.get(article.categorySlug);
+        if (!categoryId) throw new Error(`Category not found after ensure: ${article.categorySlug}`);
+        const post = await createPost(seedPayload(article, categoryId, true), author, true);
+        if (post.status !== 'published' || post.publishedAt !== article.scheduledAt) {
+          throw new Error(`Scheduled publish time did not persist as expected: ${article.slug}`);
+        }
+        created += 1;
+        log(`[seed-blog] scheduled article created: ${post.slug} at ${article.scheduledAt}`);
+      }
+
+      log(`[seed-blog] schedule done. created=${created} skipped=${skipped} total=${articles.length}`);
+      return { created, skipped, total: articles.length };
+    } catch (error) {
+      log(`[seed-blog] failed during ${stage}: ${safeErrorText(error)}`);
+      throw error;
+    }
+  });
 }
 
 /**

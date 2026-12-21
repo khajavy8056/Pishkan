@@ -122,6 +122,7 @@ const postSchema = z.object({
   content: z.string().max(400_000).default(''),
   categoryId: z.string().max(80).nullable().optional(),
   tags: z.array(z.string().trim().min(1).max(60)).max(30).default([]),
+  mainKeyword: z.string().trim().max(160).nullable().optional(),
   coverUrl: z.string().trim().max(1000).nullable().optional(),
   coverAlt: z.string().trim().max(200).nullable().optional(),
   status: z.enum(['draft', 'published', 'archived']).optional(),
