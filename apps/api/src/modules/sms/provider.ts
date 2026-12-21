@@ -29,7 +29,7 @@ import { one, q, run, nowIso } from '../../db/index.js';
 import { id } from '../../lib/crypto.js';
 import { tehranNow } from '../../lib/tehran-time.js';
 import { toAsciiDigits } from '../../lib/text.js';
-import { getEnabledSmsTemplate, listSmsTemplates, smsTestVariables, type SmsEvent, type SmsTemplateProvider } from './templates.js';
+import { getEnabledSmsTemplate, listSmsTemplates, smsTestEvent, type SmsEvent, type SmsTemplateProvider } from './templates.js';
 import { PayamResanService, type PayamResult, type PayamSendReceipt } from './payam-resan.js';
 
 export interface SmsResult {
@@ -565,7 +565,8 @@ export async function sendEventNotificationSms(
     await logSms({ mobile, purpose: logPurpose, templateCode: template.bodyId, provider: 'none', status: 'skipped', error: 'متغیرهای رویداد با قرارداد الگو سازگار نیستند.' });
     return { ok: false, error: 'متغیرهای پیامک کامل نیستند.', errorCode: 'invalid_variables', provider: 'none' };
   }
-  const args = names.map((name) => String(event.variables[name]).slice(0, 120));
+  const variables = event.variables as Record<string, string>;
+  const args = names.map((name) => String(variables[name]).slice(0, 120));
   if (!idempotencyKey || idempotencyKey.length > 180) {
     return { ok: false, error: 'کلید یکتای ارسال معتبر نیست.', errorCode: 'invalid_idempotency_key', provider: 'none' };
   }
@@ -597,9 +598,12 @@ export async function sendEventNotificationSms(
     }
   } else result = provider ? await attemptSend(provider, () => provider.sendPattern({ to: mobile, bodyId: template.bodyId, args })) : failure!;
   const safeError = await scrubSmsError(result.error);
+  const loggedError = safeError
+    ? `${safeError}${result.errorCode ? ` (کد ${result.errorCode})` : ''}`
+    : result.errorCode ? `کد خطا: ${result.errorCode}` : null;
   await run(
     'UPDATE sms_logs SET provider=?, status=?, provider_message_id=?, error=? WHERE id=? AND status=\'pending\'',
-    [result.provider, result.ok ? 'sent' : 'failed', result.messageId ?? null, safeError ?? null, logId],
+    [result.provider, result.ok ? 'sent' : 'failed', result.messageId ?? null, loggedError, logId],
   );
   return { ...result, error: safeError };
 }
@@ -610,6 +614,7 @@ export interface TemplateTestItemResult {
   recipientType: 'customer' | 'staff';
   ok: boolean;
   error?: string;
+  errorCode?: string;
   messageId?: string;
 }
 export interface TemplateTestSuiteResult {
@@ -656,7 +661,7 @@ export async function sendTemplateTestSuite(mobile: string): Promise<TemplateTes
   for (const [index, template] of templates.entries()) {
     const result = await sendEventNotificationSms(
       mobile,
-      { eventCode: template.eventCode as SmsEvent['eventCode'], variables: smsTestVariables(template.eventCode) },
+      smsTestEvent(template.eventCode)!,
       `template-test:${template.eventCode}:${stamp}:${index}`,
       { logPurpose: 'template-test' },
     );
@@ -666,6 +671,7 @@ export async function sendTemplateTestSuite(mobile: string): Promise<TemplateTes
       recipientType: template.recipientType,
       ok: result.ok,
       error: result.ok ? undefined : result.error,
+      errorCode: result.ok ? undefined : result.errorCode,
       messageId: result.messageId,
     });
   }

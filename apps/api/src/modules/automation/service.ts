@@ -37,7 +37,7 @@ export async function handoff(requestId:string,department:'management'|'accounti
   const handoffId=id('handoff');
   await run('INSERT INTO request_handoffs(id,request_id,department,reason,created_by,created_at) VALUES(?,?,?,?,?,?)',[handoffId,requestId,department,reason,auth.user.id,nowIso()]);
   await addEvent({requestId,type:'handoff',actorId:auth.user.id,actorName:auth.user.fullName,message:`ارجاع به ${department==='management'?'مدیریت':'حسابداری'}: ${reason}`,visibleToCustomer:false,metadata:{handoffId,department}});
-  await notifyRole(department==='management'?['super_admin','manager']:['super_admin','accountant'],{title:'ارجاع جدید برای بررسی',sms:{eventCode:'handoff_new',variables:{notice:'ثبت شد'}},body:`${row.tracking_code} — ${reason}`,link:'/staff/automation'});
+  await notifyRole(department==='management'?['super_admin','manager']:['super_admin','accountant'],{title:'ارجاع جدید برای بررسی',sms:{eventCode:'handoff_new',variables:{tracking_code:row.tracking_code,department:department==='management'?'مدیریت':'حسابداری'}},body:`${row.tracking_code} — ${reason}`,link:'/staff/automation'});
   await writeAudit({actorId:auth.user.id,actorName:auth.user.fullName,action:'request.handoff',entityType:'request',entityId:requestId,after:{handoffId,department,reason}});
   return {id:handoffId};
  });
@@ -108,7 +108,7 @@ export async function deliver(requestId:string,files:{fileId:string;title:string
    idempotencyKey:`request:${requestId}:delivered`,
    sms:{eventCode:'service_delivered',variables:{
     tracking_code:row.tracking_code,
-    delivery_notice:`خدمت «${service?.title??'درخواست'}» تکمیل و تحویل شد`,
+    service_title:service?.title??'درخواست',
    }},
   }).catch(()=>undefined);
   await writeAudit({actorId:auth.user.id,actorName:auth.user.fullName,action:'request.deliver',entityType:'request',entityId:requestId,before:{status:row.status},after:{status:'completed',mode:'direct',files:preparedFiles.length}});
@@ -155,7 +155,7 @@ export async function decide(handoffId:string,decision:'approved'|'returned',not
 
   await reconcileAfterDocumentReview(row.id,{id:auth.user.id,name:auth.user.fullName});
   await addEvent({requestId:row.id,type:'handoff_decision',actorId:auth.user.id,actorName:auth.user.fullName,message:`${decision==='approved'?'تأیید':'برگشت برای اصلاح'} ${current.department==='management'?'مدیریت':'حسابداری'}: ${note}`,visibleToCustomer:false,metadata:{handoffId,decision}});
-  if(row.assigned_to)await notifyUser(row.assigned_to,{title:decision==='approved'?'ارجاع شما تأیید شد':'ارجاع برای اصلاح برگشت خورد',sms:{eventCode:'handoff_decision',variables:{notice:'بررسی شد'}},body:note,link:`/staff/requests/${row.id}`});
+  if(row.assigned_to)await notifyUser(row.assigned_to,{title:decision==='approved'?'ارجاع شما تأیید شد':'ارجاع برای اصلاح برگشت خورد',sms:{eventCode:'handoff_decision',variables:{tracking_code:row.tracking_code,decision:decision==='approved'?'تأیید شد':'برای اصلاح برگشت خورد'}},body:note,link:`/staff/requests/${row.id}`});
   await writeAudit({actorId:auth.user.id,actorName:auth.user.fullName,action:'request.handoff_decide',entityType:'request',entityId:row.id,after:{handoffId,decision,note}});
   await refreshWorkBucket(row.id);
   return {id:handoffId,status:decision,requestId:row.id,department:current.department};

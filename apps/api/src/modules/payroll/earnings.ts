@@ -283,14 +283,14 @@ export async function incomeSummary(userId: string) {
 
 let notifyApproversInFlight: Promise<void> | null = null;
 
-async function notifyApprovers(title: string, body: string, link: string, idempotencyKey: string) {
+async function notifyApprovers(title: string, body: string, link: string, idempotencyKey: string, amount: number) {
   const rows = await q<any>(
     `SELECT DISTINCT u.id FROM users u JOIN roles r ON r.id=u.role_id
      WHERE u.kind IN ('staff','admin') AND u.status='active'
        AND (r.permissions='*' OR r.permissions LIKE '%payroll.approve%' OR r.permissions LIKE '%payroll.settle%')`,
   );
   for (const row of rows) {
-    await notifyUser(row.id, { title, body, kind: 'info', link, idempotencyKey: `${idempotencyKey}:${row.id}`, sms: { eventCode: 'withdrawal_new', variables: { notice: 'ثبت شد' } } });
+    await notifyUser(row.id, { title, body, kind: 'info', link, idempotencyKey: `${idempotencyKey}:${row.id}`, sms: { eventCode: 'withdrawal_new', variables: { amount: String(amount) } } });
   }
 }
 
@@ -332,7 +332,7 @@ export async function createWithdrawal(userId: string, amount: number, note: str
     });
     await notifyApprovers(
       'درخواست برداشت جدید', `${actor.name} درخواست برداشت ${amount.toLocaleString('en-US')} ریال ثبت کرد.`,
-      '/admin/payroll', `withdrawal-request:${withdrawalId}`,
+      '/admin/payroll', `withdrawal-request:${withdrawalId}`, amount,
     );
     return { id: withdrawalId, amount, status: 'submitted' };
   });
@@ -455,7 +455,7 @@ export async function advanceWithdrawal(
     if (action === 'approve' || action === 'reject') {
       await notifyUser(row.user_id, {
         title: action === 'approve' ? 'درخواست برداشت شما تأیید شد' : 'درخواست برداشت شما رد شد',
-        sms: { eventCode: 'withdrawal_decision', variables: { notice: 'بررسی شد' } },
+        sms: { eventCode: 'withdrawal_decision', variables: { result: action === 'approve' ? 'تأیید شد' : 'رد شد' } },
         body: action === 'reject' ? `علت: ${input.note}` : `مبلغ ${Number(row.amount).toLocaleString('en-US')} ریال تأیید شد و در انتظار پرداخت است.`,
         kind: action === 'approve' ? 'success' : 'warning', link: '/staff/earnings',
         idempotencyKey: `withdrawal-${action}:${withdrawalId}`,
@@ -544,7 +544,7 @@ export async function payWithdrawal(
     });
     await notifyUser(row.user_id, {
       title: 'درخواست برداشت شما پرداخت شد',
-      sms: { eventCode: 'withdrawal_paid', variables: { notice: 'پرداخت شد' } },
+      sms: { eventCode: 'withdrawal_paid', variables: { tracking_code: trackingCode } },
       body: `مبلغ ${amount.toLocaleString('en-US')} ریال — پیگیری ${trackingCode}`,
       kind: 'success', link: '/staff/earnings', idempotencyKey: `withdrawal-paid:${withdrawalId}`,
     });
@@ -596,7 +596,7 @@ export async function recordSalaryPayment(input: {
     });
     await notifyUser(input.userId, {
       title: 'حقوق شما پرداخت شد',
-      sms: { eventCode: 'salary_paid', variables: { notice: 'پرداخت شد' } },
+      sms: { eventCode: 'salary_paid', variables: { period: input.periodMonth, amount: String(input.amount) } },
       body: `دوره ${input.periodMonth} — ${input.amount.toLocaleString('en-US')} ریال`,
       kind: 'success', link: '/staff/finance', idempotencyKey: `salary-paid:${paymentId}`,
     });

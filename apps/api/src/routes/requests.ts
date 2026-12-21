@@ -486,7 +486,12 @@ requestsRouter.patch('/:id/deadline', requirePermission('requests.edit'), asyncR
       title: deadlineAt ? 'برای درخواست شما مهلت قطعی تعیین شد' : 'مهلت قطعی درخواست برداشته شد',
       body: deadlineAt ? `${current.serviceTitle} — ${deadlineAt}` : current.serviceTitle,
       kind: 'info', link: `/app/requests/${current.id}`,
-      sms: { eventCode: 'request_deadline', variables: { tracking_code: current.trackingCode, deadline_status: deadlineAt ? 'تعیین شد' : 'برداشته شد' } },
+      sms: { eventCode: 'request_deadline', variables: {
+        tracking_code: current.trackingCode,
+        deadline_status: deadlineAt
+          ? `تا ${new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' }).format(new Date(deadlineAt))} تعیین شد`
+          : 'برداشته شد',
+      } },
     }).catch(() => undefined);
   }
   ok(res, await safeRequest(req, param(req, 'id')));
@@ -638,10 +643,7 @@ requestsRouter.post('/:id/documents/:docId/review', requirePermission('documents
         body: `یکی از مدارک پرونده ${request.trackingCode} رد شد؛ برای مشاهده دلیل و ارسال مجدد، پرونده را باز کنید.`,
         kind: 'warning', link: `/app/requests/${request.id}`, eventType: 'document_rejected',
         idempotencyKey: `document-review:${review.eventId}`,
-        sms: { eventCode: 'document_rejected', variables: {
-          tracking_code: request.trackingCode,
-          reason: (body.note ?? '').trim().replace(/\s+/g, ' ').slice(0, 120),
-        } },
+        sms: { eventCode: 'document_rejected', variables: { tracking_code: request.trackingCode } },
       }).catch(() => undefined);
     }
   }

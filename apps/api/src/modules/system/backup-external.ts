@@ -535,7 +535,9 @@ async function transferPreparedBackup(backupId: string, requestedTarget?: Extern
   if (summary.failed > 0) {
     await notifyRole(['super_admin'], {
       title: 'انتقال پشتیبان به مقصد خارجی ناموفق بود',
-      sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'Recorded' } },
+      sms: { eventCode: 'backup_transfer_failed', variables: {
+        transfer_status: 'انتقال کامل نشد؛ نسخهٔ محلی حفظ شده است و تنظیمات مقصد را بررسی کنید',
+      } },
       body: `نسخهٔ ${backup.filename} به ${target} کامل منتقل و بازخوانی نشد: ${summary.errors[0] ?? ''} — نسخهٔ محلی خودکار حذف نشده است؛ تنظیمات مقصد را بررسی کنید.`,
       kind: 'error', link: '/admin/operations?tab=backup',
       idempotencyKey: `backup-external-failed:${backupId}:${target}`,
@@ -582,7 +584,9 @@ async function transferBackupToConfiguredTargetsUnlocked(backupId: string): Prom
           entityType: 'backup', entityId: backupId, message, details: { target } }).catch(() => undefined);
         await notifyRole(['super_admin'], {
           title: 'Backup transfer result is unknown', body: `${target}: ${message}`,
-          sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'Recorded' } },
+          sms: { eventCode: 'backup_transfer_failed', variables: {
+            transfer_status: 'نتیجهٔ انتقال نامشخص است؛ تاریخچهٔ پشتیبان و مقصد را بررسی کنید',
+          } },
           kind: 'error', link: '/admin/operations?tab=backup', idempotencyKey: `backup-external-failed:${backupId}:${target}`,
         }).catch(() => undefined);
       }
@@ -631,7 +635,9 @@ export async function maybeTransferBackup(backupId: string): Promise<TransferSum
     const message = 'انتقال خارجی اجرا نشد؛ نسخهٔ محلی خودکار حذف نشده است. تنظیمات و دسترسی را بررسی کنید.';
     await notifyRole(['super_admin'], {
       title: 'انتقال پشتیبان به مقصد خارجی ناموفق بود', body: message,
-      sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'Recorded' } },
+      sms: { eventCode: 'backup_transfer_failed', variables: {
+        transfer_status: 'انتقال اجرا نشد؛ نسخهٔ محلی حذف نشده است و تنظیمات مقصد را بررسی کنید',
+      } },
       kind: 'error', link: '/admin/operations?tab=backup',
       idempotencyKey: `backup-external-failed:${backupId}`,
     }).catch(() => undefined);

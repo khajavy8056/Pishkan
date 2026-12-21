@@ -547,8 +547,10 @@ catalogRouter.post('/custom-services', requirePermission('services.create'), asy
     idempotencyKey: `custom-offer:${offerId}`,
     sms: offerInvoice
       ? { eventCode: 'invoice_created', variables: { invoice_number: offerInvoice.number, amount: String(offerInvoice.total) } }
-      : { eventCode: 'custom_offer', variables: { notice: 'پیشنهاد جدید' } },
-    smsAdditional: offerInvoice ? [{ eventCode: 'custom_offer', variables: { notice: 'پیشنهاد جدید' } }] : [],
+      : { eventCode: 'custom_offer', variables: { service_title: body.title, amount: String(amount) } },
+    smsAdditional: offerInvoice ? [{ eventCode: 'custom_offer', variables: {
+      service_title: body.title, amount: String(offerInvoice.total),
+    } }] : [],
   }).catch(() => undefined);
 
   await writeAudit({
@@ -630,7 +632,7 @@ catalogRouter.post('/offers/:id/accept', asyncRoute(async (req, res) => {
         const { notifyUser: notifyCreator } = await import('../modules/notifications/service.js');
         await notifyCreator(offer.created_by, {
           title: 'پروندهٔ اختصاصی به شما واگذار شد',
-          sms: { eventCode: 'custom_assigned', variables: { notice: 'ثبت شد' } },
+          sms: { eventCode: 'custom_assigned', variables: { service_title: service.title } },
           body: `${service.title} — مشتری پیشنهاد شما را تأیید کرد و انجام آن با شماست.`,
           kind: 'success',
           link: `/staff/requests/${request.id}`,
@@ -664,14 +666,27 @@ catalogRouter.post('/offers/:id/decline', asyncRoute(async (req, res) => {
   });
   if (result.expired) throw conflict('مهلت این پیشنهاد به پایان رسیده است.');
   const { offer } = result;
-  const notifyId = result.declinedByCustomer ? (offer.created_by ?? offer.customer_id) : offer.customer_id;
-  await notifyUser(notifyId, {
-    title: 'پیشنهاد خدمت اختصاصی رد شد',
-    sms: { eventCode: 'custom_offer_declined', variables: { notice: 'ثبت شد' } },
-    body: body.reason ?? '',
-    kind: 'warning',
-    link: '/admin/custom-services',
-  }).catch(() => undefined);
+  if (result.declinedByCustomer) {
+    const staffNotice = {
+      title: 'مشتری پیشنهاد خدمت اختصاصی شما را رد کرد',
+      sms: { eventCode: 'custom_offer_declined' as const, variables: { decision: 'رد کرد' } },
+      body: body.reason ?? '',
+      kind: 'warning' as const,
+      link: '/admin/custom-services',
+      idempotencyKey: `custom-offer-declined:${offer.id}:customer`,
+    };
+    if (offer.created_by) await notifyUser(offer.created_by, staffNotice).catch(() => undefined);
+    else await notifyRole(['super_admin', 'manager'], staffNotice).catch(() => undefined);
+  } else {
+    await notifyUser(offer.customer_id, {
+      title: 'پیشنهاد خدمت اختصاصی رد شد',
+      sms: { eventCode: 'custom_offer_rejected', variables: { result: 'رد شد' } },
+      body: body.reason ?? '',
+      kind: 'warning',
+      link: '/app/custom-offers',
+      idempotencyKey: `custom-offer-declined:${offer.id}:office`,
+    }).catch(() => undefined);
+  }
   await writeAudit({
     actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'custom_offer.decline',
     entityType: 'offer', entityId: offer.id, after: { reason: body.reason }, ip: req.ip,
@@ -716,7 +731,7 @@ catalogRouter.post('/custom-requests', asyncRoute(async (req, res) => {
   );
   await notifyRole(['super_admin', 'manager', 'service_expert'], {
     title: 'درخواست اختصاصی تازه از مشتری',
-    sms: { eventCode: 'custom_request_new', variables: { notice: 'ثبت شد' } },
+    sms: { eventCode: 'custom_request_new', variables: { request_title: body.title } },
     body: `${req.auth!.user.fullName}: «${body.title}» — در بخش خدمت اختصاصی آن را قیمت‌گذاری کنید.`,
     kind: 'info',
     link: '/staff/custom-services',
@@ -760,7 +775,7 @@ catalogRouter.post('/custom-requests/:id/reject', requirePermission('services.cr
     body: `«${row.title}»: ${body.note}`,
     kind: 'warning', link: '/app/offers',
     idempotencyKey: `custom-request-rejected:${row.id}`,
-    sms: { eventCode: 'custom_request_result', variables: { notice: 'بررسی شد' } },
+    sms: { eventCode: 'custom_request_result', variables: { result: 'رد شد' } },
   }).catch(() => undefined);
   ok(res, mapCustomRequest({ ...row, status: 'rejected', staff_note: body.note }));
 }));

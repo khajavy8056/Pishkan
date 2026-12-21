@@ -469,7 +469,7 @@ async function postStaffReplyFromMessenger(input: { provider: MessengerProvider;
     link: threadLink('customer', thread.id),
     eventType: 'message',
     idempotencyKey: `message:${msgId}:${thread.customer_id}`,
-    sms: { eventCode: 'customer_message', variables: { notice: 'پیام جدید دفتر' } },
+    sms: { eventCode: 'customer_message', variables: { action: 'برای خواندن پیام وارد بخش پیام‌ها شوید' } },
   }).catch(() => undefined);
 
   // Confirm to sender in messenger

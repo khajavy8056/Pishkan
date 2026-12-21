@@ -973,9 +973,9 @@ export function SmsTemplatesPanel({ notify, provider }: { provider: 'melipayamak
       const result = await api.put<{ data: any[] }>(`/api/settings/sms/template-groups/${encodeURIComponent(groupCode)}`, {...draft, provider});
       const updated = new Map(result.data.map((item) => [item.eventCode, item]));
       setTemplates((items) => items.map((item) => updated.get(item.eventCode) ?? item));
-      notify('الگوی مشترک ذخیره شد؛ وضعیت فعال/غیرفعال هر رویداد جداگانه حفظ شد.', 'success');
+      notify('الگوی اختصاصی رویداد ذخیره شد؛ وضعیت فعال/غیرفعال آن تغییر نکرد.', 'success');
     } catch (err) {
-      notify(err instanceof ApiFailure ? err.message : 'ذخیره الگوی مشترک ناموفق بود.', 'error');
+      notify(err instanceof ApiFailure ? err.message : 'ذخیره الگوی رویداد ناموفق بود.', 'error');
     } finally { setSaving(null); }
   };
 
@@ -1017,9 +1017,9 @@ export function SmsTemplatesPanel({ notify, provider }: { provider: 'melipayamak
 
   return (
     <Card>
-      <h2 className="mb-1 flex items-center gap-2 font-bold text-navy-900"><MessageSquare className="size-4 text-accent" /> الگوهای گروهی پیامک</h2>
+      <h2 className="mb-1 flex items-center gap-2 font-bold text-navy-900"><MessageSquare className="size-4 text-accent" /> الگوهای مستقل رویدادهای پیامکی</h2>
       <p className="mb-4 text-[11px] leading-6 text-navy-500">
-        برای هر گروه فقط یک شناسه و متن الگو ثبت می‌شود و همان قالب به رویدادهای گروه می‌رسد. روشن/خاموش بودن هر رویداد مستقل است. جایگاه‌های {`{1}`} و {`{2}`} به‌ترتیب با متغیرهای هر رویداد پر می‌شوند؛ فقط مقادیر مجاز همان رویداد ارسال می‌شوند. ساختار کامل، تأیید ارائه‌دهنده یا تحویل پیامک را تضمین نمی‌کند.
+        هر رویداد متن و شناسهٔ مستقل دارد تا نوع اتفاق، اطلاعات لازم و اقدام بعدی روشن بماند؛ وضعیت روشن/خاموش نیز برای هر رویداد جداست. جایگاه‌های {`{1}`}، {`{2}`} و {`{3}`} طبق ترتیب متغیرهای همان رویداد پر می‌شوند. متن پیشنهادی را در پنل ارائه‌دهنده ثبت و تأیید کنید؛ ذخیرهٔ محلی به‌تنهایی تأیید یا تحویل پیامک را تضمین نمی‌کند.
       </p>
       <div className="mb-4 flex flex-wrap gap-3">
         <Input aria-label="جستجوی رویداد پیامکی" placeholder="جستجوی رویداد" value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-xs" />
@@ -1058,6 +1058,18 @@ export function SmsTemplatesPanel({ notify, provider }: { provider: 'melipayamak
                 </span>
               ))}
             </div>
+            {testResult.items.some((item: any) => !item.ok) && (
+              <div className="mt-3 space-y-1 rounded-lg bg-rose-50 p-3 text-[11px] leading-5 text-rose-900">
+                <p className="font-semibold">جزئیات خطاهای ارائه‌دهنده:</p>
+                {testResult.items.filter((item: any) => !item.ok).map((item: any) => (
+                  <p key={`error:${item.eventCode}`}>
+                    <span className="font-semibold">{item.title}</span>
+                    {item.errorCode && <> · کد <code dir="ltr" className="font-mono">{item.errorCode}</code></>}
+                    {item.error && <> · {item.error}</>}
+                  </p>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1065,9 +1077,8 @@ export function SmsTemplatesPanel({ notify, provider }: { provider: 'melipayamak
         <div className="space-y-4">
           {visibleGroups.map(({groupCode, allEvents, events, group}) => {
             const draft = groupDrafts[groupCode] ?? {bodyId:'', patternText:''};
-            const configSignatures = new Set(allEvents.map((item) => `${item.bodyId}\u0000${item.patternText}`));
-            const mixedLegacy = configSignatures.size > 1;
-            const configured = !mixedLegacy && Boolean(allEvents[0]?.bodyId) && allEvents.every((item) => item.validationStatus === 'configured');
+            const outdated = allEvents.some((item) => item.validationStatus === 'outdated');
+            const configured = Boolean(allEvents[0]?.bodyId) && allEvents.every((item) => item.validationStatus === 'configured');
             return (
               <section key={groupCode} className="rounded-2xl border border-navy-100 p-3 sm:p-4">
                 <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
@@ -1075,13 +1086,16 @@ export function SmsTemplatesPanel({ notify, provider }: { provider: 'melipayamak
                     <h3 className="font-bold text-navy-900">{group.groupTitle}</h3>
                     <p className="text-[11px] leading-5 text-navy-500">{group.groupDescription} · {allEvents.filter((item) => item.enabled).length} از {allEvents.length} رویداد فعال</p>
                   </div>
-                  <Badge tone={configured ? 'info' : 'warning'}>{mixedLegacy ? 'الگوهای قدیمی متفاوت؛ برای یکپارچه‌سازی ذخیره کنید' : configured ? 'الگوی مشترک ساختارمند' : 'الگوی مشترک تنظیم نشده'}</Badge>
+                  <Badge tone={configured ? 'info' : 'warning'}>{outdated ? 'متن قدیمی؛ ارسال تا بازتنظیم متوقف است' : configured ? 'الگوی رویداد ساختارمند' : 'الگوی رویداد تنظیم نشده'}</Badge>
                 </div>
                 <p className="mb-3 rounded-lg bg-surface-3 px-3 py-2 text-[11px] leading-5 text-navy-600">
-                  این شناسه و متن برای همهٔ {allEvents.length} رویداد گروه مشترک می‌شود؛ وضعیت فعال/خاموش رویدادها تغییر نمی‌کند. در پنل ارائه‌دهنده نیز یک الگو با {group.groupSlotCount} متغیر ثبت و تأیید کنید.
+                  این شناسه و متن فقط برای همین رویداد ذخیره می‌شود؛ روشن/خاموش بودن آن مستقل است. در پنل ارائه‌دهنده همین متن را با {group.groupSlotCount} جایگاه ثبت و تأیید کنید.
                 </p>
-                {provider === 'payam_resan' && group.groupSuggestedPattern && <div className="mb-3 rounded-lg border border-brand-100 bg-brand-50 p-3 text-xs leading-6 text-navy-700">
-                  <p className="font-semibold">متن پیشنهادی برای ثبت در پنل پیام‌رسان (الزاماً تأییدشده نیست)</p>
+                {outdated && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-5 text-amber-900">
+                  {allEvents.find((item) => item.validationStatus === 'outdated')?.validationError ?? 'الگوی قبلی تا ثبت متن جدید ارسال نمی‌شود.'}
+                </p>}
+                {group.groupSuggestedPattern && <div className="mb-3 rounded-lg border border-brand-100 bg-brand-50 p-3 text-xs leading-6 text-navy-700">
+                  <p className="font-semibold">متن پیشنهادی ویژهٔ این رویداد (نیازمند ثبت و تأیید در پنل ارائه‌دهنده)</p>
                   <p className="whitespace-pre-wrap">{group.groupSuggestedPattern}</p>
                   <Button size="sm" variant="ghost" onClick={() => setGroupDrafts((prev) => ({...prev, [groupCode]: {...draft, patternText: group.groupSuggestedPattern}}))}>استفاده از متن پیشنهادی</Button>
                 </div>}
@@ -1089,12 +1103,12 @@ export function SmsTemplatesPanel({ notify, provider }: { provider: 'melipayamak
                   <Field label={provider === 'payam_resan' ? 'کلید انگلیسی قالب پیام‌رسان' : 'شناسه پترن ارائه‌دهنده'}>
                     <Input dir="ltr" inputMode={provider === 'payam_resan' ? 'text' : 'numeric'} value={draft.bodyId} onChange={(e) => setGroupDrafts((prev) => ({...prev, [groupCode]: {...draft, bodyId:e.target.value}}))} placeholder={provider === 'payam_resan' ? 'کلید قالب' : 'شناسه عددی'} />
                   </Field>
-                  <Field label="متن الگوی مشترک">
+                  <Field label="متن الگوی همین رویداد">
                     <Textarea dir="rtl" value={draft.patternText} onChange={(e) => setGroupDrafts((prev) => ({...prev, [groupCode]: {...draft, patternText:e.target.value}}))} className="min-h-20" placeholder={Array.from({length:group.groupSlotCount}, (_, index) => `{${index + 1}}`).join(' ')} />
                   </Field>
                 </div>
                 <div className="mt-3 flex justify-end">
-                  <Button size="sm" loading={saving === `group:${groupCode}`} onClick={() => void saveGroup(groupCode)}><Save className="size-4" /> ذخیره الگوی گروه</Button>
+                  <Button size="sm" loading={saving === `group:${groupCode}`} onClick={() => void saveGroup(groupCode)}><Save className="size-4" /> ذخیره الگوی رویداد</Button>
                 </div>
                 <div className="mt-4 divide-y divide-navy-100 rounded-xl border border-navy-100">
                   {events.map((template) => <div key={template.eventCode} className="flex flex-wrap items-center justify-between gap-3 p-3">

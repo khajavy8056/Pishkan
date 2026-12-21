@@ -94,7 +94,7 @@ async function notifyStaffNewMessage(name: string | null, phone: string | null, 
   const who = name ?? phone ?? 'راهنمای مهمان';
   await notifyRole(['super_admin', 'manager'], {
     title: 'پیام صفحهٔ تعمیرات',
-    sms: { eventCode: 'maintenance_message', variables: { notice: 'ثبت شد' } },
+    sms: { eventCode: 'maintenance_message', variables: { action: 'برای پاسخ، پنل پشتیبانی را باز کنید' } },
     body: `${who}: ${preview(body, 80)}`,
     link: '/admin/support',
     kind: 'info',

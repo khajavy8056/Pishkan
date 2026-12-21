@@ -138,7 +138,7 @@ export async function createTicket(input: {
       );
       await notifyRole(['super_admin', 'manager'], {
         title: 'تیکت پشتیبانی جدید',
-        sms: { eventCode: 'staff_ticket_new', variables: { notice: 'دریافت شد' } },
+        sms: { eventCode: 'staff_ticket_new', variables: { ticket_number: number } },
         body: `${number} — ${subject} (${DEPARTMENT_LABELS[input.department] ?? input.department})`,
         kind: priority === 'urgent' || priority === 'high' ? 'warning' : 'info',
         link: `chat:${ticketId}`,
@@ -273,7 +273,7 @@ export async function replyToTicket(ticketId: string, input: { body: string; fil
       if (target) {
         await notifyUser(target, {
           title: 'پاسخ جدید در تیکت پشتیبانی',
-          sms: { eventCode: 'staff_ticket_reply', variables: { notice: 'دریافت شد' } },
+          sms: { eventCode: 'staff_ticket_reply', variables: { ticket_number: ticket.number } },
           body: `${ticket.number} — ${ticket.subject}`,
           kind: 'info', link: `chat:${ticketId}`, push: true, eventType: 'ticket_message',
           email: { template: 'ticket_reply', variables: { ticket_number: ticket.number, ticket_title: ticket.subject, preview: body.slice(0, 150), link: '/staff/support' } },
@@ -281,7 +281,7 @@ export async function replyToTicket(ticketId: string, input: { body: string; fil
       } else {
         await notifyRole(['super_admin', 'manager'], {
           title: 'پاسخ جدید در تیکت بدون مسئول',
-          sms: { eventCode: 'staff_ticket_reply', variables: { notice: 'دریافت شد' } },
+          sms: { eventCode: 'staff_ticket_reply', variables: { ticket_number: ticket.number } },
           body: `${ticket.number} — ${ticket.subject}`,
           kind: 'info', link: `chat:${ticketId}`, push: true, eventType: 'ticket_message',
           email: { template: 'ticket_reply', variables: { ticket_number: ticket.number, ticket_title: ticket.subject, preview: body.slice(0, 150), link: '/admin/support' } },
@@ -365,7 +365,7 @@ export async function updateTicket(ticketId: string, input: {
   if (input.assignedTo && input.assignedTo !== actor.id) {
     await notifyUser(input.assignedTo, {
       title: 'تیکت پشتیبانی به شما واگذار شد',
-      sms: { eventCode: 'staff_ticket_assign', variables: { notice: 'دریافت شد' } },
+      sms: { eventCode: 'staff_ticket_assign', variables: { ticket_number: ticket.number } },
       body: `${ticket.number} — ${ticket.subject}`,
       kind: 'info', link: `chat:${ticketId}`, push: true,
       idempotencyKey: `support-assign:${ticketId}:${input.assignedTo}`,
