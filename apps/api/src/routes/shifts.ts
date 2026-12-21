@@ -189,7 +189,7 @@ shiftsRouter.post('/', requirePermission('shifts.create'), asyncRoute(async (req
   });
   await notifyUser(body.userId, {
     title: 'شیفت جدید ثبت شد',
-    sms: { eventCode: 'shift_created', variables: { notice: 'ثبت شد' } },
+    sms: { eventCode: 'shift_created', variables: { action: 'زمان‌بندی را در پنل شیفت‌ها ببینید' } },
     body: `${body.date} از ${body.startTime} تا ${body.endTime}`,
     kind: 'info',
     link: '/staff/shifts',
@@ -401,7 +401,7 @@ shiftsRouter.patch('/change-requests/:id', requirePermission('shifts.approve'), 
 
   await notifyUser(request.user_id, {
     title: body.decision === 'approved' ? 'درخواست شیفت تأیید شد' : 'درخواست شیفت رد شد',
-    sms: { eventCode: 'shift_decision', variables: { notice: 'بررسی شد' } },
+    sms: { eventCode: 'shift_decision', variables: { result: body.decision === 'approved' ? 'تأیید شد' : 'رد شد' } },
     body: body.note ?? '',
     kind: body.decision === 'approved' ? 'success' : 'warning',
     link: '/staff/shifts',

@@ -164,7 +164,7 @@ export async function pruneOffsiteBackups(selected: ExternalTarget[], destinatio
     const message = 'External backup auto-cleanup was stopped; review history and destinations for an unknown outcome.';
     await logEvent({ level: 'ERROR', category: 'backup', action: 'backup.external_retention', result: 'failure', message, details: { pruned } }).catch(() => undefined);
     await notifyRole(['super_admin'], { title: 'Backup auto-cleanup stopped', body: message,
-      sms: { eventCode: 'backup_transfer_failed', variables: { notice: 'Recorded' } },
+      sms: { eventCode: 'backup_retention_failed', variables: { action: 'تاریخچه و تنظیمات مقصدها را بررسی کنید' } },
       kind: 'error', link: '/admin/operations?tab=backup', idempotencyKey: `backup-retention-failed:${currentBatch}` }).catch(() => undefined);
     return { pruned, error: message };
   } finally {

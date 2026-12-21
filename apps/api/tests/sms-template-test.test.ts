@@ -68,6 +68,35 @@ describe('send every active template (test suite)', () => {
     expect(logs.every((row: any) => row.status === 'sent')).toBe(true);
   });
 
+  it('returns and persists each provider failure code with its actionable message', async () => {
+    await configurePanelSms();
+    await saveSmsTemplate({ eventCode: 'request_created', bodyId: '11111', patternText: 'درخواست {service_title} با کد {tracking_code} ثبت شد.', enabled: true }, actor);
+    await saveSmsTemplate({ eventCode: 'invoice_created', bodyId: '22222', patternText: 'فاکتور {invoice_number}: {amount} ریال؛ برای پرداخت وارد پنل شوید.', enabled: true }, actor);
+
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('-4', { status: 200 }))
+      .mockResolvedValueOnce(new Response('1234567890123456', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const server = await app();
+    const admin = await adminSession();
+    const res = await request(server)
+      .post('/api/settings/sms/templates/test-send')
+      .set('Cookie', admin.cookie)
+      .set('X-Forwarded-For', '10.9.8.18')
+      .send({ mobile: '09121234567' })
+      .expect(200);
+
+    expect(res.body.data.total).toBe(2);
+    expect(res.body.data.sent).toBe(1);
+    expect(res.body.data.failed).toBe(1);
+    const failure = res.body.data.items.find((item: any) => item.eventCode === 'request_created');
+    expect(failure).toMatchObject({ ok: false, errorCode: '-4' });
+    expect(failure.error).toContain('تأییدشده نیست');
+    const log = await one<any>("SELECT error FROM sms_logs WHERE purpose='template-test' AND template_code='11111' ORDER BY created_at DESC LIMIT 1");
+    expect(log.error).toContain('کد -4');
+  });
+
   it('answers no_templates when nothing is both enabled and configured', async () => {
     await configurePanelSms();
     await run("UPDATE sms_templates SET enabled=0");

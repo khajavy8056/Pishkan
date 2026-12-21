@@ -204,17 +204,20 @@ describe('admin settings', () => {
       bodyId: 'bad', patternText: 'وضعیت {tracking_code} {status}', enabled: true,
     }).expect(400);
 
-    const grouped = await request(server).put('/api/settings/sms/template-groups/customer_case').set('Cookie', admin.cookie).send({
-      provider: 'payam_resan', bodyId: 'commonCase', patternText: 'پرونده {1}: {2}',
+    const requestPattern = await request(server).put('/api/settings/sms/template-groups/request_created').set('Cookie', admin.cookie).send({
+      provider: 'payam_resan', bodyId: 'requestCreated', patternText: 'درخواست {2} با کد پیگیری {1} ثبت شد.',
     }).expect(200);
-    expect(grouped.body.data.length).toBeGreaterThan(1);
-    expect(new Set(grouped.body.data.map((item: any) => item.bodyId))).toEqual(new Set(['commonCase']));
-    await request(server).put('/api/settings/sms/templates/request_created/enabled').set('Cookie', admin.cookie).send({
-      provider: 'payam_resan', enabled: true,
+    expect(requestPattern.body.data).toHaveLength(1);
+    const statusPattern = await request(server).put('/api/settings/sms/template-groups/request_status').set('Cookie', admin.cookie).send({
+      provider: 'payam_resan', bodyId: 'requestStatus', patternText: 'وضعیت پرونده {1}: {2}.',
     }).expect(200);
-    const groupedTemplates = await request(server).get('/api/settings/sms/templates').query({provider:'payam_resan'}).set('Cookie', admin.cookie).expect(200);
-    expect(groupedTemplates.body.data.find((item: any) => item.eventCode === 'request_created')).toMatchObject({bodyId:'commonCase',enabled:true});
-    expect(groupedTemplates.body.data.find((item: any) => item.eventCode === 'request_status')).toMatchObject({bodyId:'commonCase',enabled:true});
+    expect(statusPattern.body.data).toHaveLength(1);
+    await request(server).put('/api/settings/sms/templates/request_status/enabled').set('Cookie', admin.cookie).send({
+      provider: 'payam_resan', enabled: false,
+    }).expect(200);
+    const eventTemplates = await request(server).get('/api/settings/sms/templates').query({provider:'payam_resan'}).set('Cookie', admin.cookie).expect(200);
+    expect(eventTemplates.body.data.find((item: any) => item.eventCode === 'request_created')).toMatchObject({bodyId:'requestCreated',enabled:true});
+    expect(eventTemplates.body.data.find((item: any) => item.eventCode === 'request_status')).toMatchObject({bodyId:'requestStatus',enabled:false});
 
     const credentials = await request(server).get('/api/settings/sms/credentials').set('Cookie', admin.cookie).expect(200);
     expect(JSON.stringify(credentials.body)).not.toContain('private-panel-user');

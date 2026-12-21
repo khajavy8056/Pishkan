@@ -153,7 +153,7 @@ describe('service catalogue', () => {
 
     await updateSettings({'sms.enabled': true, 'sms.notify_enabled': true, 'sms.provider': 'console'}, {id:'test',name:'test'});
     await saveSmsTemplate({eventCode:'invoice_created',bodyId:'12345',patternText:'فاکتور {invoice_number} مبلغ {amount}',enabled:true}, {id:'test'});
-    await saveSmsTemplate({eventCode:'custom_offer',bodyId:'12346',patternText:'پیشنهاد {notice}',enabled:true}, {id:'test'});
+    await saveSmsTemplate({eventCode:'custom_offer',bodyId:'12346',patternText:'پیشنهاد {service_title} به مبلغ {amount} ریال',enabled:true}, {id:'test'});
     const offer = await request(server).post('/api/catalog/custom-services').set('Cookie', admin.cookie).send({
       customerId: customerRow!.id,
       title: 'خدمت اختصاصی با فاکتور پیوندخورده',
