@@ -52,7 +52,7 @@ interface Post {
   coverUrl: string | null; coverAlt: string | null; authorId: string; authorName: string | null;
   status: 'draft' | 'published' | 'archived'; statusLabel: string; scheduled: boolean;
   publishedAt: string | null; seoTitle: string | null; seoDescription: string | null;
-  canonicalUrl: string | null; noindex: boolean; allowComments: boolean; featured: boolean;
+  mainKeyword: string | null; canonicalUrl: string | null; noindex: boolean; allowComments: boolean; featured: boolean;
   readingMinutes: number; viewsCount: number; commentsCount: number; pendingComments: number;
   createdAt: string; updatedAt: string;
   // content model (094)
@@ -838,7 +838,7 @@ export function BlogEditor({ variant }: { variant: Variant }) {
     title: '', subtitle: '', slug: '', excerpt: '', content: '',
     categoryId: '', tags: [] as string[], coverUrl: '', coverAlt: '',
     status: 'draft' as 'draft' | 'published' | 'archived', publishedAt: '',
-    seoTitle: '', seoDescription: '', canonicalUrl: '', noindex: false,
+    seoTitle: '', seoDescription: '', mainKeyword: '', canonicalUrl: '', noindex: false,
     allowComments: true, featured: false,
     // content model (094)
     sources: [] as PostSource[], reviewDate: '', faq: [] as PostFaqItem[], tips: [] as string[],
@@ -864,7 +864,7 @@ export function BlogEditor({ variant }: { variant: Variant }) {
           coverUrl: p.coverUrl ?? '', coverAlt: p.coverAlt ?? '',
           status: p.status, publishedAt: p.publishedAt ? p.publishedAt.slice(0, 16) : '',
           seoTitle: p.seoTitle ?? '', seoDescription: p.seoDescription ?? '',
-          canonicalUrl: p.canonicalUrl ?? '', noindex: p.noindex,
+          mainKeyword: p.mainKeyword ?? '', canonicalUrl: p.canonicalUrl ?? '', noindex: p.noindex,
           allowComments: p.allowComments, featured: p.featured,
           sources: p.sources ?? [], reviewDate: p.reviewDate ?? '', faq: p.faq ?? [], tips: p.tips ?? [],
           cta: p.cta ?? null,
@@ -916,6 +916,7 @@ export function BlogEditor({ variant }: { variant: Variant }) {
         publishedAt: form.publishedAt ? new Date(form.publishedAt).toISOString() : null,
         seoTitle: form.seoTitle.trim() || null,
         seoDescription: form.seoDescription.trim() || null,
+        mainKeyword: form.mainKeyword.trim() || null,
         canonicalUrl: form.canonicalUrl.trim() || null,
         noindex: form.noindex,
         allowComments: form.allowComments,
@@ -1028,6 +1029,11 @@ export function BlogEditor({ variant }: { variant: Variant }) {
               </Field>
               <Field label="نشانی canonical (اختیاری)" hint="فقط اگر نسخهٔ اصلی این محتوا جای دیگری است.">
                 <Input dir="ltr" className="text-left" value={form.canonicalUrl} onChange={(e) => set({ canonicalUrl: e.target.value })} placeholder="https://…" />
+              </Field>
+            </div>
+            <div className="mt-3">
+              <Field label="کلیدواژهٔ اصلی" hint="یک عبارت جست‌وجوی اصلی؛ برچسب‌ها برای موضوعات مرتبط‌اند.">
+                <Input value={form.mainKeyword} onChange={(e) => set({ mainKeyword: e.target.value })} maxLength={160} />
               </Field>
             </div>
             <div className="mt-3">

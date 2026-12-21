@@ -1,7 +1,7 @@
 /**
- * Shape of the 24 researched seed articles (mission: professional blog).
- * Everything here maps onto the 094 content model; the runner selects the
- * status: drafts by default, with publishing only by explicit approval.
+ * Shape of the 29 researched seed articles (mission: professional blog).
+ * Everything here maps onto the 094 content model; ordinary seeds stay drafts
+ * by default, while explicitly scheduled articles carry a future UTC timestamp.
  */
 
 export interface SeedSource { title: string; url: string }
@@ -26,6 +26,8 @@ export interface SeedArticle {
   categoryTitle: string;
   categoryIcon: string;
   categoryColor: string;
+  /** Primary search intent. Related phrases are stored in `tags`. */
+  mainKeyword: string;
   tags: string[];
   coverUrl: string;
   coverAlt: string;
@@ -33,6 +35,8 @@ export interface SeedArticle {
   sources: SeedSource[];
   /** fact-check date (ISO, YYYY-MM-DD) */
   reviewDate: string;
+  /** Optional future publish time as an ISO-8601 UTC timestamp. */
+  scheduledAt?: string;
   faq: SeedFaq[];
   tips: string[];
   cta: { serviceSlug: string; title: string; body: string; buttonText: string };
@@ -50,7 +54,7 @@ export interface SeedCategory {
   color: string;
 }
 
-/** The eight blog categories the 20 articles live in. */
+/** The ten blog categories used by the 29 seed articles. */
 export const SEED_BLOG_CATEGORIES: SeedCategory[] = [
   { slug: 'insurance-social', title: 'بیمه و تأمین اجتماعی', description: 'سوابق، اعتراض، بیمه بیکاری و بیمه سلامت؛ راهنمای خدمات سازمان‌های بیمه‌گر', icon: 'shield-plus', color: '#1d4ed8' },
   { slug: 'tax-companies', title: 'مالیات و امور شرکت‌ها', description: 'ثبت شرکت، کد اقتصادی، اظهارنامه و تبصره ماده ۱۰۰', icon: 'calculator', color: '#7c3aed' },
@@ -61,4 +65,5 @@ export const SEED_BLOG_CATEGORIES: SeedCategory[] = [
   { slug: 'welfare-subsidy', title: 'یارانه و حمایت اجتماعی', description: 'کالابرگ الکترونیکی، دهک‌بندی و اعتراض به یارانه', icon: 'hand-coins', color: '#0e7490' },
   { slug: 'gold-jewelry', title: 'طلا و جواهرات', description: 'طلای آبشده، خرید و فروش امن و راهنمای سرمایه‌گذاری', icon: 'gem', color: '#b45309' },
   { slug: 'licenses-guilds', title: 'مجوزها و اصناف', description: 'پروانه کسب، تمدید و درگاه ملی مجوزها', icon: 'store', color: '#c2410c' },
+  { slug: 'housing-land', title: 'مسکن و اجاره', description: 'راهنمای اجاره‌نامه، سامانه‌های مسکن و تسهیلات مستأجران', icon: 'house', color: '#0f766e' },
 ];

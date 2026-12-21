@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { adminSession, app, createStaff } from './helpers.js';
+import { seedBlogScheduledArticles } from '../src/modules/blog/seed.js';
+import { SEED_ARTICLES } from '../src/modules/blog/seed-articles/index.js';
 
 /**
  * Blog / content studio end-to-end: the seeded content-manager role writes
@@ -88,6 +90,33 @@ describe('blog publishing flow', () => {
 
     const publicList = await request(server).get('/api/public/blog/posts').expect(200);
     expect(publicList.body.data.some((p: any) => p.id === created.body.data.id)).toBe(false);
+  });
+
+  it('deploy-seeds the five scheduled articles idempotently with their exact publish times', async () => {
+    const scheduled = SEED_ARTICLES.filter((article) => article.scheduledAt);
+    expect(scheduled).toHaveLength(5);
+
+    const firstRun = await seedBlogScheduledArticles({ log: () => {} });
+    expect(firstRun.total).toBe(5);
+    expect(firstRun.created + firstRun.skipped).toBe(5);
+
+    const studio = await request(server).get('/api/blog/posts?status=published&pageSize=100')
+      .set('Cookie', admin.cookie).expect(200);
+    for (const article of scheduled) {
+      const post = studio.body.data.find((item: any) => item.slug === article.slug);
+      expect(post).toBeTruthy();
+      expect(post.status).toBe('published');
+      expect(post.publishedAt).toBe(article.scheduledAt);
+      expect(post.scheduled).toBe(Date.parse(article.scheduledAt!) > Date.now());
+
+      const publicResult = await request(server)
+        .get(`/api/public/blog/posts/${encodeURIComponent(article.slug)}`);
+      if (Date.parse(article.scheduledAt!) > Date.now()) expect(publicResult.status).toBe(404);
+      else expect(publicResult.status).toBe(200);
+    }
+
+    const secondRun = await seedBlogScheduledArticles({ log: () => {} });
+    expect(secondRun).toEqual({ created: 0, skipped: 5, total: 5 });
   });
 
   it('strips scriptable markup server-side', async () => {
@@ -207,6 +236,7 @@ describe('blog content model privacy and draft preview', () => {
       title: 'محتوای ساخت‌یافته آزمون',
       content: '<h2>بخش اول</h2><p>متن آزمایشی برای بررسی خروجی.</p>',
       categoryId,
+      mainKeyword: 'راهنمای تست بلاگ',
       sources: [{ title: 'منبع رسمی', url: 'https://example.gov.ir/x' }],
       reviewDate: '2026-12-19',
       faq: [{ q: 'آیا تست می‌شود؟', a: 'بله، پاسخ تست.' }],
@@ -231,6 +261,7 @@ describe('blog content model privacy and draft preview', () => {
     // public article: structured sections present, private fields absent
     const pub = await request(server).get(`/api/public/blog/posts/${encodeURIComponent(slug)}`).expect(200);
     expect(pub.body.data.post.sources).toHaveLength(1);
+    expect(pub.body.data.post.mainKeyword).toBe('راهنمای تست بلاگ');
     expect(pub.body.data.post.reviewDate).toBe('2026-12-19');
     expect(pub.body.data.post.faq).toHaveLength(1);
     expect(pub.body.data.post.tips).toHaveLength(1);

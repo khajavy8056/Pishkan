@@ -824,6 +824,10 @@ export async function createApp(): Promise<Express> {
             const title = post.seoTitle || `${post.title} | بلاگ ${siteName}`;
             const description = (post.seoDescription || post.subtitle || post.excerpt || '').trim().slice(0, 320);
             const image = resolve(post.coverUrl);
+            const postKeywords = [...new Set([
+              (post as any).mainKeyword,
+              ...(Array.isArray((post as any).tags) ? (post as any).tags : []),
+            ].map((keyword: unknown) => String(keyword ?? '').trim()).filter(Boolean))];
             const jsonLd = {
               '@context': 'https://schema.org',
               '@graph': [
@@ -838,7 +842,7 @@ export async function createApp(): Promise<Express> {
                   publisher: { '@type': 'Organization', name: siteName, url: base || undefined },
                   mainEntityOfPage: canonical,
                   inLanguage: 'fa-IR',
-                  keywords: Array.isArray((post as any).tags) && (post as any).tags.length ? (post as any).tags.join(', ') : undefined,
+                  keywords: postKeywords.length ? postKeywords.join(', ') : undefined,
                   articleSection: (post as any).categoryTitle || undefined,
                 },
                 // Real Q&A only — emitted when the article genuinely carries FAQ items.
@@ -861,7 +865,7 @@ export async function createApp(): Promise<Express> {
                 },
               ],
             };
-            const keywords = Array.isArray((post as any).tags) ? (post as any).tags.filter(Boolean).join(', ') : undefined;
+            const keywords = postKeywords.length ? postKeywords.join(', ') : undefined;
             // ZERO-05: the published article's own text, tag-stripped and escaped.
             const postBody = seoShell(`
               <h1>${esc(post.title)}</h1>
