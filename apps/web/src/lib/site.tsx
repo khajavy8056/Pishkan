@@ -230,6 +230,16 @@ export function useSite() {
   return ctx;
 }
 
+/** Normalize a phone number for a standards-friendly tel: URI. */
+export function telephoneHref(value: string): string {
+  const normalized = value.trim()
+    .replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
+    .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
+    .replace(/[^\d+]/g, '')
+    .replace(/(?!^)\+/g, '');
+  return `tel:${normalized}`;
+}
+
 /** JSON-valued public settings (feature lists, announcements, socials). */
 export function parseListSetting<T>(raw: string | undefined, fallback: T[]): T[] {
   if (!raw) return fallback;

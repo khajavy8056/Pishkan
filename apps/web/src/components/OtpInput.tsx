@@ -84,8 +84,8 @@ export function OtpInput({ value, onChange, length = 6, autoFocus, verified = fa
                 'flex aspect-[4/5] min-h-[56px] items-center justify-center rounded-2xl border-2 text-2xl font-extrabold tabular-nums transition-all duration-200',
                 filled
                   ? verified
-                    ? 'border-emerald-500 bg-emerald-50 text-emerald-800 shadow-[0_8px_18px_-10px_rgba(16,185,129,0.45)] dark:bg-emerald-500/15 dark:text-emerald-200'
-                    : 'border-brand-500 bg-brand-50 text-brand-900 shadow-[0_8px_18px_-10px_rgba(31,111,238,0.55)] dark:bg-brand-950/50 dark:text-brand-200'
+                    ? 'border-emerald-500 bg-emerald-50 text-emerald-800 shadow-[0_8px_18px_-10px_rgba(16,185,129,0.45)]'
+                    : 'border-brand-500 bg-brand-50 text-brand-900 shadow-[0_8px_18px_-10px_rgba(31,111,238,0.55)]'
                   : isCurrent
                     ? 'border-brand-400 bg-white text-navy-900 shadow-[0_0_0_4px_rgba(59,125,221,0.10),0_8px_18px_-12px_rgba(31,111,238,0.5)] dark:bg-surface-2 dark:text-text'
                     : 'border-line-strong bg-surface text-navy-900 dark:text-text',

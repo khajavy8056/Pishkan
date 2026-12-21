@@ -31,11 +31,11 @@ export function useGatewaySelection() {
         {options.map((provider) => (
           <button key={provider.code} type="button" onClick={() => finish(provider.code)}
             className="flex w-full items-center gap-3 rounded-2xl border border-line bg-surface-1 p-4 text-right transition hover:border-brand-300 hover:bg-primary-soft/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-brand-700"><CreditCard className="size-5" /></span>
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-accent"><CreditCard className="size-5" /></span>
             <span className="min-w-0 flex-1"><span className="block font-bold text-navy-900">{provider.label}</span>
               {provider.sandbox && <span className="mt-0.5 block text-xs text-amber-700">محیط آزمایشی؛ پول واقعی جابه‌جا نمی‌شود</span>}
             </span>
-            <ShieldCheck className="size-4 text-emerald-600" />
+            <ShieldCheck className="size-4 text-emerald-700" />
           </button>
         ))}
       </div>

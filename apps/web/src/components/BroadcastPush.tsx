@@ -62,7 +62,7 @@ export function BroadcastPush({ values, unsaved }: { values: Record<string, any>
   }
   return <Card><h2 className="mb-2 font-bold">اعلان مستقل وب و اپ</h2>
     <p className="mb-3 text-sm leading-7">ارسال مستقیم فقط به دستگاه‌های ثبت‌شده انجام می‌شود و در صندوق اعلان‌ها ذخیره یا خودکار تکرار نمی‌شود. این نسخه حداکثر ۱۰۰ حساب فعال را می‌پذیرد؛ اپ فعلی مخصوص مشتریان است. پذیرش سرویس به معنی رسیدن یا مشاهده نیست.</p>
-    {pending && <div className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+    {pending && <div className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
       <p>شناسهٔ درخواست نیازمند بررسی: <span dir="ltr">{pending}</span>. تا بررسی یا صرف‌نظر صریح، ارسال جدید قفل است.</p>
       <div className="mt-2 flex flex-wrap gap-2"><Button size="sm" variant="ghost" loading={busy} onClick={() => void checkPending()}>بررسی وضعیت بدون ارسال مجدد</Button>
         <Button size="sm" variant="ghost" disabled={busy} onClick={dismissPending}>صرف‌نظر از پیگیری شناسه</Button></div>

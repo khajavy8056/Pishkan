@@ -231,7 +231,7 @@ export function AdminSystemUpdate() {
         <div className="space-y-4">
           <Card>
             <h3 className="flex items-center gap-2 text-sm font-bold text-navy-900">
-              <ShieldCheck className="size-4 text-emerald-600" /> ایمنی این مسیر
+              <ShieldCheck className="size-4 text-emerald-700" /> ایمنی این مسیر
             </h3>
             <ul className="mt-3 space-y-2 text-xs leading-6 text-navy-700">
               {[
@@ -242,7 +242,7 @@ export function AdminSystemUpdate() {
                 `${faNum(safety?.keepReleases ?? 0)} نسخهٔ آخر نگه داشته می‌شود تا «pishkan rollback» معنی داشته باشد.`,
               ].map((line) => (
                 <li key={line} className="flex items-start gap-2">
-                  <CheckCircle2 className="mt-1 size-3.5 shrink-0 text-emerald-600" />
+                  <CheckCircle2 className="mt-1 size-3.5 shrink-0 text-emerald-700" />
                   <span>{line}</span>
                 </li>
               ))}
@@ -272,7 +272,7 @@ export function AdminSystemUpdate() {
                 : <p className="text-navy-300">هنوز به‌روزرسانی‌ای از این پنل آغاز نشده است.</p>}
             </div>
             {job?.status === 'scheduled' && (
-              <p className="mt-2 text-[11px] leading-5 text-brand-700">
+              <p className="mt-2 text-[11px] leading-5 text-accent">
                 اجرای قفل‌شده: {faDateTime(job.scheduledAt)} — SHA کامل:{' '}
                 <span className="break-all font-mono" dir="ltr">{job.targetCommit}</span>
               </p>

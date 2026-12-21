@@ -620,7 +620,7 @@ export function AdminStaff() {
             <Switch checked={Boolean(editing.acceptsNewCases)} onChange={(v) => setEditing({ ...editing, acceptsNewCases: v })} label="پرونده جدید می‌پذیرد" />
             {(user?.roleCode === 'super_admin' || user?.permissions === '*') && (
               <div className="space-y-2 rounded-2xl border border-rose-100 bg-rose-50/40 p-4">
-                <p className="flex items-center gap-2 text-sm font-bold text-navy-900"><KeyRound className="size-4 text-rose-600" /> بازنشانی رمز عبور — فقط مدیر کل</p>
+                <p className="flex items-center gap-2 text-sm font-bold text-navy-900"><KeyRound className="size-4 text-rose-700" /> بازنشانی رمز عبور — فقط مدیر کل</p>
                 <p className="text-[11px] leading-6 text-navy-600">
                   برای شرایط خاص (فراموشی رمز و مانند آن). اگر این قسمت را پر کنید، هنگام ذخیره رمز این کارمند عوض می‌شود
                   و همه نشست‌های فعالش بسته خواهد شد. رمز را همان موقع، امن به خود کارمند برسانید؛ از او بخواهید بعد از ورود، از پروفایلش آن را تغییر دهد.

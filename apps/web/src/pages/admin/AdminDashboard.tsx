@@ -140,7 +140,7 @@ export function AdminDashboard() {
             </Link>
             <Link to="/admin/messages" className="rounded-2xl bg-brand-50 px-4 py-3 ring-1 ring-brand-100 transition hover:shadow">
               <p className="flex items-center gap-1.5 text-lg font-black text-brand-800"><MessageSquare className="size-4" /> {faNum(data.cards.unreadMessages)}</p>
-              <p className="text-[11px] leading-5 text-brand-700">پیام خوانده‌نشدهٔ مشتریان</p>
+              <p className="text-[11px] leading-5 text-accent">پیام خوانده‌نشدهٔ مشتریان</p>
             </Link>
             <div className="rounded-2xl bg-emerald-50 px-4 py-3 ring-1 ring-emerald-100">
               <p className="text-lg font-black text-emerald-800">{faNum(alerts.onlineStaff)}</p>
@@ -183,7 +183,7 @@ export function AdminDashboard() {
                     <StatusBadge status={item.status} label={item.statusLabel} />
                     <span className="flex w-full flex-wrap items-center justify-end gap-1.5 sm:w-auto">
                       <button type="button" onClick={() => setDecision({ item, kind: 'approved' })}
-                        className="btn btn-sm bg-gradient-to-b from-emerald-500 to-emerald-600 font-bold text-white shadow-[0_8px_16px_-8px_rgb(16_185_129/.8)] transition hover:from-emerald-600 hover:to-emerald-700">
+                        className="btn btn-sm bg-gradient-to-b from-emerald-700 to-emerald-800 font-bold text-white shadow-[0_8px_16px_-8px_rgb(16_185_129/.8)] transition hover:from-emerald-600 hover:to-emerald-700 dark:from-[#065f46] dark:to-[#064e3b] dark:hover:from-[#065f46] dark:hover:to-[#064e3b]">
                         <Check className="size-4" /> تأیید
                       </button>
                       <button type="button" onClick={() => setDecision({ item, kind: 'returned' })}
@@ -225,7 +225,7 @@ export function AdminDashboard() {
               <ul className="space-y-3">
                 {data.activity.map((a: any) => (
                   <li key={a.id} className="flex items-start gap-2.5">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-black text-brand-700">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-black text-accent">
                       {(a.actorName ?? 'س').trim().charAt(0)}
                     </span>
                     <span className="min-w-0">

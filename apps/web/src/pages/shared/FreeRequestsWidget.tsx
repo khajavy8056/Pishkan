@@ -62,7 +62,7 @@ export function FreeRequestsWidget({ variant = 'staff' }: { variant?: 'staff' | 
     <Card className="my-5 border-brand-200 bg-gradient-to-br from-brand-50/70 to-surface p-4 sm:p-5">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-brand-100 text-brand-700"><ClipboardList className="size-5" /></span>
+          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-brand-100 text-accent"><ClipboardList className="size-5" /></span>
           <div className="min-w-0">
             <h2 className="font-black text-navy-900">درخواست‌های آزاد</h2>
             <p className="text-xs text-navy-500">{managerMode ? 'برای شروع کار، درخواست را به نام خود بپذیرید.' : 'درخواست متناسب با شما را سریع بپذیرید یا از صف خود کنار بگذارید.'}</p>

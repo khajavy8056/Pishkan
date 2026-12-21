@@ -5,7 +5,7 @@ import { Button } from './ui';
 import { api, ApiFailure } from '../lib/api';
 
 const ExternalLink = ({ href, children }: { href: string; children: ReactNode }) => (
-  <a href={href} target="_blank" rel="noopener noreferrer" className="font-bold text-brand-700 underline underline-offset-2">{children} ↗</a>
+  <a href={href} target="_blank" rel="noopener noreferrer" className="font-bold text-accent underline underline-offset-2">{children} ↗</a>
 );
 
 export type BackupDrillTarget = 'local' | 'sftp' | 'ftp' | 'gdrive';
@@ -71,7 +71,7 @@ export const BackupStorageGuide = forwardRef<BackupStorageGuideHandle, { unsaved
     <section id="backup-test-results" aria-label="راهنمای ذخیره‌سازی پشتیبان" className="mb-5 space-y-3 rounded-2xl border border-brand-200 bg-brand-50/60 p-4 text-xs leading-6 text-navy-800">
       <h3 className="flex items-center gap-2 text-sm font-bold text-navy-900"><BookOpen className="size-4 text-accent" /> راهنمای اتصال فضای پشتیبان</h3>
       <p>می‌توانید یک مقصد یا هم‌زمان SFTP، FTPS و Google Drive را انتخاب کنید؛ برای هر نوع فقط یک حساب قابل تنظیم است. حالت چند مقصد را صریحاً فعال و هر مقصد دلخواه را جداگانه انتخاب کنید. S3، WebDAV و اتصال مستقیم SMB/NAS پشتیبانی نمی‌شود؛ اگر NAS سرویس SFTP دارد از روش SFTP استفاده کنید.</p>
-      <p className="rounded-xl bg-amber-50 p-3 text-amber-950"><AlertTriangle className="ml-1 inline size-4" /> فایل‌های محلی API و نسخه‌های قبلی رمزگذاری نشده‌اند. انتقال خارجی رمزگذاری‌شده فقط با فعال‌سازی صریح و فایل عبارت مستقلِ آماده‌شده توسط مدیر سرور انجام می‌شود؛ برای بکاپ فقط دیتابیس انتقال در این حالت رد می‌شود. فایل موقت plaintext، مقصد مورد اعتماد و فضای رمزگذاری‌شده را فراموش نکنید. حذف خودکار مقصد اختیاری و پیش‌فرض خاموش است؛ نسخه‌های قدیمی بدون تاریخچهٔ جدید و بکاپ محلی حذف نمی‌شوند. فضای هر دو را پایش کنید.</p>
+      <p className="rounded-xl bg-amber-50 p-3 text-amber-900"><AlertTriangle className="ml-1 inline size-4" /> فایل‌های محلی API و نسخه‌های قبلی رمزگذاری نشده‌اند. انتقال خارجی رمزگذاری‌شده فقط با فعال‌سازی صریح و فایل عبارت مستقلِ آماده‌شده توسط مدیر سرور انجام می‌شود؛ برای بکاپ فقط دیتابیس انتقال در این حالت رد می‌شود. فایل موقت plaintext، مقصد مورد اعتماد و فضای رمزگذاری‌شده را فراموش نکنید. حذف خودکار مقصد اختیاری و پیش‌فرض خاموش است؛ نسخه‌های قدیمی بدون تاریخچهٔ جدید و بکاپ محلی حذف نمی‌شوند. فضای هر دو را پایش کنید.</p>
       <details className="rounded-xl bg-surface p-3">
         <summary className="cursor-pointer font-bold">آموزش قدم‌به‌قدم Google Drive</summary>
         <ol className="mt-3 list-decimal space-y-2 pr-5">
@@ -83,7 +83,7 @@ export const BackupStorageGuide = forwardRef<BackupStorageGuideHandle, { unsaved
           <li><ExternalLink href="https://developers.google.com/oauthplayground/">OAuth 2.0 Playground</ExternalLink> را باز کنید. چرخ‌دندهٔ بالا را بزنید، Use your own OAuth credentials را فعال و همان Client ID و Client Secret را وارد کنید. Access type را Offline بگذارید.</li>
           <li>در مرحلهٔ ۱، نشانی محدودهٔ <code dir="ltr">https://www.googleapis.com/auth/drive.file</code> را انتخاب یا وارد کنید و Authorize APIs را بزنید. با همان حساب Drive وارد شوید و دسترسی را تأیید کنید. در مرحلهٔ ۲، Exchange authorization code for tokens را بزنید و Refresh Token را کپی کنید.</li>
           <li>در فرم پایین این صفحه مقصد Google Drive و سه مقدار Client ID، Client Secret و Refresh Token را وارد و ذخیره کنید. برای شروع شناسهٔ پوشه را خالی بگذارید تا ریشهٔ My Drive استفاده شود. پوشه‌ای که خارج از برنامه ساخته شده ممکن است با دسترسی محدود drive.file قابل استفاده نباشد؛ پس از ثبت شناسه حتماً آزمایش کنید.</li>
-          <li>«آزمایش Google Drive» را بزنید، سپس در <Link to="/admin/operations?tab=backup" className="font-bold text-brand-700 underline">عملیات ← پشتیبان‌گیری</Link> یک بکاپ بسازید و بازخوانی هر جزء را در تاریخچه ببینید. به‌طور دوره‌ای بازیابی را روی محیط آزمایشی اجرا کنید.</li>
+          <li>«آزمایش Google Drive» را بزنید، سپس در <Link to="/admin/operations?tab=backup" className="font-bold text-accent underline">عملیات ← پشتیبان‌گیری</Link> یک بکاپ بسازید و بازخوانی هر جزء را در تاریخچه ببینید. به‌طور دوره‌ای بازیابی را روی محیط آزمایشی اجرا کنید.</li>
         </ol>
         <p className="mt-3">در حالت Testing، توکن‌های پروژهٔ خارجی ممکن است پس از هفت روز منقضی شوند؛ انتشار برنامه، سیاست‌ها، محدودیت‌های حساب و نیاز احتمالی به بررسی گوگل را در کنسول بررسی کنید. لغو دسترسی یا سیاست‌های امنیتی گوگل نیز می‌تواند توکن را باطل کند.</p>
       </details>

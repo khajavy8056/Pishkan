@@ -21,7 +21,7 @@ const read = (...parts: string[]) => fs.readFileSync(path.join(ROOT, ...parts), 
 
 const router = read('apps/web/src/main.tsx');
 const notifications = read('apps/api/src/modules/notifications/service.ts');
-const messagesRoute = read('apps/api/src/routes/messages.ts');
+const messageSupport = read('apps/api/src/modules/messages/support.ts');
 
 /** Every `path="…"` the router registers, including the nested ones. */
 function registeredRoutes(source: string): string[] {
@@ -56,9 +56,9 @@ describe('notification destinations', () => {
   });
 
   it('has a screen for every link shape the message router emits', () => {
-    const threadLink = messagesRoute.slice(
-      messagesRoute.indexOf('function threadLink('),
-      messagesRoute.indexOf('function threadLink(') + 700,
+    const threadLink = messageSupport.slice(
+      messageSupport.indexOf('export function threadLink('),
+      messageSupport.indexOf('export function threadLink(') + 400,
     );
     const literals = [...threadLink.matchAll(/return [`']([^`']+)[`']/g)].map((m) => m[1].replace(/\$\{[^}]+\}/, ':threadId'));
     expect(literals.length).toBe(3);

@@ -98,7 +98,7 @@ export function FileThumbnail({ file, onOpen, className }: { file: MediaFile; on
       ) : isImage ? (
         <ImageOff className="size-5 text-navy-400" />
       ) : (
-        <FileText className="size-6 text-rose-500" />
+        <FileText className="size-6 text-rose-700" />
       )}
       {onOpen && (
         <span className="absolute inset-0 hidden items-center justify-center bg-scrim text-white group-hover:flex">
@@ -146,7 +146,7 @@ export function DocumentViewer({
           <img src={file.displayUrl} alt={title} className={clsx('mx-auto block', zoomed ? 'max-w-none' : 'max-h-[50vh] w-auto')} />
         ) : file.displayUrl ? (
           <div className="flex flex-col items-center gap-3 p-8 text-center">
-            <FileText className="size-10 text-rose-500" />
+            <FileText className="size-10 text-rose-700" />
             <p className="text-sm text-navy-700">این فایل PDF است و برای امنیت، در مرورگر جاسازی نمی‌شود.</p>
             <a href={file.displayUrl} target="_blank" rel="noreferrer" className="btn-primary btn-sm">
               <ExternalLink className="size-4" /> بازکردن PDF

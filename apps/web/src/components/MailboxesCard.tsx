@@ -211,7 +211,7 @@ export function MailboxesCard() {
                       <button type="button" title="تغییر رمز" onClick={() => { setPwBox(box); setNewPw(''); }} className="grid size-7 place-items-center rounded-lg text-navy-500 transition hover:bg-surface-3 hover:text-navy-800">
                         <KeyRound className="size-4" />
                       </button>
-                      <button type="button" title="حذف" onClick={() => remove(box)} className="grid size-7 place-items-center rounded-lg text-rose-500 transition hover:bg-rose-50 hover:text-rose-700">
+                      <button type="button" title="حذف" onClick={() => remove(box)} className="grid size-7 place-items-center rounded-lg text-rose-700 transition hover:bg-rose-50 hover:text-rose-700">
                         <Trash2 className="size-4" />
                       </button>
                     </div>

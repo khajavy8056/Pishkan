@@ -75,8 +75,8 @@ export function BroadcastQueue() {
   }
   return <Card><h2 className="mb-2 font-bold">صف اعلان وب و اپ برای گروه بزرگ</h2>
     <p className="mb-3 text-sm leading-7">صف فقط Push است، صندوق پیام و ایمیل نیست. پس از تأیید، فهرست حساب‌ها ثبت و در پس‌زمینه پردازش می‌شود؛ حداکثر ۲۰٬۰۰۰ حساب-کانال در هر صف. پذیرش به معنی دریافت یا مشاهده نیست. هر کانال پس از خطا متوقف می‌شود، کانال دیگر ادامه می‌دهد؛ موارد نامشخص خودکار تکرار نمی‌شوند.</p>
-    <p className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">پس از راه‌اندازی مجدد سرور همهٔ صف‌های جاری برای بررسی متوقف می‌شوند. صف بازیابی‌شده از بکاپ ممکن است مواردی را در انتظار نشان دهد که پس از گرفتن بکاپ قبلاً ارسال شده‌اند؛ بدون بررسی دقیق آن را ادامه ندهید و برای جلوگیری از تکرار باقی‌مانده را لغو کنید.</p>
-    {pending && <div className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950"><p>شناسهٔ ایجاد صف نیازمند بررسی: <span dir="ltr">{pending}</span></p>
+    <p className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">پس از راه‌اندازی مجدد سرور همهٔ صف‌های جاری برای بررسی متوقف می‌شوند. صف بازیابی‌شده از بکاپ ممکن است مواردی را در انتظار نشان دهد که پس از گرفتن بکاپ قبلاً ارسال شده‌اند؛ بدون بررسی دقیق آن را ادامه ندهید و برای جلوگیری از تکرار باقی‌مانده را لغو کنید.</p>
+    {pending && <div className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><p>شناسهٔ ایجاد صف نیازمند بررسی: <span dir="ltr">{pending}</span></p>
       <div className="mt-2 flex flex-wrap gap-2"><Button size="sm" variant="ghost" loading={busy} onClick={() => void checkPending()}>بررسی صف بدون ایجاد مجدد</Button><Button size="sm" variant="ghost" disabled={busy} onClick={dismiss}>صرف‌نظر از پیگیری صف</Button></div></div>}
     <fieldset disabled={busy}>
       <Field label="عنوان اعلان صف"><Input value={title} maxLength={100} onChange={(e) => { changed(); setTitle(e.target.value); }} /></Field>

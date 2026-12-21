@@ -49,7 +49,7 @@ function LandingThemeToggle({ className = '' }: { className?: string }) {
             title={label}
             className={`relative grid size-7 place-items-center rounded-full transition-all duration-200 ${
               active
-                ? 'text-cyan-600 shadow-[inset_0_0_0_1px_rgb(34_211_238/0.4)] dark:text-cyan-300'
+                ? 'text-cyan-700 shadow-[inset_0_0_0_1px_rgb(34_211_238/0.4)] dark:text-cyan-300'
                 : 'text-muted hover:text-text'
             }`}
           >
@@ -130,7 +130,7 @@ export function LandingTopNav({
                   className="size-9 shrink-0 rounded-xl border border-line bg-white/95 object-contain p-1 shadow-lg shadow-cyan-500/20"
                 />
               ) : (
-                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-cyan-400 to-brand-600 shadow-lg shadow-cyan-500/30">
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-700 to-brand-600 shadow-lg shadow-cyan-500/30">
                   <ShieldCheck className="size-5 text-white" strokeWidth={2.4} />
                 </span>
               )}

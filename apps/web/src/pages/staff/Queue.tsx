@@ -109,7 +109,7 @@ function PushToggle() {
     <Card className="mb-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-start gap-2">
-          <BellRing className="mt-0.5 size-5 text-brand-700" />
+          <BellRing className="mt-0.5 size-5 text-accent" />
           <div>
             <p className="font-bold text-navy-900">اعلان لحظه‌ای پروندهٔ تازه</p>
             <p className="mt-0.5 text-xs leading-6 text-navy-500">
@@ -338,14 +338,14 @@ export function EligibleQueue({ variant = 'staff', embedded = false }: { variant
                 </dl>
 
                 {item.earnings ? (
-                  <div className="shrink-0 rounded-[1.2rem] bg-gradient-to-b from-brand-700 to-brand-500 p-4 text-white shadow-soft xl:w-60">
-                    <p className="flex items-center gap-1 text-[11px] text-white/80">
+                  <div className="shrink-0 rounded-[1.2rem] bg-gradient-to-b from-brand-700 to-brand-600 p-4 text-white shadow-soft xl:w-60">
+                    <p className="flex items-center gap-1 text-[11px] text-white/95">
                       سهم درآمد شما از این خدمت
                       <Info className="size-3.5" aria-label="سهم شما از درآمد دفتر این خدمت است و پس از پرداخت مشتری قطعی می‌شود" />
                     </p>
                     <p className="mt-1 text-xl font-black">{rial(item.earnings.amount)}</p>
-                    <p className="mt-1 text-[11px] text-white/85">درصد از تعرفهٔ خدمت: {faNum(item.earnings.percent)}٪</p>
-                    <p className="mt-0.5 text-[10px] text-white/65">برآوردی؛ پس از پرداخت مشتری قطعی می‌شود</p>
+                    <p className="mt-1 text-[11px] text-white/95">درصد از تعرفهٔ خدمت: {faNum(item.earnings.percent)}٪</p>
+                    <p className="mt-0.5 text-[10px] text-white/95">برآوردی؛ پس از پرداخت مشتری قطعی می‌شود</p>
                   </div>
                 ) : (
                   <div className="shrink-0 rounded-[1.2rem] bg-surface-3 p-4 ring-1 ring-line xl:w-60">
@@ -359,7 +359,7 @@ export function EligibleQueue({ variant = 'staff', embedded = false }: { variant
 
                 <div className="flex shrink-0 flex-col gap-2 sm:flex-row xl:w-44 xl:flex-col">
                   <button type="button" disabled={busy === item.id} onClick={() => void accept(item)}
-                    className="btn btn-md flex-1 bg-gradient-to-b from-emerald-500 to-emerald-600 font-bold text-white shadow-[0_10px_20px_-10px_rgb(16_185_129/.8),inset_0_1px_0_rgb(255_255_255/.35)] transition hover:from-emerald-600 hover:to-emerald-700 disabled:opacity-60">
+                    className="btn btn-md flex-1 bg-gradient-to-b from-emerald-700 to-emerald-800 font-bold text-white shadow-[0_10px_20px_-10px_rgb(16_185_129/.8),inset_0_1px_0_rgb(255_255_255/.35)] transition hover:from-emerald-600 hover:to-emerald-700 disabled:opacity-60 dark:from-[#065f46] dark:to-[#064e3b] dark:hover:from-[#065f46] dark:hover:to-[#064e3b]">
                     <Check className="size-4" /> {managerMode ? 'من انجام می‌دهم' : 'تأیید و قبول انجام'}
                   </button>
                   <button type="button" disabled={busy === item.id} onClick={() => void decline(item)}

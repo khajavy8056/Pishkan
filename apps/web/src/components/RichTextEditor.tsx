@@ -92,14 +92,14 @@ export function RichTextEditor({ value, onChange, placeholder = 'متن مطلب
         {tools.map((tool) => (
           <button key={tool.title} type="button" title={tool.title} aria-label={tool.title}
             onMouseDown={(e) => e.preventDefault()} onClick={tool.run}
-            className="grid size-8 place-items-center rounded-lg text-navy-600 transition hover:bg-brand-50 hover:text-brand-700">
+            className="grid size-8 place-items-center rounded-lg text-navy-600 transition hover:bg-brand-50 hover:text-accent">
             {tool.icon}
           </button>
         ))}
         <span className="mx-1 h-5 w-px bg-line" aria-hidden="true" />
         <button type="button" title="افزودن تصویر" aria-label="افزودن تصویر"
           onMouseDown={(e) => e.preventDefault()} onClick={() => fileRef.current?.click()}
-          className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-bold text-navy-600 transition hover:bg-brand-50 hover:text-brand-700">
+          className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-bold text-navy-600 transition hover:bg-brand-50 hover:text-accent">
           {uploading ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />} تصویر
         </button>
         <input ref={fileRef} type="file" accept="image/*" className="hidden"
@@ -122,7 +122,7 @@ export function RichTextEditor({ value, onChange, placeholder = 'متن مطلب
         onBlur={emit}
         className={clsx(
           'blog-content min-h-72 px-4 py-3 text-[15px] leading-8 text-navy-900 outline-none',
-          'empty:before:pointer-events-none empty:before:text-navy-300 empty:before:content-[attr(data-placeholder)]',
+          'empty:before:pointer-events-none empty:before:text-navy-400 empty:before:content-[attr(data-placeholder)]',
         )}
       />
     </div>

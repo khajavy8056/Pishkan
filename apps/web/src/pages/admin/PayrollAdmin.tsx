@@ -106,7 +106,7 @@ function ServicePercentsEditor({ staffId }: { staffId: string }) {
             <span className="text-xs text-navy-500">٪</span>
             {editable && (
               <Button size="sm" variant="ghost" aria-label="حذف" onClick={() => setItems(items.filter((_, i) => i !== index))}>
-                <XCircle className="size-4 text-rose-600" />
+                <XCircle className="size-4 text-rose-700" />
               </Button>
             )}
           </div>

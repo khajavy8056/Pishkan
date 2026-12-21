@@ -280,7 +280,7 @@ function CommissionSharesCard({ requestId }: { requestId: string }) {
             <span className="text-xs text-navy-500">٪</span>
             {!locked && (
               <Button size="sm" variant="ghost" aria-label="حذف" onClick={() => setShares(shares.filter((_, i) => i !== index))}>
-                <XCircle className="size-4 text-rose-600" />
+                <XCircle className="size-4 text-rose-700" />
               </Button>
             )}
           </div>
@@ -1002,8 +1002,8 @@ function RequestVerificationCodePanel({
     <Card className="border-amber-200 bg-amber-50/50">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="flex items-center gap-2 font-bold text-amber-950"><KeyRound className="size-4" /> کد تأییدِ حین انجام خدمت</h2>
-          <p className="mt-1 text-[11px] leading-6 text-amber-950">
+          <h2 className="flex items-center gap-2 font-bold text-amber-900"><KeyRound className="size-4" /> کد تأییدِ حین انجام خدمت</h2>
+          <p className="mt-1 text-[11px] leading-6 text-amber-900">
             درخواست دستی از همین پرونده است؛ اعلان کد ندارد. کد فقط در این بخش، برای کارشناس مسئول یا مدیرِ مجاز دفتر قابل بازیابی است و پس از مصرف، رد، لغو، تغییر مرحله یا انقضا پاک می‌شود. آن را در یادداشت، پیام یا اعلان منتقل نکنید.
           </p>
         </div>
@@ -1025,7 +1025,7 @@ function RequestVerificationCodePanel({
           </div>
           {revealedCode && (
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-white p-3">
-              <span className="text-xs text-amber-900">فقط برای اقدام فعلی در سامانهٔ مقصد:</span>
+              <span className="text-xs text-[#451a03]">فقط برای اقدام فعلی در سامانهٔ مقصد:</span>
               <code dir="ltr" className="select-all rounded bg-amber-50 px-3 py-1 text-lg font-bold tracking-widest text-navy-900">{revealedCode}</code>
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRevealedCode('')}>پنهان‌کردن</Button>
             </div>

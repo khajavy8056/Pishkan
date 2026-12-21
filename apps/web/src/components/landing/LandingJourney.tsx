@@ -25,8 +25,8 @@ function PaperOne() {
         </span>
       </div>
       <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-emerald-400/10 px-2.5 py-1.5 ring-1 ring-emerald-400/25">
-        <ShieldCheck className="size-3.5 shrink-0 text-emerald-500" />
-        <span className="text-[9px] font-bold text-emerald-600 dark:text-emerald-300">
+        <ShieldCheck className="size-3.5 shrink-0 text-emerald-700" />
+        <span className="text-[9px] font-bold text-emerald-700 dark:text-emerald-300">
           کارت ملی پیوست شد
         </span>
       </div>
@@ -58,7 +58,7 @@ function PaperThree() {
     <div className="paper-card">
       <div className="paper-kicker">
         <span>مدارک بارگذاری‌شده</span>
-        <span className="flex items-center gap-1 rounded-full bg-emerald-400/12 px-2 py-0.5 text-[9px] font-extrabold text-emerald-600 ring-1 ring-emerald-400/30 dark:text-emerald-300">
+        <span className="flex items-center gap-1 rounded-full bg-emerald-400/12 px-2 py-0.5 text-[9px] font-extrabold text-emerald-700 ring-1 ring-emerald-400/30 dark:text-emerald-300">
           <Check className="size-3" strokeWidth={4} /> بررسی شد
         </span>
       </div>
@@ -84,7 +84,7 @@ function PaperFour() {
         </span>
       </div>
       <div className="mt-2 flex items-center gap-2.5">
-        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-violet-400 to-brand-600 text-[10px] font-black text-white ring-2 ring-violet-300/40">
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-brand-700 to-brand-600 text-[10px] font-black text-white ring-2 ring-violet-300/40">
           م
         </span>
         <div className="min-w-0">

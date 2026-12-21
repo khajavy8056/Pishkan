@@ -411,10 +411,14 @@ describe('landing page', () => {
     expect(section).toContain('timeZone: \'Asia/Tehran\'');
     expect(section).toContain('card.isTestData');
     const timedStyles = fs.readFileSync(path.resolve(__dirname, '../src/styles/timed-services.css'), 'utf8');
-    // One compact card size at every width — the rail is the layout, not a grid.
-    expect(timedStyles).toContain('flex: 0 0 clamp(');
-    expect(timedStyles).toContain('flex-flow: row nowrap');
-    expect(timedStyles).toContain('scroll-snap-type: inline mandatory');
+    // The responsive grid fills the available measure and wraps below the
+    // minimum readable card width instead of clipping a horizontal rail.
+    expect(timedStyles).toContain('.timed-services-grid');
+    expect(timedStyles).toContain('display: grid;');
+    expect(timedStyles).toContain('grid-template-columns: repeat(auto-fit, minmax(');
+    expect(timedStyles).toContain('calc((100% - 4 * var(--timed-gap)) / 5)');
+    expect(timedStyles).not.toContain('flex-flow: row nowrap');
+    expect(timedStyles).not.toContain('scroll-snap-type: inline mandatory');
     expect(timedStyles).toContain('conic-gradient(from -90deg, var(--timed-accent)');
     expect(timedStyles).toContain('.timed-dial-kicker');
     expect(timedStyles).toContain('font-size: .62rem; font-weight: 800;');

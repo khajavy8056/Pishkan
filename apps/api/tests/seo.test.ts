@@ -56,10 +56,61 @@ describe('SEO endpoints', () => {
     const sitemap = await request(server).get('/sitemap.xml').expect(200);
     expect(sitemap.text).toContain('<loc>https://office.example.ir/</loc>');
     expect(sitemap.text).toContain('<loc>https://office.example.ir/services</loc>');
+    expect(sitemap.text).toContain('<loc>https://office.example.ir/contact</loc>');
     expect(sitemap.text).not.toContain('127.0.0.1');
     const robots = await request(server).get('/robots.txt').expect(200);
     expect(robots.text).toContain('Sitemap: https://office.example.ir/sitemap.xml');
     await set({ 'seo.canonical_base': '' });
+  });
+
+  it('serves the contact SPA route with server-rendered metadata and the scoped map CSP permission', async () => {
+    const response = await request(server).get('/contact').expect(200);
+    expect(response.text).toContain('rel="canonical"');
+    expect(response.text).toContain('/contact');
+    expect(response.text).toContain('ContactPage');
+    expect(response.text).toContain('+98 56 9101 0250');
+    expect(String(response.headers['content-security-policy'])).toContain('https://www.openstreetmap.org');
+    const otherPage = await request(server).get('/legal').expect(200);
+    expect(String(otherPage.headers['content-security-policy'])).not.toContain('https://www.openstreetmap.org');
+  });
+
+  it('uses configurable contact settings in server JSON-LD and removes map access when disabled', async () => {
+    try {
+      await set({
+        'office.name': 'دفتر نمونه',
+        'office.postal_code': '1012 AB',
+        'contact.phone': '+31 20 123 4567',
+        'contact.address': 'Damrak 1',
+        'contact.city': 'Amsterdam',
+        'contact.province': 'Noord-Holland',
+        'contact.map_enabled': false,
+        'contact.map_latitude': 52.37,
+        'contact.map_longitude': 4.89,
+      }).expect(200);
+
+      const response = await request(server).get('/contact').expect(200);
+      const ldJson = response.text.split('<script type="application/ld+json">')[1]?.split('</script>')[0];
+      expect(ldJson).toBeTruthy();
+      const graph = JSON.parse(ldJson!);
+      const entity = graph['@graph'].find((node: any) => node['@type'] === 'ContactPage').mainEntity;
+      expect(entity).toMatchObject({
+        name: 'دفتر نمونه',
+        telephone: '+31 20 123 4567',
+        address: {
+          '@type': 'PostalAddress', streetAddress: 'Damrak 1', addressLocality: 'Amsterdam',
+          addressRegion: 'Noord-Holland', postalCode: '1012 AB', addressCountry: 'IR',
+        },
+      });
+      expect(entity.geo).toBeUndefined();
+      expect(String(response.headers['content-security-policy'])).not.toContain('https://www.openstreetmap.org');
+    } finally {
+      await set({
+        'office.name': 'تک پیشخوان', 'office.postal_code': '',
+        'contact.phone': '+98 56 9101 0250', 'contact.address': 'باهنر غربی، پلاک ۵۶',
+        'contact.city': '', 'contact.province': '', 'contact.map_enabled': true,
+        'contact.map_latitude': 32.862765, 'contact.map_longitude': 59.219895,
+      }).expect(200);
+    }
   });
 
   it('renders verification and exactly one analytics loader in raw public HTML', async () => {

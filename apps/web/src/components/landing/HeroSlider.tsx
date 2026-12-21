@@ -118,7 +118,7 @@ export function HeroSlider({ brandName }: { brandName: string }) {
         <div className="hero-media-tag">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-cyan-400 to-brand-600 text-white shadow-lg shadow-cyan-500/30"><ShieldCheck className="size-5" /></span>
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-700 to-brand-600 text-white shadow-lg shadow-cyan-500/30"><ShieldCheck className="size-5" /></span>
               <div className="min-w-0"><p className="text-xs font-black text-text">دفتر رسمی با پیگیری دیجیتال</p><p className="text-[11px] text-muted">{stats ? `${faNum(stats.services)}+ خدمت فعال · ${faNum(stats.completedRequests)}+ پرونده تکمیل‌شده` : 'ثبت آنی · ارجاع خودکار به کارشناس'}</p></div>
             </div>
             <span className="hidden rounded-full bg-emerald-500/15 px-2.5 py-1 text-[10px] font-extrabold text-[#047857] ring-1 ring-emerald-500/35 dark:bg-emerald-400/20 dark:text-[#6ee7b7] sm:inline-flex">آنلاین ۲۴/۷</span>

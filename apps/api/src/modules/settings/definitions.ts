@@ -34,7 +34,7 @@ export interface SettingDef {
 }
 
 export type SettingGroupCode =
-  | 'general' | 'landing' | 'domain' | 'auth' | 'captcha' | 'sms' | 'notifications' | 'email' | 'security' | 'services'
+  | 'general' | 'contact' | 'legal' | 'landing' | 'domain' | 'auth' | 'captcha' | 'sms' | 'notifications' | 'email' | 'security' | 'services'
   | 'accounting' | 'payments' | 'wallet' | 'workforce' | 'payroll' | 'assistant' | 'files' | 'backup'
   | 'maintenance' | 'monitoring' | 'multibranch' | 'support' | 'messaging' | 'android_app' | 'tours'
   | 'guard' | 'seo' | 'broadcasts';
@@ -46,7 +46,9 @@ export const SETTING_GROUPS: {
   icon: string;
   order: number;
 }[] = [
-  { code: 'general', title: 'تنظیمات عمومی سایت', description: 'نام، لوگو، اطلاعات تماس، ساعات کاری و متن‌های عمومی', icon: 'store', order: 1 },
+  { code: 'general', title: 'تنظیمات عمومی سایت', description: 'نام برند، لوگو، شبکه‌های اجتماعی و تنظیمات عمومی سایت', icon: 'store', order: 1 },
+  { code: 'contact', title: 'تماس با ما و اطلاعات دفتر', description: 'شماره تماس، نشانی و موقعیت نقشه، ساعات کاری و راه‌های پشتیبانی صفحه تماس', icon: 'map-pin', order: 1.1 },
+  { code: 'legal', title: 'قوانین و حریم خصوصی', description: 'متن کامل شرایط استفاده و سیاست حریم خصوصی، با امکان استفاده از متن پایه یا جایگزینی با متن دفتر', icon: 'scroll-text', order: 1.2 },
   { code: 'landing', title: 'صفحهٔ فرود و هویت بصری', description: 'برند و لوگو، متن و تصویر صفحهٔ اصلی، بخش اپلیکیشن و پیوندهای فروشگاهی؛ APK مستقیم همیشه از نشانی ثابت همین سرور ارائه می‌شود. آمار نمایشی و HTML سفارشی نیز اینجا تنظیم می‌شود.', icon: 'sparkles', order: 2 },
   { code: 'domain', title: 'دامنه و نشانی‌ها', description: 'دامنه اصلی، زیردامنه API، HTTPS و اتصال Cloudflare', icon: 'globe', order: 3 },
   { code: 'auth', title: 'ورود و ثبت‌نام', description: 'روش ورود مشتریان و کارکنان، ثبت‌نام و سیاست رمز عبور', icon: 'key', order: 4 },
@@ -107,17 +109,34 @@ export const SETTINGS: SettingDef[] = [
   { key: 'site.footer_text', group: 'general', type: 'text', label: 'متن فوتر', default: 'تمام حقوق محفوظ است.', public: true },
   { key: 'brand.primary_color', group: 'general', type: 'color', label: 'رنگ اصلی برند', default: '#1d4ed8', public: true },
   { key: 'brand.navy_color', group: 'general', type: 'color', label: 'رنگ سرمه‌ای برند', default: '#0b1f3a', public: true },
-  { key: 'office.name', group: 'general', type: 'text', label: 'نام دفتر', default: 'تک پیشخوان', public: true },
-  { key: 'office.phone', group: 'general', type: 'tel', label: 'تلفن دفتر', default: '', public: true },
-  { key: 'office.mobile', group: 'general', type: 'tel', label: 'موبایل دفتر', default: '', public: true },
-  { key: 'office.email', group: 'general', type: 'email', label: 'ایمیل دفتر', default: '', public: true },
-  { key: 'office.address', group: 'general', type: 'textarea', label: 'نشانی دفتر', default: '', public: true },
-  { key: 'office.province', group: 'general', type: 'text', label: 'استان', default: 'خوزستان', public: true },
-  { key: 'office.city', group: 'general', type: 'text', label: 'شهر', default: 'اندیمشک', public: true },
-  { key: 'office.postal_code', group: 'general', type: 'text', label: 'کد پستی', default: '', public: true },
-  { key: 'office.working_hours', group: 'general', type: 'text', label: 'ساعات کاری', hint: 'مثال: شنبه تا چهارشنبه ۸ تا ۱۶، پنجشنبه ۸ تا ۱۲', default: 'شنبه تا چهارشنبه ۸:۰۰ تا ۱۶:۰۰', public: true },
-  { key: 'site.terms', group: 'general', type: 'textarea', label: 'شرایط استفاده', hint: 'در صفحه‌ای مستقل برای مشتریان نمایش داده می‌شود.', default: '' },
-  { key: 'site.privacy', group: 'general', type: 'textarea', label: 'سیاست حریم خصوصی', default: '' },
+  { key: 'office.name', group: 'contact', type: 'text', label: 'نام نمایشی دفتر', default: 'تک پیشخوان', public: true },
+  { key: 'office.legal_name', group: 'contact', type: 'text', label: 'نام ثبتی بهره‌بردار', hint: 'نام حقوقی شخص یا مجموعهٔ مسئول را فقط در صورت داشتن اطلاعات قطعی وارد کنید؛ خالی یعنی نمایش نام دفتر.', default: '', public: true },
+  { key: 'office.registration_number', group: 'contact', type: 'text', label: 'شناسه یا شمارهٔ ثبت بهره‌بردار', hint: 'اختیاری؛ فقط شمارهٔ رسمیِ قابل انتشار را وارد کنید.', default: '', public: true },
+  { key: 'office.license_number', group: 'contact', type: 'text', label: 'شمارهٔ مجوز دفتر', hint: 'اختیاری؛ فقط شمارهٔ مجوز تأییدشده و معتبر را وارد کنید.', default: '', public: true },
+  { key: 'office.license_issuer', group: 'contact', type: 'text', label: 'مرجع صادرکنندهٔ مجوز دفتر', hint: 'اختیاری؛ نام مرجع را فقط در صورت تأیید رسمی وارد کنید.', default: '', public: true },
+  { key: 'office.phone', group: 'general', type: 'tel', label: 'تلفن دفتر قدیمی', hint: 'برای سازگاری نگه داشته شده؛ شمارهٔ صفحه تماس را از فیلد «شماره تماس صفحه تماس» تنظیم کنید.', default: '', public: true, hidden: true },
+  { key: 'office.mobile', group: 'general', type: 'tel', label: 'موبایل دفتر قدیمی', default: '', public: true, hidden: true },
+  { key: 'office.email', group: 'contact', type: 'email', label: 'ایمیل پاسخ‌گویی دفتر', default: '', public: true },
+  { key: 'office.address', group: 'general', type: 'textarea', label: 'نشانی دفتر قدیمی', hint: 'برای سازگاری نگه داشته شده؛ نشانی عمومی را از بخش «تماس با ما» تنظیم کنید.', default: '', public: true, hidden: true },
+  { key: 'office.province', group: 'general', type: 'text', label: 'استان قدیمی', default: 'خوزستان', public: true, hidden: true },
+  { key: 'office.city', group: 'general', type: 'text', label: 'شهر قدیمی', default: 'اندیمشک', public: true, hidden: true },
+  { key: 'office.postal_code', group: 'contact', type: 'text', label: 'کد پستی (اختیاری)', default: '', public: true },
+  { key: 'office.working_hours', group: 'contact', type: 'text', label: 'ساعات کاری و پاسخ‌گویی', hint: 'اختیاری؛ فقط ساعات تأییدشدهٔ دفتر را وارد کنید.', default: '', public: true },
+  { key: 'contact.phone', group: 'contact', type: 'tel', label: 'شمارهٔ تماس صفحهٔ تماس با ما', hint: 'شمارهٔ اعلام‌شده برای این صفحه؛ قالب tel: به‌صورت استاندارد پاک‌سازی می‌شود.', default: '+98 56 9101 0250', public: true },
+  { key: 'contact.address', group: 'contact', type: 'textarea', label: 'نشانی دفتر در صفحهٔ تماس', hint: 'نشانی درج‌شده در کارت ویزیت دیجیتال.', default: 'باهنر غربی، پلاک ۵۶', public: true },
+  { key: 'contact.city', group: 'contact', type: 'text', label: 'شهر (اختیاری)', default: '', public: true },
+  { key: 'contact.province', group: 'contact', type: 'text', label: 'استان (اختیاری)', default: '', public: true },
+  { key: 'contact.page_title', group: 'contact', type: 'text', label: 'عنوان صفحه تماس با ما', default: 'تماس با ما', public: true },
+  { key: 'contact.intro', group: 'contact', type: 'textarea', label: 'متن معرفی صفحه تماس', hint: 'متن کوتاهی که بالای راه‌های تماس نمایش داده می‌شود.', default: 'برای پرسش، راهنمایی یا پیگیری درخواست‌ها می‌توانید از گفت‌وگوی آنلاین و تیکت پشتیبانی استفاده کنید. اگر تماس تلفنی برایتان مناسب‌تر است، با دفتر تماس بگیرید.', public: true },
+  { key: 'contact.support_note', group: 'contact', type: 'textarea', label: 'راهنمای تیکت و گفت‌وگوی آنلاین', hint: 'برای توضیح شیوه تماس و پیگیری پرونده در صفحه تماس نمایش داده می‌شود.', default: 'برای پیگیری یک درخواست ثبت‌شده، کد پیگیری را در تیکت بنویسید. در گفت‌وگوی عمومی، کد ورود، رمز یا تصویر کامل مدارک را ارسال نکنید.', public: true },
+  { key: 'contact.map_enabled', group: 'contact', type: 'boolean', label: 'نمایش نقشه در صفحه تماس', default: bool(true), public: true },
+  { key: 'contact.map_title', group: 'contact', type: 'text', label: 'عنوان بخش نقشه', default: 'موقعیت دفتر و مسیریابی', public: true },
+  { key: 'contact.map_latitude', group: 'contact', type: 'number', label: 'عرض جغرافیایی دفتر', hint: 'مختصات از کارت ویزیت دیجیتال درج شده است.', default: 32.862765, min: -90, max: 90, public: true },
+  { key: 'contact.map_longitude', group: 'contact', type: 'number', label: 'طول جغرافیایی دفتر', hint: 'مختصات از کارت ویزیت دیجیتال درج شده است.', default: 59.219895, min: -180, max: 180, public: true },
+  { key: 'contact.map_zoom', group: 'contact', type: 'number', label: 'بزرگ‌نمایی نقشه', default: 16, min: 10, max: 19, public: true },
+  { key: 'site.terms', group: 'legal', type: 'textarea', label: 'متن کامل شرایط استفاده (اختیاری)', hint: 'اگر خالی باشد متن پایهٔ سامانه نمایش داده می‌شود؛ اگر وارد شود، این متن جایگزین کامل شرایط پایه خواهد شد.', default: '' },
+  { key: 'site.privacy', group: 'legal', type: 'textarea', label: 'متن کامل سیاست حریم خصوصی (اختیاری)', hint: 'اگر خالی باشد متن پایهٔ سامانه نمایش داده می‌شود؛ اگر وارد شود، این متن جایگزین کامل سیاست پایه خواهد شد.', default: '' },
+  { key: 'legal.last_updated', group: 'legal', type: 'text', label: 'تاریخ آخرین بازنگری قوانین', hint: 'پس از ویرایش متن شرایط یا حریم خصوصی، این تاریخ را هم به‌روزرسانی کنید.', default: '۲۸ آذر ۱۴۰۵' },
   { key: 'site.social_links', group: 'general', type: 'json', label: 'شبکه‌های اجتماعی', hint: 'آرایه JSON از {title,url}', default: '[]', public: true },
   { key: 'site.support_notice', group: 'broadcasts', type: 'textarea', label: 'اطلاعیه بالای سایت', hint: 'اگر مقدار داشته باشد به‌صورت نوار اطلاعیه نمایش داده می‌شود.', default: '', public: true },
   { key: 'broadcast.site_color', group: 'broadcasts', type: 'color', label: 'رنگ پس‌زمینه اطلاعیه سایت', default: '#155e75', public: true },

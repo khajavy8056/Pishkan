@@ -48,7 +48,7 @@ function ChannelIcon({ channel }: { channel?: string }) {
 function Avatar({ name, fileId, size = 'md' }: { name?: string; fileId?: string | null; size?: 'sm' | 'md' }) {
   const cls = size === 'sm' ? 'size-7 text-[10px]' : 'size-9 text-xs';
   return (
-    <div className={clsx('flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-100 font-bold text-brand-700', cls)}>
+    <div className={clsx('flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-100 font-bold text-accent', cls)}>
       {fileId ? <img src={`/api/files/${fileId}`} alt="" className="size-full object-cover" /> : (name || '؟').slice(0, 1)}
     </div>
   );
@@ -280,7 +280,7 @@ export function MessageCenter({ variant }: { variant: 'staff' | 'admin' }) {
 
       {!loading && (
         <div className="grid gap-4 lg:grid-cols-[380px_1fr]">
-          <Card pad={false} className={clsx('overflow-hidden', active && 'hidden lg:block')}>
+          <Card pad={false} data-tour="chat-list" className={clsx('overflow-hidden', active && 'hidden lg:block')}>
             <div className="border-b border-line p-3">
               <div className="flex items-center gap-2">
                 <Search className="size-4 text-navy-400" />
@@ -328,7 +328,7 @@ export function MessageCenter({ variant }: { variant: 'staff' | 'admin' }) {
                           <p className="mt-1 truncate text-[11px] text-navy-600">{thread.lastMessage || thread.subject || '—'}</p>
                           <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-navy-400">
                             <span>{thread.lastMessageAt ? faDateTime(thread.lastMessageAt) : ''}</span>
-                            {thread.assignedName ? <span className="truncate">مسئول: {thread.assignedName}</span> : <span className="text-amber-600">بدون مسئول</span>}
+                            {thread.assignedName ? <span className="truncate">مسئول: {thread.assignedName}</span> : <span className="text-amber-700">بدون مسئول</span>}
                           </div>
                         </div>
                       </div>
@@ -354,7 +354,7 @@ export function MessageCenter({ variant }: { variant: 'staff' | 'admin' }) {
                 <div className="border-b border-line px-4 py-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-2">
-                      <button type="button" onClick={() => setActive(null)} className="btn-ghost btn-sm shrink-0 lg:hidden" aria-label="بازگشت">
+                      <button type="button" onClick={() => setActive(null)} className="btn-ghost btn-sm shrink-0 lg:hidden" aria-label="بازگشت به فهرست گفت‌وگوها">
                         <ArrowRight className="size-4" /> فهرست
                       </button>
                       <Avatar name={active.customerName || active.visitorName} fileId={active.customerAvatarFileId} />
@@ -364,7 +364,7 @@ export function MessageCenter({ variant }: { variant: 'staff' | 'admin' }) {
                           <span className={clsx('inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5', queueTone(active.queueState || 'new'))}>{queueLabel(active.queueState || 'new')}</span>
                           <span className="inline-flex items-center gap-1"><ChannelIcon channel={active.channel} />{channelLabel(active.channel)}</span>
                           {active.visitorPhone && <span className="inline-flex items-center gap-1"><Phone className="size-3" />{active.visitorPhone}</span>}
-                          {active.assignedName ? <span className="inline-flex items-center gap-1"><UserRound className="size-3" />مسئول: {active.assignedName}</span> : <span className="text-amber-600">بدون مسئول</span>}
+                          {active.assignedName ? <span className="inline-flex items-center gap-1"><UserRound className="size-3" />مسئول: {active.assignedName}</span> : <span className="text-amber-700">بدون مسئول</span>}
                         </div>
                       </div>
                     </div>
@@ -379,7 +379,7 @@ export function MessageCenter({ variant }: { variant: 'staff' | 'admin' }) {
                   </div>
 
                   {active.request && (
-                    <Link to={`${caseHome}/${active.request.id}`} className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-md bg-brand-50 px-2 py-1 text-[11px] font-bold text-brand-700 transition hover:bg-brand-100">
+                    <Link to={`${caseHome}/${active.request.id}`} data-tour="chat-case" className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-md bg-brand-50 px-2 py-1 text-[11px] font-bold text-accent transition hover:bg-brand-100">
                       <FileText className="size-3.5 shrink-0" />
                       <span className="truncate">پرونده {faNum(active.request.trackingCode)} — {active.request.title}</span>
                     </Link>
@@ -426,7 +426,7 @@ export function MessageCenter({ variant }: { variant: 'staff' | 'admin' }) {
                   })}
                 </div>
 
-                <div className="flex gap-2 border-t border-line p-3">
+                <div className="flex gap-2 border-t border-line p-3" data-tour="chat-composer">
                   <input ref={fileInput} type="file" className="hidden" accept=".jpg,.jpeg,.png,.webp,.pdf" onChange={(e) => e.target.files?.[0] && attach(e.target.files[0])} />
                   <Button variant="ghost" onClick={() => fileInput.current?.click()} aria-label="پیوست فایل"><Paperclip className="size-4" /></Button>
                   <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()}
@@ -484,9 +484,9 @@ export function MessageCenter({ variant }: { variant: 'staff' | 'admin' }) {
                 {linkInfo?.provider === p.provider && (
                   <div className="mt-3 rounded-xl bg-brand-50 p-3 text-sm text-navy-800">
                     <p className="font-semibold">کد اتصال یک‌بارمصرف:</p>
-                    <p className="mt-1 font-mono text-lg tracking-widest text-brand-700">{linkInfo.code}</p>
+                    <p className="mt-1 font-mono text-lg tracking-widest text-accent">{linkInfo.code}</p>
                     <p className="mt-2 text-[12px] leading-6 text-navy-600">{linkInfo.instructions}</p>
-                    {linkInfo.deepLink && <a href={linkInfo.deepLink} target="_blank" rel="noreferrer" className="mt-2 inline-flex text-[12px] font-bold text-brand-700 underline">باز کردن ربات و اتصال</a>}
+                    {linkInfo.deepLink && <a href={linkInfo.deepLink} target="_blank" rel="noreferrer" className="mt-2 inline-flex text-[12px] font-bold text-accent underline">باز کردن ربات و اتصال</a>}
                     <p className="mt-2 text-[11px] text-navy-500">این کد تا ۱۰ دقیقه معتبر است.</p>
                   </div>
                 )}

@@ -449,53 +449,7 @@ export function RegisterPage() {
   return <CustomerPhoneFirstFlow />;
 }
 
-export function LegalPage() {
-  const brand = useBrand();
-  const [data, setData] = useState<{ terms: string; privacy: string; officeName: string } | null>(null);
-  useSeo({
-    title: `قوانین و حریم خصوصی | ${brand.name}`,
-    description: `شرایط استفاده و سیاست حریم خصوصی ${brand.name} را بخوانید.`,
-    canonical: '/legal',
-    type: 'website',
-    ogTitle: `قوانین و حریم خصوصی | ${brand.name}`,
-    ogDescription: `شرایط استفاده و سیاست حریم خصوصی ${brand.name}.`,
-    siteName: brand.name,
-    jsonLd: {
-      '@context': 'https://schema.org',
-      '@graph': [
-        { '@type': 'WebPage', name: `قوانین و حریم خصوصی | ${brand.name}`, url: typeof window !== 'undefined' ? `${window.location.origin}/legal` : '/legal', inLanguage: 'fa-IR' },
-        { '@type': 'BreadcrumbList', itemListElement: [
-          { '@type': 'ListItem', position: 1, name: 'خانه', item: typeof window !== 'undefined' ? `${window.location.origin}/` : '/' },
-          { '@type': 'ListItem', position: 2, name: 'قوانین و حریم خصوصی', item: typeof window !== 'undefined' ? `${window.location.origin}/legal` : '/legal' },
-        ] },
-      ],
-    },
-  });
-  useEffect(() => {
-    api.get<{ data: any }>('/api/settings/legal').then((res) => setData(res.data)).catch(() => setData({ terms: '', privacy: '', officeName: '' }));
-  }, []);
-
-  return (
-    <PublicLayout>
-      <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
-        <h1 className="text-2xl font-bold text-navy-900">شرایط استفاده و حریم خصوصی</h1>
-        <div className="card card-pad mt-5 prose-fa">
-          <h2>شرایط استفاده</h2>
-          {data?.terms ? <p className="whitespace-pre-wrap">{data.terms}</p> : (
-            <p className="text-navy-500">متن شرایط استفاده در حال آماده‌سازی است.</p>
-          )}
-          <h2>حریم خصوصی</h2>
-          {data?.privacy ? <p className="whitespace-pre-wrap">{data.privacy}</p> : (
-            <p className="text-navy-500">
-              اطلاعات هویتی و مدارک شما فقط برای انجام خدمت درخواستی و توسط کارشناسان مجاز دفتر استفاده می‌شود.
-              دسترسی‌ها در تاریخچه عملیات سامانه ثبت می‌شود و پرداخت‌ها از طریق درگاه معتبر انجام می‌گیرد.
-            </p>
-          )}
-        </div>
-      </div>
-    </PublicLayout>
-  );
-}
+export { LegalPage } from './Legal';
 
 export function NotFoundPage() {
   const brand = useBrand();

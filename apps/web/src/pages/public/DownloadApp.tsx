@@ -172,7 +172,7 @@ export function DownloadAppPage() {
             </p>
 
             <div className="mt-6 grid gap-3 sm:max-w-xl">
-              <StoreButton tone="primary" href={directUrl || undefined} download icon={<Download className="size-5 text-brand-700" />} title="دانلود مستقیم APK" hint="نصب مستقیم نسخه اندروید" />
+              <StoreButton tone="primary" href={directUrl || undefined} download icon={<Download className="size-5 text-accent" />} title="دانلود مستقیم APK" hint="نصب مستقیم نسخه اندروید" />
               <StoreButton tone="bazaar" href={bazaarUrl || undefined} icon={<Store className="size-5 text-emerald-700" />} title="دریافت از کافه‌بازار" hint="صفحه رسمی اپ در بازار" />
               <StoreButton tone="myket" href={myketUrl || undefined} icon={<Store className="size-5 text-sky-700" />} title="دریافت از مایکت" hint="صفحه رسمی اپ در مایکت" />
             </div>
@@ -192,7 +192,7 @@ export function DownloadAppPage() {
                 const Icon = feature.icon;
                 return (
                   <li key={feature.text} className="flex items-start gap-3 text-sm text-navy-700">
-                    <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100">
+                    <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl bg-brand-50 text-accent ring-1 ring-brand-100">
                       <Icon className="size-4" />
                     </span>
                     <span className="pt-1">{feature.text}</span>
@@ -203,7 +203,7 @@ export function DownloadAppPage() {
 
             <div className="mt-6 rounded-2xl bg-surface-2 p-4 ring-1 ring-line">
               <p className="flex items-center gap-2 text-sm font-bold text-navy-900">
-                <CheckCircle2 className="size-4 text-emerald-600" />
+                <CheckCircle2 className="size-4 text-emerald-700" />
                 مناسب برای استفاده روزمره
               </p>
               <p className="mt-2 text-xs leading-6 text-navy-500">

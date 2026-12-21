@@ -31,7 +31,7 @@ interface SettingItem {
 }
 
 const GROUP_ICONS: Record<string, string> = {
-  general: '🏢', landing: '🎨', domain: '🌐', auth: '🔑', captcha: '🧩', sms: '📩', notifications: '🔔', email: '✉️', security: '🛡️', services: '🧾',
+  general: '🏢', contact: '📍', legal: '📜', landing: '🎨', domain: '🌐', auth: '🔑', captcha: '🧩', sms: '📩', notifications: '🔔', email: '✉️', security: '🛡️', services: '🧾',
   accounting: '💳', payments: '🏦', wallet: '👛', workforce: '🗓️', payroll: '💰', assistant: '🤖', files: '📁', backup: '💾',
   maintenance: '📊', monitoring: '📈', multibranch: '🏬', support: '🎧', android_app: '📱',
   guard: '🛡️', seo: '🔎', broadcasts: '📣', messaging: '💬',
@@ -714,7 +714,7 @@ export function SettingsCenter() {
 
               <label className="mt-3 block">
                 <span className="mb-1 block text-xs font-medium text-navy-700">DKIM TXT (اختیاری؛ اگر خالی باشد placeholder گذاشته می‌شود)</span>
-                <textarea className="min-h-[88px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-xs text-navy-800" dir="ltr" placeholder={'v=DKIM1; h=sha256; k=rsa; p=...'} value={domainMigrationForm.dkimTxt} onChange={(e) => setDomainMigrationForm((p) => ({ ...p, dkimTxt: e.target.value }))} />
+                <textarea className="min-h-[88px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-xs text-navy-800 dark:border-line dark:bg-surface" dir="ltr" placeholder={'v=DKIM1; h=sha256; k=rsa; p=...'} value={domainMigrationForm.dkimTxt} onChange={(e) => setDomainMigrationForm((p) => ({ ...p, dkimTxt: e.target.value }))} />
               </label>
 
               <div className="mt-4 flex flex-wrap gap-2">
@@ -867,7 +867,7 @@ export function SettingsCenter() {
                     </div>
                   </div>
                   {captchaDiag.statsLastHour && (
-                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] text-navy-600">
+                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] text-navy-600 dark:border-line dark:bg-surface">
                       آمار ۱ ساعت اخیر: کل {faNum(captchaDiag.statsLastHour.total)}، موفق {faNum(captchaDiag.statsLastHour.solved)}، ناموفق {faNum(captchaDiag.statsLastHour.failed)}، منقضی {faNum(captchaDiag.statsLastHour.expired)}
                     </div>
                   )}
@@ -881,10 +881,10 @@ export function SettingsCenter() {
                       <p className="text-sm font-bold text-navy-900">راهنمای اتصال {captchaGuide.label || 'Arcaptcha'}</p>
                       <p className="mt-1 text-[11px] text-navy-600">راهنما بر اساس اطلاعات رسمی سرویس است. قبل از خرید/فعال‌سازی واقعی، قیمت و محدودیت‌ها را در سایت رسمی بررسی کنید.</p>
                       <div className="mt-3 grid gap-2 text-[11px] sm:grid-cols-2">
-                        <a className="rounded-xl bg-white px-3 py-2 text-indigo-700 ring-1 ring-indigo-100 hover:bg-indigo-50" href={captchaGuide.website} target="_blank" rel="noreferrer">سایت رسمی</a>
-                        <a className="rounded-xl bg-white px-3 py-2 text-indigo-700 ring-1 ring-indigo-100 hover:bg-indigo-50" href={captchaGuide.docs} target="_blank" rel="noreferrer">مستندات رسمی</a>
-                        <a className="rounded-xl bg-white px-3 py-2 text-indigo-700 ring-1 ring-indigo-100 hover:bg-indigo-50" href={captchaGuide.dashboard} target="_blank" rel="noreferrer">داشبورد/مدیریت کلید</a>
-                        <a className="rounded-xl bg-white px-3 py-2 text-indigo-700 ring-1 ring-indigo-100 hover:bg-indigo-50" href={captchaGuide.officialPurchaseAndSignup} target="_blank" rel="noreferrer">ثبت‌نام/خرید (رسمی)</a>
+                        <a className="rounded-xl bg-white px-3 py-2 text-indigo-700 ring-1 ring-indigo-100 hover:bg-indigo-50 dark:bg-surface dark:ring-line" href={captchaGuide.website} target="_blank" rel="noreferrer">سایت رسمی</a>
+                        <a className="rounded-xl bg-white px-3 py-2 text-indigo-700 ring-1 ring-indigo-100 hover:bg-indigo-50 dark:bg-surface dark:ring-line" href={captchaGuide.docs} target="_blank" rel="noreferrer">مستندات رسمی</a>
+                        <a className="rounded-xl bg-white px-3 py-2 text-indigo-700 ring-1 ring-indigo-100 hover:bg-indigo-50 dark:bg-surface dark:ring-line" href={captchaGuide.dashboard} target="_blank" rel="noreferrer">داشبورد/مدیریت کلید</a>
+                        <a className="rounded-xl bg-white px-3 py-2 text-indigo-700 ring-1 ring-indigo-100 hover:bg-indigo-50 dark:bg-surface dark:ring-line" href={captchaGuide.officialPurchaseAndSignup} target="_blank" rel="noreferrer">ثبت‌نام/خرید (رسمی)</a>
                       </div>
                       <div className="mt-3 grid gap-3 md:grid-cols-2">
                         <div>

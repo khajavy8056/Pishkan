@@ -620,7 +620,7 @@ export function AppShell({ children, variant }: { children: ReactNode; variant: 
                 aria-label="حساب کاربری"
                 aria-expanded={accountOpen}
               >
-                <span className="grid size-8 place-items-center rounded-full bg-gradient-to-br from-brand-500 via-brand-700 to-[#0b2b4a] text-xs font-bold text-white shadow-md shadow-brand-600/25">
+                <span className="grid size-8 place-items-center rounded-full bg-gradient-to-br from-brand-700 via-brand-700 to-[#0b2b4a] text-xs font-bold text-white shadow-md shadow-brand-600/25">
                   {user?.avatar?.photoUrl || user?.avatar?.preset ? <img className="size-8 rounded-full object-cover" alt="" src={user.avatar.photoUrl || `/images/avatars/preset-${String(user.avatar.preset).padStart(2, '0')}.webp`} /> : (user?.fullName?.slice(0, 1) ?? '؟')}
                 </span>
                 <span className="min-w-0 leading-tight">
