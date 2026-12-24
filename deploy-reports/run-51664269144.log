@@ -1,0 +1,10 @@
+Host key: pinned from the VPS_HOST_KEY secret (strict verification).
+── Preflight ──
+79137125492670162907
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+/dev/mapper/ubuntu--vg-ubuntu--lv   48G   21G   25G  46% /
+pishkan: INSTALLED
+── Uploading deployment script ──
+── Running action: update ──
+✖ ref must be a full 40-character commit SHA, got '6b164f8'
+── Cleanup ──
