@@ -173,7 +173,7 @@ export async function startInvoicePayment(
     [invoiceId],
   );
   if (pending?.gateway_authority) {
-    const url = await resumePaymentUrl(pending, clientPlatform);
+    const url = await resumePaymentUrl(pending);
     if (url) {
       await run('UPDATE payments SET client_platform=?, updated_at=? WHERE id=? AND status=\'pending\'', [clientPlatform, nowIso(), pending.id]);
       return {

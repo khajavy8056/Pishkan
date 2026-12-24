@@ -50,6 +50,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
   int _quoteGeneration = 0;
   String? _quoteError;
   bool _submitting = false;
+  bool _paymentStarting = false;
   bool _loadingAutofill = false;
   List<Map<String, dynamic>> _profileDocs = [];
 
@@ -291,11 +292,19 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
       if (learned is List && learned.isNotEmpty) {
         showSnack(context, '${faDigits(learned.length.toString())} مورد (${learned.map((item) => item.toString()).join('، ')}) در پروفایل شما هم ذخیره شد.');
       }
+      final requestId = asStr(created['id']);
       setState(() {
-        _createdRequestId = asStr(created['id']);
+        _createdRequestId = requestId;
         _createdTrackingCode = asStr(created['trackingCode']);
-        _step = 3;
       });
+      // For a paid online service, take the customer straight from final submit
+      // to the gateway. The success/request screen remains the recovery path if
+      // the gateway is unavailable or the customer cancels provider selection.
+      if (_paymentMethod == 'online' && _displayTotal > 0 && requestId.isNotEmpty) {
+        await _payCreatedOnline();
+      }
+      if (!mounted) return;
+      setState(() => _step = 3);
     } on ApiException catch (error) {
       if (mounted) showSnack(context, error.message, error: true);
     } catch (_) {
@@ -305,27 +314,39 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
     }
   }
 
-  Future<void> _payCreatedOnline() async {
+  Future<bool> _payCreatedOnline() async {
+    if (_paymentStarting || _createdRequestId.isEmpty) return false;
+    setState(() => _paymentStarting = true);
     try {
       final detail = await fetchRequestDetail(_createdRequestId);
       final unpaid = detail.unpaidInvoices;
       if (unpaid.isEmpty) {
         if (mounted) showSnack(context, 'فاکتور پرداخت‌نشده‌ای برای این پرونده نیست.');
-        return;
+        return false;
       }
       final invoiceId = asStr(unpaid.first['id']);
       var started = await payInvoiceOnline(invoiceId);
       if (asBool(started['selectionRequired'])) {
         final provider = await choosePaymentGateway(context, started['providers'] as List? ?? const []);
-        if (provider == null || !mounted) return;
+        if (provider == null || !mounted) return false;
         started = await payInvoiceOnline(invoiceId, provider: provider);
       }
-      final uri = Uri.tryParse(api.absolute(asStr(started['paymentUrl'])));
-      if (uri == null) throw ApiException('لینک پرداخت دریافت نشد.');
+      final paymentUrl = asStr(started['paymentUrl']);
+      final uri = paymentUrl.isEmpty ? null : Uri.tryParse(api.absolute(paymentUrl));
+      if (uri == null || !uri.hasScheme || !{'http', 'https'}.contains(uri.scheme)) {
+        throw ApiException('نشانی امن درگاه پرداخت دریافت نشد.');
+      }
       final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (!launched && mounted) showSnack(context, 'باز کردن درگاه پرداخت ممکن نشد.', error: true);
+      if (!launched && mounted) showSnack(context, 'باز کردن درگاه پرداخت ممکن نشد. درخواست ثبت شده است؛ از صفحهٔ پرونده دوباره تلاش کنید.', error: true);
+      return launched;
     } on ApiException catch (error) {
-      if (mounted) showSnack(context, error.message, error: true);
+      if (mounted) showSnack(context, '${error.message} درخواست ثبت شده است؛ می‌توانید بعداً از صفحهٔ پرونده دوباره پرداخت کنید.', error: true);
+      return false;
+    } catch (_) {
+      if (mounted) showSnack(context, 'درگاه باز نشد. درخواست ثبت شده است؛ از صفحهٔ پرونده دوباره تلاش کنید.', error: true);
+      return false;
+    } finally {
+      if (mounted) setState(() => _paymentStarting = false);
     }
   }
 
@@ -715,7 +736,10 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
       ),
       const SizedBox(height: 20),
       if (_paymentMethod == 'online' && _createdRequestId.isNotEmpty && _displayTotal > 0) ...[
-        PlushButton(label: 'پرداخت آنلاین هزینهٔ خدمت', icon: Icons.payment_rounded, onPressed: _payCreatedOnline),
+        PlushButton(
+          label: 'پرداخت آنلاین هزینهٔ خدمت', icon: Icons.payment_rounded, loading: _paymentStarting,
+          onPressed: _paymentStarting ? null : () => unawaited(_payCreatedOnline()),
+        ),
         const SizedBox(height: 10),
         Text('رسیدگی کارشناس بعد از پرداخت شروع می‌شود؛ اگر همین حالا پرداخت نکنید، بعداً از داخل پرونده هم می‌توانید پرداخت کنید.', textAlign: TextAlign.center, style: TextStyle(fontSize: 11.5, color: context.inkMuted, height: 1.9)),
         const SizedBox(height: 12),

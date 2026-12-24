@@ -21,6 +21,7 @@ import 'profile.dart';
 import 'payments.dart';
 import 'wallet.dart';
 import 'requests.dart';
+import 'request_detail.dart';
 import 'services_catalog.dart';
 
 /// Main customer shell (approved design): four bottom tabs — خانه، خدمات،
@@ -83,9 +84,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // app (never on the splash, where it could stall first paint).
     unawaited(_askNotificationsPermission());
     // Opened by tapping a tray notification while the app was closed?
-    final pending = NotifierService.takePendingLaunchPayload();
-    if (pending != null && pending.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _openLink(pending));
+    final pendingLaunchPayload = NotifierService.takePendingLaunchPayload();
+    if (pendingLaunchPayload != null && pendingLaunchPayload.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openLink(pendingLaunchPayload));
     }
     // The tour catalogue is per person and small: fetched once here so a step
     // can point at anything on any screen, including this shell's own tabs.
@@ -138,13 +139,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _mandatoryVerificationCheckRunning = true;
     try {
       while (mounted && session.isSignedIn) {
-        final pending = await fetchPendingRequestVerificationCodes();
-        if (!mounted || pending.isEmpty) break;
+        final pendingChallenges = await fetchPendingRequestVerificationCodes();
+        if (!mounted || pendingChallenges.isEmpty) break;
         _mandatoryVerificationDialogOpen = true;
         final submitted = await showDialog<bool>(
           context: context,
           barrierDismissible: false,
-          builder: (_) => MandatoryVerificationCodeDialog(challenge: pending.first),
+          builder: (_) => MandatoryVerificationCodeDialog(challenge: pendingChallenges.first),
         );
         _mandatoryVerificationDialogOpen = false;
         if (submitted != true) break;
@@ -211,11 +212,22 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _paymentReturnChanged() {
     if (!mounted || PaymentReturnStore.pending.value == null) return;
-    final uri = PaymentReturnStore.take();
-    if (uri == null) return;
-    final paymentId = uri.queryParameters['paymentId'] ?? '';
-    final purpose = uri.queryParameters['purpose'] ?? '';
-    final result = uri.queryParameters['result'] ?? '';
+    final Uri? returnUri = PaymentReturnStore.take();
+    if (returnUri == null) return;
+    final paymentId = returnUri.queryParameters['paymentId'] ?? '';
+    final purpose = returnUri.queryParameters['purpose'] ?? '';
+    final result = returnUri.queryParameters['result'] ?? '';
+    final requestId = returnUri.queryParameters['requestId'] ?? '';
+    if (purpose == 'invoice' && requestId.isNotEmpty) {
+      // A paid invoice belongs to a case, so remove the abandoned form/browser
+      // return route and land on that same case in the app. Its own load fetches
+      // the server-confirmed payment state; the deep link is navigation only.
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => RequestDetailScreen(requestId: requestId)),
+        (route) => route.isFirst,
+      );
+      return;
+    }
     final destination = purpose == 'wallet'
         ? WalletScreen(returnPaymentId: paymentId, returnResult: result)
         : PaymentsScreen(returnPaymentId: paymentId, returnResult: result);
@@ -373,8 +385,8 @@ class _MandatoryVerificationCodeDialogState extends State<MandatoryVerificationC
       // In that case the gate can close; otherwise leave it open and let the
       // customer retry without discarding what they typed.
       try {
-        final pending = await fetchPendingRequestVerificationCodes();
-        final stillPending = pending.any((item) => asStr(item['id']) == challengeId);
+        final pendingChallenges = await fetchPendingRequestVerificationCodes();
+        final stillPending = pendingChallenges.any((item) => asStr(item['id']) == challengeId);
         if (mounted && !stillPending) {
           Navigator.of(context).pop(true);
           return;

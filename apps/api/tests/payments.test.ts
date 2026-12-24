@@ -149,8 +149,8 @@ describe('online gateway payments', () => {
     expect(callbacks.body.data.some((row: any) => row.status === 'accepted')).toBe(true);
   });
 
-  it('returns Android deep links from the internal sandbox callback too', async () => {
-    const { invoiceId } = await createOnlineRequest(45500);
+  it('returns Android deep links from the internal sandbox callback to the originating request', async () => {
+    const { invoiceId, request: created } = await createOnlineRequest(45500);
     const started = await request(server).post(`/api/accounting/my/invoices/${invoiceId}/pay`)
       .set('Cookie', customer.cookie).send({ clientPlatform: 'android' }).expect(200);
     const finished = await finish(started.body.data.paymentUrl);
@@ -162,6 +162,7 @@ describe('online gateway payments', () => {
     expect(location.searchParams.get('paymentId')).toBe(started.body.data.paymentId);
     expect(location.searchParams.get('purpose')).toBe('invoice');
     expect(location.searchParams.get('result')).toBe('confirmed');
+    expect(location.searchParams.get('requestId')).toBe(created.id);
   });
 
   it('ignores duplicate and replayed callbacks without double-charging', async () => {
@@ -547,7 +548,7 @@ describe('zibal gateway and multi-provider routing (mocked)', () => {
     });
   }
 
-  function mockZibal(options: { request?: any; verify?: any; inquiry?: any; startLocation?: string; requestThrows?: boolean }) {
+  function mockZibal(options: { request?: any; verify?: any; inquiry?: any; requestThrows?: boolean }) {
     const calls: Array<{ url: string; init?: any; body?: any }> = [];
     let orderId = '';
     let amount = 45000;
@@ -555,9 +556,6 @@ describe('zibal gateway and multi-provider routing (mocked)', () => {
       const urlText = String(url);
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       calls.push({ url: urlText, init, body });
-      if (urlText.includes('/start/')) {
-        return new Response(null, { status: 302, headers: { location: options.startLocation ?? 'https://checkout.zibal.example/pay/secure' } });
-      }
       if (urlText.endsWith('/v1/request')) {
         if (options.requestThrows) throw new Error('network timeout');
         orderId = String(body?.orderId ?? '');
@@ -583,23 +581,22 @@ describe('zibal gateway and multi-provider routing (mocked)', () => {
     return calls;
   }
 
-  it('uses Zibal documented request/start/verify calls and returns a verified Android deep link', async () => {
+  it('returns Zibal hosted checkout directly to Android and deep-links back to the same request', async () => {
     await zibalSettings();
     const calls = mockZibal({});
     const { invoiceId } = await createOnlineRequest(45000);
     const start = await request(server).post(`/api/accounting/my/invoices/${invoiceId}/pay`)
       .set('Cookie', customer.cookie).send({ clientPlatform: 'android' }).expect(200);
     expect(start.body.data.provider).toBe('zibal');
-    expect(start.body.data.paymentUrl).toBe('https://checkout.zibal.example/pay/secure');
+    expect(start.body.data.paymentUrl).toBe(`https://gateway.zibal.ir/start/${TRACK_ID}`);
     const payment = await one<any>('SELECT * FROM payments WHERE id=?', [start.body.data.paymentId]);
     expect(payment.gateway).toBe('zibal');
     expect(payment.gateway_authority).toBe(TRACK_ID);
     expect(payment.client_platform).toBe('android');
+    expect(calls).toHaveLength(1); // Android opens the gateway URL on-device; the API does not probe /start.
     expect(calls[0].url).toBe('https://gateway.zibal.ir/v1/request');
     expect(calls[0].body).toMatchObject({ merchant: MERCHANT, amount: 45000, orderId: payment.id });
     expect(calls[0].body.callbackUrl).toContain('/api/payments/callback/zibal?paymentId=');
-    expect(calls[1].url).toBe(`https://gateway.zibal.ir/start/${TRACK_ID}`);
-    expect(calls[1].init.headers.Referer).toBe('android-app://ir.takpishkhan.app');
 
     const callback = await request(server).get('/api/payments/callback/zibal')
       .query({ paymentId: payment.id, trackId: TRACK_ID, success: '1', status: '1', orderId: payment.id }).expect(303);
@@ -610,13 +607,32 @@ describe('zibal gateway and multi-provider routing (mocked)', () => {
     expect(returned.searchParams.get('paymentId')).toBe(payment.id);
     expect(returned.searchParams.get('purpose')).toBe('invoice');
     expect(returned.searchParams.get('result')).toBe('confirmed');
-    expect(calls[2].url).toBe('https://gateway.zibal.ir/v1/verify');
-    expect(calls[2].body).toEqual({ merchant: MERCHANT, trackId: Number(TRACK_ID) });
+    expect(returned.searchParams.get('requestId')).toBe(payment.request_id);
+    expect(calls[1].url).toBe('https://gateway.zibal.ir/v1/verify');
+    expect(calls[1].body).toEqual({ merchant: MERCHANT, trackId: Number(TRACK_ID) });
     expect((await one<any>('SELECT status FROM payments WHERE id=?', [payment.id])).status).toBe('confirmed');
     const mobileStatus = await request(server).get(`/api/accounting/my/payments/${payment.id}`).set('Cookie', customer.cookie).expect(200);
     expect(mobileStatus.body.data).toMatchObject({ id: payment.id, status: 'confirmed', purpose: 'invoice', amount: 45000 });
     await request(server).get(`/api/accounting/my/payments/${payment.id}`).set('Cookie', admin.cookie).expect(403);
     expect((await request(server).get(`/api/accounting/invoices/${invoiceId}`).set('Cookie', admin.cookie)).body.data.status).toBe('paid');
+    await sandboxSettings();
+  });
+
+  it('resumes an existing Zibal payment for Android without probing the gateway from the API server', async () => {
+    await zibalSettings();
+    const resumeTrackId = 15966442233316;
+    const calls = mockZibal({ request: { trackId: resumeTrackId, result: 100, message: 'success' } });
+    const { invoiceId } = await createOnlineRequest(45200);
+    const webStart = await request(server).post(`/api/accounting/my/invoices/${invoiceId}/pay`)
+      .set('Cookie', customer.cookie).send({ clientPlatform: 'web' }).expect(200);
+    const androidResume = await request(server).post(`/api/accounting/my/invoices/${invoiceId}/pay`)
+      .set('Cookie', customer.cookie).send({ clientPlatform: 'android' }).expect(200);
+
+    expect(androidResume.body.data.paymentId).toBe(webStart.body.data.paymentId);
+    expect(androidResume.body.data.reused).toBe(true);
+    expect(androidResume.body.data.paymentUrl).toBe(`https://gateway.zibal.ir/start/${resumeTrackId}`);
+    expect((await one<any>('SELECT client_platform FROM payments WHERE id=?', [webStart.body.data.paymentId])).client_platform).toBe('android');
+    expect(calls.map((call) => call.url)).toEqual(['https://gateway.zibal.ir/v1/request']);
     await sandboxSettings();
   });
 

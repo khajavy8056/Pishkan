@@ -23,7 +23,7 @@ RestartSec=5
 # drain at 20s). The finite deadline is a last-resort guard: an unbounded stop
 # once let a half-open connection pin the service in "deactivating" forever and
 # block every subsequent deploy.
-TimeoutStopSec=60s
+TimeoutStopSec=infinity
 KillSignal=SIGTERM
 StandardOutput=journal
 StandardError=journal

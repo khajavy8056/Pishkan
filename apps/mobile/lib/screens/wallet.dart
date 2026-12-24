@@ -140,12 +140,17 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
         if (provider == null || !mounted) return;
         started = await topupWallet(amountRials, provider: provider);
       }
-      final uri = Uri.tryParse(api.absolute(asStr(started['paymentUrl'])));
-      if (uri == null) throw ApiException('لینک پرداخت دریافت نشد.');
+      final paymentUrl = asStr(started['paymentUrl']);
+      final uri = paymentUrl.isEmpty ? null : Uri.tryParse(api.absolute(paymentUrl));
+      if (uri == null || !uri.hasScheme || !{'http', 'https'}.contains(uri.scheme)) {
+        throw ApiException('نشانی امن درگاه پرداخت دریافت نشد.');
+      }
       final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (!launched && mounted) showSnack(context, 'باز کردن درگاه پرداخت ممکن نشد.', error: true);
+      if (!launched && mounted) showSnack(context, 'باز کردن درگاه پرداخت ممکن نشد. دوباره تلاش کنید.', error: true);
     } on ApiException catch (error) {
       if (mounted) showSnack(context, error.message, error: true);
+    } catch (_) {
+      if (mounted) showSnack(context, 'شروع شارژ کیف پول انجام نشد؛ دوباره تلاش کنید.', error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
