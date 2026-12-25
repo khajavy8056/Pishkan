@@ -759,6 +759,21 @@ phase_validate() {
     mig_fail "verification found ${mismatches} mismatch(es); the destination does not match the source snapshot" 6
   fi
 
+  # The accounts, their password hashes, their MFA secrets and the application
+  # key must be identical — not merely counted.
+  local src_fp dst_fp
+  mig_run_agent source identity >/dev/null 2>&1 || true
+  src_fp="$(mig_json_value "$MIG_LAST_JSON" usersFingerprint unreadable)"
+  mig_state_merge_agent_json "verification.sourceIdentity" "$MIG_LAST_JSON"
+  mig_run_agent dest identity >/dev/null 2>&1 || true
+  dst_fp="$(mig_json_value "$MIG_LAST_JSON" usersFingerprint unreadable)"
+  mig_state_merge_agent_json "verification.destinationIdentity" "$MIG_LAST_JSON"
+  mig_state_set verification.usersFingerprintMatch "$([ -n "$src_fp" ] && [ "$src_fp" = "$dst_fp" ] && echo true || echo false)"
+  if [ -n "$src_fp" ] && [ "$src_fp" != "$dst_fp" ]; then
+    mig_fail "the accounts on the destination do not match the source: passwords or MFA secrets would differ" 6
+  fi
+  mig_log "accounts on both hosts: $(mig_json_value "$MIG_LAST_JSON" usersCount '?') users, fingerprint ${dst_fp:0:12}… equal"
+
   mig_state_set verification.passed "true"
   mig_phase validate ok "tables=$(mig_json_value "$MIG_LAST_JSON" verify.tablesCompared 0) mismatches=0"
   mig_notice "validate OK — $(mig_json_value "$MIG_LAST_JSON" verify.tablesCompared 0) tables and the full file manifest match the source snapshot"

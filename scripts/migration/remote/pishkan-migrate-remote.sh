@@ -1155,6 +1155,36 @@ cmd_restore() {
 # Bring the mail stack up on the destination. Called only at activate time: while
 # DNS still points at France, a running mail server on the copy could answer for
 # the same domain and split delivery.
+# Proof that the people on the copy are the same people: the same accounts, the
+# same password hashes, the same MFA secrets, and the same application key that
+# decrypts their stored secrets. Only fingerprints leave this host.
+cmd_identity() {
+  record_reset
+  local db
+  db="$(resolve_db_name)"
+  local users_fp
+  users_fp="$(psql_ro "$db" -c "SELECT coalesce(md5(string_agg(id||':'||coalesce(password_hash,'')||':'||coalesce(mfa_secret,'')||':'||coalesce(status,'')||':'||coalesce(role_id,''), '|' ORDER BY id)), 'empty') FROM users" 2>/dev/null || echo unreadable)"
+  record identity "usersFingerprint" "${users_fp:-unreadable}"
+  record identity "usersCount" "$(psql_ro "$db" -c 'SELECT count(*) FROM users' 2>/dev/null || echo missing)"
+  record identity "staffCount" "$(psql_ro "$db" -c "SELECT count(*) FROM users WHERE kind='staff'" 2>/dev/null || echo missing)"
+  record identity "adminCount" "$(psql_ro "$db" -c "SELECT count(*) FROM users WHERE kind='admin'" 2>/dev/null || echo missing)"
+  record identity "customerCount" "$(psql_ro "$db" -c "SELECT count(*) FROM users WHERE kind='customer'" 2>/dev/null || echo missing)"
+  record identity "mfaEnabledCount" "$(psql_ro "$db" -c 'SELECT count(*) FROM users WHERE mfa_enabled=1' 2>/dev/null || echo missing)"
+  record identity "rolesFingerprint" "$(psql_ro "$db" -c "SELECT coalesce(md5(string_agg(id||':'||coalesce(name,''), '|' ORDER BY id)), 'empty') FROM roles" 2>/dev/null || echo unreadable)"
+  # The key itself never leaves the host: only a hash of it is compared.
+  if [ -f "$ENV_FILE" ]; then
+    local key_sha
+    key_sha="$(grep -E '^APP_ENCRYPTION_KEY=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r' | sha256sum | awk '{print $1}')"
+    record identity "appKeyFingerprint" "${key_sha:0:32}"
+    record identity "appKeyPresent" "$([ -n "$(grep -E '^APP_ENCRYPTION_KEY=' "$ENV_FILE" || true)" ] && echo yes || echo no)"
+  else
+    record identity "appKeyPresent" "no"
+    record identity "appKeyFingerprint" "missing"
+  fi
+  record identity "result" "ok"
+  emit_json ok
+}
+
 cmd_mail_up() {
   require_root
   record_reset
@@ -2015,6 +2045,7 @@ case "$SUBCOMMAND" in
   ensure-mail-prereqs) cmd_ensure_mail_prereqs "$@" ;;
   mail-status)    cmd_mail_status ;;
   mail-up)        cmd_mail_up ;;
+  identity)       cmd_identity ;;
   verify-data)    cmd_verify_data "$@" ;;
   test-mode)      cmd_test_mode "$@" ;;
   provision)      cmd_provision "$@" ;;
