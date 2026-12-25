@@ -337,6 +337,17 @@ record_migration_facts() {
   record db "migrationsSha256" "$(psql_ro "$db" -c "SELECT md5(string_agg(name, ',' ORDER BY name)) FROM schema_migrations" 2>/dev/null || echo unknown)"
 }
 
+# Anything that writes into the migration directory has to create it first: on
+# a freshly installed destination it does not exist yet, and a redirect into a
+# missing directory fails before the command even starts (that is how a
+# provision failure once reported an empty log).
+ensure_migration_dir() {
+  if [ ! -d "$MIGRATION_DIR" ]; then
+    mkdir -p "$MIGRATION_DIR"
+    chmod 0700 "$MIGRATION_DIR"
+  fi
+}
+
 psql_ro() {
   # Read-only psql as the postgres superuser against the application database.
   local db="$1"; shift
@@ -1286,6 +1297,7 @@ cmd_verify_data() {
 # ---------------------------------------------------------------------------
 cmd_test_mode() {
   require_root
+  ensure_migration_dir
   local state="${1:-}"
   case "$state" in on|off) ;; *) fail_closed "test-mode requires on|off" ;; esac
   local operation_id=""
@@ -1356,6 +1368,7 @@ cmd_test_mode() {
 # ---------------------------------------------------------------------------
 cmd_provision() {
   require_root
+  ensure_migration_dir
   local domain="" email="" tls=0 operation_id="" import_conf=""
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -1430,6 +1443,7 @@ cmd_provision() {
 # ---------------------------------------------------------------------------
 cmd_freeze() {
   require_root
+  ensure_migration_dir
   local state="${1:-}" minutes="120" operation_id="" code=""
   shift || true
   while [ $# -gt 0 ]; do
