@@ -1096,6 +1096,11 @@ cmd_restore() {
   local install_marker="${STATE_DIR}/.install-complete" marker_epoch=0 users_predating=-1
   [ -f "$install_marker" ] && marker_epoch="$(stat -c %Y "$install_marker" 2>/dev/null || echo 0)"
   if [ "${users_count:-0}" != "0" ]; then
+    # Whatever this restore is about to replace is written down first: the record
+    # must be able to say whose accounts were overwritten, not just how many.
+    local replaced
+    replaced="$(psql_ro "$db" -c "SELECT id || '|' || coalesce(email, username, '') || '|' || created_at FROM users ORDER BY created_at LIMIT 25" 2>/dev/null | tr '\n' '~' || true)"
+    record restore "replacedUsers" "${replaced:-unreadable}"
     if [ "${marker_epoch:-0}" -gt 0 ]; then
       users_predating="$(psql_ro "$db" -c "SELECT count(*) FROM users WHERE created_at::timestamptz < to_timestamp($marker_epoch)" 2>/dev/null || echo -1)"
     fi

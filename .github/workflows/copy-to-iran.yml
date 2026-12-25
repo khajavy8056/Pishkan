@@ -73,6 +73,12 @@ on:
         required: false
         default: a
         options: [a, b]
+      allow_existing_data:
+        description: 'Allow restore to replace users the destination already holds (records exactly what it replaced)'
+        type: choice
+        required: false
+        default: 'false'
+        options: ['false', 'true']
       notes:
         description: 'Free-text note stored in the operation record'
         type: string
@@ -104,6 +110,7 @@ jobs:
       DOMAIN: ${{ inputs.domain }}
       ACME_EMAIL: ${{ inputs.acme_email }}
       ROLLBACK_MODE: ${{ inputs.rollback_mode }}
+      ALLOW_EXISTING_DATA: ${{ inputs.allow_existing_data }}
       NOTES: ${{ inputs.notes }}
       MIG_STATE_BRANCH: pishkan-migration-state
       GH_TOKEN: ${{ github.token }}
