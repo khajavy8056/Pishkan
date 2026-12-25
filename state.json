@@ -1081,7 +1081,7 @@
  },
  "lastPhase": "transfer-bench",
  "lastStatus": "ok",
- "lastSuccessAt": "2026-12-25T21:26:15Z",
+ "lastSuccessAt": "2026-12-25T21:27:42Z",
  "lastSuccessPhase": "transfer-bench",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
@@ -1474,6 +1474,12 @@
   {
    "at": "2026-12-25T21:26:15Z",
    "detail": "mode=parallel-4 bytes=23436061 seconds=292 rate=78KB/s",
+   "phase": "transfer-bench",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-25T21:27:42Z",
+   "detail": "mode=parallel-4 bytes=23436061 seconds=26 rate=880KB/s",
    "phase": "transfer-bench",
    "status": "ok"
   }
@@ -2225,7 +2231,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T21:20:56Z",
+ "startedAt": "2026-12-25T21:26:52Z",
  "testMode": {
   "result": "ok",
   "testMode": {
@@ -2258,17 +2264,17 @@
   "appBundle": "pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc",
   "extraBundle": "pishkan-migration-initial-20261225T183808Z.tar.gz.pishkan.enc",
   "lastMode": "parallel-4",
-  "lastSeconds": 290,
+  "lastSeconds": 23,
   "verified": true
  },
  "transferBench": {
   "bytes": 23436061,
-  "kbPerSecond": 78,
-  "megabits": 0,
+  "kbPerSecond": 880,
+  "megabits": 6,
   "mode": "parallel-4",
-  "seconds": 292
+  "seconds": 26
  },
- "updatedAt": "2026-12-25T21:26:15Z",
+ "updatedAt": "2026-12-25T21:27:42Z",
  "verification": {
   "at": "2026-12-25T21:19:32Z",
   "destinationIdentity": {

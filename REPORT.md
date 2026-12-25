@@ -1,7 +1,7 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-25T21:26:15Z
+- updated: 2026-12-25T21:27:42Z
 - last phase: transfer-bench (ok)
 
 | Phase | Status | At | Detail |
@@ -71,6 +71,7 @@
 | validate | ok | 2026-12-25T21:18:00Z | tables=0 mismatches=0 |
 | validate | ok | 2026-12-25T21:19:39Z | tables=135 mismatches=0 accounts=identical |
 | transfer-bench | ok | 2026-12-25T21:26:15Z | mode=parallel-4 bytes=23436061 seconds=292 rate=78KB/s |
+| transfer-bench | ok | 2026-12-25T21:27:42Z | mode=parallel-4 bytes=23436061 seconds=26 rate=880KB/s |
 
 ## Source
 - hostname: 79137125492670162907
