@@ -1487,6 +1487,17 @@ cmd_health() {
   record health "dbConnections" "$(psql_ro postgres -c 'SELECT count(*) FROM pg_stat_activity' 2>/dev/null || echo unknown)"
   record health "restoreGuard" "$([ -e "${CONFIG_DIR}/restore-in-progress" ] && echo present || echo absent)"
   record health "diskFreeKB" "$(disk_kb /var)"
+  # Is something actually working, or is the box idle? A quiet install and a
+  # hung install look identical from a log file that has not been written yet.
+  record health "loadAvg1m" "$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo unknown)"
+  record health "busyProcesses" "$(pgrep -af 'apt-get|apt |dpkg|npm|node|yarn|pnpm|git|tar|pg_restore|gzip' 2>/dev/null | head -n 12 | tr '\n' ';' | cut -c1-600)"
+  record health "dpkgLocked" "$([ -e /var/lib/dpkg/lock-frontend ] && fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 && echo yes || echo no)"
+  record health "installedTools" "$(for t in node npm psql pg_restore nginx certbot docker; do command -v "$t" >/dev/null 2>&1 && printf '%s=yes ' "$t" || printf '%s=no ' "$t"; done)"
+  local lf
+  while IFS= read -r lf; do
+    [ -n "$lf" ] || continue
+    record healthLog "log" "$(basename "$lf") bytes=$(stat -c '%s' "$lf" 2>/dev/null || echo 0) modified=$(date -u -r "$lf" '+%H:%M:%SZ' 2>/dev/null || echo unknown)"
+  done < <(find /var/log/pishkan -maxdepth 1 -type f 2>/dev/null | sort)
   emit_json ok
 }
 

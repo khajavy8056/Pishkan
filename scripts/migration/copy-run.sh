@@ -911,6 +911,13 @@ phase_diagnose() {
       fi
     done
   done
+  # Whether the destination is working or idle (an install step can be silent
+  # for a long time without being stuck).
+  mig_run_agent dest health >/dev/null 2>&1 || true
+  if [ -s "$MIG_LAST_JSON" ]; then
+    mig_state_merge_agent_json "diagnostics.dest.health" "$MIG_LAST_JSON"
+  fi
+
   # What the destination's install session is showing right now.
   mig_run_agent dest logs --tmux pishkan-deploy --lines 120 >/dev/null 2>&1 || true
   if [ -s "$MIG_LAST_JSON" ]; then
