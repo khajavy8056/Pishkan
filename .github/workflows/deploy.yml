@@ -38,6 +38,7 @@ on:
           - update
           - doctor
           - ssh-check
+          - os-upgrade
           - status
           - provision-tls
           - backup

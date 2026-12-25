@@ -42,6 +42,10 @@ case "${DEPLOY_TARGET:-primary}" in
   *) die "Unknown deployment target" ;;
 esac
 
+if [ "$ACTION" = os-upgrade ] && [ "${DEPLOY_TARGET:-primary}" != server2 ]; then
+  die "os-upgrade is only available on server2"
+fi
+
 # Resolve the target commit: an explicit input wins, otherwise the commit this
 # workflow run was dispatched on. The installer/update both require a full SHA.
 REF="${REF_INPUT:-$GITHUB_SHA}"
@@ -161,6 +165,28 @@ ssh "${SSH_BASE[@]}" -p "$VPS_PORT" "$TARGET" \
 
 if [ "$ACTION" = ssh-check ]; then
   echo "::notice::SSH authentication and remote command execution succeeded."
+  exit 0
+fi
+
+if [ "$ACTION" = os-upgrade ]; then
+  ssh "${SSH_BASE[@]}" -p "$VPS_PORT" "$TARGET" 'bash -s' <<'REMOTE'
+set -euo pipefail
+. /etc/os-release
+case "$ID" in ubuntu|debian) ;; *) echo "::error::OS upgrade requires Debian or Ubuntu."; exit 1;; esac
+if [ "$(id -u)" -eq 0 ]; then
+  as_root=()
+else
+  sudo -n true || { echo "::error::OS upgrade requires root or non-interactive sudo."; exit 1; }
+  as_root=(sudo -n)
+fi
+"${as_root[@]}" apt-get -o APT::Update::Error-Mode=any update
+"${as_root[@]}" env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get -y --no-remove -o Dpkg::Options::=--force-confold upgrade
+if [ -f /run/reboot-required ]; then
+  echo "::notice::Package upgrade completed; OS reports that a reboot is required. No reboot performed."
+else
+  echo "::notice::Package upgrade completed. No reboot performed."
+fi
+REMOTE
   exit 0
 fi
 
