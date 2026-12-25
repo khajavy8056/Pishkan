@@ -1360,6 +1360,12 @@
    "detail": "restoring the configuration and quarantine bundle failed: the mail bundle arrived but docker is not installed on the destination",
    "phase": "restore",
    "status": "failed"
+  },
+  {
+   "at": "2026-12-25T20:44:16Z",
+   "detail": "restoring the configuration and quarantine bundle failed: importing the webmail database failed",
+   "phase": "restore",
+   "status": "failed"
   }
  ],
  "prepareProgress": {
@@ -1377,18 +1383,18 @@
  "restore": {
   "completed": true,
   "existingDataApproved": 1,
-  "finishedAt": "2026-12-25T20:37:03Z",
+  "finishedAt": "2026-12-25T20:40:05Z",
   "restore": {
    "applicationRestored": "true",
    "bundle": "pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc",
    "bundleSha256": "b6ffbb6aa047a248049ec5a5860bcd54542f5138fd3a71492cb14b8d0a2e066f",
    "destinationTablesBefore": "131",
-   "destinationUsersBefore": "1",
+   "destinationUsersBefore": "15",
    "destinationUsersPredatingInstall": "1",
    "operationId": "mig-20261225T130650Z-69c2a5",
-   "replacedUsers": "usr_d0idyxh96tcp|admin|2026-12-25T17:48:33.871Z~",
-   "restoredAt": "2026-12-25T20:37:03Z",
-   "startedAt": "2026-12-25T20:35:33Z"
+   "replacedUsers": "usr_nyfj5db7uf5n|admin|2026-11-30T13:35:53.919Z~usr_6uht53axepeg|khajavi8056@gmail.com|2026-11-30T15:39:12.256Z~usr_wegmb8wb7487||2026-12-01T16:18:22.058Z~usr_60sqq50q03p9|mohammad00a20@gmail.com|2026-12-10T12:02:14.019Z~usr_q6rw22b23wt1|test@gmail.com|2026-12-12T05:19:43.047Z~usr_hqzyars89er3||2026-12-15T21:51:54.739Z~usr_b8x0hwrecjg1|fatemeh.ajami2002@gmail.com|2026-12-16T04:56:56.625Z~usr_ui08vkgxhuc3|rezamasuodi2490@gmail.com|2026-12-16T16:08:30.779Z~usr_81gvuqitpfg4||2026-12-18T15:58:46.813Z~usr_uf6k4f34cea1|hamedghwindy|2026-12-19T04:48:19.196Z~usr_wa6u1vz6cqtg||2026-12-20T06:53:02.857Z~usr_nby6v8rw638a||2026-12-20T16:19:30.498Z~usr_efs5fv2dcjdd||2026-12-23T14:23:27.749Z~usr_w45zbp2r4hia||2026-12-23T15:24:27.450Z~usr_40j1hvcgreb4||2026-12-25T09:08:26.601Z~",
+   "restoredAt": "2026-12-25T20:40:04Z",
+   "startedAt": "2026-12-25T20:38:40Z"
   },
   "result": "ok"
  },
@@ -2088,11 +2094,11 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T20:35:11Z",
+ "startedAt": "2026-12-25T20:38:23Z",
  "transfer": {
   "appBundle": "pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc",
   "extraBundle": "pishkan-migration-initial-20261225T183808Z.tar.gz.pishkan.enc",
   "verified": true
  },
- "updatedAt": "2026-12-25T20:37:11Z"
+ "updatedAt": "2026-12-25T20:44:16Z"
 }
