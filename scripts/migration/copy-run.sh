@@ -422,6 +422,9 @@ phase_prepare() {
   if ! printf '%s' "$running" | grep -qE 'marker|yes'; then
     mig_log "starting the installer on the destination (detached; this builds the app)"
     mig_ssh dest "sudo -n rm -f '${session_exit}'" >/dev/null 2>&1 || true
+    # The previous attempt's log is kept for the record, and a fresh one starts
+    # empty so progress (or its absence) is unambiguous.
+    mig_ssh dest "sudo -n sh -c 'for f in install.log install-journal.jsonl; do [ -f /var/log/pishkan/\$f ] && mv /var/log/pishkan/\$f /var/log/pishkan/\$f.prev; done; true'" >/dev/null 2>&1 || true
     mig_ssh dest "sudo -n env PISHKAN_CONFIG_DIR=/etc/pishkan PISHKAN_STATE_DIR=/var/lib/pishkan PISHKAN_LOG_DIR=/var/log/pishkan setsid bash '$path' install '$domain' '$email' 0 '$commit' main >/var/log/pishkan/prepare.out 2>&1 < /dev/null & sleep 1; echo started" >/dev/null 2>&1 \
       || mig_fail "could not start the installer on the destination"
     mig_ssh dest "sudo -n rm -f '$path'" >/dev/null 2>&1 || true
@@ -439,9 +442,14 @@ phase_prepare() {
     waited=$((waited + 1))
     if [ $((waited % 4)) -eq 0 ]; then
       # A prompt nobody can answer is not a slow build: say so and stop.
-      local tail_line
+      local tail_line log_age2
       tail_line="$(mig_ssh_retry dest "tail -n 1 /var/log/pishkan/install.log 2>/dev/null | tr -d '\033'" | tr -d '\r')" || true
-      if printf '%s' "${tail_line:-}" | grep -qiE '^enter the |^\(e\.g\.|^email for the https'; then
+      # Both conditions: a prompt at the end AND a log that has stopped moving.
+      # The previous attempt's log sits on disk, and its last line is a prompt
+      # forever; on its own that says nothing about the run in progress.
+      log_age2="$(mig_ssh_retry dest "f=/var/log/pishkan/install.log; [ -f \$f ] && echo \$(( \$(date +%s) - \$(stat -c %Y \$f) )) || echo 999999" | tr -d '\r')" || true
+      [[ "${log_age2:-999999}" =~ ^[0-9]+$ ]] || log_age2=999999
+      if [ "$log_age2" -gt 180 ] && printf '%s' "${tail_line:-}" | grep -qiE '^enter the |^\(e\.g\.|^email for the https'; then
         mig_state_set destination.installStalledOnPrompt "$(printf '%s' "${tail_line:-}" | cut -c1-160)"
         mig_fail "the installer is waiting for input on its terminal ('${tail_line:0:80}'), which no detached run can give it. Nothing was changed; re-run prepare (it now passes the domain explicitly)." 9
       fi
