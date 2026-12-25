@@ -574,9 +574,9 @@
  "lastStatus": "ok",
  "lastSuccessAt": "2026-12-25T14:55:13Z",
  "lastSuccessPhase": "diagnose",
- "notes": "",
+ "notes": "retry after fixing the interactive prompt",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "diagnose",
+ "phase": "prepare",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1431,6 +1431,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T14:54:31Z",
- "updatedAt": "2026-12-25T14:55:13Z"
+ "startedAt": "2026-12-25T14:56:41Z",
+ "updatedAt": "2026-12-25T14:56:41Z"
 }
