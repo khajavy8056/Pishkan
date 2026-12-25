@@ -1022,6 +1022,25 @@ phase_diagnose() {
     mig_state_merge_agent_json "diagnostics.dest.journal" "$MIG_LAST_JSON"
   fi
 
+  # Privileged primitives on the source, one by one: when a helper command
+  # fails with no output, the useful question is which exact step is refused.
+  local i=0 line rc out
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    i=$((i + 1))
+    rc=0
+    out="$(mig_ssh source "$line" 2>&1)" || rc=$?
+    mig_state_set "diagnostics.source.probe$i" "rc=$rc cmd=$line out=$(printf '%s' "$out" | tr '\n' '~' | cut -c1-200)"
+  done <<'PROBES'
+id -u
+sudo -n id -u
+sudo -n sh -c 'echo outer-ok'
+sudo -n sh -c 'umask 077; openssl rand -hex 4'
+sudo -n sh -c 't=$(mktemp /etc/pishkan/.probe.XXXXXX) && echo made:$(dirname $t) && rm -f $t'
+ls -ld /etc/pishkan
+sudo -n test -x /usr/local/sbin/pishkan-migrate-remote && echo agent-exec-ok
+PROBES
+
   local exit_code
   exit_code="$(mig_ssh_retry dest "cat /var/log/pishkan/deploy-session.exit 2>/dev/null || echo none" | tr -d '\r')" || true
   mig_state_set destination.installSessionAlive "$(mig_ssh_retry dest "tmux has-session -t pishkan-deploy 2>/dev/null && echo yes || echo no" | tr -d '\r')" || true
