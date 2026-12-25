@@ -1150,6 +1150,35 @@ cmd_restore() {
 # install.sh ("provisioned separately"). A destination therefore needs docker
 # before the mail bundle can be restored; Ubuntu's own package is used because
 # download.docker.com is not reliably reachable from Iran.
+# Read-only picture of the mail stack. After any phase that stops the containers
+# for a consistent snapshot, this is how we prove they came back.
+cmd_mail_status() {
+  record_reset
+  if ! command -v docker >/dev/null 2>&1; then
+    record mailStatus "docker" "absent"
+    record mailStatus "result" "ok"
+    emit_json ok
+    return 0
+  fi
+  local names
+  names="$(docker ps -a --format '{{.Names}}|{{.State}}|{{.Status}}' 2>/dev/null | grep -E 'mail|roundcube|webmail' || true)"
+  record mailStatus "docker" "present"
+  record mailStatus "containers" "${names:-none}"
+  local running total
+  running="$(printf '%s\n' "$names" | grep -c '|running|' || true)"
+  total="$(printf '%s\n' "$names" | grep -c '|' || true)"
+  record mailStatus "running" "${running:-0}"
+  record mailStatus "total" "${total:-0}"
+  record mailStatus "maildirFiles" "$(count_files "${MAIL_ROOT_DEFAULT}/data" 2>/dev/null || echo 0)"
+  if [ -f "${MAIL_ROOT_DEFAULT}/mail.env" ]; then
+    record mailStatus "mailEnv" "present"
+  else
+    record mailStatus "mailEnv" "missing"
+  fi
+  record mailStatus "result" "ok"
+  emit_json ok
+}
+
 cmd_ensure_mail_prereqs() {
   require_root
   record_reset
@@ -1947,6 +1976,7 @@ case "$SUBCOMMAND" in
   restore)        cmd_restore "$@" ;;
   restore-extra)  cmd_restore_extra "$@" ;;
   ensure-mail-prereqs) cmd_ensure_mail_prereqs "$@" ;;
+  mail-status)    cmd_mail_status ;;
   verify-data)    cmd_verify_data "$@" ;;
   test-mode)      cmd_test_mode "$@" ;;
   provision)      cmd_provision "$@" ;;
