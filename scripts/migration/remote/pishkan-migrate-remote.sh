@@ -356,9 +356,9 @@ pypi|https://pypi.org/simple/
 ubuntuHttps|https://archive.ubuntu.com/ubuntu/dists/noble/Release
 ubuntuHttp|http://archive.ubuntu.com/ubuntu/dists/noble/Release
 securityUbuntu|https://security.ubuntu.com/ubuntu/dists/noble-security/Release
-nodesource|https://deb.nodesource.com/node_22.x/dists/noble/Release
-launchpad|https://ppa.launchpadcontent.net/certbot/certbot/ubuntu/dists/noble/Release
+nodesource|https://deb.nodesource.com/setup_22.x
 docker|https://download.docker.com/linux/ubuntu/dists/noble/Release
+dockerRegistry|https://registry-1.docker.io/v2/
 cloudflare|https://www.cloudflare.com/cdn-cgi/trace
 EGRESS
   record network "dnsArchive" "$(getent ahostsv4 archive.ubuntu.com 2>/dev/null | awk 'NR==1{print "resolves"}' || echo 'no-answer')"

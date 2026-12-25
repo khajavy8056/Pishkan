@@ -113,6 +113,9 @@ require_phase_ok() {
 }
 
 source_domain() { fact source.domain; }
+# A recorded fact as a shell boolean, whatever case or type it was stored with.
+fact_bool() { fact "$1" | tr '[:upper:]' '[:lower:]'; }
+
 source_commit() { fact source.installCommit; }
 
 # ---------------------------------------------------------------------------
@@ -174,7 +177,7 @@ phase_preflight() {
     || mig_warn "the two hosts share a machine fingerprint (identical base image); hostname and address still differ"
   [ "$src_host" != "$dst_host" ] || mig_fail "both SSH endpoints report the same hostname; refusing to treat them as two servers"
 
-  [ "$(fact source.installed)" = "true" ] || mig_fail "no Pishkan installation was found on the source server"
+  [ "$(fact_bool source.installed)" = "true" ] || mig_fail "no Pishkan installation was found on the source server"
   [ -n "$(fact source.installCommit)" ] && [ "$(fact source.installCommit)" != "none" ] \
     || mig_fail "the source installation does not record the active commit"
 
@@ -252,6 +255,30 @@ phase_assess() {
     mig_fail "destination has $((free_kb / 1024))MB free on /var but this operation needs about $((need_kb / 1024))MB"
   fi
 
+  # The installer needs the Ubuntu archive and the NodeSource script. If either
+  # is unreachable, say so here — with the endpoint named — instead of failing
+  # twenty minutes into `apt-get install`.
+  local blocked="" label code
+  for label in ubuntuHttps ubuntuHttp securityUbuntu nodesource; do
+    code="$(mig_json_value "${MIG_WORKDIR}/state-destination.json" "network.egress.${label}" unknown)"
+    case "$code" in
+      2*|3*) ;;
+      *) blocked="${blocked} ${label}"; mig_state_set "destination.blocked.${label}" "$code" ;;
+    esac
+  done
+  if [ -n "$blocked" ]; then
+    mig_fail "the destination cannot reach the package endpoints the installer needs:${blocked}. Fix the destination's egress (mirror or proxy) and re-run assess." 6
+  fi
+  # Docker and the npm registry are needed by the mail stack and the builds; they
+  # are reported but not fatal here.
+  for label in npm dockerRegistry; do
+    code="$(mig_json_value "${MIG_WORKDIR}/state-destination.json" "network.egress.${label}" unknown)"
+    case "$code" in
+      2*|3*|401) ;;
+      *) mig_warn "the destination cannot reach ${label} (${code}); check it before relying on that feature" ;;
+    esac
+  done
+
   local mem
   mem="$(fact destination.memoryMB)"
   [ "${mem:-0}" -ge 1800 ] || mig_warn "destination has only ${mem}MB RAM; 2GB or more is recommended for npm ci and the builds"
@@ -269,7 +296,7 @@ phase_assess() {
     mig_warn "destination already listens on:${conflicts} — confirm the installer may take over nginx"
     mig_state_set destination.portConflicts "$conflicts"
   fi
-  if [ "$(fact destination.installed)" = "true" ] && [ "$(fact destination.installCommit)" != "$(source_commit)" ]; then
+  if [ "$(fact_bool destination.installed)" = "true" ] && [ "$(fact destination.installCommit)" != "$(source_commit)" ]; then
     mig_warn "destination already has a Pishkan installation at a different commit ($(fact destination.installCommit)); the prepare phase will align it"
   fi
   local dbs
@@ -459,7 +486,7 @@ phase_restore() {
   # flag; a first restore into an empty database does not. The agent fails closed
   # on its own when users exist and the flag is absent.
   local previous_env="${MIG_REMOTE_ENV:-}"
-  if [ "$(fact restore.completed)" = "true" ] || [ "${ALLOW_EXISTING_DATA:-0}" = "1" ]; then
+  if [ "$(fact_bool restore.completed)" = "true" ] || [ "${ALLOW_EXISTING_DATA:-0}" = "1" ]; then
     MIG_REMOTE_ENV="PISHKAN_ALLOW_EXISTING_DATA=1"
   else
     MIG_REMOTE_ENV=""
@@ -628,7 +655,7 @@ phase_activate() {
   local resolved dest_public
   resolved="$(getent ahostsv4 "$domain" 2>/dev/null | awk 'NR==1 {print $1}' || true)"
   dest_public="$(mig_ssh dest "curl -fsS -m 8 https://api.ipify.org" 2>/dev/null | tr -d '\r')"
-  if [ -n "$dest_public" ] && [ "$resolved" != "$dest_public" ] && [ "$(fact dns.pointsToDestination)" != "true" ]; then
+  if [ -n "$dest_public" ] && [ "$resolved" != "$dest_public" ] && [ "$(fact_bool dns.pointsToDestination)" != "true" ]; then
     mig_fail "the domain does not resolve to the destination yet; finish the DNS change, run dns-check, then activate" 7
   fi
 

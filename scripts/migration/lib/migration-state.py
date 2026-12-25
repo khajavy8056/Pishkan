@@ -129,6 +129,13 @@ def cmd_get(args: list[str]) -> int:
     value = container.get(key, "")
     if isinstance(value, (dict, list)):
         print(json.dumps(value, ensure_ascii=False, sort_keys=True))
+    elif isinstance(value, bool):
+        # `get` feeds shell comparisons, and Python's "True" is not shell's
+        # "true": mismatched case silently turned a healthy source into
+        # "no installation found".
+        print("true" if value else "false")
+    elif value is None:
+        print("")
     else:
         print(value)
     return 0
