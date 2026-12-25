@@ -1081,13 +1081,13 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "restore",
- "lastStatus": "ok",
+ "lastPhase": "validate",
+ "lastStatus": "failed",
  "lastSuccessAt": "2026-12-25T21:57:39Z",
  "lastSuccessPhase": "restore",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "restore",
+ "phase": "validate",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1538,6 +1538,18 @@
    "detail": "bundle=pishkan-backup-20261225T214153Z-LMUNZ8xs.pishkan.enc",
    "phase": "restore",
    "status": "ok"
+  },
+  {
+   "at": "2026-12-25T21:59:34Z",
+   "detail": "mismatches=3",
+   "phase": "validate",
+   "status": "failed"
+  },
+  {
+   "at": "2026-12-25T21:59:34Z",
+   "detail": "verification found 3 mismatch(es); the destination does not match the source snapshot",
+   "phase": "validate",
+   "status": "failed"
   }
  ],
  "prepareProgress": {
@@ -2288,7 +2300,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T21:55:47Z",
+ "startedAt": "2026-12-25T21:58:13Z",
  "sync": {
   "freezeMinutes": 2880,
   "frozenAt": "2026-12-25T21:40:23Z"
@@ -2335,17 +2347,49 @@
   "mode": "parallel-4",
   "seconds": 26
  },
- "updatedAt": "2026-12-25T21:57:39Z",
+ "updatedAt": "2026-12-25T21:59:34Z",
  "verification": {
+  "apiStoppedByRestore": false,
   "apiStoppedForComparison": "yes",
-  "at": "2026-12-25T21:54:28Z",
+  "at": "2026-12-25T21:59:08Z",
+  "destinationIdentity": {
+   "identity": {
+    "adminCount": "1",
+    "appKeyFingerprint": "231d0f805a27746f2dd16a4ad678dd73",
+    "appKeyPresent": "yes",
+    "customerCount": "12",
+    "mfaEnabledCount": "2",
+    "result": "ok",
+    "rolesFingerprint": "2fc6809682dcf1a3c2658226ec28c3f9",
+    "staffCount": "2",
+    "usersCount": "15",
+    "usersFingerprint": "ea159fd078469a9ed5d972377e5801a8"
+   },
+   "result": "ok"
+  },
   "mismatch": {
    "public.alerts": "expected=233 actual=234",
-   "public.metric_samples": "expected=1297276 actual=1297348",
+   "public.metric_samples": "expected=1297276 actual=1297294",
    "public.system_logs": "expected=13991 actual=13589"
   },
   "mismatches": 3,
   "result": "mismatch",
+  "sourceIdentity": {
+   "identity": {
+    "adminCount": "1",
+    "appKeyFingerprint": "231d0f805a27746f2dd16a4ad678dd73",
+    "appKeyPresent": "yes",
+    "customerCount": "12",
+    "mfaEnabledCount": "2",
+    "result": "ok",
+    "rolesFingerprint": "2fc6809682dcf1a3c2658226ec28c3f9",
+    "staffCount": "2",
+    "usersCount": "15",
+    "usersFingerprint": "ea159fd078469a9ed5d972377e5801a8"
+   },
+   "result": "ok"
+  },
+  "usersFingerprintMatch": true,
   "verify": {
    "beforeFile": "inventory.before-from-source.tsv",
    "databaseName": "pishkan",
