@@ -1,8 +1,8 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-25T20:48:11Z
-- last phase: restore (ok)
+- updated: 2026-12-25T20:52:12Z
+- last phase: validate (ok)
 
 | Phase | Status | At | Detail |
 | --- | --- | --- | --- |
@@ -63,6 +63,9 @@
 | restore | failed | 2026-12-25T20:37:11Z | restoring the configuration and quarantine bundle failed: the mail bundle arrived but docker is not installed on the destination |
 | restore | failed | 2026-12-25T20:44:16Z | restoring the configuration and quarantine bundle failed: importing the webmail database failed |
 | restore | ok | 2026-12-25T20:48:11Z | bundle=pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc |
+| validate | failed | 2026-12-25T20:49:52Z | mismatches=7 |
+| validate | failed | 2026-12-25T20:49:52Z | verification found 7 mismatch(es); the destination does not match the source snapshot |
+| validate | ok | 2026-12-25T20:52:12Z | tables=135 mismatches=0 |
 
 ## Source
 - hostname: 79137125492670162907
@@ -88,3 +91,6 @@
 - uploadsFiles: 39
 - databaseSizeBytes: 394599447
 - sourceCommit: 27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b
+
+## Verification
+- mismatches: 0

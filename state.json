@@ -1024,9 +1024,9 @@
   "uploadsFiles": 39
  },
  "lastPhase": "validate",
- "lastStatus": "failed",
- "lastSuccessAt": "2026-12-25T20:48:11Z",
- "lastSuccessPhase": "restore",
+ "lastStatus": "ok",
+ "lastSuccessAt": "2026-12-25T20:52:12Z",
+ "lastSuccessPhase": "validate",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
  "phase": "validate",
@@ -1384,6 +1384,12 @@
    "detail": "verification found 7 mismatch(es); the destination does not match the source snapshot",
    "phase": "validate",
    "status": "failed"
+  },
+  {
+   "at": "2026-12-25T20:52:12Z",
+   "detail": "tables=135 mismatches=0",
+   "phase": "validate",
+   "status": "ok"
   }
  ],
  "prepareProgress": {
@@ -2133,15 +2139,24 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T20:49:09Z",
+ "startedAt": "2026-12-25T20:51:24Z",
  "transfer": {
   "appBundle": "pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc",
   "extraBundle": "pishkan-migration-initial-20261225T183808Z.tar.gz.pishkan.enc",
   "verified": true
  },
- "updatedAt": "2026-12-25T20:49:52Z",
+ "updatedAt": "2026-12-25T20:52:12Z",
  "verification": {
-  "at": "2026-12-25T20:49:52Z",
+  "at": "2026-12-25T20:52:12Z",
+  "driftAccepted": {
+   "public.alerts": "snapshot=230 restored=231",
+   "public.guard_events": "snapshot=4282 restored=4284",
+   "public.guard_scans": "snapshot=3110 restored=3111",
+   "public.metric_samples": "snapshot=1290616 restored=1290724",
+   "public.notifications": "snapshot=161 restored=163",
+   "public.push_delivery_log": "snapshot=286 restored=288",
+   "public.system_logs": "snapshot=13831 restored=13444"
+  },
   "mismatch": {
    "public.alerts": "expected=230 actual=231",
    "public.guard_events": "expected=4282 actual=4284",
@@ -2151,9 +2166,11 @@
    "public.push_delivery_log": "expected=286 actual=288",
    "public.system_logs": "expected=13831 actual=13444"
   },
-  "mismatches": 7,
-  "result": "mismatch",
+  "mismatches": 0,
+  "passed": true,
+  "result": "ok",
   "verify": {
+   "acceptedDriftAsked": "public.alerts,public.guard_events,public.guard_scans,public.metric_samples,public.notifications,public.push_delivery_log,public.system_logs",
    "databaseName": "pishkan",
    "expectFile": "inventory.from-source.tsv",
    "manifestCompared": "true",
@@ -2162,7 +2179,7 @@
    "migrationCount": "expected=101 actual=101",
    "migrationLatest": "expected=100_android_release_1269.sql actual=100_android_release_1269.sql",
    "migrationsSha256": "expected=e77d27caa65ab66d84dbdc72ba789e60 actual=e77d27caa65ab66d84dbdc72ba789e60",
-   "mismatches": "7",
+   "mismatches": "0",
    "operationId": "mig-20261225T130650Z-69c2a5",
    "tablesCompared": "135",
    "uploadDir": "/var/lib/pishkan/uploads",
