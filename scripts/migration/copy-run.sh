@@ -113,6 +113,9 @@ require_phase_ok() {
 }
 
 source_domain() { fact source.domain; }
+# A recorded fact as a shell boolean, whatever case or type it was stored with.
+fact_bool() { fact "$1" | tr '[:upper:]' '[:lower:]'; }
+
 source_commit() { fact source.installCommit; }
 
 # ---------------------------------------------------------------------------
@@ -152,20 +155,46 @@ phase_preflight() {
   mig_state_set destination.memoryMB "$(mig_json_value "$MIG_LAST_JSON" host.memoryMB 0)"
   mig_state_set destination.cpuCores "$(mig_json_value "$MIG_LAST_JSON" host.cpuCores 0)"
 
-  local src_fp dst_fp src_host dst_host
+  local src_fp dst_fp src_host dst_host src_ip dst_ip
   src_fp="$(fact source.machineFingerprint)"
   dst_fp="$(fact destination.machineFingerprint)"
   src_host="$(fact source.hostname)"
   dst_host="$(fact destination.hostname)"
+  src_ip="$(fact source.publicIp)"
+  dst_ip="$(fact destination.publicIp)"
 
   [ -n "$src_fp" ] && [ "$src_fp" != "unknown" ] || mig_fail "the source host fingerprint could not be read"
   [ -n "$dst_fp" ] && [ "$dst_fp" != "unknown" ] || mig_fail "the destination host fingerprint could not be read"
-  [ "$src_fp" != "$dst_fp" ] || mig_fail "both SSH endpoints report the SAME machine — the two secret sets point at one host"
+  # Two different machines must differ in identity. A single shared signal is not
+  # proof of anything (two servers built from one image can share /etc/machine-id,
+  # which happened here), so the requirement is: the composite fingerprint differs
+  # AND not every other signal agrees.
+  if [ "$src_fp" = "$dst_fp" ] && [ "$src_host" = "$dst_host" ] \
+     && [ "$src_ip" != "unknown" ] && [ "$src_ip" = "$dst_ip" ]; then
+    mig_fail "both SSH endpoints report one and the same machine — the two secret sets point at a single host"
+  fi
+  [ "$src_fp" != "$dst_fp" ] \
+    || mig_warn "the two hosts share a machine fingerprint (identical base image); hostname and address still differ"
   [ "$src_host" != "$dst_host" ] || mig_fail "both SSH endpoints report the same hostname; refusing to treat them as two servers"
 
-  [ "$(fact source.installed)" = "true" ] || mig_fail "no Pishkan installation was found on the source server"
+  [ "$(fact_bool source.installed)" = "true" ] || mig_fail "no Pishkan installation was found on the source server"
   [ -n "$(fact source.installCommit)" ] && [ "$(fact source.installCommit)" != "none" ] \
     || mig_fail "the source installation does not record the active commit"
+
+  # The destination is installed from the source's commit, never from main. A
+  # commit that exists only on the server cannot be built on the destination, so
+  # find that out now instead of after twenty minutes of package installation.
+  local commit_reachable="unknown"
+  if command -v gh >/dev/null 2>&1 && [ -n "${GITHUB_REPOSITORY:-}" ]; then
+    if gh api "repos/${GITHUB_REPOSITORY}/commits/$(source_commit)" --jq .sha >/dev/null 2>&1; then
+      commit_reachable="true"
+    else
+      commit_reachable="false"
+    fi
+  fi
+  mig_state_set source.commitReachable "$commit_reachable"
+  [ "$commit_reachable" != "false" ] \
+    || mig_fail "the source's active commit $(source_commit) is not reachable on GitHub, so the destination cannot be installed from it"
 
   local src_os dst_os
   src_os="$(mig_json_value "${MIG_WORKDIR}/state-source.json" host.osId unknown)"
@@ -198,19 +227,27 @@ phase_inventory() {
   mig_state_set inventory.uploadDir "$(mig_json_value "$MIG_LAST_JSON" inventory.uploadDir unknown)"
   mig_state_set inventory.database "$(mig_json_value "$MIG_LAST_JSON" inventory.databaseName unknown)"
   mig_state_set inventory.databaseBytes "$(mig_json_value "$MIG_LAST_JSON" db.sizeBytes 0)"
+  mig_state_set inventory.stateDirBytes "$(mig_json_value "$MIG_LAST_JSON" files.stateDirBytes 0)"
+  mig_state_set inventory.stateDirFiles "$(mig_json_value "$MIG_LAST_JSON" files.stateDirFiles 0)"
+  mig_state_set inventory.migrationCount "$(mig_json_value "$MIG_LAST_JSON" db.migrationCount unknown)"
+  mig_state_set inventory.migrationsSha256 "$(mig_json_value "$MIG_LAST_JSON" db.migrationsSha256 unknown)"
   mig_state_set inventory.uploadsFiles "$(mig_json_value "$MIG_LAST_JSON" files.uploadsFiles 0)"
   mig_state_set inventory.uploadsBytes "$(mig_json_value "$MIG_LAST_JSON" files.uploadsBytes 0)"
   mig_state_set inventory.quarantineFiles "$(mig_json_value "$MIG_LAST_JSON" extraFiles.quarantineFiles 0)"
   mig_state_set inventory.migrationLatest "$(mig_json_value "$MIG_LAST_JSON" db.migrationLatest unknown)"
   mig_state_set inventory.commit "$(mig_json_value "$MIG_LAST_JSON" install.commit none)"
 
-  local db_bytes upload_bytes total_bytes
+  local db_bytes upload_bytes state_bytes total_bytes
   db_bytes="$(fact inventory.databaseBytes)"
   upload_bytes="$(fact inventory.uploadsBytes)"
-  total_bytes=$(( ${db_bytes:-0} + ${upload_bytes:-0} ))
+  state_bytes="$(fact inventory.stateDirBytes)"
+  # Everything under /var/lib/pishkan travels, not only the upload tree.
+  [[ "${state_bytes:-0}" =~ ^[0-9]+$ ]] || state_bytes=0
+  [ "$state_bytes" -ge "${upload_bytes:-0}" ] || state_bytes="${upload_bytes:-0}"
+  total_bytes=$(( ${db_bytes:-0} + state_bytes ))
   mig_state_set inventory.totalBytes "$total_bytes"
 
-  mig_phase inventory ok "db=$(fact inventory.databaseBytes)B uploads=$(fact inventory.uploadsFiles) files/$(fact inventory.uploadsBytes)B"
+  mig_phase inventory ok "db=$(fact inventory.databaseBytes)B state=$(fact inventory.stateDirFiles) files/$(fact inventory.stateDirBytes)B migrations=$(fact inventory.migrationCount)"
   mig_notice "inventory OK — database $(awk -v b="${db_bytes:-0}" 'BEGIN{printf "%.1f MB", b/1048576}'), uploads $(fact inventory.uploadsFiles) files / $(awk -v b="${upload_bytes:-0}" 'BEGIN{printf "%.1f MB", b/1048576}'), migrations at $(fact inventory.migrationLatest)"
 }
 
@@ -241,6 +278,33 @@ phase_assess() {
     mig_fail "destination has $((free_kb / 1024))MB free on /var but this operation needs about $((need_kb / 1024))MB"
   fi
 
+  # The installer needs the Ubuntu archive and the NodeSource script. If either
+  # is unreachable, say so here — with the endpoint named — instead of failing
+  # twenty minutes into `apt-get install`.
+  local blocked="" label code
+  # Cleared first: a previous run's findings must not outlive the condition they
+  # described, or the report keeps naming an endpoint that now answers.
+  mig_state_set destination.blocked "{}"
+  for label in ubuntuHttps ubuntuHttp securityUbuntu nodesource; do
+    code="$(mig_json_value "${MIG_WORKDIR}/state-destination.json" "network.egress${label}" unknown)"
+    case "$code" in
+      2*|3*) ;;
+      *) blocked="${blocked} ${label}"; mig_state_set "destination.blocked.${label}" "$code" ;;
+    esac
+  done
+  if [ -n "$blocked" ]; then
+    mig_fail "the destination cannot reach the package endpoints the installer needs:${blocked}. Fix the destination's egress (mirror or proxy) and re-run assess." 6
+  fi
+  # Docker and the npm registry are needed by the mail stack and the builds; they
+  # are reported but not fatal here.
+  for label in npm dockerRegistry; do
+    code="$(mig_json_value "${MIG_WORKDIR}/state-destination.json" "network.egress${label}" unknown)"
+    case "$code" in
+      2*|3*|401) ;;
+      *) mig_warn "the destination cannot reach ${label} (${code}); check it before relying on that feature" ;;
+    esac
+  done
+
   local mem
   mem="$(fact destination.memoryMB)"
   [ "${mem:-0}" -ge 1800 ] || mig_warn "destination has only ${mem}MB RAM; 2GB or more is recommended for npm ci and the builds"
@@ -258,7 +322,7 @@ phase_assess() {
     mig_warn "destination already listens on:${conflicts} — confirm the installer may take over nginx"
     mig_state_set destination.portConflicts "$conflicts"
   fi
-  if [ "$(fact destination.installed)" = "true" ] && [ "$(fact destination.installCommit)" != "$(source_commit)" ]; then
+  if [ "$(fact_bool destination.installed)" = "true" ] && [ "$(fact destination.installCommit)" != "$(source_commit)" ]; then
     mig_warn "destination already has a Pishkan installation at a different commit ($(fact destination.installCommit)); the prepare phase will align it"
   fi
   local dbs
@@ -448,7 +512,7 @@ phase_restore() {
   # flag; a first restore into an empty database does not. The agent fails closed
   # on its own when users exist and the flag is absent.
   local previous_env="${MIG_REMOTE_ENV:-}"
-  if [ "$(fact restore.completed)" = "true" ] || [ "${ALLOW_EXISTING_DATA:-0}" = "1" ]; then
+  if [ "$(fact_bool restore.completed)" = "true" ] || [ "${ALLOW_EXISTING_DATA:-0}" = "1" ]; then
     MIG_REMOTE_ENV="PISHKAN_ALLOW_EXISTING_DATA=1"
   else
     MIG_REMOTE_ENV=""
@@ -573,8 +637,8 @@ phase_dns_check() {
   # origin IP behind Cloudflare.
   local resolved dest_live source_live
   resolved="$(getent ahostsv4 "$domain" 2>/dev/null | awk 'NR==1 {print $1}' || true)"
-  dest_live="$(mig_ssh dest "curl -fsS -m 8 https://api.ipify.org" 2>/dev/null | tr -d '\r')"
-  source_live="$(mig_ssh source "curl -fsS -m 8 https://api.ipify.org" 2>/dev/null | tr -d '\r')"
+  dest_live="$(mig_public_ip dest)"
+  source_live="$(mig_public_ip source)"
   mig_state_set dns.resolved "$(printf '%s' "$resolved" | mig_mask_ip)"
   mig_state_set dns.destinationPublicIp "$(printf '%s' "$dest_live" | mig_mask_ip)"
   mig_state_set dns.sourcePublicIp "$(printf '%s' "$source_live" | mig_mask_ip)"
@@ -587,6 +651,18 @@ phase_dns_check() {
   # Compare against the live destination address (fetched now, not remembered).
   if [ -n "$dest_live" ] && [ "$resolved" = "$dest_live" ]; then
     mig_state_set dns.pointsToDestination "true"
+    # Mail has its own hostname and its own MX target; if only the site moved,
+    # mail keeps arriving on the old server.
+    local mail_host mail_resolved
+    mail_host="$(mig_json_value "${MIG_WORKDIR}/state-inventory.json" mail.hostname 2>/dev/null || true)"
+    if [ -z "$mail_host" ]; then mail_host="mail.${domain}"; fi
+    mail_resolved="$(getent ahostsv4 "$mail_host" 2>/dev/null | awk 'NR==1 {print $1}' || true)"
+    mig_state_set dns.mailHost "$mail_host"
+    mig_state_set dns.mailResolved "$(printf '%s' "$mail_resolved" | mig_mask_ip)"
+    mig_state_set dns.mailPointsToDestination "$([ -n "$mail_resolved" ] && [ "$mail_resolved" = "$dest_live" ] && echo true || echo false)"
+    if [ -n "$mail_resolved" ] && [ "$mail_resolved" != "$dest_live" ]; then
+      mig_warn "${mail_host} still resolves to $(printf '%s' "$mail_resolved" | mig_mask_ip) — change that record too, or mail keeps arriving on the old server"
+    fi
     mig_phase dns-check ok "resolved=$(printf '%s' "$resolved" | mig_mask_ip)"
     mig_notice "dns-check: ${domain} resolves to the destination server"
   elif [ -n "$source_live" ] && [ "$resolved" = "$source_live" ]; then
@@ -616,8 +692,8 @@ phase_activate() {
   # certificate request would fail and the copy would stay on HTTP.
   local resolved dest_public
   resolved="$(getent ahostsv4 "$domain" 2>/dev/null | awk 'NR==1 {print $1}' || true)"
-  dest_public="$(mig_ssh dest "curl -fsS -m 8 https://api.ipify.org" 2>/dev/null | tr -d '\r')"
-  if [ -n "$dest_public" ] && [ "$resolved" != "$dest_public" ] && [ "$(fact dns.pointsToDestination)" != "true" ]; then
+  dest_public="$(mig_public_ip dest)"
+  if [ -n "$dest_public" ] && [ "$resolved" != "$dest_public" ] && [ "$(fact_bool dns.pointsToDestination)" != "true" ]; then
     mig_fail "the domain does not resolve to the destination yet; finish the DNS change, run dns-check, then activate" 7
   fi
 
@@ -632,6 +708,17 @@ phase_activate() {
   cert_days="$(mig_ssh dest "openssl x509 -enddate -noout -in /etc/letsencrypt/live/${domain}/fullchain.pem 2>/dev/null | cut -d= -f2" 2>/dev/null | tr -d '\r')"
   [ -n "$cert_days" ] || mig_warn "no certificate found for ${domain} after provisioning — HTTPS is not active yet"
   mig_state_set activation.certificateValidUntil "$cert_days"
+
+  # The application's own record of "where this domain should point" still holds
+  # the old server's address (and it holds a Cloudflare token that can act on
+  # it): leaving it stale is how a later self-check quietly moves the domain
+  # back to France.
+  dest_public="$(mig_public_ip dest)"
+  if [ -n "$dest_public" ] && [ "$dest_public" != "unknown" ]; then
+    mig_run_agent dest set-dns-target --ip "$dest_public" --operation-id "$OPERATION_ID" \
+      || mig_warn "the stored DNS target could not be updated; set domain.dns_target_ip by hand in the panel"
+    mig_state_merge_agent_json activation.dnsTarget "$MIG_LAST_JSON"
+  fi
 
   # Real integrations are enabled only now, on the live destination.
   mig_run_agent dest test-mode off --operation-id "$OPERATION_ID" || mig_fail "could not re-enable integrations on the destination"

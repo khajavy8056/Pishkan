@@ -20,6 +20,7 @@
 #   verify-data --expect FILE compare this host against a recorded inventory
 #   test-mode on|off          mute outbound SMS/email/payments/chat/push
 #   provision [--domain D --email E] [--tls]
+#   set-dns-target --ip A.B.C.D --operation-id ID
 #                             apply deploy.conf (nginx/TLS/API settings)
 #   freeze on|off [--minutes N]
 #                             hold/restore the public site behind the holding page
@@ -168,15 +169,122 @@ except Exception:
 PYVER
 }
 
+MAIL_ROOT_DEFAULT="/opt/pishkan/mail"
+
+# The organisational mail server is a separate stack: docker-mailserver with
+# bind-mounted config and mailboxes, plus a MariaDB container for webmail. It is
+# not covered by `pishkan backup`, and a migration that quietly skipped it would
+# lose every mailbox — the users would keep their accounts and lose their mail.
+mail_snapshot() {
+  local out="$1" root="${MAIL_ROOT_DEFAULT}"
+  [ -d "$root" ] || { record mail "present" "false"; return 0; }
+  mkdir -p "$out"
+
+  # Maildir is file-per-message, so a live tar is crash-consistent: the worst
+  # case is a message that was being delivered at that instant (the sender
+  # retries). The final sync stops the containers first, so the last copy is
+  # exact. Logs are excluded: they are large, unverifiable and not data.
+  tar -C "$root" --exclude='./logs' --exclude='./logs/*' -czf "${out}/mail.tar.gz" . \
+    || fail_closed "archiving the mail tree failed"
+  record mail "present" "true"
+  record mail "archiveBytes" "$(stat -c '%s' "${out}/mail.tar.gz" 2>/dev/null || echo 0)"
+  record mail "archiveSha256" "$(sha256sum "${out}/mail.tar.gz" | awk '{print $1}')"
+  record mail "mailboxFiles" "$(count_files "${root}/data" 2>/dev/null || echo 0)"
+  record mail "accountFile" "$([ -f "${root}/config/postfix-accounts.cf" ] && echo present || echo missing)"
+  record mail "composeFile" "$([ -f "${root}/docker-compose.yml" ] && echo present || echo missing)"
+
+  # Webmail database: dumped, not copied as a volume. A dump is portable across
+  # the image's internal layout and can be re-imported idempotently.
+  if command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'pishkan-webmail-db'; then
+    if docker exec pishkan-webmail-db sh -c \
+         'exec mariadb-dump -uroot -p"$MARIADB_ROOT_PASSWORD" --single-transaction --databases roundcube' \
+         >"${out}/roundcube.sql" 2>/dev/null; then
+      record mail "webmailDbDump" "ok bytes=$(stat -c '%s' "${out}/roundcube.sql" 2>/dev/null || echo 0)"
+    else
+      record mail "webmailDbDump" "failed"
+      return 1
+    fi
+  else
+    record mail "webmailDbDump" "skipped (webmail-db not running)"
+  fi
+  return 0
+}
+
+# Put the mail stack back on the destination. Containers are started, not
+# re-provisioned: a fresh `pishkan-mail install` would generate new DKIM keys and
+# new account files, and mail would stop validating at the receivers.
+mail_restore() {
+  local src="$1" root="${MAIL_ROOT_DEFAULT}" i
+  [ -f "${src}/mail.tar.gz" ] || { record mailRestore "present" "false"; return 0; }
+  command -v docker >/dev/null 2>&1 || fail_closed "the mail bundle arrived but docker is not installed on the destination"
+  install -d -m 0750 "$root"
+  tar -C "$root" -xzf "${src}/mail.tar.gz" || fail_closed "extracting the mail archive failed"
+  chmod 0600 "${root}/mail.env" 2>/dev/null || true
+  chmod 0600 "${root}/docker-compose.yml" 2>/dev/null || true
+  record mailRestore "present" "true"
+  record mailRestore "mailboxFiles" "$(count_files "${root}/data" 2>/dev/null || echo 0)"
+
+  if [ -f "${src}/roundcube.sql" ] && [ -s "${src}/roundcube.sql" ]; then
+    ( cd "$root" && docker compose up -d webmail-db ) >/dev/null 2>&1 \
+      || fail_closed "could not start the webmail database container"
+    i=0
+    while [ "$i" -lt 60 ]; do
+      if docker exec pishkan-webmail-db sh -c 'exec mariadb-admin -uroot -p"$MARIADB_ROOT_PASSWORD" ping' >/dev/null 2>&1; then
+        break
+      fi
+      i=$((i + 1)); sleep 2
+    done
+    if docker exec -i pishkan-webmail-db sh -c 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD"' \
+         <"${src}/roundcube.sql" 2>/dev/null; then
+      record mailRestore "webmailDbImported" "ok"
+    else
+      fail_closed "importing the webmail database failed"
+    fi
+  fi
+  return 0
+}
+
 machine_fingerprint() {
-  # A stable, non-identifying fingerprint of the machine. Used to prove the two
-  # SSH endpoints are different hosts without printing machine-id or IPs.
-  local mid=""
+  # A stable, non-identifying fingerprint of the machine: it proves that the two
+  # SSH endpoints are different hosts without printing machine-id, IPs or UUIDs.
+  #
+  # /etc/machine-id alone is NOT enough: two servers provisioned from the same
+  # image (both of ours were) can carry the very same file. Observed in practice
+  # — it produced identical fingerprints on a 26-day-old host and a fresh one.
+  # So the identity is the combination of every cheap, stable signal.
+  local mid="" uuid=""
   for candidate in /etc/machine-id /var/lib/dbus/machine-id; do
-    [ -f "$candidate" ] && mid="$(tr -d '\n' <"$candidate")" && break
+    if [ -f "$candidate" ]; then mid="$(tr -d '\n' <"$candidate")"; break; fi
   done
-  if [ -z "$mid" ]; then mid="$(hostname)-$(cat /sys/class/dmi/id/product_uuid 2>/dev/null || true)"; fi
-  printf '%s' "$mid" | sha256sum | awk '{print $1}'
+  [ -r /sys/class/dmi/id/product_uuid ] && uuid="$(tr -d '\n' </sys/class/dmi/id/product_uuid 2>/dev/null || true)"
+  printf '%s|%s|%s|%s|%s' "$mid" "$(hostname 2>/dev/null)" "$uuid" "$(uname -r)" "$(cat /proc/sys/kernel/hostname 2>/dev/null)" \
+    | sha256sum | awk '{print $1}'
+}
+
+# The public address of this host, as the internet sees it. Used to prove that
+# DNS points at the destination before a certificate is requested. Several
+# providers: one of them is routinely unreachable from Iran.
+public_ip() {
+  local url out
+  for url in https://api.ipify.org https://icanhazip.com https://ifconfig.me/ip \
+             https://www.cloudflare.com/cdn-cgi/trace https://api64.ipify.org; do
+    out="$(curl -fsS -m 6 "$url" 2>/dev/null | tr -d '\r' || true)"
+    case "$url" in
+      */cdn-cgi/trace) out="$(printf '%s\n' "$out" | awk -F= '/^ip=/{print $2; exit}')" ;;
+    esac
+    if printf '%s' "$out" | grep -qE '^[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){2,}$|^[0-9]{1,3}(\.[0-9]{1,3}){3}$'; then
+      printf '%s' "$out"
+      return 0
+    fi
+  done
+  # No HTTP provider answered; ask a DNS resolver what source address it saw.
+  if command -v dig >/dev/null 2>&1; then
+    out="$(dig +short +time=4 +tries=1 myip.opendns.com @resolver1.opendns.com 2>/dev/null | head -1)"
+    case "$out" in
+      [0-9]*.[0-9]*) printf '%s' "$out"; return 0 ;;
+    esac
+  fi
+  printf 'unknown'
 }
 
 disk_kb() { df -Pk "$1" 2>/dev/null | awk 'NR==2 {print $4}'; }
@@ -212,6 +320,18 @@ resolve_db_name() {
   [ -n "$name" ] || name="$(env_value DB_NAME)"
   [ -n "$name" ] || name="pishkan"
   printf '%s' "$name"
+}
+
+record_migration_facts() {
+  # Everything about the applied schema history that can be compared without
+  # reading a single customer row: how many, which one last, when, and a digest
+  # of the whole ordered list. The digest is what proves the destination ran
+  # exactly the same migrations.
+  local db="$1"
+  record db "migrationCount" "$(psql_ro "$db" -c "SELECT count(*) FROM schema_migrations" 2>/dev/null || echo unknown)"
+  record db "migrationLatest" "$(psql_ro "$db" -c "SELECT COALESCE(max(name),'none') FROM schema_migrations" 2>/dev/null || echo unknown)"
+  record db "migrationLastAppliedAt" "$(psql_ro "$db" -c "SELECT COALESCE(max(applied_at),'none') FROM schema_migrations" 2>/dev/null || echo unknown)"
+  record db "migrationsSha256" "$(psql_ro "$db" -c "SELECT md5(string_agg(name, ',' ORDER BY name)) FROM schema_migrations" 2>/dev/null || echo unknown)"
 }
 
 psql_ro() {
@@ -308,10 +428,29 @@ collect_host_facts() {
     done
   fi
 
-  record network "egressGithub" "$(curl -fsS -m 8 -o /dev/null -w '%{http_code}' https://github.com 2>/dev/null || echo unreachable)"
-  record network "egressNpm" "$(curl -fsS -m 8 -o /dev/null -w '%{http_code}' https://registry.npmjs.org 2>/dev/null || echo unreachable)"
-  record network "egressApt" "$(curl -fsS -m 8 -o /dev/null -w '%{http_code}' http://archive.ubuntu.com/ubuntu/ 2>/dev/null || echo unreachable)"
-  record network "publicIp" "$(curl -fsS -m 8 https://api.ipify.org 2>/dev/null || echo unknown)"
+  # Egress probe. The destination has to reach the package mirrors and the npm
+  # registry to be installable, and the reachability differs per country — so it
+  # is measured, per endpoint, over both schemes, rather than assumed.
+  local url label
+  while IFS='|' read -r label url; do
+    [ -n "$label" ] || continue
+    record network "egress${label}" "$(curl -fsS -m 8 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || echo unreachable)"
+  done <<'EGRESS'
+github|https://github.com
+githubRaw|https://raw.githubusercontent.com
+codeload|https://codeload.github.com
+npm|https://registry.npmjs.org
+pypi|https://pypi.org/simple/
+ubuntuHttps|https://archive.ubuntu.com/ubuntu/dists/noble/Release
+ubuntuHttp|http://archive.ubuntu.com/ubuntu/dists/noble/Release
+securityUbuntu|https://security.ubuntu.com/ubuntu/dists/noble-security/Release
+nodesource|https://deb.nodesource.com/setup_22.x
+docker|https://download.docker.com/linux/ubuntu/dists/noble/Release
+dockerRegistry|https://registry-1.docker.io/v2/
+cloudflare|https://www.cloudflare.com/cdn-cgi/trace
+EGRESS
+  record network "dnsArchive" "$(getent ahostsv4 archive.ubuntu.com 2>/dev/null | awk 'NR==1{print "resolves"}' || echo 'no-answer')"
+  record network "publicIp" "$(public_ip)"
 
   # Postgres cluster facts.
   if command -v psql >/dev/null 2>&1; then
@@ -452,6 +591,11 @@ cmd_inventory() {
     record files "uploadsExists" "false"
   fi
 
+  # Totals for the whole state tree: the migration must carry everything under
+  # it (uploads, quarantine, drop-boxes, migration state), not only uploads.
+  record files "stateDirBytes" "$(bytes_of "$STATE_DIR")"
+  record files "stateDirFiles" "$(count_files "$STATE_DIR")"
+
   # Everything else under the state directory that is NOT the upload tree:
   # the guard quarantine, domain-migration state, APK drop-box, mail state.
   local sibling guard
@@ -503,8 +647,7 @@ cmd_inventory() {
     record db "indexCount" "$(psql_ro "$db" -c "SELECT count(*) FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog','information_schema')" 2>/dev/null || echo unknown)"
     record db "functionCount" "$(psql_ro "$db" -c "SELECT count(*) FROM information_schema.routines WHERE routine_schema NOT IN ('pg_catalog','information_schema')" 2>/dev/null || echo unknown)"
     record db "triggerCount" "$(psql_ro "$db" -c "SELECT count(*) FROM information_schema.triggers WHERE trigger_schema NOT IN ('pg_catalog','information_schema')" 2>/dev/null || echo unknown)"
-    record db "migrationLatest" "$(psql_ro "$db" -c "SELECT COALESCE(max(version), 'none') FROM schema_migrations" 2>/dev/null || echo unknown)"
-    record db "migrationCount" "$(psql_ro "$db" -c "SELECT count(*) FROM schema_migrations" 2>/dev/null || echo unknown)"
+    record_migration_facts "$db"
     record db "userCount" "$(psql_ro "$db" -c "SELECT count(*) FROM users" 2>/dev/null || echo unknown)"
     record db "requestCount" "$(psql_ro "$db" -c "SELECT count(*) FROM requests" 2>/dev/null || echo unknown)"
     record db "fileCount" "$(psql_ro "$db" -c "SELECT count(*) FROM files" 2>/dev/null || echo unknown)"
@@ -563,6 +706,13 @@ cmd_inventory() {
     if [ -d /opt/pishkan/mail ]; then
       record mail "configDir" "/opt/pishkan/mail (files=$(count_files /opt/pishkan/mail) bytes=$(bytes_of /opt/pishkan/mail))"
       [ -f /opt/pishkan/mail/mail.env ] && record mail "mailEnvKeys" "$(cut -d= -f1 /opt/pishkan/mail/mail.env | grep -E '^[A-Z_]+$' | sort -u | tr '\n' ' ')"
+        # The mail hostname as the stack itself derives it, so the DNS check can
+        # look at the same record the MX points to.
+        local mail_domain mail_label
+        mail_domain="$(awk -F= '/^MAIL_DOMAIN=/{print $2}' /opt/pishkan/mail/mail.env 2>/dev/null | tail -1)"
+        mail_label="$(awk -F= '/^MAIL_HOSTNAME=/{print $2}' /opt/pishkan/mail/mail.env 2>/dev/null | tail -1)"
+        record mail "hostname" "${mail_label:-mail}.${mail_domain}"
+        record mail "domain" "${mail_domain:-none}"
     fi
     local volume
     while IFS= read -r volume; do
@@ -653,6 +803,18 @@ cmd_backup() {
   #    encrypted with AES-256-GCM by the project's own CLI. Reusing `pishkan
   #    backup --recovery-file` means the destination restores with the project's
   #    own `pishkan restore`, not a parallel implementation.
+  # A final snapshot is taken while the site is frozen; the mail stack is
+  # stopped for the same window so its last state is exact, then started again
+  # (the source keeps working for rollback until the destination takes over).
+  local mail_was_running=0
+  if [ "$tag" = "final" ] && command -v docker >/dev/null 2>&1 \
+     && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'pishkan-mail'; then
+    mail_was_running=1
+    step "quiescing the mail stack for an exact snapshot"
+    ( cd "${MAIL_ROOT_DEFAULT}" && docker compose stop ) >/dev/null 2>&1 || true
+  fi
+  record backup "mailQuiesced" "$mail_was_running"
+
   step "creating the application bundle (database + uploads)"
   local before_list after_list bundle
   before_list="$(find /var/backups/pishkan -maxdepth 1 -name 'pishkan-backup-*.pishkan.enc' -printf '%f\n' 2>/dev/null | sort | tr '\n' ' ')"
@@ -672,7 +834,7 @@ cmd_backup() {
   step "collecting configuration and extra file trees"
   local extra_dir="${MIGRATION_DIR}/${tag}-extra"
   rm -rf "$extra_dir"
-  mkdir -p "$extra_dir/config" "$extra_dir/nginx" "$extra_dir/systemd" "$extra_dir/mail"
+  mkdir -p "$extra_dir/config" "$extra_dir/nginx" "$extra_dir/systemd"
 
   local copied=0
   local item
@@ -689,16 +851,29 @@ cmd_backup() {
     [ -f "$item" ] || continue
     cp -a "$item" "$extra_dir/systemd/" 2>/dev/null && copied=$((copied + 1)) || true
   done
-  if [ -d /opt/pishkan/mail ]; then
-    # mail.env + compose file + account database; mailbox contents are docker
-    # volumes and are handled (or deliberately left) separately.
-    cp -a /opt/pishkan/mail/mail.env /opt/pishkan/mail/docker-compose.yml "$extra_dir/mail/" 2>/dev/null || true
-    if [ -d /opt/pishkan/mail/config ]; then
-      cp -a /opt/pishkan/mail/config "$extra_dir/mail/" 2>/dev/null || true
-    fi
-    copied=$((copied + 1))
-  fi
+  # The mail stack is part of the installation: mailboxes, accounts, DKIM keys
+  # and the webmail database all travel with the bundle.
+  mail_snapshot "${extra_dir}/mail" || fail_closed "the mail stack could not be snapshotted"
   record backup "configFilesCollected" "$copied"
+
+  # Everything else under the state directory: the APK drop-box, the Android
+  # release state, the domain-migration ledger. `pishkan backup` covers the
+  # database and the upload tree only, so without this they would be lost.
+  local state_extra=()
+  local sibling
+  while IFS= read -r sibling; do
+    [ -n "$sibling" ] || continue
+    case "$(basename "$sibling")" in
+      uploads|quarantine) continue ;;
+    esac
+    state_extra+=("$(basename "$sibling")")
+  done < <(find "$STATE_DIR" -mindepth 1 -maxdepth 1 2>/dev/null | sort)
+  if [ "${#state_extra[@]}" -gt 0 ]; then
+    tar -C "$STATE_DIR" -czf "$extra_dir/state-extras.tar.gz" "${state_extra[@]}" \
+      || fail_closed "archiving the state directory extras failed"
+    record backup "stateExtras" "${state_extra[*]}"
+    record backup "stateExtrasSha256" "$(sha256sum "$extra_dir/state-extras.tar.gz" | awk '{print $1}')"
+  fi
 
   # Quarantine lives next to uploads, not inside it, so pishkan backup skips it.
   local quarantine
@@ -722,6 +897,12 @@ cmd_backup() {
   # A recorded inventory is what the destination is compared against, so it is
   # taken at the same moment as the bundle.
   cmd_inventory_record_only "${extra_dir}/inventory.tsv"
+
+  if [ "$mail_was_running" = "1" ]; then
+    ( cd "${MAIL_ROOT_DEFAULT}" && docker compose start ) >/dev/null 2>&1 \
+      || warn "the mail containers did not restart automatically; check them"
+    record backup "mailRestarted" "true"
+  fi
 
   local extra_name
   extra_name="pishkan-migration-${tag}-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
@@ -771,7 +952,8 @@ cmd_inventory_record_only() {
     count="$(psql_ro "$db" -c "SET statement_timeout='20s'" -c "SELECT count(*) FROM ${table}" 2>/dev/null || true)"
     [ -n "$count" ] && record tableRows "$table" "exact=${count}"
   done < <(psql_ro "$db" -c "SELECT format('%s.%s', schemaname, relname) FROM pg_stat_user_tables ORDER BY 1" 2>/dev/null || true)
-  record db "migrationLatest" "$(psql_ro "$db" -c "SELECT COALESCE(max(version),'none') FROM schema_migrations" 2>/dev/null || echo unknown)"
+  record_migration_facts "$db"
+
   install -m 0600 "$RECORD_FILE" "$target"
   RECORD_FILE="$saved"
 }
@@ -948,6 +1130,17 @@ cmd_restore_extra() {
       record restoreExtra "deployConfFromSource" "${MIGRATION_DIR}/deploy.conf.from-source"
     fi
   fi
+  if [ -f "${work}/state-extras.tar.gz" ]; then
+    # Restored in place: these are drop-boxes and small state files, and the
+    # destination has nothing to protect in them (it was verified empty).
+    tar -C "$STATE_DIR" -xzf "${work}/state-extras.tar.gz" || fail_closed "restoring the state directory extras failed"
+    record restoreExtra "stateExtrasRestored" "true"
+  fi
+
+  if [ -d "${work}/mail" ]; then
+    mail_restore "${work}/mail" || fail_closed "the mail stack could not be restored"
+  fi
+
   if [ -f "${work}/uploads.sha256" ]; then
     cp -a "${work}/uploads.sha256" "${MIGRATION_DIR}/uploads.from-source.sha256"
     record restoreExtra "manifestLines" "$(wc -l <"${MIGRATION_DIR}/uploads.from-source.sha256" | tr -d ' ')"
@@ -1015,15 +1208,37 @@ cmd_verify_data() {
         esac
         ;;
       db)
+        # The applied schema history has to be identical, not merely present: a
+        # destination with one migration missing will fail at the first query
+        # that touches the changed column, long after the copy "succeeded".
+        local actual="" expected_value="$value"
         case "$key" in
           migrationLatest)
-            compared=$((compared + 1))
-            local actual
-            actual="$(psql_ro "$db" -c "SELECT COALESCE(max(version),'none') FROM schema_migrations" 2>/dev/null || echo missing)"
-            record verify "migrationLatest" "expected=${value} actual=${actual}"
-            [ "$actual" = "$value" ] || { mismatches=$((mismatches + 1)); record mismatch "migrationLatest" "expected=${value} actual=${actual}"; }
+            actual="$(psql_ro "$db" -c "SELECT COALESCE(max(name),'none') FROM schema_migrations" 2>/dev/null || echo missing)"
+            ;;
+          migrationCount)
+            actual="$(psql_ro "$db" -c "SELECT count(*) FROM schema_migrations" 2>/dev/null || echo missing)"
+            ;;
+          migrationsSha256)
+            actual="$(psql_ro "$db" -c "SELECT md5(string_agg(name, ',' ORDER BY name)) FROM schema_migrations" 2>/dev/null || echo missing)"
+            ;;
+          tableCount)
+            actual="$(psql_ro "$db" -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'" 2>/dev/null || echo missing)"
+            ;;
+          indexCount)
+            actual="$(psql_ro "$db" -c "SELECT count(*) FROM pg_indexes WHERE schemaname='public'" 2>/dev/null || echo missing)"
+            ;;
+          userCount)
+            actual="$(psql_ro "$db" -c "SELECT count(*) FROM users" 2>/dev/null || echo missing)"
+            ;;
+          *)
+            continue
             ;;
         esac
+        compared=$((compared + 1))
+        record verify "$key" "expected=${expected_value} actual=${actual}"
+        [ "$actual" = "$expected_value" ] \
+          || { mismatches=$((mismatches + 1)); record mismatch "$key" "expected=${expected_value} actual=${actual}"; }
         ;;
     esac
   done <"$expect"
@@ -1275,6 +1490,44 @@ cmd_health() {
 }
 
 # ---------------------------------------------------------------------------
+# set-dns-target — point the application's own DNS record at this server
+#
+# The application stores the address its domain should resolve to
+# (settings.domain.dns_target_ip) and holds a Cloudflare token, so that
+# `domain-migrate` can drive DNS itself. After the move, that stored address is
+# the *old* server's: leaving it there means any later self-check or DNS action
+# tries to move the domain back. Only this one key is writable here — a generic
+# settings writer on a production database is not a risk worth taking.
+# ---------------------------------------------------------------------------
+cmd_set_dns_target() {
+  require_root
+  local ip="" operation_id=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --ip) shift; ip="${1:-}" ;;
+      --operation-id) shift; operation_id="${1:-}" ;;
+      *) fail_closed "unknown argument for set-dns-target: $1" ;;
+    esac
+    shift
+  done
+  [ -n "$operation_id" ] || fail_closed "set-dns-target requires --operation-id"
+  printf '%s' "$ip" | grep -qE '^([0-9]{1,3}\.){3}[0-9]{1,3}$' || fail_closed "a plain IPv4 address is required"
+
+  local db
+  db="$(resolve_db_name)"
+  record_reset
+  record dnsTarget "operationId" "$operation_id"
+  record dnsTarget "requested" "$ip"
+  record dnsTarget "previous" "$(psql_ro "$db" -c "SELECT value FROM settings WHERE key='domain.dns_target_ip'" 2>/dev/null || echo unknown)"
+  psql_ro "$db" -c "UPDATE settings SET value='${ip}', updated_at=now() WHERE key='domain.dns_target_ip'" >/dev/null 2>&1 \
+    || fail_closed "updating settings.domain.dns_target_ip failed"
+  record dnsTarget "now" "$(psql_ro "$db" -c "SELECT value FROM settings WHERE key='domain.dns_target_ip'" 2>/dev/null || echo unknown)"
+  # The API caches settings; without a restart the old address stays in memory.
+  systemctl restart pishkan-api 2>/dev/null || true
+  emit_json ok
+}
+
+# ---------------------------------------------------------------------------
 # dispatch
 # ---------------------------------------------------------------------------
 SUBCOMMAND="${1:-help}"
@@ -1292,6 +1545,7 @@ case "$SUBCOMMAND" in
   test-mode)      cmd_test_mode "$@" ;;
   provision)      cmd_provision "$@" ;;
   freeze)         cmd_freeze "$@" ;;
+  set-dns-target) cmd_set_dns_target "$@" ;;
   health)         cmd_health ;;
   help|-h|--help)
     sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'
