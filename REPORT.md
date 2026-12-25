@@ -1,8 +1,8 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-25T21:57:39Z
-- last phase: restore (ok)
+- updated: 2026-12-25T22:04:16Z
+- last phase: diagnose (ok)
 
 | Phase | Status | At | Detail |
 | --- | --- | --- | --- |
@@ -81,6 +81,11 @@
 | validate | failed | 2026-12-25T21:54:29Z | mismatches=3 |
 | validate | failed | 2026-12-25T21:54:29Z | verification found 3 mismatch(es); the destination does not match the source snapshot |
 | restore | ok | 2026-12-25T21:57:39Z | bundle=pishkan-backup-20261225T214153Z-LMUNZ8xs.pishkan.enc |
+| validate | failed | 2026-12-25T21:59:34Z | mismatches=3 |
+| validate | failed | 2026-12-25T21:59:34Z | verification found 3 mismatch(es); the destination does not match the source snapshot |
+| validate | failed | 2026-12-25T22:02:17Z | mismatches=2 |
+| validate | failed | 2026-12-25T22:02:17Z | verification found 2 mismatch(es); the destination does not match the source snapshot |
+| diagnose | ok | 2026-12-25T22:04:16Z | logs collected |
 
 ## Source
 - hostname: 79137125492670162907
@@ -108,4 +113,4 @@
 - sourceCommit: 27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b
 
 ## Verification
-- mismatches: 3
+- mismatches: 2

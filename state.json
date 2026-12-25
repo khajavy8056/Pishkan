@@ -344,21 +344,21 @@
      "apiBody": "{\"ok\":true,\"status\":\"ok\",\"service\":\"pishkan\"}",
      "apiHttp": "200",
      "apiViaOrigin": "000000",
-     "busyProcesses": "1549 sshd: /usr/sbin/sshd -D [listener] 1 of 10-100 startups;541749 /snap/microk8s/9072/kubelite --scheduler-args-file=/var/snap/microk8s/9072/args/kube-scheduler --controller-manager-args-file=/var/snap/microk8s/9072/args/kube-controller-manager --proxy-args-file=/var/snap/microk8s/9072/args/kube-proxy --kubelet-args-file=/var/snap/microk8s/9072/args/kubelet --apiserver-args-file=/var/snap/microk8s/9072/args/kube-apiserver --kubeconfig-file=/var/snap/microk8s/9072/credentials/client.config --start-control-plane=true;556254 /usr/bin/node dist/index.js;",
+     "busyProcesses": "1549 sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups;541749 /snap/microk8s/9072/kubelite --scheduler-args-file=/var/snap/microk8s/9072/args/kube-scheduler --controller-manager-args-file=/var/snap/microk8s/9072/args/kube-controller-manager --proxy-args-file=/var/snap/microk8s/9072/args/kube-proxy --kubelet-args-file=/var/snap/microk8s/9072/args/kubelet --apiserver-args-file=/var/snap/microk8s/9072/args/kube-apiserver --kubeconfig-file=/var/snap/microk8s/9072/credentials/client.config --start-control-plane=true;642597 /usr/bin/node dist/index.js;",
      "dbConnections": "9",
-     "diskFreeKB": "37146696",
+     "diskFreeKB": "37186636",
      "domain": "takpishkhan.com",
      "dpkgLocked": "no",
      "homeViaIp": "200",
      "homeViaOrigin": "000000",
      "installedTools": "node=yes npm=yes psql=yes pg_restore=yes nginx=yes certbot=yes docker=yes ",
-     "loadAvg1m": "0.67",
+     "loadAvg1m": "0.96",
      "restoreGuard": "absent",
      "serviceState": "active"
     },
     "healthLog": {
      "log": [
-      "api-2026-12-25.jsonl bytes=24127 modified=20:53:29Z",
+      "api-2026-12-25.jsonl bytes=30919 modified=22:02:03Z",
       "deploy-session-runner.sh bytes=461 modified=17:34:55Z",
       "deploy-session.exit bytes=2 modified=17:49:36Z",
       "deploy-session.log bytes=19553 modified=17:49:36Z",
@@ -651,7 +651,7 @@
    },
    "mail": {
     "mailStatus": {
-     "containers": "pishkan-webmail-db|running|Up 11 minutes (healthy)",
+     "containers": "pishkan-webmail-db|running|Up About an hour (healthy)",
      "docker": "present",
      "mailEnv": "present",
      "maildirFiles": "33",
@@ -760,7 +760,8 @@
      "✔ Operating system: Ubuntu 24.04.5 LTS": "x"
     },
     "result": "ok"
-   }
+   },
+   "systemLogs": "13592|2026-12-18T22:10:03.115Z|2026-12-25T22:02:03.117Z"
   },
   "source": {
    "deploy-session": {
@@ -1037,7 +1038,7 @@
    },
    "mail": {
     "mailStatus": {
-     "containers": "pishkan-mail|running|Up 12 days (healthy) pishkan-webmail|running|Up 16 hours pishkan-webmail-db|running|Up 2 weeks (healthy)",
+     "containers": "pishkan-mail|running|Up 20 minutes (healthy) pishkan-webmail|running|Up 20 minutes pishkan-webmail-db|running|Up 20 minutes (healthy)",
      "docker": "present",
      "mailEnv": "present",
      "maildirFiles": "33",
@@ -1059,11 +1060,12 @@
    "probe1": "rc=0 cmd=id -u out=1001",
    "probe2": "rc=0 cmd=sudo -n id -u out=0",
    "probe3": "rc=0 cmd=sudo -n sh -c 'echo outer-ok' out=outer-ok",
-   "probe4": "rc=0 cmd=sudo -n sh -c 'umask 077; openssl rand -hex 4' out=4be01cde",
+   "probe4": "rc=0 cmd=sudo -n sh -c 'umask 077; openssl rand -hex 4' out=efd68307",
    "probe5": "rc=0 cmd=sudo -n sh -c 't=$(mktemp /etc/pishkan/.probe.XXXXXX) && echo made:$(dirname $t) && rm -f $t' out=made:/etc/pishkan",
-   "probe6": "rc=0 cmd=ls -ld /etc/pishkan out=drwxr-x--- 4 root pishkan 4096 Dec 26 00:25 /etc/pishkan",
+   "probe6": "rc=0 cmd=ls -ld /etc/pishkan out=drwxr-x--- 4 root pishkan 4096 Dec 26 01:33 /etc/pishkan",
    "probe7": "rc=1 cmd=sudo -n test -x /usr/local/sbin/pishkan-migrate-remote && echo agent-exec-ok out=",
-   "result": "ok"
+   "result": "ok",
+   "systemLogs": "13991|2026-12-18T16:30:18.961Z|2026-12-25T21:27:15.095Z"
   }
  },
  "inventory": {
@@ -1081,13 +1083,13 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "validate",
- "lastStatus": "failed",
- "lastSuccessAt": "2026-12-25T21:57:39Z",
- "lastSuccessPhase": "restore",
+ "lastPhase": "diagnose",
+ "lastStatus": "ok",
+ "lastSuccessAt": "2026-12-25T22:04:16Z",
+ "lastSuccessPhase": "diagnose",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "validate",
+ "phase": "diagnose",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1562,6 +1564,12 @@
    "detail": "verification found 2 mismatch(es); the destination does not match the source snapshot",
    "phase": "validate",
    "status": "failed"
+  },
+  {
+   "at": "2026-12-25T22:04:16Z",
+   "detail": "logs collected",
+   "phase": "diagnose",
+   "status": "ok"
   }
  ],
  "prepareProgress": {
@@ -2312,7 +2320,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T22:00:55Z",
+ "startedAt": "2026-12-25T22:03:06Z",
  "sync": {
   "freezeMinutes": 2880,
   "frozenAt": "2026-12-25T21:40:23Z"
@@ -2359,7 +2367,7 @@
   "mode": "parallel-4",
   "seconds": 26
  },
- "updatedAt": "2026-12-25T22:02:17Z",
+ "updatedAt": "2026-12-25T22:04:16Z",
  "verification": {
   "apiStoppedByRestore": false,
   "apiStoppedForComparison": "yes",
