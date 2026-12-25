@@ -539,11 +539,25 @@ phase_backup() {
   key_exists="$(mig_ssh source "[ -f '$RECOVERY_KEY_PATH' ] && echo yes || echo no" 2>/dev/null | tr -d '\r')" || true
   if [ "$key_exists" != "yes" ]; then
     mig_log "generating the migration recovery key on the source (root-only, never logged)"
-    # Written to a temporary file and renamed: no clobber semantics, no partial
-    # key if the command is interrupted, and the reason is kept if it fails.
+    # The script travels on stdin to `sudo -n sh -s`, so nothing has to survive
+    # two layers of quoting. Temporary file plus rename: no partial key, and no
+    # clobber semantics to trip over.
     local key_err=""
-    key_err="$(mig_ssh source "sudo -n sh -c 'umask 077; t=\$(mktemp /etc/pishkan/.recovery.XXXXXX) && openssl rand -hex 32 > \"\$t\" && mv \"\$t\" \"$RECOVERY_KEY_PATH\"' 2>&1" 2>&1 | tail -n 2)" || true
-    key_exists="$(mig_ssh source "[ -f '$RECOVERY_KEY_PATH' ] && echo yes || echo no" 2>/dev/null | tr -d '\r')" || true
+    key_err="$(
+      {
+        printf '%s\n' \
+          'set -eu' \
+          'umask 077' \
+          'tmp="$(mktemp /etc/pishkan/.recovery.XXXXXX)"' \
+          'trap "rm -f \"$tmp\"" EXIT' \
+          'openssl rand -hex 32 > "$tmp"' \
+          "mv \"\$tmp\" \"$RECOVERY_KEY_PATH\"" \
+          'trap - EXIT' \
+          'echo created' \
+        | mig_ssh source "sudo -n sh -s" 2>&1
+      } 2>&1 | tail -n 3
+    )" || true
+    key_exists="$(mig_ssh source "[ -f '$RECOVERY_KEY_PATH' ] && echo yes || echo no" </dev/null 2>/dev/null | tr -d '\r')" || true
     [ "$key_exists" = "yes" ] \
       || mig_fail "could not create the recovery key on the source: ${key_err:-no output from the remote command}"
   fi
