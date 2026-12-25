@@ -1,0 +1,34 @@
+# Operation mig-20261225T130650Z-69c2a5
+
+- created: 2026-12-25T13:06:50Z
+- updated: 2026-12-25T13:16:58Z
+- last phase: assess (ok)
+
+| Phase | Status | At | Detail |
+| --- | --- | --- | --- |
+| preflight | failed | 2026-12-25T13:07:33Z | both SSH endpoints report the SAME machine — the two secret sets point at one host |
+| preflight | failed | 2026-12-25T13:09:59Z | no Pishkan installation was found on the source server |
+| preflight | ok | 2026-12-25T13:11:59Z | src=79137125492670162907 dst=19451771242670163029 commit=27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b |
+| inventory | ok | 2026-12-25T13:13:08Z | db=390945815B uploads=39 files/3080192B |
+| assess | failed | 2026-12-25T13:13:32Z | the destination cannot reach the package endpoints the installer needs: ubuntuHttps ubuntuHttp securityUbuntu nodesource. Fix the destination's egress (mirror or proxy) and re-run assess. |
+| preflight | ok | 2026-12-25T13:15:28Z | src=79137125492670162907 dst=19451771242670163029 commit=27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b |
+| inventory | ok | 2026-12-25T13:16:32Z | db=390962199B state=52 files/70668288B migrations=101 |
+| assess | ok | 2026-12-25T13:16:58Z | freeKB=41087452 requiredKB=7643889 |
+
+## Source
+- hostname: 79137125492670162907
+- machineFingerprint: 6a2e7ad5bec5b236f6a13473251a3dbdd48fcb4ae2663bef26e26c1342f751a0
+- osPretty: Ubuntu 24.04.5 LTS
+- installVersion: 1.0.1269
+- installCommit: 27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b
+- domain: takpishkhan.com
+- publicIp: 79.137.125.x
+
+## Destination
+- hostname: 19451771242670163029
+- machineFingerprint: 9d1102344027c2bea36e1e0228e1fdc336e8369f35043d6d41d6a3109284f951
+- osPretty: Ubuntu 24.04.5 LTS
+- installVersion: none
+- installCommit: none
+- domain: 
+- publicIp: 194.5.177.x

@@ -15,13 +15,14 @@
    "ubuntuHttps": "unknown"
   },
   "cpuCores": 3,
+  "databases": "",
   "disk": {
-   "/": "totalKB=49677140 freeKB=41087532",
+   "/": "totalKB=49677140 freeKB=41087336",
    "/Human": "free=39.2GB of 47.4GB",
-   "/opt": "totalKB=49677140 freeKB=41087532",
+   "/opt": "totalKB=49677140 freeKB=41087336",
    "/optHuman": "free=39.2GB of 47.4GB",
-   "/var": "totalKB=49677140 freeKB=41087532",
-   "/var/backups": "totalKB=49677140 freeKB=41087532",
+   "/var": "totalKB=49677140 freeKB=41087336",
+   "/var/backups": "totalKB=49677140 freeKB=41087336",
    "/var/backupsHuman": "free=39.2GB of 47.4GB",
    "/varHuman": "free=39.2GB of 47.4GB"
   },
@@ -32,7 +33,7 @@
    "fqdn": "19451771242670163029",
    "hostname": "19451771242670163029",
    "kernel": "Linux 6.8.0-163-generic x86_64",
-   "loadAvg1m": "0.89",
+   "loadAvg1m": "0.43",
    "machineFingerprint": "9d1102344027c2bea36e1e0228e1fdc336e8369f35043d6d41d6a3109284f951",
    "memoryMB": "5877",
    "osId": "ubuntu",
@@ -41,7 +42,7 @@
    "role": "unknown",
    "swapMB": "1377",
    "uptimeDays": "0",
-   "utcNow": "2026-12-25T13:11:40Z",
+   "utcNow": "2026-12-25T13:15:10Z",
    "virtualization": "vmware"
   },
   "hostname": 19451771242670163029,
@@ -73,11 +74,23 @@
    "egressApt": "403unreachable",
    "egressGithub": "200",
    "egressNpm": "200",
+   "egresscloudflare": "200",
+   "egresscodeload": "301",
+   "egressdocker": "200",
+   "egressdockerRegistry": "401unreachable",
+   "egressgithub": "200",
+   "egressgithubRaw": "301",
+   "egressnodesource": "200",
+   "egressnpm": "200",
+   "egresspypi": "200",
+   "egresssecurityUbuntu": "200",
+   "egressubuntuHttp": "200",
+   "egressubuntuHttps": "200",
    "publicIp": "194.5.177.124"
   },
   "osPretty": "Ubuntu 24.04.5 LTS",
   "publicIp": "194.5.177.x",
-  "requiredKB": 7445829,
+  "requiredKB": 7643889,
   "result": "ok",
   "runtime": {
    "ntpSynchronized": "yes",
@@ -113,24 +126,28 @@
    "tar": "present",
    "ufw": "present"
   },
-  "varFreeKB": 41087424
+  "varFreeKB": 41087452
  },
  "inventory": {
   "commit": "27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b",
   "database": "pishkan",
-  "databaseBytes": 390945815,
+  "databaseBytes": 390962199,
+  "migrationCount": 101,
   "migrationLatest": "unknown",
+  "migrationsSha256": "unknown",
   "quarantineFiles": 0,
-  "totalBytes": 394026007,
+  "stateDirBytes": 70668288,
+  "stateDirFiles": 52,
+  "totalBytes": 461630487,
   "uploadDir": "/var/lib/pishkan/uploads",
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
  "lastPhase": "assess",
- "lastStatus": "failed",
- "lastSuccessAt": "2026-12-25T13:13:08Z",
- "lastSuccessPhase": "inventory",
- "notes": "phase1 rerun 2",
+ "lastStatus": "ok",
+ "lastSuccessAt": "2026-12-25T13:16:58Z",
+ "lastSuccessPhase": "assess",
+ "notes": "phase1 rerun 3",
  "operationId": "mig-20261225T130650Z-69c2a5",
  "phase": "auto",
  "phases": [
@@ -163,6 +180,24 @@
    "detail": "the destination cannot reach the package endpoints the installer needs: ubuntuHttps ubuntuHttp securityUbuntu nodesource. Fix the destination's egress (mirror or proxy) and re-run assess.",
    "phase": "assess",
    "status": "failed"
+  },
+  {
+   "at": "2026-12-25T13:15:28Z",
+   "detail": "src=79137125492670162907 dst=19451771242670163029 commit=27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b",
+   "phase": "preflight",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-25T13:16:32Z",
+   "detail": "db=390962199B state=52 files/70668288B migrations=101",
+   "phase": "inventory",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-25T13:16:58Z",
+   "detail": "freeKB=41087452 requiredKB=7643889",
+   "phase": "assess",
+   "status": "ok"
   }
  ],
  "schemaVersion": 1,
@@ -180,12 +215,12 @@
    "databases": "pishkan postgres "
   },
   "disk": {
-   "/": "totalKB=49677140 freeKB=25662140",
+   "/": "totalKB=49677140 freeKB=25661952",
    "/Human": "free=24.5GB of 47.4GB",
-   "/opt": "totalKB=49677140 freeKB=25662140",
+   "/opt": "totalKB=49677140 freeKB=25661952",
    "/optHuman": "free=24.5GB of 47.4GB",
-   "/var": "totalKB=49677140 freeKB=25662140",
-   "/var/backups": "totalKB=49677140 freeKB=25662140",
+   "/var": "totalKB=49677140 freeKB=25661952",
+   "/var/backups": "totalKB=49677140 freeKB=25661952",
    "/var/backupsHuman": "free=24.5GB of 47.4GB",
    "/varHuman": "free=24.5GB of 47.4GB"
   },
@@ -227,7 +262,7 @@
    "fqdn": "79137125492670162907",
    "hostname": "79137125492670162907",
    "kernel": "Linux 6.8.0-151-generic x86_64",
-   "loadAvg1m": "0.67",
+   "loadAvg1m": "1.55",
    "machineFingerprint": "6a2e7ad5bec5b236f6a13473251a3dbdd48fcb4ae2663bef26e26c1342f751a0",
    "memoryMB": "5878",
    "osId": "ubuntu",
@@ -236,7 +271,7 @@
    "role": "unknown",
    "swapMB": "1377",
    "uptimeDays": "26",
-   "utcNow": "2026-12-25T13:11:29Z",
+   "utcNow": "2026-12-25T13:14:55Z",
    "virtualization": "vmware"
   },
   "hostname": 79137125492670162907,
@@ -278,6 +313,18 @@
    "egressApt": "403unreachable",
    "egressGithub": "200",
    "egressNpm": "200",
+   "egresscloudflare": "200",
+   "egresscodeload": "301",
+   "egressdocker": "200",
+   "egressdockerRegistry": "401unreachable",
+   "egressgithub": "200",
+   "egressgithubRaw": "301",
+   "egressnodesource": "200",
+   "egressnpm": "200",
+   "egresspypi": "200",
+   "egresssecurityUbuntu": "200",
+   "egressubuntuHttp": "200",
+   "egressubuntuHttps": "200",
    "publicIp": "79.137.125.49"
   },
   "nginx": {
@@ -374,19 +421,19 @@
    "migrationLatest": "unknown",
    "requestCount": "13",
    "sequenceCount": "0",
-   "sizeBytes": "390945815",
+   "sizeBytes": "390962199",
    "superuserBypass": "160016",
    "tableCount": "131",
    "triggerCount": "0",
    "userCount": "15"
   },
   "disk": {
-   "/": "totalKB=49677140 freeKB=25662112",
+   "/": "totalKB=49677140 freeKB=25661920",
    "/Human": "free=24.5GB of 47.4GB",
-   "/opt": "totalKB=49677140 freeKB=25662112",
+   "/opt": "totalKB=49677140 freeKB=25661924",
    "/optHuman": "free=24.5GB of 47.4GB",
-   "/var": "totalKB=49677140 freeKB=25662112",
-   "/var/backups": "totalKB=49677140 freeKB=25662112",
+   "/var": "totalKB=49677140 freeKB=25661920",
+   "/var/backups": "totalKB=49677140 freeKB=25661924",
    "/var/backupsHuman": "free=24.5GB of 47.4GB",
    "/varHuman": "free=24.5GB of 47.4GB"
   },
@@ -432,6 +479,8 @@
    "downloads": "files=1 bytes=67280896"
   },
   "files": {
+   "stateDirBytes": "70668288",
+   "stateDirFiles": "52",
    "uploadsBytes": "3080192",
    "uploadsExists": "true",
    "uploadsFiles": "39"
@@ -447,7 +496,7 @@
    "fqdn": "79137125492670162907",
    "hostname": "79137125492670162907",
    "kernel": "Linux 6.8.0-151-generic x86_64",
-   "loadAvg1m": "1.46",
+   "loadAvg1m": "1.91",
    "machineFingerprint": "6a2e7ad5bec5b236f6a13473251a3dbdd48fcb4ae2663bef26e26c1342f751a0",
    "memoryMB": "5878",
    "osId": "ubuntu",
@@ -456,7 +505,7 @@
    "role": "source",
    "swapMB": "1377",
    "uptimeDays": "26",
-   "utcNow": "2026-12-25T13:12:01Z",
+   "utcNow": "2026-12-25T13:15:31Z",
    "virtualization": "vmware"
   },
   "install": {
@@ -505,6 +554,18 @@
    "egress.securityUbuntu": "200",
    "egress.ubuntuHttp": "200",
    "egress.ubuntuHttps": "200",
+   "egresscloudflare": "200",
+   "egresscodeload": "301",
+   "egressdocker": "200",
+   "egressdockerRegistry": "401unreachable",
+   "egressgithub": "200",
+   "egressgithubRaw": "301",
+   "egressnodesource": "200",
+   "egressnpm": "200",
+   "egresspypi": "200",
+   "egresssecurityUbuntu": "200",
+   "egressubuntuHttp": "200",
+   "egressubuntuHttps": "200",
    "publicIp": "79.137.125.49"
   },
   "nginx": {
@@ -717,6 +778,7 @@
    "public.messenger_outbox\\t0": "estimate=public.messenger_outbox\\t0",
    "public.messenger_thread_targets\\t0": "estimate=public.messenger_thread_targets\\t0",
    "public.metric_samples\\t1255338": "estimate=public.metric_samples\\t1255338",
+   "public.metric_samples\\t1255464": "estimate=public.metric_samples\\t1255464",
    "public.mfa_recoveries\\t0": "estimate=public.mfa_recoveries\\t0",
    "public.mfa_sms_challenges\\t0": "estimate=public.mfa_sms_challenges\\t0",
    "public.notification_acks\\t154": "estimate=public.notification_acks\\t154",
@@ -772,6 +834,7 @@
    "public.support_ticket_messages\\t0": "estimate=public.support_ticket_messages\\t0",
    "public.support_tickets\\t0": "estimate=public.support_tickets\\t0",
    "public.system_logs\\t14060": "estimate=public.system_logs\\t14060",
+   "public.system_logs\\t14063": "estimate=public.system_logs\\t14063",
    "public.threads\\t3": "estimate=public.threads\\t3",
    "public.timed_service_watchers\\t0": "estimate=public.timed_service_watchers\\t0",
    "public.timed_services\\t5": "estimate=public.timed_services\\t5",
@@ -819,6 +882,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T13:11:13Z",
- "updatedAt": "2026-12-25T13:13:32Z"
+ "startedAt": "2026-12-25T13:14:35Z",
+ "updatedAt": "2026-12-25T13:16:58Z"
 }
