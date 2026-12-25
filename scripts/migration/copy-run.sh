@@ -152,15 +152,26 @@ phase_preflight() {
   mig_state_set destination.memoryMB "$(mig_json_value "$MIG_LAST_JSON" host.memoryMB 0)"
   mig_state_set destination.cpuCores "$(mig_json_value "$MIG_LAST_JSON" host.cpuCores 0)"
 
-  local src_fp dst_fp src_host dst_host
+  local src_fp dst_fp src_host dst_host src_ip dst_ip
   src_fp="$(fact source.machineFingerprint)"
   dst_fp="$(fact destination.machineFingerprint)"
   src_host="$(fact source.hostname)"
   dst_host="$(fact destination.hostname)"
+  src_ip="$(fact source.publicIp)"
+  dst_ip="$(fact destination.publicIp)"
 
   [ -n "$src_fp" ] && [ "$src_fp" != "unknown" ] || mig_fail "the source host fingerprint could not be read"
   [ -n "$dst_fp" ] && [ "$dst_fp" != "unknown" ] || mig_fail "the destination host fingerprint could not be read"
-  [ "$src_fp" != "$dst_fp" ] || mig_fail "both SSH endpoints report the SAME machine — the two secret sets point at one host"
+  # Two different machines must differ in identity. A single shared signal is not
+  # proof of anything (two servers built from one image can share /etc/machine-id,
+  # which happened here), so the requirement is: the composite fingerprint differs
+  # AND not every other signal agrees.
+  if [ "$src_fp" = "$dst_fp" ] && [ "$src_host" = "$dst_host" ] \
+     && [ "$src_ip" != "unknown" ] && [ "$src_ip" = "$dst_ip" ]; then
+    mig_fail "both SSH endpoints report one and the same machine — the two secret sets point at a single host"
+  fi
+  [ "$src_fp" != "$dst_fp" ] \
+    || mig_warn "the two hosts share a machine fingerprint (identical base image); hostname and address still differ"
   [ "$src_host" != "$dst_host" ] || mig_fail "both SSH endpoints report the same hostname; refusing to treat them as two servers"
 
   [ "$(fact source.installed)" = "true" ] || mig_fail "no Pishkan installation was found on the source server"

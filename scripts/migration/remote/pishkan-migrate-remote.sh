@@ -169,14 +169,46 @@ PYVER
 }
 
 machine_fingerprint() {
-  # A stable, non-identifying fingerprint of the machine. Used to prove the two
-  # SSH endpoints are different hosts without printing machine-id or IPs.
-  local mid=""
+  # A stable, non-identifying fingerprint of the machine: it proves that the two
+  # SSH endpoints are different hosts without printing machine-id, IPs or UUIDs.
+  #
+  # /etc/machine-id alone is NOT enough: two servers provisioned from the same
+  # image (both of ours were) can carry the very same file. Observed in practice
+  # — it produced identical fingerprints on a 26-day-old host and a fresh one.
+  # So the identity is the combination of every cheap, stable signal.
+  local mid="" uuid=""
   for candidate in /etc/machine-id /var/lib/dbus/machine-id; do
-    [ -f "$candidate" ] && mid="$(tr -d '\n' <"$candidate")" && break
+    if [ -f "$candidate" ]; then mid="$(tr -d '\n' <"$candidate")"; break; fi
   done
-  if [ -z "$mid" ]; then mid="$(hostname)-$(cat /sys/class/dmi/id/product_uuid 2>/dev/null || true)"; fi
-  printf '%s' "$mid" | sha256sum | awk '{print $1}'
+  [ -r /sys/class/dmi/id/product_uuid ] && uuid="$(tr -d '\n' </sys/class/dmi/id/product_uuid 2>/dev/null || true)"
+  printf '%s|%s|%s|%s|%s' "$mid" "$(hostname 2>/dev/null)" "$uuid" "$(uname -r)" "$(cat /proc/sys/kernel/hostname 2>/dev/null)" \
+    | sha256sum | awk '{print $1}'
+}
+
+# The public address of this host, as the internet sees it. Used to prove that
+# DNS points at the destination before a certificate is requested. Several
+# providers: one of them is routinely unreachable from Iran.
+public_ip() {
+  local url out
+  for url in https://api.ipify.org https://icanhazip.com https://ifconfig.me/ip \
+             https://www.cloudflare.com/cdn-cgi/trace https://api64.ipify.org; do
+    out="$(curl -fsS -m 6 "$url" 2>/dev/null | tr -d '\r' || true)"
+    case "$url" in
+      */cdn-cgi/trace) out="$(printf '%s\n' "$out" | awk -F= '/^ip=/{print $2; exit}')" ;;
+    esac
+    if printf '%s' "$out" | grep -qE '^[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){2,}$|^[0-9]{1,3}(\.[0-9]{1,3}){3}$'; then
+      printf '%s' "$out"
+      return 0
+    fi
+  done
+  # No HTTP provider answered; ask a DNS resolver what source address it saw.
+  if command -v dig >/dev/null 2>&1; then
+    out="$(dig +short +time=4 +tries=1 myip.opendns.com @resolver1.opendns.com 2>/dev/null | head -1)"
+    case "$out" in
+      [0-9]*.[0-9]*) printf '%s' "$out"; return 0 ;;
+    esac
+  fi
+  printf 'unknown'
 }
 
 disk_kb() { df -Pk "$1" 2>/dev/null | awk 'NR==2 {print $4}'; }
@@ -308,10 +340,29 @@ collect_host_facts() {
     done
   fi
 
-  record network "egressGithub" "$(curl -fsS -m 8 -o /dev/null -w '%{http_code}' https://github.com 2>/dev/null || echo unreachable)"
-  record network "egressNpm" "$(curl -fsS -m 8 -o /dev/null -w '%{http_code}' https://registry.npmjs.org 2>/dev/null || echo unreachable)"
-  record network "egressApt" "$(curl -fsS -m 8 -o /dev/null -w '%{http_code}' http://archive.ubuntu.com/ubuntu/ 2>/dev/null || echo unreachable)"
-  record network "publicIp" "$(curl -fsS -m 8 https://api.ipify.org 2>/dev/null || echo unknown)"
+  # Egress probe. The destination has to reach the package mirrors and the npm
+  # registry to be installable, and the reachability differs per country — so it
+  # is measured, per endpoint, over both schemes, rather than assumed.
+  local url label
+  while IFS='|' read -r label url; do
+    [ -n "$label" ] || continue
+    record network "egress.${label}" "$(curl -fsS -m 8 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || echo unreachable)"
+  done <<'EGRESS'
+github|https://github.com
+githubRaw|https://raw.githubusercontent.com
+codeload|https://codeload.github.com
+npm|https://registry.npmjs.org
+pypi|https://pypi.org/simple/
+ubuntuHttps|https://archive.ubuntu.com/ubuntu/dists/noble/Release
+ubuntuHttp|http://archive.ubuntu.com/ubuntu/dists/noble/Release
+securityUbuntu|https://security.ubuntu.com/ubuntu/dists/noble-security/Release
+nodesource|https://deb.nodesource.com/node_22.x/dists/noble/Release
+launchpad|https://ppa.launchpadcontent.net/certbot/certbot/ubuntu/dists/noble/Release
+docker|https://download.docker.com/linux/ubuntu/dists/noble/Release
+cloudflare|https://www.cloudflare.com/cdn-cgi/trace
+EGRESS
+  record network "dnsArchive" "$(getent ahostsv4 archive.ubuntu.com 2>/dev/null | awk 'NR==1{print "resolves"}' || echo 'no-answer')"
+  record network "publicIp" "$(public_ip)"
 
   # Postgres cluster facts.
   if command -v psql >/dev/null 2>&1; then
