@@ -246,6 +246,18 @@ resolve_db_name() {
   printf '%s' "$name"
 }
 
+record_migration_facts() {
+  # Everything about the applied schema history that can be compared without
+  # reading a single customer row: how many, which one last, when, and a digest
+  # of the whole ordered list. The digest is what proves the destination ran
+  # exactly the same migrations.
+  local db="$1"
+  record db "migrationCount" "$(psql_ro "$db" -c "SELECT count(*) FROM schema_migrations" 2>/dev/null || echo unknown)"
+  record db "migrationLatest" "$(psql_ro "$db" -c "SELECT COALESCE(max(name),'none') FROM schema_migrations" 2>/dev/null || echo unknown)"
+  record db "migrationLastAppliedAt" "$(psql_ro "$db" -c "SELECT COALESCE(max(applied_at),'none') FROM schema_migrations" 2>/dev/null || echo unknown)"
+  record db "migrationsSha256" "$(psql_ro "$db" -c "SELECT md5(string_agg(name, ',' ORDER BY name)) FROM schema_migrations" 2>/dev/null || echo unknown)"
+}
+
 psql_ro() {
   # Read-only psql as the postgres superuser against the application database.
   local db="$1"; shift
@@ -559,8 +571,7 @@ cmd_inventory() {
     record db "indexCount" "$(psql_ro "$db" -c "SELECT count(*) FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog','information_schema')" 2>/dev/null || echo unknown)"
     record db "functionCount" "$(psql_ro "$db" -c "SELECT count(*) FROM information_schema.routines WHERE routine_schema NOT IN ('pg_catalog','information_schema')" 2>/dev/null || echo unknown)"
     record db "triggerCount" "$(psql_ro "$db" -c "SELECT count(*) FROM information_schema.triggers WHERE trigger_schema NOT IN ('pg_catalog','information_schema')" 2>/dev/null || echo unknown)"
-    record db "migrationLatest" "$(psql_ro "$db" -c "SELECT COALESCE(max(version), 'none') FROM schema_migrations" 2>/dev/null || echo unknown)"
-    record db "migrationCount" "$(psql_ro "$db" -c "SELECT count(*) FROM schema_migrations" 2>/dev/null || echo unknown)"
+    record_migration_facts "$db"
     record db "userCount" "$(psql_ro "$db" -c "SELECT count(*) FROM users" 2>/dev/null || echo unknown)"
     record db "requestCount" "$(psql_ro "$db" -c "SELECT count(*) FROM requests" 2>/dev/null || echo unknown)"
     record db "fileCount" "$(psql_ro "$db" -c "SELECT count(*) FROM files" 2>/dev/null || echo unknown)"
@@ -827,12 +838,8 @@ cmd_inventory_record_only() {
     count="$(psql_ro "$db" -c "SET statement_timeout='20s'" -c "SELECT count(*) FROM ${table}" 2>/dev/null || true)"
     [ -n "$count" ] && record tableRows "$table" "exact=${count}"
   done < <(psql_ro "$db" -c "SELECT format('%s.%s', schemaname, relname) FROM pg_stat_user_tables ORDER BY 1" 2>/dev/null || true)
-  record db "migrationCount" "$(psql_ro "$db" -c "SELECT count(*) FROM schema_migrations" 2>/dev/null || echo unknown)"
-  record db "migrationLatest" "$(psql_ro "$db" -c "SELECT COALESCE(max(name),'none') FROM schema_migrations" 2>/dev/null || echo unknown)"
-  record db "migrationLastAppliedAt" "$(psql_ro "$db" -c "SELECT COALESCE(max(applied_at)::text,'none') FROM schema_migrations" 2>/dev/null || echo unknown)"
-  # A digest of the applied migration names: the same on both servers means the
-  # same schema history, without publishing a single row of customer data.
-  record db "migrationsSha256" "$(psql_ro "$db" -c "SELECT md5(string_agg(name, ',' ORDER BY name)) FROM schema_migrations" 2>/dev/null || echo unknown)"
+  record_migration_facts "$db"
+
   install -m 0600 "$RECORD_FILE" "$target"
   RECORD_FILE="$saved"
 }
@@ -1076,15 +1083,37 @@ cmd_verify_data() {
         esac
         ;;
       db)
+        # The applied schema history has to be identical, not merely present: a
+        # destination with one migration missing will fail at the first query
+        # that touches the changed column, long after the copy "succeeded".
+        local actual="" expected_value="$value"
         case "$key" in
           migrationLatest)
-            compared=$((compared + 1))
-            local actual
-            actual="$(psql_ro "$db" -c "SELECT COALESCE(max(version),'none') FROM schema_migrations" 2>/dev/null || echo missing)"
-            record verify "migrationLatest" "expected=${value} actual=${actual}"
-            [ "$actual" = "$value" ] || { mismatches=$((mismatches + 1)); record mismatch "migrationLatest" "expected=${value} actual=${actual}"; }
+            actual="$(psql_ro "$db" -c "SELECT COALESCE(max(name),'none') FROM schema_migrations" 2>/dev/null || echo missing)"
+            ;;
+          migrationCount)
+            actual="$(psql_ro "$db" -c "SELECT count(*) FROM schema_migrations" 2>/dev/null || echo missing)"
+            ;;
+          migrationsSha256)
+            actual="$(psql_ro "$db" -c "SELECT md5(string_agg(name, ',' ORDER BY name)) FROM schema_migrations" 2>/dev/null || echo missing)"
+            ;;
+          tableCount)
+            actual="$(psql_ro "$db" -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'" 2>/dev/null || echo missing)"
+            ;;
+          indexCount)
+            actual="$(psql_ro "$db" -c "SELECT count(*) FROM pg_indexes WHERE schemaname='public'" 2>/dev/null || echo missing)"
+            ;;
+          userCount)
+            actual="$(psql_ro "$db" -c "SELECT count(*) FROM users" 2>/dev/null || echo missing)"
+            ;;
+          *)
+            continue
             ;;
         esac
+        compared=$((compared + 1))
+        record verify "$key" "expected=${expected_value} actual=${actual}"
+        [ "$actual" = "$expected_value" ] \
+          || { mismatches=$((mismatches + 1)); record mismatch "$key" "expected=${expected_value} actual=${actual}"; }
         ;;
     esac
   done <"$expect"

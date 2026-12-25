@@ -267,6 +267,9 @@ phase_assess() {
   # is unreachable, say so here — with the endpoint named — instead of failing
   # twenty minutes into `apt-get install`.
   local blocked="" label code
+  # Cleared first: a previous run's findings must not outlive the condition they
+  # described, or the report keeps naming an endpoint that now answers.
+  mig_state_set destination.blocked "{}"
   for label in ubuntuHttps ubuntuHttp securityUbuntu nodesource; do
     code="$(mig_json_value "${MIG_WORKDIR}/state-destination.json" "network.egress${label}" unknown)"
     case "$code" in
