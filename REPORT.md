@@ -1,8 +1,8 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-25T18:27:30Z
-- last phase: diagnose (ok)
+- updated: 2026-12-25T18:38:26Z
+- last phase: backup (ok)
 
 | Phase | Status | At | Detail |
 | --- | --- | --- | --- |
@@ -50,6 +50,12 @@
 | backup | failed | 2026-12-25T18:23:30Z | could not create the recovery key on the source: no output from the remote command |
 | diagnose | ok | 2026-12-25T18:25:39Z | logs collected |
 | diagnose | ok | 2026-12-25T18:27:30Z | logs collected |
+| backup | failed | 2026-12-25T18:28:28Z | could not create the recovery key on the source: created |
+| backup | failed | 2026-12-25T18:29:48Z | the recovery key on the two hosts differs; refusing to continue |
+| backup | failed | 2026-12-25T18:31:33Z | the recovery key on the two hosts differs; refusing to continue (source e8d3fb35cfeda213af3877f64845f0260092b70d57ecac48072988ec69fb8846, destination e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855, exists=yes) |
+| backup | failed | 2026-12-25T18:33:35Z | creating the migration bundle on the source failed: archiving the state directory extras failed |
+| backup | failed | 2026-12-25T18:35:09Z | the recovery key on the two hosts differs; refusing to continue (source e8d3fb35cfeda213af3877f64845f0260092b70d57ecac48072988ec69fb8846, destination unreadable, exists=yes) |
+| backup | ok | 2026-12-25T18:38:26Z | tag=initial app=pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc extra=pishkan-migration-initial-20261225T183808Z.tar.gz.pishkan.enc |
 
 ## Source
 - hostname: 79137125492670162907
@@ -70,3 +76,8 @@
 - publicIp: 194.5.177.x
 
 ## Backup
+- tag: initial
+- appBundle: pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc
+- uploadsFiles: 39
+- databaseSizeBytes: 394599447
+- sourceCommit: 27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b

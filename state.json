@@ -1,6 +1,52 @@
 {
  "backup": {
-  "recoveryKeyMatches": true
+  "appBundle": "pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc",
+  "appBundleSha256": "b6ffbb6aa047a248049ec5a5860bcd54542f5138fd3a71492cb14b8d0a2e066f",
+  "backup": {
+   "appBundle": "pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc",
+   "appBundleBytes": "23436061",
+   "appBundleSha256": "b6ffbb6aa047a248049ec5a5860bcd54542f5138fd3a71492cb14b8d0a2e066f",
+   "configFilesCollected": "21",
+   "databaseSizeBytes": "394599447",
+   "extraBundle": "pishkan-migration-initial-20261225T183808Z.tar.gz.pishkan.enc",
+   "extraBundleBytes": "71078980",
+   "extraBundleSha256": "1c33a3e0354f17ae37905d3dc88681e9dc2fb058fed6b1a039131e38dd68b369",
+   "mailQuiesced": "0",
+   "operationId": "mig-20261225T130650Z-69c2a5",
+   "quarantineFiles": "0",
+   "sourceCommit": "27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b",
+   "sourceVersion": "1.0.1269",
+   "stateExtras": [
+    ".install-complete .pishkan-android-state domain-migration domain-migration-state.json downloads migration",
+    ".install-complete .pishkan-android-state domain-migration domain-migration-state.json downloads migration"
+   ],
+   "stateExtrasSha256": "68c4b241ec23c6e2a8bbc4b223bdc95336d926be7b1c1e6afedcea9f4ad1e554",
+   "stateExtrasTolerated": "tar: migration/initial-extra/state-extras.tar.gz: file changed as we read it~",
+   "tag": "initial",
+   "uploadDir": "/var/lib/pishkan/uploads",
+   "uploadsBytes": "3080192",
+   "uploadsFiles": "39",
+   "uploadsManifestSha256": "c9d564758e2e3416c3c016d0b738834f81123d0eb0b20b1804cc4eac6abc5aee"
+  },
+  "createdAt": "2026-12-25T18:38:25Z",
+  "databaseSizeBytes": 394599447,
+  "extraBundle": "pishkan-migration-initial-20261225T183808Z.tar.gz.pishkan.enc",
+  "extraBundleSha256": "1c33a3e0354f17ae37905d3dc88681e9dc2fb058fed6b1a039131e38dd68b369",
+  "mail": {
+   "accountFile": "present",
+   "archiveBytes": "2404795",
+   "archiveSha256": "180fe6bc19d989bd430271b3c42013db52b39f001d4e4991d42c92e329ab98ab",
+   "composeFile": "present",
+   "mailboxFiles": "33",
+   "present": "true",
+   "webmailDbDump": "ok bytes=230108"
+  },
+  "recoveryKeyMatches": true,
+  "result": "ok",
+  "sourceCommit": "27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b",
+  "tag": "initial",
+  "uploadsFiles": 39,
+  "uploadsManifestSha256": "c9d564758e2e3416c3c016d0b738834f81123d0eb0b20b1804cc4eac6abc5aee"
  },
  "createdAt": "2026-12-25T13:06:50Z",
  "destination": {
@@ -978,9 +1024,9 @@
   "uploadsFiles": 39
  },
  "lastPhase": "backup",
- "lastStatus": "failed",
- "lastSuccessAt": "2026-12-25T18:27:30Z",
- "lastSuccessPhase": "diagnose",
+ "lastStatus": "ok",
+ "lastSuccessAt": "2026-12-25T18:38:26Z",
+ "lastSuccessPhase": "backup",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
  "phase": "backup",
@@ -1278,6 +1324,12 @@
    "detail": "the recovery key on the two hosts differs; refusing to continue (source e8d3fb35cfeda213af3877f64845f0260092b70d57ecac48072988ec69fb8846, destination unreadable, exists=yes)",
    "phase": "backup",
    "status": "failed"
+  },
+  {
+   "at": "2026-12-25T18:38:26Z",
+   "detail": "tag=initial app=pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc extra=pishkan-migration-initial-20261225T183808Z.tar.gz.pishkan.enc",
+   "phase": "backup",
+   "status": "ok"
   }
  ],
  "prepareProgress": {
@@ -1988,6 +2040,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T18:34:37Z",
- "updatedAt": "2026-12-25T18:35:09Z"
+ "startedAt": "2026-12-25T18:35:58Z",
+ "updatedAt": "2026-12-25T18:38:26Z"
 }
