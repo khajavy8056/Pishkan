@@ -48,6 +48,7 @@
   },
   "installCommit": "none",
   "installExitCode": "none",
+  "installRunning": true,
   "installSessionAlive": "yes",
   "installVersion": "none",
   "installed": false,
@@ -751,6 +752,18 @@
    "detail": "aborted at line 393 (exit 1)",
    "phase": "prepare",
    "status": "failed"
+  },
+  {
+   "at": "2026-12-25T17:31:32Z",
+   "detail": "the installer did not finish within 150 minutes; it may still be running on the destination (tmux: pishkan-deploy). Re-run prepare to continue waiting.",
+   "phase": "prepare",
+   "status": "failed"
+  },
+  {
+   "at": "2026-12-25T17:31:39Z",
+   "detail": "aborted at line 1 (exit 9)",
+   "phase": "prepare",
+   "status": "failed"
   }
  ],
  "schemaVersion": 1,
@@ -1449,6 +1462,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T14:58:21Z",
- "updatedAt": "2026-12-25T14:58:43Z"
+ "startedAt": "2026-12-25T15:00:43Z",
+ "updatedAt": "2026-12-25T17:31:39Z"
 }
