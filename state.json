@@ -1023,13 +1023,13 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "transfer",
- "lastStatus": "ok",
+ "lastPhase": "restore",
+ "lastStatus": "failed",
  "lastSuccessAt": "2026-12-25T20:28:32Z",
  "lastSuccessPhase": "transfer",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "transfer",
+ "phase": "restore",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1336,6 +1336,12 @@
    "detail": "bundle=pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc verified=true",
    "phase": "transfer",
    "status": "ok"
+  },
+  {
+   "at": "2026-12-25T20:29:59Z",
+   "detail": "restoring the bundle on the destination failed: the destination already contains users; refusing to replace them without explicit approval",
+   "phase": "restore",
+   "status": "failed"
   }
  ],
  "prepareProgress": {
@@ -2046,11 +2052,11 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T18:39:22Z",
+ "startedAt": "2026-12-25T20:29:34Z",
  "transfer": {
   "appBundle": "pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc",
   "extraBundle": "pishkan-migration-initial-20261225T183808Z.tar.gz.pishkan.enc",
   "verified": true
  },
- "updatedAt": "2026-12-25T20:28:32Z"
+ "updatedAt": "2026-12-25T20:29:59Z"
 }
