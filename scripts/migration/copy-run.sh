@@ -760,22 +760,31 @@ phase_validate() {
   fi
 
   # The accounts, their password hashes, their MFA secrets and the application
-  # key must be identical — not merely counted.
-  local src_fp dst_fp
+  # key must be identical — not merely counted. A fingerprint is only accepted if
+  # it is a real md5; "unreadable" on both sides is not a match.
+  local vjson="${MIG_WORKDIR}/state-verification.json"
+  local sjson="${MIG_WORKDIR}/state-identity-source.json" djson="${MIG_WORKDIR}/state-identity-destination.json"
   mig_run_agent source identity >/dev/null 2>&1 || true
-  src_fp="$(mig_json_value "$MIG_LAST_JSON" usersFingerprint unreadable)"
-  mig_state_merge_agent_json "verification.sourceIdentity" "$MIG_LAST_JSON"
+  cp "$MIG_LAST_JSON" "$sjson" 2>/dev/null || : >"$sjson"
+  mig_state_merge_agent_json "verification.sourceIdentity" "$sjson"
   mig_run_agent dest identity >/dev/null 2>&1 || true
-  dst_fp="$(mig_json_value "$MIG_LAST_JSON" usersFingerprint unreadable)"
-  mig_state_merge_agent_json "verification.destinationIdentity" "$MIG_LAST_JSON"
-  mig_state_set verification.usersFingerprintMatch "$([ -n "$src_fp" ] && [ "$src_fp" = "$dst_fp" ] && echo true || echo false)"
-  if [ -n "$src_fp" ] && [ "$src_fp" != "$dst_fp" ]; then
-    mig_fail "the accounts on the destination do not match the source: passwords or MFA secrets would differ" 6
-  fi
-  mig_log "accounts on both hosts: $(mig_json_value "$MIG_LAST_JSON" usersCount '?') users, fingerprint ${dst_fp:0:12}… equal"
+  cp "$MIG_LAST_JSON" "$djson" 2>/dev/null || : >"$djson"
+  mig_state_merge_agent_json "verification.destinationIdentity" "$djson"
+
+  local src_fp dst_fp
+  src_fp="$(mig_json_value "$sjson" identity.usersFingerprint unreadable)"
+  dst_fp="$(mig_json_value "$djson" identity.usersFingerprint unreadable)"
+  local match=false
+  case "$src_fp" in
+    [0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) [ "$src_fp" = "$dst_fp" ] && match=true ;;
+  esac
+  mig_state_set verification.usersFingerprintMatch "$match"
+  [ "$match" = "true" ] \
+    || mig_fail "the accounts on the destination do not match the source (source ${src_fp:0:12}, destination ${dst_fp:0:12}); passwords or MFA secrets would differ" 6
+  mig_log "accounts on both hosts: $(mig_json_value "$djson" identity.usersCount '?') users, $(mig_json_value "$djson" identity.staffCount '?') staff, $(mig_json_value "$djson" identity.adminCount '?') admin, fingerprint ${dst_fp:0:12}… equal"
 
   mig_state_set verification.passed "true"
-  mig_phase validate ok "tables=$(mig_json_value "$MIG_LAST_JSON" verify.tablesCompared 0) mismatches=0"
+  mig_phase validate ok "tables=$(mig_json_value "$vjson" verify.tablesCompared 0) mismatches=0 accounts=identical"
   mig_notice "validate OK — $(mig_json_value "$MIG_LAST_JSON" verify.tablesCompared 0) tables and the full file manifest match the source snapshot"
 }
 
