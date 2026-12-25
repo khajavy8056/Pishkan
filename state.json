@@ -1254,6 +1254,12 @@
    "detail": "could not create the recovery key on the source: created",
    "phase": "backup",
    "status": "failed"
+  },
+  {
+   "at": "2026-12-25T18:29:48Z",
+   "detail": "the recovery key on the two hosts differs; refusing to continue",
+   "phase": "backup",
+   "status": "failed"
   }
  ],
  "prepareProgress": {
@@ -1964,6 +1970,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T18:28:10Z",
- "updatedAt": "2026-12-25T18:28:28Z"
+ "startedAt": "2026-12-25T18:29:18Z",
+ "updatedAt": "2026-12-25T18:29:48Z"
 }
