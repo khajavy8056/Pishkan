@@ -24,10 +24,10 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "SSH destination (server2 uses only secrets ending in 2)"
+        description: "Choose server1 (France) or server2 (Iran; secrets ending in 2)"
         type: choice
-        options: [primary, server2]
-        default: primary
+        options: [server1, server2]
+        default: server1
       action:
         description: 'Operation to run on the server'
         type: choice
@@ -99,7 +99,7 @@ jobs:
           VPS_SSH_KEY: ${{ secrets[inputs.target == 'server2' && 'VPS_SSH_KEY2' || 'VPS_SSH_KEY'] }}
           AGENT_SSH_KEY: ${{ secrets[inputs.target == 'server2' && 'AGENT_SSH_KEY2' || 'AGENT_SSH_KEY'] }}
           VPS_HOST_KEY: ${{ secrets[inputs.target == 'server2' && 'VPS_HOST_KEY2' || 'VPS_HOST_KEY'] }}
-          DEPLOY_TARGET: ${{ inputs.target || 'primary' }}
+          DEPLOY_TARGET: ${{ inputs.target == 'server2' && 'server2' || 'primary' }}
           ACTION: ${{ inputs.action || github.event.client_payload.action || 'doctor' }}
           REQUEST_ID: ${{ inputs.request_id || github.event.client_payload.request_id || '' }}
           DOMAIN: ${{ inputs.domain || github.event.client_payload.domain || '' }}
