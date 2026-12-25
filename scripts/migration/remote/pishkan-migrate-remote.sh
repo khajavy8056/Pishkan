@@ -1421,9 +1421,13 @@ cmd_verify_data() {
             before_count="$(awk -F'\t' -v t="$key" '$1=="tableRows" && $2==t {sub(/^exact=/,"",$3); print $3}' "$before" | head -n 1)"
           fi
           if [ -n "$before_count" ] && [ "$before_count" != "$expected" ]; then
-            local lo="$before_count" hi="$expected"
-            if [ "$lo" -gt "$hi" ] 2>/dev/null; then lo="$expected"; hi="$before_count"; fi
-            if [ "$actual" -ge "$lo" ] 2>/dev/null && [ "$actual" -le "$hi" ] 2>/dev/null; then
+            # The dump was taken somewhere between these two counts. What matters
+            # is that nothing which existed then is missing now: the destination
+            # must not hold fewer rows than the smallest count seen during the
+            # window. Rows added after the snapshot are not a loss.
+            local lo="$before_count"
+            [ "$expected" -lt "$lo" ] 2>/dev/null && lo="$expected"
+            if [ "$actual" -ge "$lo" ] 2>/dev/null; then
               within="yes"
             fi
           fi
@@ -1435,7 +1439,7 @@ cmd_verify_data() {
             accepted) record driftAccepted "$key" "snapshot=${expected} restored=${actual}" ;;
             *)
               mismatches=$((mismatches + 1))
-              record mismatch "$key" "expected=${expected} actual=${actual}"
+              record mismatch "$key" "expected=${expected} actual=${actual} before=${before_count:-unknown}"
               ;;
           esac
         fi
