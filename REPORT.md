@@ -1,8 +1,8 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-25T20:28:32Z
-- last phase: transfer (ok)
+- updated: 2026-12-25T20:48:11Z
+- last phase: restore (ok)
 
 | Phase | Status | At | Detail |
 | --- | --- | --- | --- |
@@ -57,6 +57,12 @@
 | backup | failed | 2026-12-25T18:35:09Z | the recovery key on the two hosts differs; refusing to continue (source e8d3fb35cfeda213af3877f64845f0260092b70d57ecac48072988ec69fb8846, destination unreadable, exists=yes) |
 | backup | ok | 2026-12-25T18:38:26Z | tag=initial app=pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc extra=pishkan-migration-initial-20261225T183808Z.tar.gz.pishkan.enc |
 | transfer | ok | 2026-12-25T20:28:32Z | bundle=pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc verified=true |
+| restore | failed | 2026-12-25T20:29:59Z | restoring the bundle on the destination failed: the destination already contains users; refusing to replace them without explicit approval |
+| restore | failed | 2026-12-25T20:31:25Z | restoring the bundle on the destination failed: the destination already contains 1 users that predate its own installation; refusing to replace them without explicit approval |
+| restore | failed | 2026-12-25T20:34:10Z | restoring the bundle on the destination failed: the destination already contains 1 users that predate its own installation; refusing to replace them without explicit approval |
+| restore | failed | 2026-12-25T20:37:11Z | restoring the configuration and quarantine bundle failed: the mail bundle arrived but docker is not installed on the destination |
+| restore | failed | 2026-12-25T20:44:16Z | restoring the configuration and quarantine bundle failed: importing the webmail database failed |
+| restore | ok | 2026-12-25T20:48:11Z | bundle=pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc |
 
 ## Source
 - hostname: 79137125492670162907
