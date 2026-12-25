@@ -1,4 +1,4 @@
 {
   "mode": "online",
-  "reason": "Installing this code changes only manual CI commands and a read-only migration audit with separate per-target concurrency and no schema, data, or live server configuration. The optional server2-only OS package upgrade is separate from application activation and should be run before the destination serves traffic because package scripts can restart services."
+  "reason": "Installing this code changes only manual CI commands and a read-only migration audit with separate per-target concurrency and a destination log label and no schema, data, or live server configuration. The optional server2-only OS package upgrade is separate from application activation and should be run before the destination serves traffic because package scripts can restart services."
 }

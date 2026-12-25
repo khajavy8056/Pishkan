@@ -37,6 +37,7 @@ die() { err "$*"; exit 1; }
 case "${DEPLOY_TARGET:-primary}" in
   primary) ;;
   server2)
+    echo "::notice::Target server2 — SSH uses only secrets with suffix 2; no primary fallback."
     [ -n "$VPS_HOST_KEY" ] || die "server2 requires VPS_HOST_KEY2 (trusted known_hosts entry)"
     ;;
   *) die "Unknown deployment target" ;;
