@@ -565,17 +565,26 @@ phase_backup() {
   fi
   local dest_key
   dest_key="$(mig_ssh dest "sudo -n test -f '$RECOVERY_KEY_PATH' && echo yes || echo no" </dev/null 2>/dev/null | tr -d '\r')" || true
-  if [ "$dest_key" != "yes" ]; then
-    mig_log "copying the recovery key to the destination (root-only, streamed, never displayed)"
-    mig_ssh source "sudo -n cat '$RECOVERY_KEY_PATH'" 2>/dev/null \
-      | mig_ssh dest "sudo -n sh -c 'umask 077; cat > \"$RECOVERY_KEY_PATH\"'" >/dev/null 2>&1 \
-      || mig_fail "could not install the recovery key on the destination"
-  fi
-  local src_key_sha dst_key_sha
+  local src_key_sha dst_key_sha attempt
   src_key_sha="$(mig_remote_sha source "$RECOVERY_KEY_PATH")"
-  dst_key_sha="$(mig_remote_sha dest "$RECOVERY_KEY_PATH")"
-  [ -n "$src_key_sha" ] && [ "$src_key_sha" = "$dst_key_sha" ] \
-    || mig_fail "the recovery key on the two hosts differs; refusing to continue"
+  # shellcheck disable=SC2034  # the counter only bounds the attempts
+  for attempt in 1 2; do
+    if [ "$dest_key" != "yes" ] || [ "$src_key_sha" != "$(mig_remote_sha dest "$RECOVERY_KEY_PATH")" ]; then
+      mig_log "copying the recovery key to the destination (root-only, streamed, never displayed)"
+      # Streamed through this runner; the destination side is a script on stdin so
+      # the key never appears in an argument list or in a log.
+      mig_ssh source "sudo -n cat '$RECOVERY_KEY_PATH'" </dev/null 2>/dev/null \
+        | { printf '%s\n' 'set -eu' 'umask 077' "cat > \"$RECOVERY_KEY_PATH\"" 'echo written' \
+            | mig_ssh dest "sudo -n sh -s" 2>&1; } >/dev/null 2>&1 || true
+      dest_key="$(mig_ssh dest "sudo -n test -f '$RECOVERY_KEY_PATH' && echo yes || echo no" </dev/null 2>/dev/null | tr -d '\r')" || true
+      dst_key_sha="$(mig_remote_sha dest "$RECOVERY_KEY_PATH")"
+      [ -n "$src_key_sha" ] && [ "$src_key_sha" = "$dst_key_sha" ] && break
+    else
+      break
+    fi
+  done
+  [ -n "$src_key_sha" ] && [ "$src_key_sha" = "${dst_key_sha:-}" ] \
+    || mig_fail "the recovery key on the two hosts differs; refusing to continue (source ${src_key_sha:-unreadable}, destination ${dst_key_sha:-unreadable}, exists=${dest_key:-unknown})"
   mig_state_set backup.recoveryKeyMatches "true"
 
   PISHKAN_ROLE=source mig_run_agent source backup --key "$RECOVERY_KEY_PATH" --tag "$tag" --operation-id "$OPERATION_ID" \
