@@ -38,6 +38,7 @@ on:
           - update
           - doctor
           - ssh-check
+          - migration-audit
           - os-upgrade
           - status
           - provision-tls
@@ -127,7 +128,7 @@ jobs:
           printf '::error::%s\n' "$message"
 
       - name: Publish deploy report (readable by the agent)
-        if: ${{ always() && inputs.target != 'server2' }}
+        if: ${{ always() && inputs.target != 'server2' && inputs.action != 'migration-audit'  }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}

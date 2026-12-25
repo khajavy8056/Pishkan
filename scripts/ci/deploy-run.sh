@@ -168,6 +168,11 @@ if [ "$ACTION" = ssh-check ]; then
   exit 0
 fi
 
+if [ "$ACTION" = migration-audit ]; then
+  ssh "${SSH_BASE[@]}" -p "$VPS_PORT" "$TARGET" 'bash -s' < "$SCRIPT_DIR/migration-audit.sh"
+  exit 0
+fi
+
 if [ "$ACTION" = os-upgrade ]; then
   ssh "${SSH_BASE[@]}" -p "$VPS_PORT" "$TARGET" 'bash -s' <<'REMOTE'
 set -euo pipefail
