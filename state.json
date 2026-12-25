@@ -1550,6 +1550,18 @@
    "detail": "verification found 3 mismatch(es); the destination does not match the source snapshot",
    "phase": "validate",
    "status": "failed"
+  },
+  {
+   "at": "2026-12-25T22:02:17Z",
+   "detail": "mismatches=2",
+   "phase": "validate",
+   "status": "failed"
+  },
+  {
+   "at": "2026-12-25T22:02:17Z",
+   "detail": "verification found 2 mismatch(es); the destination does not match the source snapshot",
+   "phase": "validate",
+   "status": "failed"
   }
  ],
  "prepareProgress": {
@@ -2300,7 +2312,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T21:58:13Z",
+ "startedAt": "2026-12-25T22:00:55Z",
  "sync": {
   "freezeMinutes": 2880,
   "frozenAt": "2026-12-25T21:40:23Z"
@@ -2347,11 +2359,11 @@
   "mode": "parallel-4",
   "seconds": 26
  },
- "updatedAt": "2026-12-25T21:59:34Z",
+ "updatedAt": "2026-12-25T22:02:17Z",
  "verification": {
   "apiStoppedByRestore": false,
   "apiStoppedForComparison": "yes",
-  "at": "2026-12-25T21:59:08Z",
+  "at": "2026-12-25T22:01:51Z",
   "destinationIdentity": {
    "identity": {
     "adminCount": "1",
@@ -2367,12 +2379,14 @@
    },
    "result": "ok"
   },
-  "mismatch": {
-   "public.alerts": "expected=233 actual=234",
-   "public.metric_samples": "expected=1297276 actual=1297294",
-   "public.system_logs": "expected=13991 actual=13589"
+  "driftWithinWindow": {
+   "public.metric_samples": "before=1297204 snapshot=1297276 restored=1297384"
   },
-  "mismatches": 3,
+  "mismatch": {
+   "public.alerts": "expected=233 actual=234 before=233",
+   "public.system_logs": "expected=13991 actual=13591 before=13991"
+  },
+  "mismatches": 2,
   "result": "mismatch",
   "sourceIdentity": {
    "identity": {
@@ -2400,7 +2414,7 @@
    "migrationCount": "expected=101 actual=101",
    "migrationLatest": "expected=100_android_release_1269.sql actual=100_android_release_1269.sql",
    "migrationsSha256": "expected=e77d27caa65ab66d84dbdc72ba789e60 actual=e77d27caa65ab66d84dbdc72ba789e60",
-   "mismatches": "3",
+   "mismatches": "2",
    "operationId": "mig-20261225T130650Z-69c2a5",
    "tablesCompared": "135",
    "uploadDir": "/var/lib/pishkan/uploads",
