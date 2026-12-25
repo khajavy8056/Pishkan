@@ -705,6 +705,11 @@ phase_restore() {
   mig_state_set restore.finishedAt "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 
   if [ -n "$extra_bundle" ]; then
+    # The mail stack lives outside install.sh; the destination needs docker first.
+    mig_run_agent dest ensure-mail-prereqs \
+      || mig_fail "the mail prerequisites could not be prepared on the destination"
+    mig_state_merge_agent_json mailPrereqs "$MIG_LAST_JSON"
+    mig_log "mail prerequisites: docker=$(mig_json_value "$MIG_LAST_JSON" docker '?') compose=$(mig_json_value "$MIG_LAST_JSON" compose '?')"
     mig_run_agent dest restore-extra --bundle "/var/lib/pishkan/migration/${extra_bundle}" --key "$RECOVERY_KEY_PATH" --operation-id "$OPERATION_ID" \
       || mig_fail "restoring the configuration and quarantine bundle failed"
     mig_state_merge_agent_json restoreExtra "$MIG_LAST_JSON"

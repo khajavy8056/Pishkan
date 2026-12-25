@@ -1123,6 +1123,48 @@ cmd_restore() {
   emit_json ok
 }
 
+# The mail stack is docker-mailserver + a webmail database, installed outside
+# install.sh ("provisioned separately"). A destination therefore needs docker
+# before the mail bundle can be restored; Ubuntu's own package is used because
+# download.docker.com is not reliably reachable from Iran.
+cmd_ensure_mail_prereqs() {
+  require_root
+  record_reset
+  local have_docker=no have_compose=no
+  if command -v docker >/dev/null 2>&1; then
+    have_docker=yes
+    docker compose version >/dev/null 2>&1 && have_compose=yes
+  fi
+  record mailPrereqs "dockerBefore" "$have_docker"
+  record mailPrereqs "composeBefore" "$have_compose"
+
+  if [ "$have_docker" = "no" ] || [ "$have_compose" = "no" ]; then
+    export DEBIAN_FRONTEND=noninteractive
+    local log; log="$(mktemp)"
+    apt-get update -qq >"$log" 2>&1 || true
+    local packages=()
+    [ "$have_docker" = "no" ] && packages=(docker.io)
+    [ "$have_compose" = "no" ] && packages+=(docker-compose-v2)
+    apt-get install -y -qq "${packages[@]}" >>"$log" 2>&1 || {
+      # Older archives ship compose v1 as `docker-compose`.
+      apt-get install -y -qq docker-compose >>"$log" 2>&1 || true
+    }
+    record mailPrereqs "aptTail" "$(tail -n 3 "$log" | tr '\n' ' ')"
+    rm -f "$log"
+    systemctl enable --now docker >/dev/null 2>&1 || true
+    command -v docker >/dev/null 2>&1 && have_docker=yes
+    { docker compose version >/dev/null 2>&1 || command -v docker-compose >/dev/null 2>&1; } && have_compose=yes
+  fi
+
+  record mailPrereqs "docker" "$have_docker"
+  record mailPrereqs "compose" "$have_compose"
+  [ "$have_docker" = "yes" ] || fail_closed "docker could not be installed on the destination; the mail stack cannot be restored without it"
+  [ "$have_compose" = "yes" ] || fail_closed "docker compose is not available on the destination; the mail stack cannot be started without it"
+  record mailPrereqs "dockerVersion" "$(docker --version 2>/dev/null || echo unknown)"
+  record mailPrereqs "composeVersion" "$(docker compose version 2>/dev/null || docker-compose --version 2>/dev/null || echo unknown)"
+  record mailPrereqs "result" "ok"
+}
+
 cmd_restore_extra() {
   require_root
   local bundle="" key_file="" operation_id=""
@@ -1850,6 +1892,7 @@ case "$SUBCOMMAND" in
   verify-bundle)  cmd_verify_bundle "$@" ;;
   restore)        cmd_restore "$@" ;;
   restore-extra)  cmd_restore_extra "$@" ;;
+  ensure-mail-prereqs) cmd_ensure_mail_prereqs "$@" ;;
   verify-data)    cmd_verify_data "$@" ;;
   test-mode)      cmd_test_mode "$@" ;;
   provision)      cmd_provision "$@" ;;
