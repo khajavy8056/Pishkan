@@ -895,8 +895,17 @@ cmd_backup() {
     state_extra+=("$(basename "$sibling")")
   done < <(find "$STATE_DIR" -mindepth 1 -maxdepth 1 2>/dev/null | sort)
   if [ "${#state_extra[@]}" -gt 0 ]; then
-    tar -C "$STATE_DIR" -czf "$extra_dir/state-extras.tar.gz" "${state_extra[@]}" \
-      || fail_closed "archiving the state directory extras failed"
+    record backup "stateExtras" "${state_extra[*]}"
+    # A live ledger or a log that grows while tar reads it makes tar exit 1 even
+    # though the archive is usable, so: keep the first result if it worked, and
+    # otherwise retry while tolerating exactly that, recording what was ignored.
+    local tar_err="${extra_dir}/state-extras.log"
+    if ! tar -C "$STATE_DIR" -czf "$extra_dir/state-extras.tar.gz" "${state_extra[@]}" 2>"$tar_err"; then
+      tar -C "$STATE_DIR" -czf "$extra_dir/state-extras.tar.gz" \
+          --ignore-failed-read --warning=no-file-changed "${state_extra[@]}" 2>>"$tar_err" \
+        || fail_closed "archiving the state directory extras failed: $(tail -n 3 "$tar_err" | tr '\n' ' ')"
+      record backup "stateExtrasTolerated" "$(tail -n 5 "$tar_err" | tr '\n' '~')"
+    fi
     record backup "stateExtras" "${state_extra[*]}"
     record backup "stateExtrasSha256" "$(sha256sum "$extra_dir/state-extras.tar.gz" | awk '{print $1}')"
   fi
