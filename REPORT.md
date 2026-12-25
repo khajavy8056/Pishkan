@@ -1,7 +1,7 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-25T18:09:46Z
+- updated: 2026-12-25T18:15:03Z
 - last phase: diagnose (ok)
 
 | Phase | Status | At | Detail |
@@ -43,6 +43,7 @@
 | prepare | failed | 2026-12-25T18:04:42Z | provisioning the destination nginx/domain configuration failed: no detail recorded |
 | prepare | failed | 2026-12-25T18:07:31Z | provisioning the destination nginx/domain configuration failed:  [1mApplying deployment configuration[0m [0;32m✔[0m File: /etc/pishkan/deploy.conf [0;33m![0m deploy.conf: DOMAIN_WWW is still the sample value (www.pishkan.example.ir) and was ignored. Set it to match the real domain. [0;32m✔[0m Domain |
 | diagnose | ok | 2026-12-25T18:09:46Z | logs collected |
+| diagnose | ok | 2026-12-25T18:15:03Z | logs collected |
 
 ## Source
 - hostname: 79137125492670162907

@@ -247,15 +247,15 @@
      "apiBody": "",
      "apiHttp": "000000",
      "apiViaOrigin": "000000",
-     "busyProcesses": "1549 sshd: /usr/sbin/sshd -D [listener] 2 of 10-100 startups;1952 /snap/microk8s/9072/kubelite --scheduler-args-file=/var/snap/microk8s/9072/args/kube-scheduler --controller-manager-args-file=/var/snap/microk8s/9072/args/kube-controller-manager --proxy-args-file=/var/snap/microk8s/9072/args/kube-proxy --kubelet-args-file=/var/snap/microk8s/9072/args/kubelet --apiserver-args-file=/var/snap/microk8s/9072/args/kube-apiserver --kubeconfig-file=/var/snap/microk8s/9072/credentials/client.config --start-control-plane=true;",
+     "busyProcesses": "1549 sshd: /usr/sbin/sshd -D [listener] 1 of 10-100 startups;1952 /snap/microk8s/9072/kubelite --scheduler-args-file=/var/snap/microk8s/9072/args/kube-scheduler --controller-manager-args-file=/var/snap/microk8s/9072/args/kube-controller-manager --proxy-args-file=/var/snap/microk8s/9072/args/kube-proxy --kubelet-args-file=/var/snap/microk8s/9072/args/kubelet --apiserver-args-file=/var/snap/microk8s/9072/args/kube-apiserver --kubeconfig-file=/var/snap/microk8s/9072/credentials/client.config --start-control-plane=true;",
      "dbConnections": "6",
-     "diskFreeKB": "39214352",
+     "diskFreeKB": "39223940",
      "domain": "takpishkhan.com",
      "dpkgLocked": "no",
      "homeViaIp": "502",
      "homeViaOrigin": "000000",
      "installedTools": "node=yes npm=yes psql=yes pg_restore=yes nginx=yes certbot=yes docker=no ",
-     "loadAvg1m": "1.76",
+     "loadAvg1m": "1.58",
      "restoreGuard": "absent",
      "serviceState": "activating"
     },
@@ -954,7 +954,7 @@
  },
  "lastPhase": "diagnose",
  "lastStatus": "ok",
- "lastSuccessAt": "2026-12-25T18:09:46Z",
+ "lastSuccessAt": "2026-12-25T18:15:03Z",
  "lastSuccessPhase": "diagnose",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
@@ -1178,6 +1178,12 @@
   },
   {
    "at": "2026-12-25T18:09:46Z",
+   "detail": "logs collected",
+   "phase": "diagnose",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-25T18:15:03Z",
    "detail": "logs collected",
    "phase": "diagnose",
    "status": "ok"
@@ -1891,6 +1897,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T18:08:53Z",
- "updatedAt": "2026-12-25T18:09:46Z"
+ "startedAt": "2026-12-25T18:14:11Z",
+ "updatedAt": "2026-12-25T18:15:03Z"
 }
