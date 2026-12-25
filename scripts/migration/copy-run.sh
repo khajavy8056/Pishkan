@@ -732,8 +732,20 @@ phase_validate() {
   exists="$(mig_ssh dest "[ -f '$expect' ] && echo yes || echo no" 2>/dev/null | tr -d '\r')" || true
   [ "$exists" = "yes" ] || mig_fail "the recorded source inventory did not arrive with the bundle; re-run the restore phase"
 
+  # The bracket inventory proves the snapshot was consistent; without it (bundles
+  # made before this existed) tables written during the snapshot cannot be held
+  # to an exact number.
+  local before="/var/lib/pishkan/migration/inventory.before-from-source.tsv"
+  local has_before args=()
+  has_before="$(mig_ssh dest "sudo -n test -f '$before' && echo yes || echo no" </dev/null 2>/dev/null | tr -d '\r')" || true
+  [ "$has_before" = "yes" ] && args+=(--before "$before")
+  if [ -n "${ACCEPT_DRIFT:-}" ]; then
+    mig_log "accepting known drift for: ${ACCEPT_DRIFT}"
+    args+=(--accept-drift "$ACCEPT_DRIFT")
+  fi
+
   local rc=0
-  mig_run_agent dest verify-data --expect "$expect" --operation-id "$OPERATION_ID" || rc=$?
+  mig_run_agent dest verify-data --expect "$expect" --operation-id "$OPERATION_ID" "${args[@]}" || rc=$?
   cp "$MIG_LAST_JSON" "${MIG_WORKDIR}/state-verification.json"
   mig_state_merge_agent_json verification "$MIG_LAST_JSON"
 

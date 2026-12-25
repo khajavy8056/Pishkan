@@ -834,6 +834,13 @@ cmd_backup() {
   record backup "sourceVersion" "$version"
   record backup "uploadDir" "$upload_dir"
 
+  # Counts taken before the dump starts. Together with the counts taken after it
+  # they bracket any table that is being written while the snapshot is made, so
+  # the destination can be checked against a window instead of a stale number.
+  mkdir -p "${MIGRATION_DIR}/backup-staging"
+  local before_inventory="${MIGRATION_DIR}/backup-staging/inventory.before.tsv"
+  cmd_inventory_record_only "$before_inventory" 2>/dev/null || true
+
   # 1) Application bundle: pg_dump + uploads + manifest + application key,
   #    encrypted with AES-256-GCM by the project's own CLI. Reusing `pishkan
   #    backup --recovery-file` means the destination restores with the project's
@@ -941,9 +948,16 @@ cmd_backup() {
   record backup "uploadsManifestSha256" "$(sha256sum "$extra_dir/uploads.sha256" | awk '{print $1}')"
   record backup "uploadsBytes" "$(bytes_of "$upload_dir")"
 
-  # A recorded inventory is what the destination is compared against, so it is
-  # taken at the same moment as the bundle.
+  # A recorded inventory is what the destination is compared against. Two are
+  # kept: the one below, taken after the dump, and the one taken before the dump
+  # started (further up). Tables whose counts differ between the two were being
+  # written during the snapshot, and the destination is checked against that
+  # window instead of against a single number it can never match.
   cmd_inventory_record_only "${extra_dir}/inventory.tsv"
+  if [ -f "${before_inventory}" ]; then
+    cp -a "$before_inventory" "${extra_dir}/inventory.before.tsv"
+    record backup "inventoryBeforeAt" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+  fi
 
   if [ "$mail_was_running" = "1" ]; then
     ( cd "${MAIL_ROOT_DEFAULT}" && docker compose start ) >/dev/null 2>&1 \
@@ -1254,6 +1268,9 @@ cmd_restore_extra() {
   if [ -f "${work}/inventory.tsv" ]; then
     cp -a "${work}/inventory.tsv" "${MIGRATION_DIR}/inventory.from-source.tsv"
   fi
+  if [ -f "${work}/inventory.before.tsv" ]; then
+    cp -a "${work}/inventory.before.tsv" "${MIGRATION_DIR}/inventory.before-from-source.tsv"
+  fi
 
   emit_json ok
 }
@@ -1263,10 +1280,12 @@ cmd_restore_extra() {
 # ---------------------------------------------------------------------------
 cmd_verify_data() {
   require_root
-  local expect="" operation_id=""
+  local expect="" operation_id="" before="" accept_drift=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --expect) shift; expect="${1:-}" ;;
+      --before) shift; before="${1:-}" ;;
+      --accept-drift) shift; accept_drift="${1:-}" ;;
       --operation-id) shift; operation_id="${1:-}" ;;
       *) fail_closed "unknown argument for verify-data: $1" ;;
     esac
@@ -1278,6 +1297,8 @@ cmd_verify_data() {
   record_reset
   record verify "operationId" "$operation_id"
   record verify "expectFile" "$(basename "$expect")"
+  [ -n "$before" ] && [ -f "$before" ] && record verify "beforeFile" "$(basename "$before")"
+  [ -n "$accept_drift" ] && record verify "acceptedDriftAsked" "$accept_drift"
 
   local db upload_dir
   db="$(resolve_db_name)"
@@ -1295,8 +1316,32 @@ cmd_verify_data() {
         local actual
         actual="$(psql_ro "$db" -c "SELECT count(*) FROM ${key}" 2>/dev/null || echo missing)"
         if [ "$actual" != "$expected" ]; then
-          mismatches=$((mismatches + 1))
-          record mismatch "$key" "expected=${expected} actual=${actual}"
+          # A table written to while the bundle was being made cannot be compared
+          # for equality. When the counts taken immediately before and after the
+          # snapshot bracket the destination's count, the copy is consistent with
+          # a snapshot taken somewhere inside that window — which is what it is.
+          local before_count="" within="no"
+          if [ -n "$before" ] && [ -f "$before" ]; then
+            before_count="$(awk -F'\t' -v t="$key" '$1=="tableRows" && $2==t {sub(/^exact=/,"",$3); print $3}' "$before" | head -n 1)"
+          fi
+          if [ -n "$before_count" ] && [ "$before_count" != "$expected" ]; then
+            local lo="$before_count" hi="$expected"
+            if [ "$lo" -gt "$hi" ] 2>/dev/null; then lo="$expected"; hi="$before_count"; fi
+            if [ "$actual" -ge "$lo" ] 2>/dev/null && [ "$actual" -le "$hi" ] 2>/dev/null; then
+              within="yes"
+            fi
+          fi
+          case ",${accept_drift}," in
+            *",${key},"*) within="accepted" ;;
+          esac
+          case "$within" in
+            yes) record driftWithinWindow "$key" "before=${before_count} snapshot=${expected} restored=${actual}" ;;
+            accepted) record driftAccepted "$key" "snapshot=${expected} restored=${actual}" ;;
+            *)
+              mismatches=$((mismatches + 1))
+              record mismatch "$key" "expected=${expected} actual=${actual}"
+              ;;
+          esac
         fi
         ;;
       files)
