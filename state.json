@@ -127,15 +127,29 @@
   },
   "varFreeKB": 41086604
  },
+ "destinationEnv": {
+  "envKey": {
+   "apiHealth": "ok",
+   "key": "COOKIE_SECURE",
+   "now": "true",
+   "previous": "false",
+   "serviceState": "active"
+  },
+  "result": "ok"
+ },
  "destinationProvision": {
   "provision": {
+   "appUrl": "http://takpishkhan.com",
+   "applied": "true",
+   "corsOrigins": "http://takpishkhan.com",
    "domain": "takpishkhan.com",
    "logTail": " [1mApplying deployment configuration[0m [0;32m✔[0m File: /etc/pishkan/deploy.conf [0;33m![0m deploy.conf: DOMAIN_WWW is still the sample value (www.pishkan.example.ir) and was ignored. Set it to match the real domain. [0;32m✔[0m Domain: takpishkhan.com [0;32m✔[0m CORS: http://takpishkhan.com [0;34m•[0m Updating API settings… [0;32m✔[0m API settings updated. [0;34m•[0m Rewriting Nginx configuration… [0;34m•[0m Rendering the shared nginx configuration… [0;34m•[0m Validating the nginx configuration… [0;32m✔[0m Nginx reloaded with the new configuration. [0;34m•[0m Restarting the API to apply settings… [0;31m✖[0m API did not respond after the configuration change. [0;31m✖[0m Inspect with: journalctl -u pishkan-api -n 100 --no-pager ",
+   "nginxTest": "ok",
    "operationId": "mig-20261225T130650Z-69c2a5",
    "tlsMode": "off",
    "tlsRequested": "false"
   },
-  "result": "failed"
+  "result": "ok"
  },
  "diagnostics": {
   "dest": {
@@ -952,13 +966,13 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "diagnose",
+ "lastPhase": "prepare",
  "lastStatus": "ok",
- "lastSuccessAt": "2026-12-25T18:15:03Z",
- "lastSuccessPhase": "diagnose",
+ "lastSuccessAt": "2026-12-25T18:18:12Z",
+ "lastSuccessPhase": "prepare",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "diagnose",
+ "phase": "prepare",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1186,6 +1200,12 @@
    "at": "2026-12-25T18:15:03Z",
    "detail": "logs collected",
    "phase": "diagnose",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-25T18:18:12Z",
+   "detail": "commit=27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b version=1.0.1269 domain=takpishkhan.com tls=off api=healthy",
+   "phase": "prepare",
    "status": "ok"
   }
  ],
@@ -1897,6 +1917,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T18:14:11Z",
- "updatedAt": "2026-12-25T18:15:03Z"
+ "startedAt": "2026-12-25T18:16:11Z",
+ "updatedAt": "2026-12-25T18:18:12Z"
 }
