@@ -1,50 +1,52 @@
 {
  "backup": {
-  "appBundle": "pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc",
-  "appBundleSha256": "b6ffbb6aa047a248049ec5a5860bcd54542f5138fd3a71492cb14b8d0a2e066f",
+  "appBundle": "pishkan-backup-20261225T214153Z-LMUNZ8xs.pishkan.enc",
+  "appBundleSha256": "af7700828fa0b299f72b16e2b59ad1da3aea9f863dd83c42af0d5f426bc6605e",
   "backup": {
-   "appBundle": "pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc",
-   "appBundleBytes": "23436061",
-   "appBundleSha256": "b6ffbb6aa047a248049ec5a5860bcd54542f5138fd3a71492cb14b8d0a2e066f",
+   "appBundle": "pishkan-backup-20261225T214153Z-LMUNZ8xs.pishkan.enc",
+   "appBundleBytes": "23544938",
+   "appBundleSha256": "af7700828fa0b299f72b16e2b59ad1da3aea9f863dd83c42af0d5f426bc6605e",
    "configFilesCollected": "21",
-   "databaseSizeBytes": "394599447",
-   "extraBundle": "pishkan-migration-initial-20261225T183808Z.tar.gz.pishkan.enc",
-   "extraBundleBytes": "71078980",
-   "extraBundleSha256": "1c33a3e0354f17ae37905d3dc88681e9dc2fb058fed6b1a039131e38dd68b369",
-   "mailQuiesced": "0",
+   "databaseSizeBytes": "396647447",
+   "extraBundle": "pishkan-migration-final-20261225T214323Z.tar.gz.pishkan.enc",
+   "extraBundleBytes": "35645771",
+   "extraBundleSha256": "672fc23e5808a7004fe1651fe846c69efc3cd32cf46cd81fd67a71d0b74d5248",
+   "inventoryBeforeAt": "2026-12-25T21:43:02Z",
+   "mailQuiesced": "1",
+   "mailRestarted": "true",
    "operationId": "mig-20261225T130650Z-69c2a5",
    "quarantineFiles": "0",
    "sourceCommit": "27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b",
    "sourceVersion": "1.0.1269",
    "stateExtras": [
-    ".install-complete .pishkan-android-state domain-migration domain-migration-state.json downloads migration",
-    ".install-complete .pishkan-android-state domain-migration domain-migration-state.json downloads migration"
+    ".install-complete .pishkan-android-state domain-migration domain-migration-state.json downloads maintenance.auto-off",
+    ".install-complete .pishkan-android-state domain-migration domain-migration-state.json downloads maintenance.auto-off"
    ],
-   "stateExtrasSha256": "68c4b241ec23c6e2a8bbc4b223bdc95336d926be7b1c1e6afedcea9f4ad1e554",
+   "stateExtrasSha256": "04572674dc89847870ad65179499c5b801803c3986ba21ebbaec9beb477215b8",
    "stateExtrasTolerated": "tar: migration/initial-extra/state-extras.tar.gz: file changed as we read it~",
-   "tag": "initial",
+   "tag": "final",
    "uploadDir": "/var/lib/pishkan/uploads",
    "uploadsBytes": "3080192",
    "uploadsFiles": "39",
    "uploadsManifestSha256": "c9d564758e2e3416c3c016d0b738834f81123d0eb0b20b1804cc4eac6abc5aee"
   },
-  "createdAt": "2026-12-25T18:38:25Z",
-  "databaseSizeBytes": 394599447,
-  "extraBundle": "pishkan-migration-initial-20261225T183808Z.tar.gz.pishkan.enc",
-  "extraBundleSha256": "1c33a3e0354f17ae37905d3dc88681e9dc2fb058fed6b1a039131e38dd68b369",
+  "createdAt": "2026-12-25T21:43:33Z",
+  "databaseSizeBytes": 396647447,
+  "extraBundle": "pishkan-migration-final-20261225T214323Z.tar.gz.pishkan.enc",
+  "extraBundleSha256": "672fc23e5808a7004fe1651fe846c69efc3cd32cf46cd81fd67a71d0b74d5248",
   "mail": {
    "accountFile": "present",
-   "archiveBytes": "2404795",
-   "archiveSha256": "180fe6bc19d989bd430271b3c42013db52b39f001d4e4991d42c92e329ab98ab",
+   "archiveBytes": "2405820",
+   "archiveSha256": "d1dfbc3bfb5303739c46965a2c6186af96612bdcb399244eec0c6ade1e95d3b6",
    "composeFile": "present",
    "mailboxFiles": "33",
    "present": "true",
-   "webmailDbDump": "ok bytes=230108"
+   "webmailDbDump": "skipped (webmail-db not running)"
   },
   "recoveryKeyMatches": true,
   "result": "ok",
   "sourceCommit": "27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b",
-  "tag": "initial",
+  "tag": "final",
   "uploadsFiles": 39,
   "uploadsManifestSha256": "c9d564758e2e3416c3c016d0b738834f81123d0eb0b20b1804cc4eac6abc5aee"
  },
@@ -1079,11 +1081,11 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "backup",
+ "lastPhase": "validate",
  "lastStatus": "failed",
- "lastSuccessAt": "2026-12-25T21:27:42Z",
- "lastSuccessPhase": "transfer-bench",
- "notes": "site closed from Friday night; reopen Sunday 07:00 Tehran on the new server",
+ "lastSuccessAt": "2026-12-25T21:51:20Z",
+ "lastSuccessPhase": "restore",
+ "notes": "site closed; reopen Sunday 07:00 Tehran on the new server",
  "operationId": "mig-20261225T130650Z-69c2a5",
  "phase": "sync",
  "phases": [
@@ -1488,6 +1490,36 @@
    "detail": "phase 'sync' changes a server (creates a backup bundle on the production server); re-run with confirm=COPY",
    "phase": "backup",
    "status": "failed"
+  },
+  {
+   "at": "2026-12-25T21:43:33Z",
+   "detail": "tag=final app=pishkan-backup-20261225T214153Z-LMUNZ8xs.pishkan.enc extra=pishkan-migration-final-20261225T214323Z.tar.gz.pishkan.enc",
+   "phase": "backup",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-25T21:49:44Z",
+   "detail": "bundle=pishkan-backup-20261225T214153Z-LMUNZ8xs.pishkan.enc verified=true",
+   "phase": "transfer",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-25T21:51:20Z",
+   "detail": "bundle=pishkan-backup-20261225T214153Z-LMUNZ8xs.pishkan.enc",
+   "phase": "restore",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-25T21:51:47Z",
+   "detail": "mismatches=2",
+   "phase": "validate",
+   "status": "failed"
+  },
+  {
+   "at": "2026-12-25T21:51:47Z",
+   "detail": "verification found 2 mismatch(es); the destination does not match the source snapshot",
+   "phase": "validate",
+   "status": "failed"
   }
  ],
  "prepareProgress": {
@@ -1505,18 +1537,18 @@
  "restore": {
   "completed": true,
   "existingDataApproved": 1,
-  "finishedAt": "2026-12-25T20:47:40Z",
+  "finishedAt": "2026-12-25T21:51:07Z",
   "restore": {
    "applicationRestored": "true",
-   "bundle": "pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc",
-   "bundleSha256": "b6ffbb6aa047a248049ec5a5860bcd54542f5138fd3a71492cb14b8d0a2e066f",
+   "bundle": "pishkan-backup-20261225T214153Z-LMUNZ8xs.pishkan.enc",
+   "bundleSha256": "af7700828fa0b299f72b16e2b59ad1da3aea9f863dd83c42af0d5f426bc6605e",
    "destinationTablesBefore": "131",
    "destinationUsersBefore": "15",
    "destinationUsersPredatingInstall": "1",
    "operationId": "mig-20261225T130650Z-69c2a5",
    "replacedUsers": "usr_nyfj5db7uf5n|admin|2026-11-30T13:35:53.919Z~usr_6uht53axepeg|khajavi8056@gmail.com|2026-11-30T15:39:12.256Z~usr_wegmb8wb7487||2026-12-01T16:18:22.058Z~usr_60sqq50q03p9|mohammad00a20@gmail.com|2026-12-10T12:02:14.019Z~usr_q6rw22b23wt1|test@gmail.com|2026-12-12T05:19:43.047Z~usr_hqzyars89er3||2026-12-15T21:51:54.739Z~usr_b8x0hwrecjg1|fatemeh.ajami2002@gmail.com|2026-12-16T04:56:56.625Z~usr_ui08vkgxhuc3|rezamasuodi2490@gmail.com|2026-12-16T16:08:30.779Z~usr_81gvuqitpfg4||2026-12-18T15:58:46.813Z~usr_uf6k4f34cea1|hamedghwindy|2026-12-19T04:48:19.196Z~usr_wa6u1vz6cqtg||2026-12-20T06:53:02.857Z~usr_nby6v8rw638a||2026-12-20T16:19:30.498Z~usr_efs5fv2dcjdd||2026-12-23T14:23:27.749Z~usr_w45zbp2r4hia||2026-12-23T15:24:27.450Z~usr_40j1hvcgreb4||2026-12-25T09:08:26.601Z~",
-   "restoredAt": "2026-12-25T20:47:40Z",
-   "startedAt": "2026-12-25T20:45:53Z"
+   "restoredAt": "2026-12-25T21:51:07Z",
+   "startedAt": "2026-12-25T21:49:46Z"
   },
   "result": "ok"
  },
@@ -1529,7 +1561,7 @@
    "webmailPingAttempts": "0"
   },
   "restoreExtra": {
-   "bundle": "pishkan-migration-initial-20261225T183808Z.tar.gz.pishkan.enc",
+   "bundle": "pishkan-migration-final-20261225T214323Z.tar.gz.pishkan.enc",
    "configCandidate": [
     "deploy.conf",
     "pishkan.env"
@@ -2237,10 +2269,10 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T21:36:51Z",
+ "startedAt": "2026-12-25T21:40:08Z",
  "sync": {
   "freezeMinutes": 2880,
-  "frozenAt": "2026-12-25T21:37:13Z"
+  "frozenAt": "2026-12-25T21:40:23Z"
  },
  "testMode": {
   "result": "ok",
@@ -2271,10 +2303,10 @@
   }
  },
  "transfer": {
-  "appBundle": "pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc",
-  "extraBundle": "pishkan-migration-initial-20261225T183808Z.tar.gz.pishkan.enc",
+  "appBundle": "pishkan-backup-20261225T214153Z-LMUNZ8xs.pishkan.enc",
+  "extraBundle": "pishkan-migration-final-20261225T214323Z.tar.gz.pishkan.enc",
   "lastMode": "parallel-4",
-  "lastSeconds": 23,
+  "lastSeconds": 229,
   "verified": true
  },
  "transferBench": {
@@ -2284,9 +2316,9 @@
   "mode": "parallel-4",
   "seconds": 26
  },
- "updatedAt": "2026-12-25T21:37:23Z",
+ "updatedAt": "2026-12-25T21:51:47Z",
  "verification": {
-  "at": "2026-12-25T21:19:32Z",
+  "at": "2026-12-25T21:51:47Z",
   "destinationIdentity": {
    "identity": {
     "adminCount": "1",
@@ -2312,17 +2344,17 @@
    "public.system_logs": "snapshot=13831 restored=13447"
   },
   "mismatch": {
-   "public.alerts": "expected=230 actual=231",
+   "public.alerts": "expected=233 actual=234",
    "public.guard_events": "expected=4282 actual=4284",
    "public.guard_scans": "expected=3110 actual=3111",
    "public.metric_samples": "expected=1290616 actual=1290652",
    "public.notifications": "expected=161 actual=163",
    "public.push_delivery_log": "expected=286 actual=288",
-   "public.system_logs": "expected=13831 actual=13444"
+   "public.system_logs": "expected=13991 actual=13994"
   },
-  "mismatches": 0,
+  "mismatches": 2,
   "passed": true,
-  "result": "ok",
+  "result": "mismatch",
   "sourceIdentity": {
    "identity": {
     "adminCount": "1",
@@ -2341,6 +2373,7 @@
   "usersFingerprintMatch": true,
   "verify": {
    "acceptedDriftAsked": "public.alerts,public.guard_events,public.guard_scans,public.metric_samples,public.notifications,public.push_delivery_log,public.system_logs",
+   "beforeFile": "inventory.before-from-source.tsv",
    "databaseName": "pishkan",
    "expectFile": "inventory.from-source.tsv",
    "manifestCompared": "true",
@@ -2349,7 +2382,7 @@
    "migrationCount": "expected=101 actual=101",
    "migrationLatest": "expected=100_android_release_1269.sql actual=100_android_release_1269.sql",
    "migrationsSha256": "expected=e77d27caa65ab66d84dbdc72ba789e60 actual=e77d27caa65ab66d84dbdc72ba789e60",
-   "mismatches": "0",
+   "mismatches": "2",
    "operationId": "mig-20261225T130650Z-69c2a5",
    "tablesCompared": "135",
    "uploadDir": "/var/lib/pishkan/uploads",
