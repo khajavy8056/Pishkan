@@ -150,6 +150,29 @@
      "result": "ok"
     }
    },
+   "health": {
+    "health": {
+     "apiBody": "",
+     "apiHttp": "000000",
+     "busyProcesses": "1549 sshd: /usr/sbin/sshd -D [listener] 1 of 10-100 startups;1952 /snap/microk8s/9072/kubelite --scheduler-args-file=/var/snap/microk8s/9072/args/kube-scheduler --controller-manager-args-file=/var/snap/microk8s/9072/args/kube-controller-manager --proxy-args-file=/var/snap/microk8s/9072/args/kube-proxy --kubelet-args-file=/var/snap/microk8s/9072/args/kubelet --apiserver-args-file=/var/snap/microk8s/9072/args/kube-apiserver --kubeconfig-file=/var/snap/microk8s/9072/credentials/client.config --start-control-plane=true;",
+     "dbConnections": "unknown",
+     "diskFreeKB": "40699716",
+     "dpkgLocked": "no",
+     "installedTools": "node=no npm=no psql=no pg_restore=no nginx=no certbot=no docker=no ",
+     "loadAvg1m": "0.69",
+     "restoreGuard": "absent",
+     "serviceState": "inactive"
+    },
+    "healthLog": {
+     "log": [
+      "deploy-session-runner.sh bytes=435 modified=13:43:13Z",
+      "deploy-session.log bytes=593 modified=13:44:01Z",
+      "install-journal.jsonl bytes=200 modified=13:44:01Z",
+      "install.log bytes=329 modified=13:44:01Z"
+     ]
+    },
+    "result": "ok"
+   },
    "install": {
     "log": {
      "log": {
@@ -430,7 +453,7 @@
  },
  "lastPhase": "diagnose",
  "lastStatus": "ok",
- "lastSuccessAt": "2026-12-25T14:51:31Z",
+ "lastSuccessAt": "2026-12-25T14:53:30Z",
  "lastSuccessPhase": "diagnose",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
@@ -576,6 +599,12 @@
   },
   {
    "at": "2026-12-25T14:51:31Z",
+   "detail": "logs collected",
+   "phase": "diagnose",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-25T14:53:30Z",
    "detail": "logs collected",
    "phase": "diagnose",
    "status": "ok"
@@ -1277,6 +1306,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T14:50:36Z",
- "updatedAt": "2026-12-25T14:51:31Z"
+ "startedAt": "2026-12-25T14:52:29Z",
+ "updatedAt": "2026-12-25T14:53:30Z"
 }
