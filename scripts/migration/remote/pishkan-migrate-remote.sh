@@ -1090,8 +1090,20 @@ cmd_restore() {
   users_count="$(psql_ro "$db" -c "SELECT count(*) FROM users" 2>/dev/null || echo 0)"
   record restore "destinationTablesBefore" "${tables_count:-0}"
   record restore "destinationUsersBefore" "${users_count:-0}"
-  if [ "${users_count:-0}" != "0" ] && [ "${PISHKAN_ALLOW_EXISTING_DATA:-0}" != "1" ]; then
-    fail_closed "the destination already contains users; refusing to replace them without explicit approval"
+  # A fresh install seeds its own admin account, so "users exist" alone is not
+  # evidence of customer data. The install marker dates the installation: users
+  # created before it existed are real data and must never be replaced silently.
+  local install_marker="${STATE_DIR}/.install-complete" marker_epoch=0 users_predating=-1
+  [ -f "$install_marker" ] && marker_epoch="$(stat -c %Y "$install_marker" 2>/dev/null || echo 0)"
+  if [ "${users_count:-0}" != "0" ]; then
+    if [ "${marker_epoch:-0}" -gt 0 ]; then
+      users_predating="$(psql_ro "$db" -c "SELECT count(*) FROM users WHERE created_at::timestamptz < to_timestamp($marker_epoch)" 2>/dev/null || echo -1)"
+    fi
+    record restore "destinationUsersPredatingInstall" "$users_predating"
+  fi
+  if [ "${users_count:-0}" != "0" ] && [ "${users_predating:-1}" != "0" ] \
+     && [ "${PISHKAN_ALLOW_EXISTING_DATA:-0}" != "1" ]; then
+    fail_closed "the destination already contains ${users_count} users that predate its own installation; refusing to replace them without explicit approval"
   fi
 
   # `pishkan restore` already stops the service, takes a safety backup, restores
