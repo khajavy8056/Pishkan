@@ -52,6 +52,19 @@ chmod 0700 "$MIG_WORKDIR"
 MIG_STATE_FILE="${MIG_STATE_FILE:-${MIG_WORKDIR}/state.json}"
 # Read by mig_fail in the library, so it is part of the runner's exported state.
 export CURRENT_PHASE=""
+
+# Any command that aborts the phase without going through mig_fail leaves no
+# trace: the Actions log is unreadable from some environments, so the failure is
+# also emitted as an annotation (readable) and recorded in the operation state.
+on_error() {
+  local rc=$? line="$1" cmd="$2"
+  trap - ERR
+  printf '::error::migration aborted at %s line %s (exit %s): %s\n' \
+    "${BASH_SOURCE[0]##*/}" "$line" "$rc" "$(printf '%s' "$cmd" | cut -c1-200 | mig_redact)"
+  mig_phase "${CURRENT_PHASE:-unknown}" failed "aborted at line ${line} (exit ${rc})" 2>/dev/null || true
+  exit "$rc"
+}
+trap 'on_error "$LINENO" "$BASH_COMMAND"' ERR
 export MIG_WORKDIR MIG_STATE_FILE
 
 cleanup() {
