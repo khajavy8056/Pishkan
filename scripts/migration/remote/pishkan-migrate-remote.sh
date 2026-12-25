@@ -70,7 +70,17 @@ say()  { printf '%s\n' "$*"; }
 step() { printf '── %s\n' "$*"; }
 warn() { printf '! %s\n' "$*" >&2; }
 die()  { printf '✖ %s\n' "$*" >&2; exit 1; }
-fail_closed() { printf '✖ %s\n' "$*" >&2; exit "$EXIT_FAIL_CLOSED"; }
+fail_closed() {
+  # The reason must survive a detached run whose console nobody can read: emit it
+  # as a JSON document (the runner picks it up) as well as on stderr.
+  local message="$*"
+  printf '✖ %s\n' "$message" >&2
+  printf '%s\n' "$JSON_BEGIN"
+  printf '%s' "$message" | python3 -c 'import json,sys; print(json.dumps({"result": "failed", "error": sys.stdin.read().strip()}, ensure_ascii=False))' 2>/dev/null \
+    || printf '{"result": "failed"}\n'
+  printf '%s\n' "$JSON_END"
+  exit "$EXIT_FAIL_CLOSED"
+}
 
 require_root() {
   [ "$(id -u)" -eq 0 ] || fail_closed "this subcommand must run as root"

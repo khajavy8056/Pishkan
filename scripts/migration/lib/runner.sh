@@ -34,6 +34,17 @@ mig_notice() { printf '::notice::%s\n' "$*"; }
 mig_fail() {
   local message="$1" code="${2:-1}"
   MIG_FAILED=1
+  # If the server-side agent said why it refused, that reason belongs in the
+  # failure message: the Actions log is not always reachable, and a bare
+  # "failed" costs an hour of guessing.
+  if [ -n "${MIG_LAST_JSON:-}" ] && [ -s "${MIG_LAST_JSON:-}" ]; then
+    local detail
+    detail="$(python3 "$MIG_STATE_PY" get "$MIG_LAST_JSON" error 2>/dev/null || true)"
+    case "$message" in
+      *"$detail"*) ;;
+      *) [ -n "$detail" ] && message="${message}: ${detail}" ;;
+    esac
+  fi
   printf '::error::%s\n' "$message" >&2
   mig_phase "${CURRENT_PHASE:-unknown}" failed "$message"
   exit "$code"
