@@ -1266,6 +1266,12 @@
    "detail": "the recovery key on the two hosts differs; refusing to continue (source e8d3fb35cfeda213af3877f64845f0260092b70d57ecac48072988ec69fb8846, destination e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855, exists=yes)",
    "phase": "backup",
    "status": "failed"
+  },
+  {
+   "at": "2026-12-25T18:33:35Z",
+   "detail": "creating the migration bundle on the source failed: archiving the state directory extras failed",
+   "phase": "backup",
+   "status": "failed"
   }
  ],
  "prepareProgress": {
@@ -1976,6 +1982,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T18:30:46Z",
- "updatedAt": "2026-12-25T18:31:33Z"
+ "startedAt": "2026-12-25T18:32:23Z",
+ "updatedAt": "2026-12-25T18:33:35Z"
 }
