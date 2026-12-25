@@ -397,16 +397,26 @@ phase_prepare() {
   if printf '%s' "$running" | grep -q marker; then
     mig_log "the destination already holds a finished deploy session; reading its result"
   elif printf '%s' "$running" | grep -q yes; then
-    # "Alive" is not enough: a session whose child has died stays alive as an
-    # empty shell. Look for actual work before deciding to wait.
-    local busy
-    busy="$(mig_ssh_retry dest "pgrep -af 'install.sh|remote-deploy|apt-get|dpkg|npm|node .*build|git clone' | head -n 3" | tr -d '\r')" || true
-    if [ -z "$busy" ]; then
-      mig_warn "a deploy session exists on the destination but nothing is running inside it; discarding it and starting the installer fresh"
-      mig_ssh dest "sudo -n tmux kill-session -t pishkan-deploy 2>/dev/null || true" >/dev/null 2>&1 || true
+    # "Alive" proves nothing. The first attempt stalled for an hour on an
+    # interactive prompt with a live process and a live session, and a later
+    # run happily followed that zombie for another 150 minutes. What matters is
+    # whether the installer is *making progress*: a process AND a recently
+    # written log.
+    local busy log_age last_line
+    busy="$(mig_ssh_retry dest "pgrep -af 'install.sh|deploy-session-runner|apt-get|dpkg|npm|node .*build|git clone' | head -n 3" | tr -d '\r')" || true
+    log_age="$(mig_ssh_retry dest "f=/var/log/pishkan/install.log; [ -f \$f ] && echo \$(( \$(date +%s) - \$(stat -c %Y \$f) )) || echo 999999" | tr -d '\r')" || true
+    last_line="$(mig_ssh_retry dest "tail -n 1 /var/log/pishkan/install.log 2>/dev/null | tr -d '\033'" | tr -d '\r')" || true
+    [[ "${log_age:-999999}" =~ ^[0-9]+$ ]] || log_age=999999
+    if [ -z "$busy" ] || [ "$log_age" -gt 900 ]; then
+      mig_warn "the deploy session on the destination is not making progress (no log write for $((log_age / 60)) min); discarding it and starting again"
+      if printf '%s' "$last_line" | grep -qiE 'enter the|password|\?$|: *$'; then
+        mig_warn "its last line was a prompt: ${last_line:0:120}"
+      fi
+      mig_ssh dest "sudo -n tmux kill-session -t pishkan-deploy 2>/dev/null || true; sudo -n pkill -f 'scripts/install.sh' 2>/dev/null || true" >/dev/null 2>&1 || true
+      sleep 2
       running=""
     else
-      mig_notice "an install session is already running on the destination; following it"
+      mig_notice "an install session is already running on the destination and writing to its log; following it"
     fi
   fi
   if ! printf '%s' "$running" | grep -qE 'marker|yes'; then
@@ -427,6 +437,15 @@ phase_prepare() {
       break
     fi
     waited=$((waited + 1))
+    if [ $((waited % 4)) -eq 0 ]; then
+      # A prompt nobody can answer is not a slow build: say so and stop.
+      local tail_line
+      tail_line="$(mig_ssh_retry dest "tail -n 1 /var/log/pishkan/install.log 2>/dev/null | tr -d '\033'" | tr -d '\r')" || true
+      if printf '%s' "${tail_line:-}" | grep -qiE '^enter the |^\(e\.g\.|^email for the https'; then
+        mig_state_set destination.installStalledOnPrompt "$(printf '%s' "${tail_line:-}" | cut -c1-160)"
+        mig_fail "the installer is waiting for input on its terminal ('${tail_line:0:80}'), which no detached run can give it. Nothing was changed; re-run prepare (it now passes the domain explicitly)." 9
+      fi
+    fi
     if [ $((waited % 10)) -eq 0 ]; then
       local step tools load
       step="$(mig_ssh_retry dest "tail -n 1 /var/log/pishkan/install-journal.jsonl 2>/dev/null | cut -c1-200 || echo '(no journal yet)'" | tr -d '\r')" || true
