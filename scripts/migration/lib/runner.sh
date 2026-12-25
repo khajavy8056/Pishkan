@@ -78,6 +78,25 @@ mig_phase() {
 
 mig_phase_status() { mig_state status "$MIG_STATE_FILE" "$1" 2>/dev/null || true; }
 
+# SSH that survives a busy server. A first build pegs the CPU and sshd
+# occasionally drops a connection with its own exit code 255; under `set -e`
+# that would abort a phase that is perfectly healthy.
+mig_ssh_retry() {
+  local role="$1"; shift
+  local attempt=1 rc=0 out=""
+  while [ "$attempt" -le 3 ]; do
+    out="$(mig_ssh "$role" "$@" 2>/dev/null)"
+    rc=$?
+    [ "$rc" = "0" ] && { printf '%s' "$out"; return 0; }
+    # 255 is ssh's own transport failure; anything else is the remote command.
+    [ "$rc" = "255" ] || { printf '%s' "$out"; return "$rc"; }
+    attempt=$((attempt + 1))
+    sleep 10
+  done
+  printf '%s' "$out"
+  return "$rc"
+}
+
 # The public address of a host, asked from the host itself. Several providers,
 # because one of them is routinely unreachable from Iran — a single hard-coded
 # endpoint silently produced "unknown" and would have made the DNS check compare

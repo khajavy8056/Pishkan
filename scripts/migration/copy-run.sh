@@ -381,13 +381,17 @@ phase_prepare() {
   # Poll the marker. Each iteration is a cheap read-only SSH round trip; nothing
   # is guessed from silence.
   while [ "$(date +%s)" -lt "$deadline" ]; do
-    rc_file="$(mig_ssh dest "[ -f '${session_exit}' ] && cat '${session_exit}' || echo pending" 2>/dev/null | tr -d '\r')"
+    # Tolerant on purpose: a dropped SSH connection on a busy server is not a
+    # statement about the install.
+    rc_file="$(mig_ssh_retry dest "[ -f '${session_exit}' ] && cat '${session_exit}' || echo pending" | tr -d '\r' || true)"
     if [ -n "$rc_file" ] && [ "$rc_file" != "pending" ]; then
       break
     fi
     waited=$((waited + 1))
     if [ $((waited % 10)) -eq 0 ]; then
-      mig_log "installer still running on the destination ($((waited * 30 / 60)) min elapsed)"
+      local step
+      step="$(mig_ssh_retry dest "tail -n 1 /var/log/pishkan/install-journal.jsonl 2>/dev/null | cut -c1-160 || echo '(no journal yet)'" | tr -d '\r' || true)"
+      mig_log "installer running ($((waited * 30 / 60)) min): $(printf '%s' "${step:-unknown}" | mig_redact)"
     fi
     sleep 30
   done
@@ -894,8 +898,9 @@ phase_diagnose() {
 
   local role path
   for role in source dest; do
-    for path in /var/log/pishkan/deploy-session.log /var/log/pishkan/prepare.out; do
-      mig_run_agent "$role" logs --path "$path" --lines 150 >/dev/null 2>&1 || true
+    for path in /var/log/pishkan/deploy-session.log /var/log/pishkan/prepare.out \
+                /var/log/pishkan/install.log /var/log/pishkan/install-journal.jsonl; do
+      mig_run_agent "$role" logs --path "$path" --lines 120 >/dev/null 2>&1 || true
       if [ -s "$MIG_LAST_JSON" ]; then
         mig_state_merge_agent_json "diagnostics.${role}.$(basename "$path")" "$MIG_LAST_JSON"
         local exists
@@ -907,7 +912,8 @@ phase_diagnose() {
     done
   done
   local exit_code
-  exit_code="$(mig_ssh dest "cat /var/log/pishkan/deploy-session.exit 2>/dev/null || echo none" 2>/dev/null | tr -d '\r')"
+  exit_code="$(mig_ssh_retry dest "cat /var/log/pishkan/deploy-session.exit 2>/dev/null || echo none" | tr -d '\r' || true)"
+  mig_state_set destination.installSessionAlive "$(mig_ssh_retry dest "tmux has-session -t pishkan-deploy 2>/dev/null && echo yes || echo no" | tr -d '\r' || true)"
   mig_state_set destination.installExitCode "${exit_code:-none}"
   mig_phase diagnose ok "logs collected"
   mig_notice "diagnose OK — log tails are in the operation record"
