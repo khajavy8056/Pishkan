@@ -110,6 +110,20 @@ jobs:
           set -o pipefail
           bash scripts/ci/deploy-run.sh 2>&1 | tee "$RUNNER_TEMP/deploy-output.log"
 
+      - name: Report server2 connection failure category
+        if: ${{ failure() && inputs.target == 'server2' }}
+        run: |
+          log="$RUNNER_TEMP/deploy-output.log"
+          message='Deployment failed; no recognized SSH error category.'
+          if grep -Eqi 'host key verification failed|remote host identification has changed|requires VPS_HOST_KEY2' "$log"; then
+            message='SSH host identity is unverified. Check the trusted VPS_HOST_KEY2 entry.'
+          elif grep -Eqi 'permission denied|error in libcrypto|invalid format' "$log"; then
+            message='SSH authentication or permission failed. Check the deployment user and key.'
+          elif grep -Eqi 'connection timed out|connection refused|no route to host|could not resolve hostname|network is unreachable' "$log"; then
+            message='SSH endpoint unreachable from the GitHub runner. Check host, port, routing and firewall.'
+          fi
+          printf '::error::%s\n' "$message"
+
       - name: Publish deploy report (readable by the agent)
         if: ${{ always() && inputs.target != 'server2' }}
         continue-on-error: true

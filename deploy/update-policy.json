@@ -1,4 +1,4 @@
 {
   "mode": "online",
-  "reason": "This release only adds CI destination selection and migration documentation; no schema, data conversion, or live server configuration changes. Final server migration is a separate maintenance operation requiring writers to stop."
+  "reason": "This release only adds CI destination selection, sanitized failure annotations, and migration documentation; no schema, data conversion, or live server configuration changes. Final server migration is a separate maintenance operation requiring writers to stop."
 }
