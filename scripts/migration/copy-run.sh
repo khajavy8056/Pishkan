@@ -992,6 +992,25 @@ phase_activate() {
   mig_run_agent dest test-mode off --operation-id "$OPERATION_ID" || mig_fail "could not re-enable integrations on the destination"
   mig_state_set activation.integrationsEnabledAt "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 
+  # Reopening is a business decision as much as a technical one: the destination
+  # can hold the holding page until a stated moment and open by itself, so nobody
+  # has to be awake at 7 a.m. to remove it.
+  if [ -n "${OPEN_AT:-}" ]; then
+    local open_epoch now_epoch minutes_left
+    open_epoch="$(date -d "$OPEN_AT" +%s 2>/dev/null)" || open_epoch=""
+    now_epoch="$(date +%s)"
+    if [ -z "$open_epoch" ] || [ "$open_epoch" -le "$now_epoch" ]; then
+      mig_warn "open_at '${OPEN_AT}' is not a future time with an offset; the destination stays open from now"
+    else
+      minutes_left=$(( (open_epoch - now_epoch + 59) / 60 ))
+      mig_run_agent dest freeze on --minutes "$minutes_left" --operation-id "$OPERATION_ID" \
+        || mig_fail "the destination could not be put behind the holding page until ${OPEN_AT}"
+      mig_state_merge_agent_json activation.holdUntil "$MIG_LAST_JSON"
+      mig_state_set activation.openAt "$OPEN_AT"
+      mig_log "the destination will reopen by itself at ${OPEN_AT} (${minutes_left} minutes from now)"
+    fi
+  fi
+
   # The source keeps its data and its certificate, but stays closed to writes so
   # a visitor on stale DNS cannot create records the destination will never see.
   mig_run_agent source freeze on --minutes "${SOURCE_HOLD_MINUTES:-10080}" --operation-id "$OPERATION_ID" \

@@ -74,6 +74,16 @@ on:
         required: false
         default: a
         options: [a, b]
+      freeze_minutes:
+        description: 'How long the source stays behind the holding page (reopens by itself)'
+        type: string
+        required: false
+        default: '180'
+      open_at:
+        description: 'Time the destination should reopen automatically, ISO with offset (blank = reopen at activate)'
+        type: string
+        required: false
+        default: ''
       accept_drift:
         description: 'Comma-separated tables whose mismatch is accepted and recorded (blank = none)'
         type: string
@@ -118,6 +128,8 @@ jobs:
       ROLLBACK_MODE: ${{ inputs.rollback_mode }}
       ALLOW_EXISTING_DATA: ${{ inputs.allow_existing_data }}
       ACCEPT_DRIFT: ${{ inputs.accept_drift }}
+      FREEZE_MINUTES: ${{ inputs.freeze_minutes }}
+      OPEN_AT: ${{ inputs.open_at }}
       NOTES: ${{ inputs.notes }}
       MIG_STATE_BRANCH: pishkan-migration-state
       GH_TOKEN: ${{ github.token }}
