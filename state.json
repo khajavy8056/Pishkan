@@ -150,16 +150,28 @@
      "result": "ok"
     }
    },
+   "deploy-session.log": {
+    "\u001b[0;32m✔\u001b[0m Architecture: x86_64": "x",
+    "\u001b[0;32m✔\u001b[0m Disk free: 39740MB": "x",
+    "\u001b[0;32m✔\u001b[0m Memory: 5877MB": "x",
+    "\u001b[0;32m✔\u001b[0m Operating system: Ubuntu 24.04.5 LTS": "x",
+    "\u001b[1mReading deployment configuration\u001b[0m": "x",
+    "\u001b[1mServer preflight\u001b[0m": "x",
+    "Enter the domain this system will run on": "x",
+    "Fetching installer from https://github.com/khajavy8056/Pishkan.git (branch main)…": "x",
+    "No domain supplied — installing IP-only over HTTP (TLS off). Enable HTTPS later with provision-tls.": "x",
+    "Running installer (pinned commit 27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b)…": "x"
+   },
    "health": {
     "health": {
      "apiBody": "",
      "apiHttp": "000000",
-     "busyProcesses": "1549 sshd: /usr/sbin/sshd -D [listener] 1 of 10-100 startups;1952 /snap/microk8s/9072/kubelite --scheduler-args-file=/var/snap/microk8s/9072/args/kube-scheduler --controller-manager-args-file=/var/snap/microk8s/9072/args/kube-controller-manager --proxy-args-file=/var/snap/microk8s/9072/args/kube-proxy --kubelet-args-file=/var/snap/microk8s/9072/args/kubelet --apiserver-args-file=/var/snap/microk8s/9072/args/kube-apiserver --kubeconfig-file=/var/snap/microk8s/9072/credentials/client.config --start-control-plane=true;",
+     "busyProcesses": "1549 sshd: /usr/sbin/sshd -D [listener] 2 of 10-100 startups;1952 /snap/microk8s/9072/kubelite --scheduler-args-file=/var/snap/microk8s/9072/args/kube-scheduler --controller-manager-args-file=/var/snap/microk8s/9072/args/kube-controller-manager --proxy-args-file=/var/snap/microk8s/9072/args/kube-proxy --kubelet-args-file=/var/snap/microk8s/9072/args/kubelet --apiserver-args-file=/var/snap/microk8s/9072/args/kube-apiserver --kubeconfig-file=/var/snap/microk8s/9072/credentials/client.config --start-control-plane=true;",
      "dbConnections": "unknown",
-     "diskFreeKB": "40699716",
+     "diskFreeKB": "40699644",
      "dpkgLocked": "no",
      "installedTools": "node=no npm=no psql=no pg_restore=no nginx=no certbot=no docker=no ",
-     "loadAvg1m": "0.69",
+     "loadAvg1m": "1.11",
      "restoreGuard": "absent",
      "serviceState": "inactive"
     },
@@ -208,6 +220,24 @@
      "result": "ok"
     }
    },
+   "install-journal.jsonl": {
+    "{\"step\":\"install\",\"status\":\"started\",\"at\":\"2026-12-25T13:44:01Z\",\"detail\":\"installer v2\"}": "x",
+    "{\"step\":\"preflight\",\"status\":\"ok\",\"at\":\"2026-12-25T13:44:01Z\",\"detail\":\"RAM=5877MB disk=39740MB arch=x86_64\"}": "x"
+   },
+   "install.log": {
+    "\u001b[0;32m✔\u001b[0m Architecture: x86_64": "x",
+    "\u001b[0;32m✔\u001b[0m Disk free: 39740MB": "x",
+    "\u001b[0;32m✔\u001b[0m Memory: 5877MB": "x",
+    "\u001b[0;32m✔\u001b[0m Operating system: Ubuntu 24.04.5 LTS": "x",
+    "\u001b[1mReading deployment configuration\u001b[0m": "x",
+    "\u001b[1mServer preflight\u001b[0m": "x",
+    "Enter the domain this system will run on": "x"
+   },
+   "logFile": {
+    "deploy-session.log": "bytes=593 modified=2026-12-25T13:44:01Z",
+    "install-journal.jsonl": "bytes=200 modified=2026-12-25T13:44:01Z",
+    "install.log": "bytes=329 modified=2026-12-25T13:44:01Z"
+   },
    "prepare": {
     "out": {
      "log": {
@@ -217,6 +247,7 @@
      "result": "ok"
     }
    },
+   "result": "ok",
    "sessionScreen": {
     "log": {
      "alive": "true",
@@ -403,6 +434,88 @@
      "result": "ok"
     }
    },
+   "deploy-session.log": {
+    "      inside: covers inline ": "x",
+    "    /blog → DIRECTORY: drwxr-xr-x pishkan pishkan 4096 Dec 25 06:16 /opt/pishkan/current/apps/web/dist/blog": "x",
+    "    entries: ": "x",
+    "    entries: app-stories assets blog boot-splash.css desktop-mode-bootstrap.js favicon.ico favicon.svg fonts icons images index.html maintenance.html manifest.webmanifest push-sw.js registerSW.js sw.js theme-bootstrap.js workbox-98f7a950.js ": "x",
+    "  /services <h1> count: 1 links=289": "x",
+    "  /services/insurance-history <h1> count: 1 faq=1": "x",
+    "  @spa block: ": "x",
+    "  GET /admin → code=200": "x",
+    "  GET /api/health → code=200": "x",
+    "  GET /api/public/analytics.js → ok container=GTM-PFDDXVGR": "x",
+    "  GET /api/public/bootstrap → ok popular=8 newest=6 categories=23 timed_gate=True": "x",
+    "  GET /api/public/timed-services → ok cards=5 [vat-seasonal-declaration,kalabarg-removal-appeal,sejam-adalat-dividend,bahman-draw-results-inquiry,ikco-draw-results-inquiry]": "x",
+    "  GET /app → code=200": "x",
+    "  GET /blog/%DA%A9%D8%A7%D8%B1%D8%AA-%D8%B3%D9%88%D8%AE%D8%AA-%D8%A7%D9%84%D9%85%D8%AB%D9%86%DB%8C → code=200 Article schema=1": "x",
+    "  GET /register → code=200": "x",
+    "  GET /staff → code=200": "x",
+    "  api :3000 / status: 200": "x",
+    "  api :3000 /login status: 200": "x",
+    "  api :3000 /services body-title: <title>خدمات تک پیشخوان | فهرست خدمات و ثبت درخواست آنلاین": "x",
+    "  api :3000 /services: HTTP/1.1 200 OK|Content-Security-Policy: default-src 'self';base-uri 'self';font-src 'self' data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: blob: https://www.google-analytics.com https://www.googletagmanager.com https://trustseal.enamad.ir https://logo.ena": "x",
+    "  api env: NODE_ENV=production PORT=3000 ": "x",
+    "  api journal tail: Dec 25 08:00:13 79137125492670162907 pishkan-api[1583679]: [boot] catalogue: 0 categories, 0 services created|": "x",
+    "  api with Host=takpishkhan.com /services: HTTP/1.1 200 OK": "x",
+    "  api with X-Forwarded-Host /services: HTTP/1.1 200 OK": "x",
+    "  api with bypass-cookie /services: HTTP/1.1 200 OK": "x",
+    "  assistant SoftwareApplication=1": "x",
+    "  blog ItemList items=9": "x",
+    "  bypass code present: no": "x",
+    "  edge /index.html: HTTP/2 200 ": "x",
+    "  edge /services +bypass: HTTP/2 103 |link: </fonts/vazirmatn-arabic.woff2>; as=font; crossorigin; rel=preload; type=font/woff2||HTTP/2 200 |date: Fri, 25 Dec 2026 04:31:15 GMT|content-type: text/html; charset=utf-8|server: cloudflare|vary: Accept-Encoding|vary: Accept-Encoding|content-security-poli": "x",
+    "  edge /services cache: cf-cache-status: DYNAMIC ": "x",
+    "  edge /services/ (trailing slash): HTTP/2 301 ": "x",
+    "  homepage <h1> count: 1": "x",
+    "  homepage BreadcrumbList=1 FAQPage-with-name=1": "x",
+    "  homepage crawlable <a href=\"/services…: 2": "x",
+    "  homepage has \"@type\":\"FAQPage\": yes": "x",
+    "  homepage has \"@type\":\"Organization\": yes": "x",
+    "  homepage has \"@type\":\"WebSite\": yes": "x",
+    "  homepage has SearchAction: yes": "x",
+    "  homepage has alternateName: yes": "x",
+    "  homepage has rel=\"canonical\": yes": "x",
+    "  homepage title: تک پیشخوان | خدمات اداری و دولتی آنلاین، پیگیری پرونده (chars: 54)": "x",
+    "  homepage visible words ≈ 599 (audit wants 300+)": "x",
+    "  lines 245-300:     # the previous site (or skip the holding page) after a switch. Hashed|    # assets under /assets/ stay immutably cached — they carry their own URL.|    # ZERO-01: the homepage is server-rendered by the API too — canonical,|    # Organization/WebSite/SearchAction/FAQPage JSON": "x",
+    "  listeners: ": "x",
+    "  location / block: #   location / { try_files $uri @spa; } ": "x",
+    "  origin / +bypass status: 200": "x",
+    "  origin /favicon.ico: 200": "x",
+    "  origin /services +bypass title: <title>خدمات تک پیشخوان | فهرست خدمات و ثبت درخواست آنلاین": "x",
+    "  origin /services +bypass: HTTP/2 200 |server: nginx|date: Fri, 25 Dec 2026 04:31:15 GMT|content-type: text/html; charset=utf-8|content-length: 91529|vary: Accept-Encoding|": "x",
+    "  origin /services FULL headers: HTTP/2 200 |server: nginx|date: Fri, 25 Dec 2026 04:31:16 GMT|content-type: text/html; charset=utf-8|content-length: 91529|vary: Accept-Encoding|content-security-policy: default-src 'self';base-uri 'self';font-src 'self' data:;form-action 'self';frame-ancestors 'self": "x",
+    "  pishkan-api active: active": "x",
+    "  port3000 owner: LISTEN 0      511        127.0.0.1:3000       0.0.0.0:*    users:((\"node\",pid=1583679,fd=25))                                                                                                                 |": "x",
+    "  registerSW deferred: registerSW.js\" defer": "x",
+    "  root=/opt/pishkan/current/apps/web/dist": "x",
+    "  root=/var/www/letsencrypt": "x",
+    "  security.txt: 200 text/plain": "x",
+    "  server_names: server_name takpishkhan.com www.takpishkhan.com omorino.ir www.omorino.ir;|#   server_name     every hostname this site answers to (space separated)|server_name takpishkhan.com www.takpishkhan.com omorino.ir www.omorino.ir;|server_name mail.takpishkhan.com;|server_name mail.takpishkh": "x",
+    "  sites-enabled: /etc/nginx/sites-enabled/pishkan.conf /etc/nginx/sites-enabled/pishkan-shared.conf /etc/nginx/sites-enabled/pishkan-tls.conf /etc/nginx/sites-enabled/pishkan-webmail.conf ": "x",
+    "  snippet marker: 0": "x",
+    "  snippet: # PISHAKN-MAINTENANCE: OFF|# Managed by `pishkan maintenance` — do not edit by hand.|# The gate is disabled on purpose; this file intentionally contains no directives.|": "x",
+    "  tls has @spa : 1": "x",
+    "  tls has location / : 1": "x",
+    "  tls has location = / : 1": "x",
+    "  tls locations (line:kind): 84:    location ^~ /.well-known/acme-challenge/ |92:    location = /api/health |96:    location = /api/health/live |110:    location ~ ^/api/auth/(login|customer/login|staff/login|register|otp/[^/]+|password/reset[^/]*(/[^/]+)?|mfa/verify|mfa/recovery/(request|prove))/?$": "x",
+    "  upstreams: server 127.0.0.1:3000;|upstream pishkan_api {|": "x",
+    "--- ZERO-01/05: homepage structured data + semantic body ---": "x",
+    "--- ZERO-05: semantic body on catalogue and a service page ---": "x",
+    "--- day-one audit follow-up: title, schemas, security.txt, deferred SW ---": "x",
+    "--- direct API on :3000 (debug: what does the app itself answer?) ---": "x",
+    "--- homepage rails: public API data (what the SPA actually polls) ---": "x",
+    "--- live maintenance snippet + Host-header experiment ---": "x",
+    "--- loaded nginx routing (debug: what really handles /services?) ---": "x",
+    "--- origin vs edge (debug: who answers /services?) ---": "x",
+    "--- verbatim live TLS vhost routing blocks ---": "x",
+    "--- web root contents (debug: does a route-named entry shadow the SPA?) ---": "x",
+    "0": "x",
+    "===== end SEO probes (AFTER) =====": "x",
+    "awk: cmd. line:1:               ^ backslash not last character on line": "x",
+    "awk: cmd. line:1: NR>1 {print $4\\\" <- \\\"$6}": "x"
+   },
    "install": {
     "log": {
      "log": {
@@ -425,6 +538,11 @@
      "result": "ok"
     }
    },
+   "logFile": {
+    "deploy-session.log": "bytes=46237 modified=2026-12-25T04:31:18Z",
+    "install-journal.jsonl": "bytes=0 modified=2026-12-11T20:30:01Z",
+    "install.log": "bytes=0 modified=2026-12-11T20:30:01Z"
+   },
    "prepare": {
     "out": {
      "log": {
@@ -433,7 +551,8 @@
      },
      "result": "ok"
     }
-   }
+   },
+   "result": "ok"
   }
  },
  "inventory": {
@@ -453,7 +572,7 @@
  },
  "lastPhase": "diagnose",
  "lastStatus": "ok",
- "lastSuccessAt": "2026-12-25T14:53:30Z",
+ "lastSuccessAt": "2026-12-25T14:55:13Z",
  "lastSuccessPhase": "diagnose",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
@@ -605,6 +724,12 @@
   },
   {
    "at": "2026-12-25T14:53:30Z",
+   "detail": "logs collected",
+   "phase": "diagnose",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-25T14:55:13Z",
    "detail": "logs collected",
    "phase": "diagnose",
    "status": "ok"
@@ -1306,6 +1431,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T14:52:29Z",
- "updatedAt": "2026-12-25T14:53:30Z"
+ "startedAt": "2026-12-25T14:54:31Z",
+ "updatedAt": "2026-12-25T14:55:13Z"
 }
