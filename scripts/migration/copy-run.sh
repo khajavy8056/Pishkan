@@ -212,19 +212,27 @@ phase_inventory() {
   mig_state_set inventory.uploadDir "$(mig_json_value "$MIG_LAST_JSON" inventory.uploadDir unknown)"
   mig_state_set inventory.database "$(mig_json_value "$MIG_LAST_JSON" inventory.databaseName unknown)"
   mig_state_set inventory.databaseBytes "$(mig_json_value "$MIG_LAST_JSON" db.sizeBytes 0)"
+  mig_state_set inventory.stateDirBytes "$(mig_json_value "$MIG_LAST_JSON" files.stateDirBytes 0)"
+  mig_state_set inventory.stateDirFiles "$(mig_json_value "$MIG_LAST_JSON" files.stateDirFiles 0)"
+  mig_state_set inventory.migrationCount "$(mig_json_value "$MIG_LAST_JSON" db.migrationCount unknown)"
+  mig_state_set inventory.migrationsSha256 "$(mig_json_value "$MIG_LAST_JSON" db.migrationsSha256 unknown)"
   mig_state_set inventory.uploadsFiles "$(mig_json_value "$MIG_LAST_JSON" files.uploadsFiles 0)"
   mig_state_set inventory.uploadsBytes "$(mig_json_value "$MIG_LAST_JSON" files.uploadsBytes 0)"
   mig_state_set inventory.quarantineFiles "$(mig_json_value "$MIG_LAST_JSON" extraFiles.quarantineFiles 0)"
   mig_state_set inventory.migrationLatest "$(mig_json_value "$MIG_LAST_JSON" db.migrationLatest unknown)"
   mig_state_set inventory.commit "$(mig_json_value "$MIG_LAST_JSON" install.commit none)"
 
-  local db_bytes upload_bytes total_bytes
+  local db_bytes upload_bytes state_bytes total_bytes
   db_bytes="$(fact inventory.databaseBytes)"
   upload_bytes="$(fact inventory.uploadsBytes)"
-  total_bytes=$(( ${db_bytes:-0} + ${upload_bytes:-0} ))
+  state_bytes="$(fact inventory.stateDirBytes)"
+  # Everything under /var/lib/pishkan travels, not only the upload tree.
+  [[ "${state_bytes:-0}" =~ ^[0-9]+$ ]] || state_bytes=0
+  [ "$state_bytes" -ge "${upload_bytes:-0}" ] || state_bytes="${upload_bytes:-0}"
+  total_bytes=$(( ${db_bytes:-0} + state_bytes ))
   mig_state_set inventory.totalBytes "$total_bytes"
 
-  mig_phase inventory ok "db=$(fact inventory.databaseBytes)B uploads=$(fact inventory.uploadsFiles) files/$(fact inventory.uploadsBytes)B"
+  mig_phase inventory ok "db=$(fact inventory.databaseBytes)B state=$(fact inventory.stateDirFiles) files/$(fact inventory.stateDirBytes)B migrations=$(fact inventory.migrationCount)"
   mig_notice "inventory OK — database $(awk -v b="${db_bytes:-0}" 'BEGIN{printf "%.1f MB", b/1048576}'), uploads $(fact inventory.uploadsFiles) files / $(awk -v b="${upload_bytes:-0}" 'BEGIN{printf "%.1f MB", b/1048576}'), migrations at $(fact inventory.migrationLatest)"
 }
 
@@ -260,7 +268,7 @@ phase_assess() {
   # twenty minutes into `apt-get install`.
   local blocked="" label code
   for label in ubuntuHttps ubuntuHttp securityUbuntu nodesource; do
-    code="$(mig_json_value "${MIG_WORKDIR}/state-destination.json" "network.egress.${label}" unknown)"
+    code="$(mig_json_value "${MIG_WORKDIR}/state-destination.json" "network.egress${label}" unknown)"
     case "$code" in
       2*|3*) ;;
       *) blocked="${blocked} ${label}"; mig_state_set "destination.blocked.${label}" "$code" ;;
@@ -272,7 +280,7 @@ phase_assess() {
   # Docker and the npm registry are needed by the mail stack and the builds; they
   # are reported but not fatal here.
   for label in npm dockerRegistry; do
-    code="$(mig_json_value "${MIG_WORKDIR}/state-destination.json" "network.egress.${label}" unknown)"
+    code="$(mig_json_value "${MIG_WORKDIR}/state-destination.json" "network.egress${label}" unknown)"
     case "$code" in
       2*|3*|401) ;;
       *) mig_warn "the destination cannot reach ${label} (${code}); check it before relying on that feature" ;;

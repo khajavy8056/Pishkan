@@ -346,7 +346,7 @@ collect_host_facts() {
   local url label
   while IFS='|' read -r label url; do
     [ -n "$label" ] || continue
-    record network "egress.${label}" "$(curl -fsS -m 8 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || echo unreachable)"
+    record network "egress${label}" "$(curl -fsS -m 8 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || echo unreachable)"
   done <<'EGRESS'
 github|https://github.com
 githubRaw|https://raw.githubusercontent.com
@@ -502,6 +502,11 @@ cmd_inventory() {
   else
     record files "uploadsExists" "false"
   fi
+
+  # Totals for the whole state tree: the migration must carry everything under
+  # it (uploads, quarantine, drop-boxes, migration state), not only uploads.
+  record files "stateDirBytes" "$(bytes_of "$STATE_DIR")"
+  record files "stateDirFiles" "$(count_files "$STATE_DIR")"
 
   # Everything else under the state directory that is NOT the upload tree:
   # the guard quarantine, domain-migration state, APK drop-box, mail state.
@@ -822,7 +827,12 @@ cmd_inventory_record_only() {
     count="$(psql_ro "$db" -c "SET statement_timeout='20s'" -c "SELECT count(*) FROM ${table}" 2>/dev/null || true)"
     [ -n "$count" ] && record tableRows "$table" "exact=${count}"
   done < <(psql_ro "$db" -c "SELECT format('%s.%s', schemaname, relname) FROM pg_stat_user_tables ORDER BY 1" 2>/dev/null || true)
-  record db "migrationLatest" "$(psql_ro "$db" -c "SELECT COALESCE(max(version),'none') FROM schema_migrations" 2>/dev/null || echo unknown)"
+  record db "migrationCount" "$(psql_ro "$db" -c "SELECT count(*) FROM schema_migrations" 2>/dev/null || echo unknown)"
+  record db "migrationLatest" "$(psql_ro "$db" -c "SELECT COALESCE(max(name),'none') FROM schema_migrations" 2>/dev/null || echo unknown)"
+  record db "migrationLastAppliedAt" "$(psql_ro "$db" -c "SELECT COALESCE(max(applied_at)::text,'none') FROM schema_migrations" 2>/dev/null || echo unknown)"
+  # A digest of the applied migration names: the same on both servers means the
+  # same schema history, without publishing a single row of customer data.
+  record db "migrationsSha256" "$(psql_ro "$db" -c "SELECT md5(string_agg(name, ',' ORDER BY name)) FROM schema_migrations" 2>/dev/null || echo unknown)"
   install -m 0600 "$RECORD_FILE" "$target"
   RECORD_FILE="$saved"
 }
