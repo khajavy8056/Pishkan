@@ -278,7 +278,7 @@ phase_assess() {
   # Disk free on /var is what the restore actually consumes; ask the host
   # directly instead of parsing the human-readable form out of the report.
   local free_kb
-  free_kb="$(mig_ssh dest "df -Pk /var | awk 'NR==2 {print \$4}'" 2>/dev/null | tr -d '\r')"
+  free_kb="$(mig_ssh dest "df -Pk /var | awk 'NR==2 {print \$4}'" 2>/dev/null | tr -d '\r')" || true
   [[ "${free_kb:-}" =~ ^[0-9]+$ ]] || mig_fail "could not read free disk space on the destination"
   local total_bytes
   total_bytes="$(fact inventory.totalBytes)"
@@ -390,14 +390,14 @@ phase_prepare() {
   local deadline=$(( $(date +%s) + budget_min * 60 ))
   local running rc_file waited=0
 
-  running="$(mig_ssh dest "tmux has-session -t pishkan-deploy 2>/dev/null && echo yes || echo no; [ -f '${session_exit}' ] && echo marker" 2>/dev/null | tr -d '\r')"
+  running="$(mig_ssh dest "tmux has-session -t pishkan-deploy 2>/dev/null && echo yes || echo no; [ -f '${session_exit}' ] && echo marker" 2>/dev/null | tr -d '\r')" || true
   if printf '%s' "$running" | grep -q marker; then
     mig_log "the destination already holds a finished deploy session; reading its result"
   elif printf '%s' "$running" | grep -q yes; then
     # "Alive" is not enough: a session whose child has died stays alive as an
     # empty shell. Look for actual work before deciding to wait.
     local busy
-    busy="$(mig_ssh_retry dest "pgrep -af 'install.sh|remote-deploy|apt-get|dpkg|npm|node .*build|git clone' | head -n 3" | tr -d '\r' || true)"
+    busy="$(mig_ssh_retry dest "pgrep -af 'install.sh|remote-deploy|apt-get|dpkg|npm|node .*build|git clone' | head -n 3" | tr -d '\r')" || true
     if [ -z "$busy" ]; then
       mig_warn "a deploy session exists on the destination but nothing is running inside it; discarding it and starting the installer fresh"
       mig_ssh dest "sudo -n tmux kill-session -t pishkan-deploy 2>/dev/null || true" >/dev/null 2>&1 || true
@@ -419,14 +419,14 @@ phase_prepare() {
   while [ "$(date +%s)" -lt "$deadline" ]; do
     # Tolerant on purpose: a dropped SSH connection on a busy server is not a
     # statement about the install.
-    rc_file="$(mig_ssh_retry dest "[ -f '${session_exit}' ] && cat '${session_exit}' || echo pending" | tr -d '\r' || true)"
+    rc_file="$(mig_ssh_retry dest "[ -f '${session_exit}' ] && cat '${session_exit}' || echo pending" | tr -d '\r')" || true
     if [ -n "$rc_file" ] && [ "$rc_file" != "pending" ]; then
       break
     fi
     waited=$((waited + 1))
     if [ $((waited % 10)) -eq 0 ]; then
       local step
-      step="$(mig_ssh_retry dest "tail -n 1 /var/log/pishkan/install-journal.jsonl 2>/dev/null | cut -c1-160 || echo '(no journal yet)'" | tr -d '\r' || true)"
+      step="$(mig_ssh_retry dest "tail -n 1 /var/log/pishkan/install-journal.jsonl 2>/dev/null | cut -c1-160 || echo '(no journal yet)'" | tr -d '\r')" || true
       mig_log "installer running ($((waited * 30 / 60)) min): $(printf '%s' "${step:-unknown}" | mig_redact)"
     fi
     sleep 30
@@ -484,14 +484,14 @@ phase_backup() {
   # One recovery key, generated once, stored on both hosts at 0600 root-only.
   # It is never printed and never leaves the servers.
   local key_exists
-  key_exists="$(mig_ssh source "[ -f '$RECOVERY_KEY_PATH' ] && echo yes || echo no" 2>/dev/null | tr -d '\r')"
+  key_exists="$(mig_ssh source "[ -f '$RECOVERY_KEY_PATH' ] && echo yes || echo no" 2>/dev/null | tr -d '\r')" || true
   if [ "$key_exists" != "yes" ]; then
     mig_log "generating the migration recovery key on the source (root-only, never logged)"
     mig_ssh source "sudo -n sh -c 'umask 077; set -C; openssl rand -hex 32 > \"$RECOVERY_KEY_PATH\"'" >/dev/null 2>&1 \
       || mig_fail "could not create the recovery key on the source"
   fi
   local dest_key
-  dest_key="$(mig_ssh dest "[ -f '$RECOVERY_KEY_PATH' ] && echo yes || echo no" 2>/dev/null | tr -d '\r')"
+  dest_key="$(mig_ssh dest "[ -f '$RECOVERY_KEY_PATH' ] && echo yes || echo no" 2>/dev/null | tr -d '\r')" || true
   if [ "$dest_key" != "yes" ]; then
     mig_log "copying the recovery key to the destination (root-only, streamed, never displayed)"
     mig_ssh source "sudo -n cat '$RECOVERY_KEY_PATH'" 2>/dev/null \
@@ -625,7 +625,7 @@ phase_validate() {
   mig_log "── validate: comparing the destination against the recorded source inventory"
   local expect="/var/lib/pishkan/migration/inventory.from-source.tsv"
   local exists
-  exists="$(mig_ssh dest "[ -f '$expect' ] && echo yes || echo no" 2>/dev/null | tr -d '\r')"
+  exists="$(mig_ssh dest "[ -f '$expect' ] && echo yes || echo no" 2>/dev/null | tr -d '\r')" || true
   [ "$exists" = "yes" ] || mig_fail "the recorded source inventory did not arrive with the bundle; re-run the restore phase"
 
   local rc=0
@@ -717,7 +717,7 @@ phase_dns_check() {
   # and a masked form are enough to confirm the change without publishing the
   # origin IP behind Cloudflare.
   local resolved dest_live source_live
-  resolved="$(getent ahostsv4 "$domain" 2>/dev/null | awk 'NR==1 {print $1}' || true)"
+  resolved="$(getent ahostsv4 "$domain" 2>/dev/null | awk 'NR==1 {print $1}')" || true
   dest_live="$(mig_public_ip dest)"
   source_live="$(mig_public_ip source)"
   mig_state_set dns.resolved "$(printf '%s' "$resolved" | mig_mask_ip)"
@@ -735,9 +735,9 @@ phase_dns_check() {
     # Mail has its own hostname and its own MX target; if only the site moved,
     # mail keeps arriving on the old server.
     local mail_host mail_resolved
-    mail_host="$(mig_json_value "${MIG_WORKDIR}/state-inventory.json" mail.hostname 2>/dev/null || true)"
+    mail_host="$(mig_json_value "${MIG_WORKDIR}/state-inventory.json" mail.hostname 2>/dev/null)" || true
     if [ -z "$mail_host" ]; then mail_host="mail.${domain}"; fi
-    mail_resolved="$(getent ahostsv4 "$mail_host" 2>/dev/null | awk 'NR==1 {print $1}' || true)"
+    mail_resolved="$(getent ahostsv4 "$mail_host" 2>/dev/null | awk 'NR==1 {print $1}')" || true
     mig_state_set dns.mailHost "$mail_host"
     mig_state_set dns.mailResolved "$(printf '%s' "$mail_resolved" | mig_mask_ip)"
     mig_state_set dns.mailPointsToDestination "$([ -n "$mail_resolved" ] && [ "$mail_resolved" = "$dest_live" ] && echo true || echo false)"
@@ -772,7 +772,7 @@ phase_activate() {
   # Refuse to activate before the domain actually reaches the destination: a
   # certificate request would fail and the copy would stay on HTTP.
   local resolved dest_public
-  resolved="$(getent ahostsv4 "$domain" 2>/dev/null | awk 'NR==1 {print $1}' || true)"
+  resolved="$(getent ahostsv4 "$domain" 2>/dev/null | awk 'NR==1 {print $1}')" || true
   dest_public="$(mig_public_ip dest)"
   if [ -n "$dest_public" ] && [ "$resolved" != "$dest_public" ] && [ "$(fact_bool dns.pointsToDestination)" != "true" ]; then
     mig_fail "the domain does not resolve to the destination yet; finish the DNS change, run dns-check, then activate" 7
@@ -786,7 +786,7 @@ phase_activate() {
   mig_state_merge_agent_json activation.provision "$MIG_LAST_JSON"
 
   local cert_days
-  cert_days="$(mig_ssh dest "openssl x509 -enddate -noout -in /etc/letsencrypt/live/${domain}/fullchain.pem 2>/dev/null | cut -d= -f2" 2>/dev/null | tr -d '\r')"
+  cert_days="$(mig_ssh dest "openssl x509 -enddate -noout -in /etc/letsencrypt/live/${domain}/fullchain.pem 2>/dev/null | cut -d= -f2" 2>/dev/null | tr -d '\r')" || true
   [ -n "$cert_days" ] || mig_warn "no certificate found for ${domain} after provisioning — HTTPS is not active yet"
   mig_state_set activation.certificateValidUntil "$cert_days"
 
@@ -846,7 +846,7 @@ phase_verify() {
   # Customer data must be readable through the public API, not just present in
   # the database: the service catalogue is public and proves the DB link works.
   local services
-  services="$(curl -s --max-time 20 "https://${domain}/api/public/services" | head -c 200 || true)"
+  services="$(curl -s --max-time 20 "https://${domain}/api/public/services" | head -c 200)" || true
   mig_state_set verification.public.servicesReachable "$([ -n "$services" ] && echo true || echo false)"
 
   local failures=0
@@ -958,8 +958,8 @@ phase_diagnose() {
   fi
 
   local exit_code
-  exit_code="$(mig_ssh_retry dest "cat /var/log/pishkan/deploy-session.exit 2>/dev/null || echo none" | tr -d '\r' || true)"
-  mig_state_set destination.installSessionAlive "$(mig_ssh_retry dest "tmux has-session -t pishkan-deploy 2>/dev/null && echo yes || echo no" | tr -d '\r' || true)"
+  exit_code="$(mig_ssh_retry dest "cat /var/log/pishkan/deploy-session.exit 2>/dev/null || echo none" | tr -d '\r')" || true
+  mig_state_set destination.installSessionAlive "$(mig_ssh_retry dest "tmux has-session -t pishkan-deploy 2>/dev/null && echo yes || echo no" | tr -d '\r')" || true
   mig_state_set destination.installExitCode "${exit_code:-none}"
   mig_phase diagnose ok "logs collected"
   mig_notice "diagnose OK — log tails are in the operation record"
