@@ -783,6 +783,20 @@ phase_validate() {
     args+=(--accept-drift "$ACCEPT_DRIFT")
   fi
 
+  # A previous run's entries must not be read together with this one's.
+  python3 "$MIG_STATE_PY" unset "$MIG_STATE_FILE" verification >/dev/null 2>&1 || true
+
+  # The destination's API is live in test mode and writes its own telemetry rows
+  # into the database it just received — comparing a moving database reports the
+  # copy's own noise as a mismatch. Stop it for the comparison, always restart it.
+  local api_was_running=no
+  if mig_ssh dest "systemctl is-active --quiet pishkan-api" </dev/null 2>/dev/null; then
+    api_was_running=yes
+    mig_ssh dest "sudo -n systemctl stop pishkan-api" >/dev/null 2>&1 || true
+    sleep 2
+  fi
+  mig_state_set verification.apiStoppedForComparison "$api_was_running"
+
   local rc=0
   mig_run_agent dest verify-data --expect "$expect" --operation-id "$OPERATION_ID" "${args[@]}" || rc=$?
   cp "$MIG_LAST_JSON" "${MIG_WORKDIR}/state-verification.json"
@@ -796,6 +810,16 @@ phase_validate() {
   if [ "$rc" != "0" ]; then
     mig_phase validate failed "mismatches=${mismatches}"
     mig_fail "verification found ${mismatches} mismatch(es); the destination does not match the source snapshot" 6
+  fi
+
+  if [ "$api_was_running" = "yes" ]; then
+    mig_ssh dest "sudo -n systemctl start pishkan-api" >/dev/null 2>&1 || true
+    sleep 3
+    for _ in 1 2 3 4 5 6; do
+      mig_ssh dest "curl -fsS -m 5 http://127.0.0.1:\$(grep -E '^PORT=' /etc/pishkan/pishkan.env | tail -1 | cut -d= -f2-)/api/health" </dev/null >/dev/null 2>&1 && break
+      sleep 2
+    done
+    mig_log "destination API restarted after the comparison (health: $(mig_ssh dest "curl -fsS -m 5 http://127.0.0.1:4000/api/health" </dev/null 2>/dev/null | cut -c1-40 || echo unknown))"
   fi
 
   # The accounts, their password hashes, their MFA secrets and the application
