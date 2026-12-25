@@ -167,12 +167,12 @@
     "health": {
      "apiBody": "",
      "apiHttp": "000000",
-     "busyProcesses": "1549 sshd: /usr/sbin/sshd -D [listener] 2 of 10-100 startups;1952 /snap/microk8s/9072/kubelite --scheduler-args-file=/var/snap/microk8s/9072/args/kube-scheduler --controller-manager-args-file=/var/snap/microk8s/9072/args/kube-controller-manager --proxy-args-file=/var/snap/microk8s/9072/args/kube-proxy --kubelet-args-file=/var/snap/microk8s/9072/args/kubelet --apiserver-args-file=/var/snap/microk8s/9072/args/kube-apiserver --kubeconfig-file=/var/snap/microk8s/9072/credentials/client.config --start-control-plane=true;",
+     "busyProcesses": "1549 sshd: /usr/sbin/sshd -D [listener] 1 of 10-100 startups;1952 /snap/microk8s/9072/kubelite --scheduler-args-file=/var/snap/microk8s/9072/args/kube-scheduler --controller-manager-args-file=/var/snap/microk8s/9072/args/kube-controller-manager --proxy-args-file=/var/snap/microk8s/9072/args/kube-proxy --kubelet-args-file=/var/snap/microk8s/9072/args/kubelet --apiserver-args-file=/var/snap/microk8s/9072/args/kube-apiserver --kubeconfig-file=/var/snap/microk8s/9072/credentials/client.config --start-control-plane=true;",
      "dbConnections": "unknown",
-     "diskFreeKB": "40699644",
+     "diskFreeKB": "40668384",
      "dpkgLocked": "no",
      "installedTools": "node=no npm=no psql=no pg_restore=no nginx=no certbot=no docker=no ",
-     "loadAvg1m": "1.11",
+     "loadAvg1m": "0.40",
      "restoreGuard": "absent",
      "serviceState": "inactive"
     },
@@ -571,13 +571,13 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "prepare",
- "lastStatus": "failed",
- "lastSuccessAt": "2026-12-25T14:55:13Z",
+ "lastPhase": "diagnose",
+ "lastStatus": "ok",
+ "lastSuccessAt": "2026-12-25T17:33:23Z",
  "lastSuccessPhase": "diagnose",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "prepare",
+ "phase": "diagnose",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -764,6 +764,12 @@
    "detail": "aborted at line 1 (exit 9)",
    "phase": "prepare",
    "status": "failed"
+  },
+  {
+   "at": "2026-12-25T17:33:23Z",
+   "detail": "logs collected",
+   "phase": "diagnose",
+   "status": "ok"
   }
  ],
  "schemaVersion": 1,
@@ -1462,6 +1468,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T15:00:43Z",
- "updatedAt": "2026-12-25T17:31:39Z"
+ "startedAt": "2026-12-25T17:32:46Z",
+ "updatedAt": "2026-12-25T17:33:23Z"
 }

@@ -1,7 +1,7 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-25T14:55:13Z
+- updated: 2026-12-25T17:33:23Z
 - last phase: diagnose (ok)
 
 | Phase | Status | At | Detail |
@@ -32,6 +32,12 @@
 | diagnose | ok | 2026-12-25T14:51:31Z | logs collected |
 | diagnose | ok | 2026-12-25T14:53:30Z | logs collected |
 | diagnose | ok | 2026-12-25T14:55:13Z | logs collected |
+| prepare | failed | 2026-12-25T14:58:43Z | aborted at line 201 (exit 1) |
+| prepare | failed | 2026-12-25T14:58:43Z | aborted at line 393 (exit 1) |
+| prepare | failed | 2026-12-25T14:58:43Z | aborted at line 393 (exit 1) |
+| prepare | failed | 2026-12-25T17:31:32Z | the installer did not finish within 150 minutes; it may still be running on the destination (tmux: pishkan-deploy). Re-run prepare to continue waiting. |
+| prepare | failed | 2026-12-25T17:31:39Z | aborted at line 1 (exit 9) |
+| diagnose | ok | 2026-12-25T17:33:23Z | logs collected |
 
 ## Source
 - hostname: 79137125492670162907
