@@ -240,20 +240,29 @@ mail_restore() {
   record mailRestore "mailboxFiles" "$(count_files "${root}/data" 2>/dev/null || echo 0)"
 
   if [ -f "${src}/roundcube.sql" ] && [ -s "${src}/roundcube.sql" ]; then
-    ( cd "$root" && docker compose up -d webmail-db ) >/dev/null 2>&1 \
-      || fail_closed "could not start the webmail database container"
+    local compose_err="${src}/webmail-compose.log" ping_out="" imp_err=""
+    if ! ( cd "$root" && docker compose up -d webmail-db ) >"$compose_err" 2>&1; then
+      record mailRestore "composeError" "$(tail -n 5 "$compose_err" | tr '\n' '~')"
+      fail_closed "could not start the webmail database container: $(tail -n 3 "$compose_err" | tr '\n' ' ')"
+    fi
     i=0
-    while [ "$i" -lt 60 ]; do
-      if docker exec pishkan-webmail-db sh -c 'exec mariadb-admin -uroot -p"$MARIADB_ROOT_PASSWORD" ping' >/dev/null 2>&1; then
-        break
-      fi
+    while [ "$i" -lt 90 ]; do
+      ping_out="$(docker exec pishkan-webmail-db sh -c 'exec mariadb-admin -uroot -p"$MARIADB_ROOT_PASSWORD" ping' 2>&1)" && break
       i=$((i + 1)); sleep 2
     done
-    if docker exec -i pishkan-webmail-db sh -c 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD"' \
-         <"${src}/roundcube.sql" 2>/dev/null; then
+    record mailRestore "webmailPing" "$(printf '%s' "$ping_out" | tr '\n' '~' | cut -c1-160)"
+    record mailRestore "webmailPingAttempts" "$i"
+    if ! printf '%s' "$ping_out" | grep -qi alive; then
+      record mailRestore "webmailContainer" "$(docker ps -a --filter name=pishkan-webmail-db --format '{{.Status}}' 2>&1 | tr '\n' '~' | cut -c1-160)"
+      record mailRestore "webmailLog" "$(docker logs --tail 15 pishkan-webmail-db 2>&1 | tr '\n' '~' | cut -c1-1200)"
+      fail_closed "the webmail database container did not become ready: $(printf '%s' "$ping_out" | tail -n 1)"
+    fi
+    if imp_err="$(docker exec -i pishkan-webmail-db sh -c 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD"' \
+         <"${src}/roundcube.sql" 2>&1)"; then
       record mailRestore "webmailDbImported" "ok"
     else
-      fail_closed "importing the webmail database failed"
+      record mailRestore "webmailImportError" "$(printf '%s' "$imp_err" | tail -n 5 | tr '\n' '~' | cut -c1-500)"
+      fail_closed "importing the webmail database failed: $(printf '%s' "$imp_err" | tail -n 1)"
     fi
   fi
   return 0
