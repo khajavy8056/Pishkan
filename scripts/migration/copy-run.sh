@@ -498,10 +498,14 @@ phase_prepare() {
   domain="${DOMAIN:-$(source_domain)}"
   [ -n "$domain" ] || mig_warn "no domain recorded on the source; the destination stays IP-only until provision is run with a domain"
   mig_state_set destination.domain "$domain"
-  PISHKAN_ROLE=destination mig_run_agent dest provision --domain "$domain" \
-    --import-conf "/var/lib/pishkan/migration/deploy.conf.from-source" \
-    --operation-id "$OPERATION_ID" \
-    || mig_fail "provisioning the destination nginx/domain configuration failed"
+  if ! PISHKAN_ROLE=destination mig_run_agent dest provision --domain "$domain" \
+       --import-conf "/var/lib/pishkan/migration/deploy.conf.from-source" \
+       --operation-id "$OPERATION_ID"; then
+    # The agent records the tail of `pishkan provision` for exactly this case.
+    mig_state_merge_agent_json destinationProvision "$MIG_LAST_JSON" || true
+    mig_fail "provisioning the destination nginx/domain configuration failed: $(mig_json_value "$MIG_LAST_JSON" provision.logTail 'no detail recorded')" 9
+  fi
+  mig_state_merge_agent_json destinationProvision "$MIG_LAST_JSON"
 
   mig_phase prepare ok "commit=${installed_commit} version=${installed_version} domain=${domain} tls=off"
   mig_notice "prepare OK — destination installed at ${installed_commit:0:12} (${installed_version}), HTTP only until DNS moves"

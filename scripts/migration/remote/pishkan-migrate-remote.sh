@@ -1636,7 +1636,7 @@ cmd_snapshot_logs() {
       [ -n "$line" ] || continue
       record "$(basename "$f")" "$(printf '%s' "$line" | cut -c1-300)" "x"
     done < <(tail -n "$lines" "$f" 2>/dev/null)
-  done < <(find /var/log/pishkan -maxdepth 1 -type f \( -name 'install.log' -o -name 'install-journal.jsonl' -o -name 'deploy-session.log' -o -name 'prepare.out' \) 2>/dev/null | sort)
+  done < <(find /var/log/pishkan -maxdepth 1 -type f \( -name 'install.log' -o -name 'install-journal.jsonl' -o -name 'deploy-session.log' -o -name 'prepare.out' -o -name 'provision.log' \) 2>/dev/null | sort)
   emit_json ok
 }
 
