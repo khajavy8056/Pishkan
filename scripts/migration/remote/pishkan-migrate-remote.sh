@@ -24,6 +24,7 @@
 #   logs --path FILE [--lines N] | logs --tmux SESSION
 #   snapshot-logs [--lines N]
 #   conf-value --key KEY
+#   journal --unit UNIT [--lines N]
 #                             apply deploy.conf (nginx/TLS/API settings)
 #   freeze on|off [--minutes N]
 #                             hold/restore the public site behind the holding page
@@ -1684,6 +1685,40 @@ cmd_conf_value() {
 }
 
 # ---------------------------------------------------------------------------
+# journal — the last lines of a service's journal (read-only)
+#
+# When the API does not come back after a configuration change, the reason is
+# in its journal, not in a log file under /var/log/pishkan.
+# ---------------------------------------------------------------------------
+cmd_journal() {
+  local unit="" lines=120
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --unit) shift; unit="${1:-}" ;;
+      --lines) shift; lines="${1:-120}" ;;
+      *) fail_closed "unknown argument for journal: $1" ;;
+    esac
+    shift
+  done
+  case "$unit" in
+    pishkan-api|nginx|postgresql|pishkan-backup|certbot|docker) ;;
+    *) fail_closed "journal only reads the installation's own units" ;;
+  esac
+  printf '%s' "$lines" | grep -qE '^[0-9]+$' || fail_closed "--lines must be a number"
+  [ "$lines" -le 400 ] || fail_closed "--lines is capped at 400"
+
+  record_reset
+  record journal "unit" "$unit"
+  record journal "state" "$(service_state "$unit")"
+  local line
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    record journalLine "$(printf '%s' "$line" | cut -c1-260)" "x"
+  done < <(journalctl -u "$unit" -n "$lines" --no-pager -o cat 2>/dev/null || true)
+  emit_json ok
+}
+
+# ---------------------------------------------------------------------------
 # dispatch
 # ---------------------------------------------------------------------------
 SUBCOMMAND="${1:-help}"
@@ -1705,6 +1740,7 @@ case "$SUBCOMMAND" in
   logs)           cmd_logs "$@" ;;
   snapshot-logs)  cmd_snapshot_logs "$@" ;;
   conf-value)     cmd_conf_value "$@" ;;
+  journal)        cmd_journal "$@" ;;
   health)         cmd_health ;;
   help|-h|--help)
     sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'
