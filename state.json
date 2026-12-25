@@ -1027,7 +1027,7 @@
  "lastStatus": "failed",
  "lastSuccessAt": "2026-12-25T20:28:32Z",
  "lastSuccessPhase": "transfer",
- "notes": "destination holds only the installer's own seed admin; replacing it with production's users",
+ "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
  "phase": "restore",
  "phases": [
@@ -1354,6 +1354,12 @@
    "detail": "restoring the bundle on the destination failed: the destination already contains 1 users that predate its own installation; refusing to replace them without explicit approval",
    "phase": "restore",
    "status": "failed"
+  },
+  {
+   "at": "2026-12-25T20:37:11Z",
+   "detail": "restoring the configuration and quarantine bundle failed: the mail bundle arrived but docker is not installed on the destination",
+   "phase": "restore",
+   "status": "failed"
   }
  ],
  "prepareProgress": {
@@ -1367,6 +1373,24 @@
   },
   "load1m": 3.16,
   "tools": "node=yes npm=yes psql=yes nginx=yes /opt/pishkan/releases/20261225174152"
+ },
+ "restore": {
+  "completed": true,
+  "existingDataApproved": 1,
+  "finishedAt": "2026-12-25T20:37:03Z",
+  "restore": {
+   "applicationRestored": "true",
+   "bundle": "pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc",
+   "bundleSha256": "b6ffbb6aa047a248049ec5a5860bcd54542f5138fd3a71492cb14b8d0a2e066f",
+   "destinationTablesBefore": "131",
+   "destinationUsersBefore": "1",
+   "destinationUsersPredatingInstall": "1",
+   "operationId": "mig-20261225T130650Z-69c2a5",
+   "replacedUsers": "usr_d0idyxh96tcp|admin|2026-12-25T17:48:33.871Z~",
+   "restoredAt": "2026-12-25T20:37:03Z",
+   "startedAt": "2026-12-25T20:35:33Z"
+  },
+  "result": "ok"
  },
  "schemaVersion": 1,
  "source": {
@@ -2064,11 +2088,11 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T20:33:47Z",
+ "startedAt": "2026-12-25T20:35:11Z",
  "transfer": {
   "appBundle": "pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc",
   "extraBundle": "pishkan-migration-initial-20261225T183808Z.tar.gz.pishkan.enc",
   "verified": true
  },
- "updatedAt": "2026-12-25T20:34:10Z"
+ "updatedAt": "2026-12-25T20:37:11Z"
 }
