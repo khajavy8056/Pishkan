@@ -1,8 +1,8 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-25T20:55:40Z
-- last phase: diagnose (ok)
+- updated: 2026-12-25T21:18:00Z
+- last phase: validate (ok)
 
 | Phase | Status | At | Detail |
 | --- | --- | --- | --- |
@@ -68,6 +68,7 @@
 | validate | ok | 2026-12-25T20:52:12Z | tables=135 mismatches=0 |
 | test-mode | ok | 2026-12-25T20:53:34Z | outbound integrations off on the destination |
 | diagnose | ok | 2026-12-25T20:55:40Z | logs collected |
+| validate | ok | 2026-12-25T21:18:00Z | tables=0 mismatches=0 |
 
 ## Source
 - hostname: 79137125492670162907

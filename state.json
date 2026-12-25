@@ -1079,13 +1079,13 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "diagnose",
+ "lastPhase": "validate",
  "lastStatus": "ok",
- "lastSuccessAt": "2026-12-25T20:55:40Z",
- "lastSuccessPhase": "diagnose",
+ "lastSuccessAt": "2026-12-25T21:18:00Z",
+ "lastSuccessPhase": "validate",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "diagnose",
+ "phase": "validate",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1457,6 +1457,12 @@
    "at": "2026-12-25T20:55:40Z",
    "detail": "logs collected",
    "phase": "diagnose",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-25T21:18:00Z",
+   "detail": "tables=0 mismatches=0",
+   "phase": "validate",
    "status": "ok"
   }
  ],
@@ -2207,7 +2213,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T20:54:49Z",
+ "startedAt": "2026-12-25T21:17:04Z",
  "testMode": {
   "result": "ok",
   "testMode": {
@@ -2241,17 +2247,32 @@
   "extraBundle": "pishkan-migration-initial-20261225T183808Z.tar.gz.pishkan.enc",
   "verified": true
  },
- "updatedAt": "2026-12-25T20:55:40Z",
+ "updatedAt": "2026-12-25T21:18:00Z",
  "verification": {
-  "at": "2026-12-25T20:52:12Z",
+  "at": "2026-12-25T21:17:52Z",
+  "destinationIdentity": {
+   "identity": {
+    "adminCount": "1",
+    "appKeyFingerprint": "231d0f805a27746f2dd16a4ad678dd73",
+    "appKeyPresent": "yes",
+    "customerCount": "12",
+    "mfaEnabledCount": "2",
+    "result": "ok",
+    "rolesFingerprint": "2fc6809682dcf1a3c2658226ec28c3f9",
+    "staffCount": "2",
+    "usersCount": "15",
+    "usersFingerprint": "ea159fd078469a9ed5d972377e5801a8"
+   },
+   "result": "ok"
+  },
   "driftAccepted": {
    "public.alerts": "snapshot=230 restored=231",
    "public.guard_events": "snapshot=4282 restored=4284",
-   "public.guard_scans": "snapshot=3110 restored=3111",
-   "public.metric_samples": "snapshot=1290616 restored=1290724",
+   "public.guard_scans": "snapshot=3110 restored=3112",
+   "public.metric_samples": "snapshot=1290616 restored=1291660",
    "public.notifications": "snapshot=161 restored=163",
    "public.push_delivery_log": "snapshot=286 restored=288",
-   "public.system_logs": "snapshot=13831 restored=13444"
+   "public.system_logs": "snapshot=13831 restored=13447"
   },
   "mismatch": {
    "public.alerts": "expected=230 actual=231",
@@ -2265,6 +2286,22 @@
   "mismatches": 0,
   "passed": true,
   "result": "ok",
+  "sourceIdentity": {
+   "identity": {
+    "adminCount": "1",
+    "appKeyFingerprint": "231d0f805a27746f2dd16a4ad678dd73",
+    "appKeyPresent": "yes",
+    "customerCount": "12",
+    "mfaEnabledCount": "2",
+    "result": "ok",
+    "rolesFingerprint": "2fc6809682dcf1a3c2658226ec28c3f9",
+    "staffCount": "2",
+    "usersCount": "15",
+    "usersFingerprint": "ea159fd078469a9ed5d972377e5801a8"
+   },
+   "result": "ok"
+  },
+  "usersFingerprintMatch": true,
   "verify": {
    "acceptedDriftAsked": "public.alerts,public.guard_events,public.guard_scans,public.metric_samples,public.notifications,public.push_delivery_log,public.system_logs",
    "databaseName": "pishkan",
