@@ -1,0 +1,1302 @@
+#!/usr/bin/env bash
+# ---------------------------------------------------------------------------
+# Pishkan — migration agent (runs ON a server, driven by GitHub Actions)
+#
+#   pishkan-migrate-remote.sh <subcommand> [options]
+#
+# This is the only script that executes on the source (France) and destination
+# (Iran) hosts. It is uploaded per workflow run to /tmp and removed afterwards,
+# so nothing about it survives on the box and nothing can drift from the
+# repository copy.
+#
+# Subcommands
+#   preflight                 read-only identity / capability report
+#   inventory                 read-only full inventory of an installation
+#   assess                    read-only destination assessment (capacity/conflicts)
+#   backup --key FILE --tag T create a consistent, encrypted migration bundle
+#   verify-bundle FILE        read-only integrity check of a migration bundle
+#   restore --bundle FILE --key FILE
+#                             replace this host's data with a verified bundle
+#   verify-data --expect FILE compare this host against a recorded inventory
+#   test-mode on|off          mute outbound SMS/email/payments/chat/push
+#   provision [--domain D --email E] [--tls]
+#                             apply deploy.conf (nginx/TLS/API settings)
+#   freeze on|off [--minutes N]
+#                             hold/restore the public site behind the holding page
+#   health                    read-only health probe of this installation
+#
+# Safety rules this file enforces
+#   * A read-only subcommand never writes to the installation (no maintenance
+#     flag, no service restart, no database write). Verified by the tests.
+#   * Every write subcommand requires an explicit marker file written by the
+#     runner (`--operation-id`), so a stray manual invocation cannot restore.
+#   * NO secret value is ever printed: environment keys appear only as booleans,
+#     database passwords never leave `pishkan_pg_tool`, and the recovery key is
+#     only ever a path.
+#   * Unknown state fails closed: a missing install, an ambiguous DB URL, an
+#     unreadable bundle or a checksum mismatch aborts with exit code 3.
+#
+# Output protocol
+#   Human-readable progress goes to stdout. One machine-readable JSON document
+#   is wrapped in ###PISHKAN-JSON-BEGIN### / ###PISHKAN-JSON-END### markers so
+#   the runner can extract it without guessing.
+# ---------------------------------------------------------------------------
+
+set -Eeuo pipefail
+umask 027
+export LC_ALL=C
+export DEBIAN_FRONTEND=noninteractive
+
+JSON_BEGIN='###PISHKAN-JSON-BEGIN###'
+JSON_END='###PISHKAN-JSON-END###'
+EXIT_FAIL_CLOSED=3
+
+CONFIG_DIR="${PISHKAN_CONFIG_DIR:-/etc/pishkan}"
+STATE_DIR="${PISHKAN_STATE_DIR:-/var/lib/pishkan}"
+APP_ROOT="${PISHKAN_APP_ROOT:-/opt/pishkan}"
+ENV_FILE="${CONFIG_DIR}/pishkan.env"
+DEPLOY_CONF="${CONFIG_DIR}/deploy.conf"
+INSTALL_LOCK="${STATE_DIR}/.install-complete"
+MIGRATION_DIR="${STATE_DIR}/migration"
+RECORD_FILE=""
+
+say()  { printf '%s\n' "$*"; }
+step() { printf '── %s\n' "$*"; }
+warn() { printf '! %s\n' "$*" >&2; }
+die()  { printf '✖ %s\n' "$*" >&2; exit 1; }
+fail_closed() { printf '✖ %s\n' "$*" >&2; exit "$EXIT_FAIL_CLOSED"; }
+
+require_root() {
+  [ "$(id -u)" -eq 0 ] || fail_closed "this subcommand must run as root"
+}
+
+# ---------------------------------------------------------------------------
+# JSON accumulation
+#
+# Values are collected as tab-separated (section, key, value) rows and turned
+# into nested JSON at the end by python3, which is present on every install.
+# Tabs and newlines are stripped from values so a filename containing either can
+# never corrupt the document; control characters are dropped for the same reason.
+# ---------------------------------------------------------------------------
+RECORD_DIR=""
+record_reset() {
+  # The record lives in a private temporary directory, never in the installation:
+  # a read-only subcommand (preflight, inventory, assess, health) must not leave
+  # a single byte on the host. Write subcommands keep their own artefacts in
+  # $MIGRATION_DIR explicitly.
+  if [ -z "$RECORD_DIR" ]; then
+    RECORD_DIR="$(mktemp -d)"
+    chmod 0700 "$RECORD_DIR"
+    # shellcheck disable=SC2064
+    trap "rm -rf '$RECORD_DIR'" EXIT
+  fi
+  RECORD_FILE="${RECORD_DIR}/record.tsv"
+  : >"$RECORD_FILE"
+  chmod 0600 "$RECORD_FILE"
+}
+
+record() {
+  local section="$1" key="$2" value="${3-}"
+  value="$(printf '%s' "$value" | tr '\t\n\r' '   ' | tr -d '\000-\010\013\014\016-\037' | cut -c1-4000)"
+  printf '%s\t%s\t%s\n' "$section" "$key" "$value" >>"$RECORD_FILE"
+}
+
+emit_json() {
+  local status="${1:-ok}"
+  printf '%s\n' "$JSON_BEGIN"
+  python3 - "$RECORD_FILE" "$status" <<'PYJSON'
+import json, sys, collections
+path, status = sys.argv[1], sys.argv[2]
+tree = {}
+with open(path, encoding='utf-8', errors='replace') as handle:
+    for raw in handle:
+        parts = raw.rstrip('\n').split('\t')
+        if len(parts) != 3:
+            continue
+        section, key, value = parts
+        bucket = tree.setdefault(section, collections.OrderedDict())
+        # Repeated keys become lists, so "services" can carry every unit.
+        if key in bucket:
+            existing = bucket[key]
+            if not isinstance(existing, list):
+                existing = [existing]
+                bucket[key] = existing
+            existing.append(value)
+        else:
+            bucket[key] = value
+tree['result'] = status
+json.dump(tree, sys.stdout, ensure_ascii=False, indent=1, sort_keys=True)
+sys.stdout.write('\n')
+PYJSON
+  printf '%s\n' "$JSON_END"
+}
+
+# ---------------------------------------------------------------------------
+# Small helpers
+# ---------------------------------------------------------------------------
+
+env_has_key() { grep -qE "^${1}=" "$ENV_FILE" 2>/dev/null; }
+
+env_value() {
+  [ -f "$ENV_FILE" ] || return 0
+  grep -E "^${1}=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//'
+}
+
+read_env_file() { :; }
+
+current_release() { readlink -f "${APP_ROOT}/current" 2>/dev/null || true; }
+
+release_commit() {
+  local release="$1" commit=""
+  [ -n "$release" ] || return 0
+  commit="$(cat "${release}/.release-commit" 2>/dev/null || true)"
+  if [ -z "$commit" ] && [ -d "${release}/.git" ]; then
+    commit="$(git -C "$release" rev-parse HEAD 2>/dev/null || true)"
+  fi
+  printf '%s' "$commit"
+}
+
+release_version() {
+  local release="$1"
+  [ -n "$release" ] || return 0
+  python3 - "${release}/apps/api/package.json" <<'PYVER' 2>/dev/null || true
+import json, sys
+try:
+    print(json.load(open(sys.argv[1], encoding='utf-8')).get('version', ''))
+except Exception:
+    pass
+PYVER
+}
+
+machine_fingerprint() {
+  # A stable, non-identifying fingerprint of the machine. Used to prove the two
+  # SSH endpoints are different hosts without printing machine-id or IPs.
+  local mid=""
+  for candidate in /etc/machine-id /var/lib/dbus/machine-id; do
+    [ -f "$candidate" ] && mid="$(tr -d '\n' <"$candidate")" && break
+  done
+  if [ -z "$mid" ]; then mid="$(hostname)-$(cat /sys/class/dmi/id/product_uuid 2>/dev/null || true)"; fi
+  printf '%s' "$mid" | sha256sum | awk '{print $1}'
+}
+
+disk_kb() { df -Pk "$1" 2>/dev/null | awk 'NR==2 {print $4}'; }
+
+human_kb() { awk -v k="${1:-0}" 'BEGIN { if (k>=1048576) printf "%.1fGB", k/1048576; else if (k>=1024) printf "%.1fMB", k/1024; else printf "%dKB", k }'; }
+
+# The installation's upload tree, exactly as backup/restore resolve it.
+resolve_upload_dir() {
+  local configured=""
+  if [ -f "$ENV_FILE" ]; then
+    configured="$(python3 - "$ENV_FILE" <<'PYUPLOAD' 2>/dev/null || true
+import os, re, sys
+file = sys.argv[1]
+entries = [l for l in open(file, encoding='utf-8', errors='replace').read().splitlines()
+           if re.match(r'^UPLOAD_DIR=', l)]
+if len(entries) == 1:
+    value = entries[0].split('=', 1)[1].strip().strip('"').strip("'")
+    if value.startswith('/'):
+        print(os.path.normpath(value), end='')
+PYUPLOAD
+)"
+  fi
+  [ -n "$configured" ] || configured="${STATE_DIR}/uploads"
+  printf '%s' "$configured"
+}
+
+resolve_db_name() {
+  local url name=""
+  url="$(env_value DATABASE_URL)"
+  if [ -n "$url" ]; then
+    name="$(python3 -c 'import sys, urllib.parse as u; print(u.urlparse(sys.argv[1]).path.lstrip("/").split("/")[0])' "$url" 2>/dev/null || true)"
+  fi
+  [ -n "$name" ] || name="$(env_value DB_NAME)"
+  [ -n "$name" ] || name="pishkan"
+  printf '%s' "$name"
+}
+
+psql_ro() {
+  # Read-only psql as the postgres superuser against the application database.
+  local db="$1"; shift
+  runuser -u postgres -- psql -X -q -A -t -v ON_ERROR_STOP=1 -d "$db" "$@" 2>/dev/null
+}
+
+pg_restore_bin() { command -v pg_restore || true; }
+pg_dump_bin() { command -v pg_dump || true; }
+
+service_state() { systemctl is-active "$1" 2>/dev/null || true; }
+
+# ---------------------------------------------------------------------------
+# preflight / assess — read-only host facts
+# ---------------------------------------------------------------------------
+collect_host_facts() {
+  local role="$1"
+
+  record host "role" "$role"
+  record host "hostname" "$(hostname 2>/dev/null || echo unknown)"
+  record host "fqdn" "$(hostname -f 2>/dev/null || hostname 2>/dev/null || echo unknown)"
+  record host "machineFingerprint" "$(machine_fingerprint)"
+  record host "kernel" "$(uname -srm)"
+  record host "architecture" "$(uname -m)"
+  record host "virtualization" "$(systemd-detect-virt 2>/dev/null || echo unknown)"
+  record host "uptimeDays" "$(awk '{printf "%d", $1/86400}' /proc/uptime 2>/dev/null || echo unknown)"
+  record host "utcNow" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+  if [ -f /etc/os-release ]; then
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    record host "osId" "${ID:-unknown}"
+    record host "osVersion" "${VERSION_ID:-unknown}"
+    record host "osPretty" "${PRETTY_NAME:-unknown}"
+  else
+    record host "osId" "unknown"
+  fi
+
+  record host "cpuCores" "$(nproc 2>/dev/null || echo unknown)"
+  record host "memoryMB" "$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0)"
+  record host "swapMB" "$(awk '/SwapTotal/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0)"
+  record host "loadAvg1m" "$(awk '{print $1}' /proc/loadavg 2>/dev/null || echo unknown)"
+
+  local path
+  for path in / /var /opt /var/backups; do
+    [ -d "$path" ] || continue
+    local free total
+    free="$(disk_kb "$path")"
+    total="$(df -Pk "$path" 2>/dev/null | awk 'NR==2 {print $2}')"
+    record disk "${path}" "totalKB=${total:-0} freeKB=${free:-0}"
+    record disk "${path}Human" "free=$(human_kb "${free:-0}") of $(human_kb "${total:-0}")"
+  done
+
+  record runtime "timezone" "$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || echo unknown)"
+  record runtime "ntpSynchronized" "$(timedatectl show -p NTPSynchronized --value 2>/dev/null || echo unknown)"
+
+  if [ "$(id -u)" -eq 0 ]; then
+    record access "root" "true"
+    record access "escalation" "already root"
+  elif sudo -n true >/dev/null 2>&1; then
+    record access "root" "true"
+    record access "escalation" "passwordless sudo"
+  else
+    record access "root" "false"
+    record access "escalation" "none (no root, no passwordless sudo)"
+  fi
+  record access "sshUser" "${SUDO_USER:-$(id -un)}"
+
+  local tool
+  for tool in git curl rsync tar openssl python3 node npm jq nginx certbot psql pg_dump pg_restore systemctl docker ufw ss; do
+    if command -v "$tool" >/dev/null 2>&1; then
+      record tools "$tool" "present"
+    else
+      record tools "$tool" "missing"
+    fi
+  done
+  command -v node >/dev/null 2>&1 && record tools "nodeVersion" "$(node -v 2>/dev/null || echo unknown)"
+  command -v npm  >/dev/null 2>&1 && record tools "npmVersion" "$(npm -v 2>/dev/null || echo unknown)"
+  command -v psql >/dev/null 2>&1 && record tools "psqlVersion" "$(psql --version 2>/dev/null | awk '{print $3}' || echo unknown)"
+  command -v pg_dump >/dev/null 2>&1 && record tools "pgDumpVersion" "$(pg_dump --version 2>/dev/null | awk '{print $3}' || echo unknown)"
+  command -v nginx >/dev/null 2>&1 && record tools "nginxVersion" "$(nginx -v 2>&1 | sed 's#nginx version: ##' || echo unknown)"
+  command -v docker >/dev/null 2>&1 && record tools "dockerVersion" "$(docker --version 2>/dev/null || echo unknown)"
+
+  local unit
+  for unit in pishkan-api nginx postgresql docker ssh certbot.timer pishkan-backup.timer pishkan-log-maintenance.timer; do
+    record services "$unit" "$(service_state "$unit")"
+  done
+
+  # Listening TCP ports (no process owners, no addresses of clients).
+  if command -v ss >/dev/null 2>&1; then
+    ss -ltnH 2>/dev/null | awk '{print $4}' | sed 's/.*://' | sort -n -u | tr '\n' ' ' | while read -r ports; do
+      record network "listeningPorts" "${ports:-none}"
+    done
+  fi
+
+  record network "egressGithub" "$(curl -fsS -m 8 -o /dev/null -w '%{http_code}' https://github.com 2>/dev/null || echo unreachable)"
+  record network "egressNpm" "$(curl -fsS -m 8 -o /dev/null -w '%{http_code}' https://registry.npmjs.org 2>/dev/null || echo unreachable)"
+  record network "egressApt" "$(curl -fsS -m 8 -o /dev/null -w '%{http_code}' http://archive.ubuntu.com/ubuntu/ 2>/dev/null || echo unreachable)"
+  record network "publicIp" "$(curl -fsS -m 8 https://api.ipify.org 2>/dev/null || echo unknown)"
+
+  # Postgres cluster facts.
+  if command -v psql >/dev/null 2>&1; then
+    record db "clusterVersion" "$(runuser -u postgres -- psql -X -q -A -t -c 'SHOW server_version' 2>/dev/null || echo unknown)"
+    local dbs
+    dbs="$(runuser -u postgres -- psql -X -q -A -t -c "SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname" 2>/dev/null | tr '\n' ' ' || true)"
+    record db "databases" "${dbs:-none}"
+    record db "appDatabase" "$(resolve_db_name)"
+  fi
+
+  # Installation presence.
+  if [ -L "${APP_ROOT}/current" ] && [ -f "${APP_ROOT}/current/apps/api/package.json" ]; then
+    local release commit version
+    release="$(current_release)"
+    commit="$(release_commit "$release")"
+    version="$(release_version "$release")"
+    record install "present" "true"
+    record install "releasePath" "$release"
+    record install "releaseId" "$(basename "$release")"
+    record install "commit" "$commit"
+    record install "version" "$version"
+    record install "installMarker" "$([ -f "$INSTALL_LOCK" ] && cat "$INSTALL_LOCK" || echo missing)"
+  else
+    record install "present" "false"
+  fi
+
+  record install "envFile" "$([ -f "$ENV_FILE" ] && echo present || echo missing)"
+  record install "deployConf" "$([ -f "$DEPLOY_CONF" ] && echo present || echo missing)"
+  if [ -f "$DEPLOY_CONF" ]; then
+    # Only structural facts; the domain is public knowledge, the rest is not.
+    record install "domain" "$(grep -E '^DOMAIN=' "$DEPLOY_CONF" | tail -1 | cut -d= -f2- || echo '')"
+    record install "domainWww" "$(grep -E '^DOMAIN_WWW=' "$DEPLOY_CONF" | tail -1 | cut -d= -f2- || echo '')"
+    record install "domainAliases" "$(grep -E '^DOMAIN_ALIASES=' "$DEPLOY_CONF" | tail -1 | cut -d= -f2- || echo '')"
+    record install "blogMode" "$(grep -E '^BLOG_MODE=' "$DEPLOY_CONF" | tail -1 | cut -d= -f2- || echo '')"
+    record install "tlsMode" "$(grep -E '^TLS_MODE=' "$DEPLOY_CONF" | tail -1 | cut -d= -f2- || echo '')"
+    record install "cloudflareSslMode" "$(grep -E '^CLOUDFLARE_SSL_MODE=' "$DEPLOY_CONF" | tail -1 | cut -d= -f2- || echo '')"
+  fi
+
+  # Which environment keys exist (names only, never values).
+  if [ -f "$ENV_FILE" ]; then
+    local key
+    while IFS= read -r key; do
+      [ -n "$key" ] && record envKeys "$key" "set"
+    done < <(cut -d= -f1 "$ENV_FILE" 2>/dev/null | grep -E '^[A-Z][A-Z0-9_]*$' | sort -u)
+    record envKeys "filePermissions" "$(stat -c '%a %U:%G' "$ENV_FILE" 2>/dev/null || echo unknown)"
+  fi
+
+  # nginx sites actually enabled.
+  local site
+  if [ -d /etc/nginx/sites-enabled ]; then
+    for site in /etc/nginx/sites-enabled/*; do
+      [ -e "$site" ] || continue
+      record nginx "enabled" "$(basename "$site") -> $(readlink -f "$site" 2>/dev/null || echo unknown)"
+    done
+    record nginx "configTest" "$(nginx -t >/dev/null 2>&1 && echo ok || echo failed)"
+  fi
+
+  # TLS certificates: names and remaining days, never the key material.
+  if [ -d /etc/letsencrypt/live ]; then
+    local lineage
+    for lineage in /etc/letsencrypt/live/*/; do
+      [ -d "$lineage" ] || continue
+      local crt="${lineage}fullchain.pem"
+      [ -f "$crt" ] || continue
+      local end days
+      end="$(openssl x509 -enddate -noout -in "$crt" 2>/dev/null | cut -d= -f2 || true)"
+      if [ -n "$end" ]; then
+        days=$(( ( $(date -d "$end" +%s 2>/dev/null || date +%s) - $(date +%s) ) / 86400 ))
+        record tls "$(basename "$lineage")" "daysLeft=${days} names=$(openssl x509 -noout -ext subjectAltName -in "$crt" 2>/dev/null | tr -d '\n ' | sed 's/DNS://g' | cut -c1-200)"
+      fi
+    done
+  fi
+}
+
+cmd_preflight() {
+  step "preflight (read-only)"
+  record_reset
+  collect_host_facts "${PISHKAN_ROLE:-unknown}"
+  emit_json ok
+}
+
+cmd_assess() {
+  step "destination assessment (read-only)"
+  record_reset
+  collect_host_facts "${PISHKAN_ROLE:-destination}"
+  emit_json ok
+}
+
+# ---------------------------------------------------------------------------
+# inventory — read-only deep inventory of an installation
+# ---------------------------------------------------------------------------
+count_files() {
+  local root="$1"
+  [ -d "$root" ] || { printf '0'; return; }
+  find "$root" -type f 2>/dev/null | wc -l | tr -d ' '
+}
+
+bytes_of() {
+  local root="$1"
+  [ -d "$root" ] || { printf '0'; return; }
+  du -sk "$root" 2>/dev/null | awk '{print $1 * 1024}' || printf '0'
+}
+
+manifest_files() {
+  # Deterministic per-file digest list, sorted by path. Written next to the
+  # bundle so the destination can be compared byte-for-byte by manifest hash.
+  local root="$1" out="$2"
+  : >"$out"
+  [ -d "$root" ] || return 0
+  ( cd "$root" && find . -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum -- 2>/dev/null ) >"$out" || true
+  chmod 0600 "$out"
+}
+
+cmd_inventory() {
+  step "inventory (read-only)"
+  record_reset
+  collect_host_facts "${PISHKAN_ROLE:-source}"
+
+  local release upload_dir db
+  release="$(current_release)"
+  upload_dir="$(resolve_upload_dir)"
+  db="$(resolve_db_name)"
+
+  record inventory "uploadDir" "$upload_dir"
+  record inventory "databaseName" "$db"
+
+  # --- files ---------------------------------------------------------------
+  if [ -d "$upload_dir" ]; then
+    record files "uploadsExists" "true"
+    record files "uploadsFiles" "$(count_files "$upload_dir")"
+    record files "uploadsBytes" "$(bytes_of "$upload_dir")"
+    local entry
+    while IFS= read -r entry; do
+      [ -n "$entry" ] || continue
+      record filesTopLevel "$(basename "$entry")" "$([ -d "$entry" ] && echo dir || echo file)"
+    done < <(find "$upload_dir" -mindepth 1 -maxdepth 1 2>/dev/null | sort | head -n 50)
+  else
+    record files "uploadsExists" "false"
+  fi
+
+  # Everything else under the state directory that is NOT the upload tree:
+  # the guard quarantine, domain-migration state, APK drop-box, mail state.
+  local sibling guard
+  guard="$(dirname "$upload_dir")/quarantine"
+  if [ -d "$guard" ]; then
+    record extraFiles "quarantineFiles" "$(count_files "$guard")"
+    record extraFiles "quarantineBytes" "$(bytes_of "$guard")"
+  fi
+  while IFS= read -r sibling; do
+    [ -n "$sibling" ] || continue
+    [ "$sibling" = "$upload_dir" ] && continue
+    record extraDirs "$(basename "$sibling")" "files=$(count_files "$sibling") bytes=$(bytes_of "$sibling")"
+  done < <(find "$STATE_DIR" -mindepth 1 -maxdepth 1 2>/dev/null | sort)
+
+  # --- database ------------------------------------------------------------
+  if command -v psql >/dev/null 2>&1; then
+    record db "sizeBytes" "$(psql_ro postgres -c "SELECT pg_database_size('${db}')" 2>/dev/null || echo 0)"
+    record db "encoding" "$(psql_ro postgres -c "SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname='${db}'" 2>/dev/null || echo unknown)"
+    record db "collate" "$(psql_ro postgres -c "SELECT datcollate FROM pg_database WHERE datname='${db}'" 2>/dev/null || echo unknown)"
+    record db "superuserBypass" "$(psql_ro postgres -c 'SHOW server_version_num' 2>/dev/null || echo unknown)"
+
+    local schema
+    while IFS= read -r schema; do
+      [ -n "$schema" ] && record schemas "$schema" "present"
+    done < <(psql_ro "$db" -c "SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg_%' AND nspname <> 'information_schema' ORDER BY 1" || true)
+
+    local ext
+    while IFS= read -r ext; do
+      [ -n "$ext" ] && record extensions "$ext" "installed"
+    done < <(psql_ro "$db" -c "SELECT extname FROM pg_extension ORDER BY 1" || true)
+
+    # Exact row counts where they are cheap; estimates (flagged) where not.
+    # statement_timeout keeps a huge table from stalling the inventory.
+    local table_rows
+    table_rows="$(psql_ro "$db" -c "SET statement_timeout='45s'" -c "SELECT format('%s.%s\t%s', schemaname, relname, n_live_tup) FROM pg_stat_user_tables ORDER BY 1" 2>/dev/null || true)"
+    local rows_entry count_line
+    while IFS= read -r rows_entry; do
+      [ -n "$rows_entry" ] || continue
+      count_line="$(psql_ro "$db" -c "SET statement_timeout='20s'" -c "SELECT count(*) FROM ${rows_entry%%$'\t'*}" 2>/dev/null || true)"
+      if [ -n "$count_line" ]; then
+        record tableRows "${rows_entry%%$'\t'*}" "exact=${count_line}"
+      else
+        record tableRows "${rows_entry%%$'\t'*}" "estimate=${rows_entry##*$'\t'}"
+      fi
+    done <<<"$table_rows"
+
+    record db "tableCount" "$(psql_ro "$db" -c "SELECT count(*) FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema')" 2>/dev/null || echo unknown)"
+    record db "sequenceCount" "$(psql_ro "$db" -c "SELECT count(*) FROM information_schema.sequences" 2>/dev/null || echo unknown)"
+    record db "indexCount" "$(psql_ro "$db" -c "SELECT count(*) FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog','information_schema')" 2>/dev/null || echo unknown)"
+    record db "functionCount" "$(psql_ro "$db" -c "SELECT count(*) FROM information_schema.routines WHERE routine_schema NOT IN ('pg_catalog','information_schema')" 2>/dev/null || echo unknown)"
+    record db "triggerCount" "$(psql_ro "$db" -c "SELECT count(*) FROM information_schema.triggers WHERE trigger_schema NOT IN ('pg_catalog','information_schema')" 2>/dev/null || echo unknown)"
+    record db "migrationLatest" "$(psql_ro "$db" -c "SELECT COALESCE(max(version), 'none') FROM schema_migrations" 2>/dev/null || echo unknown)"
+    record db "migrationCount" "$(psql_ro "$db" -c "SELECT count(*) FROM schema_migrations" 2>/dev/null || echo unknown)"
+    record db "userCount" "$(psql_ro "$db" -c "SELECT count(*) FROM users" 2>/dev/null || echo unknown)"
+    record db "requestCount" "$(psql_ro "$db" -c "SELECT count(*) FROM requests" 2>/dev/null || echo unknown)"
+    record db "fileCount" "$(psql_ro "$db" -c "SELECT count(*) FROM files" 2>/dev/null || echo unknown)"
+
+    local seq
+    while IFS= read -r seq; do
+      [ -n "$seq" ] || continue
+      local name last
+      name="${seq%%$'\t'*}"
+      last="$(psql_ro "$db" -c "SELECT last_value FROM ${name}" 2>/dev/null || echo unknown)"
+      record sequences "$name" "last=${last}"
+    done < <(psql_ro "$db" -c "SELECT format('%s.%s', schemaname, sequencename) FROM pg_sequences ORDER BY 1" 2>/dev/null || true)
+  fi
+
+  # --- configuration & units ----------------------------------------------
+  local conf
+  for conf in /etc/pishkan/deploy.conf /etc/pishkan/pishkan.env /etc/pishkan/initial-admin-secret.txt; do
+    if [ -f "$conf" ]; then
+      record configFiles "$(basename "$conf")" "present mode=$(stat -c '%a %U:%G' "$conf" 2>/dev/null || echo unknown) bytes=$(stat -c '%s' "$conf" 2>/dev/null || echo 0)"
+    fi
+  done
+  local unit_path
+  for unit_path in /etc/systemd/system/pishkan-api.service /etc/systemd/system/pishkan-backup.service \
+                   /etc/systemd/system/pishkan-backup.timer /etc/systemd/system/pishkan-log-maintenance.service \
+                   /etc/systemd/system/pishkan-log-maintenance.timer; do
+    [ -f "$unit_path" ] && record systemd "$(basename "$unit_path")" "present"
+  done
+  if command -v systemctl >/dev/null 2>&1; then
+    local timer
+    while IFS= read -r timer; do
+      [ -n "$timer" ] && record timers "$timer" "$(systemctl is-active "$timer" 2>/dev/null || echo unknown)"
+    done < <(systemctl list-timers --all --no-pager --no-legend 2>/dev/null | awk '{print $NF}' | grep -E '^pishkan' || true)
+  fi
+  if [ -d /etc/cron.d ]; then
+    local cron
+    for cron in /etc/cron.d/*; do
+      [ -f "$cron" ] || continue
+      record cron "$(basename "$cron")" "present"
+    done
+  fi
+  command -v crontab >/dev/null 2>&1 && record cron "rootCrontabLines" "$(crontab -l 2>/dev/null | grep -vc '^#' || echo 0)"
+
+  # --- organizational mail stack ------------------------------------------
+  if command -v docker >/dev/null 2>&1; then
+    record mail "dockerPresent" "true"
+    local names
+    names="$(docker ps -a --format '{{.Names}}|{{.Image}}|{{.State}}' 2>/dev/null || true)"
+    local line
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      case "$line" in
+        *mailserver*|*roundcube*|*pishkan-mail*)
+          record mailContainers "${line%%|*}" "${line#*|}" ;;
+      esac
+    done <<<"$names"
+    if [ -d /opt/pishkan/mail ]; then
+      record mail "configDir" "/opt/pishkan/mail (files=$(count_files /opt/pishkan/mail) bytes=$(bytes_of /opt/pishkan/mail))"
+      [ -f /opt/pishkan/mail/mail.env ] && record mail "mailEnvKeys" "$(cut -d= -f1 /opt/pishkan/mail/mail.env | grep -E '^[A-Z_]+$' | sort -u | tr '\n' ' ')"
+    fi
+    local volume
+    while IFS= read -r volume; do
+      [ -n "$volume" ] && record mailVolumes "$volume" "$(docker volume inspect --format '{{.Mountpoint}}' "$volume" 2>/dev/null || echo unknown)"
+    done < <(docker volume ls --format '{{.Name}}' 2>/dev/null | grep -E 'mail|roundcube' || true)
+  else
+    record mail "dockerPresent" "false"
+  fi
+
+  # --- scheduled background work inside the app ---------------------------
+  if [ -n "$release" ]; then
+    record release "dirty" "$(if [ -d "${release}/.git" ]; then git -C "$release" status --porcelain 2>/dev/null | wc -l | tr -d ' '; else echo unknown; fi)"
+    record release "releaseCount" "$(find "$APP_ROOT/releases" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')"
+    record release "previousLink" "$(readlink -f "$APP_ROOT/previous" 2>/dev/null | xargs -r basename 2>/dev/null || echo none)"
+    record release "nodeModules" "$([ -d "$release/node_modules" ] && echo present || echo missing)"
+    record release "builtApi" "$([ -f "$release/apps/api/dist/index.js" ] && echo present || echo missing)"
+    record release "builtWeb" "$([ -f "$release/apps/web/dist/index.html" ] && echo present || echo missing)"
+  fi
+
+  # --- backup history ------------------------------------------------------
+  local backup_root="/var/backups/pishkan"
+  if [ -d "$backup_root" ]; then
+    record backups "count" "$(find "$backup_root" -maxdepth 1 -type f \( -name 'pishkan-backup-*' -o -name 'pishkan-evidence-*' \) 2>/dev/null | wc -l | tr -d ' ')"
+    record backups "bytes" "$(bytes_of "$backup_root")"
+    local newest
+    newest="$(ls -1t "$backup_root"/pishkan-backup-* 2>/dev/null | head -1 || true)"
+    if [ -n "$newest" ]; then
+      record backups "newest" "$(basename "$newest") ($(date -u -r "$newest" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown))"
+    fi
+  fi
+
+  # --- integration surface (names only; values stay encrypted in the DB) ---
+  if command -v psql >/dev/null 2>&1; then
+    local setting
+    while IFS= read -r setting; do
+      [ -n "$setting" ] || continue
+      record settings "$setting" "present"
+    done < <(psql_ro "$db" -c "SELECT key FROM settings WHERE key ~ '^(sms|email|payments|payment|messaging|push|domain|mail)\.' ORDER BY key" 2>/dev/null | head -n 300 || true)
+  fi
+
+  step "inventory collected"
+  emit_json ok
+}
+
+# ---------------------------------------------------------------------------
+# backup — consistent, encrypted migration bundle
+# ---------------------------------------------------------------------------
+cmd_backup() {
+  require_root
+  local key_file="" tag="initial" operation_id=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --key) shift; key_file="${1:-}" ;;
+      --tag) shift; tag="${1:-initial}" ;;
+      --operation-id) shift; operation_id="${1:-}" ;;
+      *) fail_closed "unknown argument for backup: $1" ;;
+    esac
+    shift
+  done
+  [ -n "$key_file" ] || fail_closed "backup requires --key FILE"
+  [ -f "$key_file" ] || fail_closed "recovery key file is missing"
+  [ -n "$operation_id" ] || fail_closed "backup requires --operation-id (prevents stray manual runs)"
+  case "$tag" in initial|final) ;; *) fail_closed "tag must be initial or final" ;; esac
+
+  step "backup (${tag})"
+  record_reset
+  record backup "tag" "$tag"
+  record backup "operationId" "$operation_id"
+
+  command -v pishkan >/dev/null 2>&1 || fail_closed "the pishkan CLI is not installed on this host"
+
+  mkdir -p "$MIGRATION_DIR"
+  chmod 0700 "$MIGRATION_DIR"
+
+  local upload_dir release commit version db
+  upload_dir="$(resolve_upload_dir)"
+  release="$(current_release)"
+  commit="$(release_commit "$release")"
+  version="$(release_version "$release")"
+  db="$(resolve_db_name)"
+  [ -n "$commit" ] || fail_closed "the active release has no recorded commit; refusing to build a migration bundle"
+
+  record backup "sourceCommit" "$commit"
+  record backup "sourceVersion" "$version"
+  record backup "uploadDir" "$upload_dir"
+
+  # 1) Application bundle: pg_dump + uploads + manifest + application key,
+  #    encrypted with AES-256-GCM by the project's own CLI. Reusing `pishkan
+  #    backup --recovery-file` means the destination restores with the project's
+  #    own `pishkan restore`, not a parallel implementation.
+  step "creating the application bundle (database + uploads)"
+  local before_list after_list bundle
+  before_list="$(find /var/backups/pishkan -maxdepth 1 -name 'pishkan-backup-*.pishkan.enc' -printf '%f\n' 2>/dev/null | sort | tr '\n' ' ')"
+  pishkan backup --quiet --recovery-file "$key_file" || fail_closed "pishkan backup failed; no bundle was published"
+  after_list="$(find /var/backups/pishkan -maxdepth 1 -name 'pishkan-backup-*.pishkan.enc' -printf '%f\n' 2>/dev/null | sort | tr '\n' ' ')"
+  bundle="$(comm -13 <(printf '%s' "$before_list" | tr ' ' '\n' | sort) <(printf '%s' "$after_list" | tr ' ' '\n' | sort) | grep -v '^$' | head -1 || true)"
+  [ -n "$bundle" ] || bundle="$(ls -1t /var/backups/pishkan/pishkan-backup-*.pishkan.enc 2>/dev/null | head -1 | xargs -r basename || true)"
+  [ -n "$bundle" ] || fail_closed "pishkan backup reported success but no encrypted bundle exists"
+  local bundle_path="/var/backups/pishkan/${bundle}"
+  record backup "appBundle" "$bundle"
+  record backup "appBundleBytes" "$(stat -c '%s' "$bundle_path" 2>/dev/null || echo 0)"
+  record backup "appBundleSha256" "$(sha256sum "$bundle_path" | awk '{print $1}')"
+
+  # 2) Everything the application bundle does not cover: guard quarantine,
+  #    configuration, nginx vhosts, systemd units, mail configuration. Encrypted
+  #    with the same recovery key so one secret covers the whole move.
+  step "collecting configuration and extra file trees"
+  local extra_dir="${MIGRATION_DIR}/${tag}-extra"
+  rm -rf "$extra_dir"
+  mkdir -p "$extra_dir/config" "$extra_dir/nginx" "$extra_dir/systemd" "$extra_dir/mail"
+
+  local copied=0
+  local item
+  for item in "$DEPLOY_CONF" "$ENV_FILE" /etc/pishkan/deploy.conf; do
+    [ -f "$item" ] || continue
+    cp -a "$item" "$extra_dir/config/" 2>/dev/null && copied=$((copied + 1)) || true
+  done
+  for item in /etc/nginx/sites-available/pishkan*.conf /etc/nginx/snippets/pishkan-*.conf; do
+    [ -f "$item" ] || continue
+    cp -a "$item" "$extra_dir/nginx/" 2>/dev/null && copied=$((copied + 1)) || true
+  done
+  for item in /etc/systemd/system/pishkan*.service /etc/systemd/system/pishkan*.timer \
+              /etc/logrotate.d/pishkan /etc/letsencrypt/renewal/*.conf; do
+    [ -f "$item" ] || continue
+    cp -a "$item" "$extra_dir/systemd/" 2>/dev/null && copied=$((copied + 1)) || true
+  done
+  if [ -d /opt/pishkan/mail ]; then
+    # mail.env + compose file + account database; mailbox contents are docker
+    # volumes and are handled (or deliberately left) separately.
+    cp -a /opt/pishkan/mail/mail.env /opt/pishkan/mail/docker-compose.yml "$extra_dir/mail/" 2>/dev/null || true
+    if [ -d /opt/pishkan/mail/config ]; then
+      cp -a /opt/pishkan/mail/config "$extra_dir/mail/" 2>/dev/null || true
+    fi
+    copied=$((copied + 1))
+  fi
+  record backup "configFilesCollected" "$copied"
+
+  # Quarantine lives next to uploads, not inside it, so pishkan backup skips it.
+  local quarantine
+  quarantine="$(dirname "$upload_dir")/quarantine"
+  if [ -d "$quarantine" ]; then
+    tar -C "$(dirname "$quarantine")" -czf "$extra_dir/quarantine.tar.gz" "$(basename "$quarantine")" \
+      || fail_closed "quarantine archive failed"
+    record backup "quarantineFiles" "$(count_files "$quarantine")"
+  else
+    record backup "quarantineFiles" "0"
+  fi
+
+  # Per-file manifest of the upload tree: the only way to prove the destination
+  # copy is byte-identical rather than merely the same size.
+  step "recording file manifest"
+  manifest_files "$upload_dir" "$extra_dir/uploads.sha256"
+  record backup "uploadsFiles" "$(wc -l <"$extra_dir/uploads.sha256" | tr -d ' ')"
+  record backup "uploadsManifestSha256" "$(sha256sum "$extra_dir/uploads.sha256" | awk '{print $1}')"
+  record backup "uploadsBytes" "$(bytes_of "$upload_dir")"
+
+  # A recorded inventory is what the destination is compared against, so it is
+  # taken at the same moment as the bundle.
+  cmd_inventory_record_only "${extra_dir}/inventory.tsv"
+
+  local extra_name
+  extra_name="pishkan-migration-${tag}-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
+  tar -C "$extra_dir" -czf "${MIGRATION_DIR}/${extra_name}" . || fail_closed "extra archive failed"
+  local crypto="${APP_ROOT}/current/scripts/lib/backup-crypto-cli.mjs"
+  [ -f "$crypto" ] || fail_closed "the release does not ship backup-crypto-cli.mjs"
+  node "$crypto" encrypt "${MIGRATION_DIR}/${extra_name}" "${MIGRATION_DIR}/${extra_name}.pishkan.enc" "$key_file" \
+    || fail_closed "encrypting the extra archive failed"
+  node "$crypto" decrypt "${MIGRATION_DIR}/${extra_name}.pishkan.enc" "${MIGRATION_DIR}/${extra_name}.verify" "$key_file" \
+    || fail_closed "the extra archive did not read back (authentication failed)"
+  cmp -s "${MIGRATION_DIR}/${extra_name}" "${MIGRATION_DIR}/${extra_name}.verify" \
+    || fail_closed "the extra archive read-back does not match"
+  rm -f "${MIGRATION_DIR}/${extra_name}.verify" "${MIGRATION_DIR}/${extra_name}"
+  local extra_bundle="${extra_name}.pishkan.enc"
+  sha256sum "${MIGRATION_DIR}/${extra_bundle}" >"${MIGRATION_DIR}/${extra_bundle}.sha256"
+
+  record backup "extraBundle" "${extra_bundle}"
+  record backup "extraBundleBytes" "$(stat -c '%s' "${MIGRATION_DIR}/${extra_bundle}" 2>/dev/null || echo 0)"
+  record backup "extraBundleSha256" "$(sha256sum "${MIGRATION_DIR}/${extra_bundle}" | awk '{print $1}')"
+  record backup "databaseSizeBytes" "$(psql_ro postgres -c "SELECT pg_database_size('${db}')" 2>/dev/null || echo 0)"
+  rm -rf "$extra_dir"
+
+  step "bundle ready: ${bundle} + ${extra_bundle}"
+  emit_json ok
+}
+
+# Inventory without the emit_json wrapper (used while packaging). It writes to
+# its own file so it cannot clobber the bundle record the caller is building.
+cmd_inventory_record_only() {
+  local target="${1:-${MIGRATION_DIR}/inventory.tsv}" saved="$RECORD_FILE"
+  RECORD_FILE="${RECORD_DIR}/inventory-record.tsv"
+  : >"$RECORD_FILE"
+  # Re-run the facts collection only; heavy per-file hashing is already recorded
+  # by the manifest, and re-counting here keeps the two in step.
+  collect_host_facts "${PISHKAN_ROLE:-source}"
+  local upload_dir db
+  upload_dir="$(resolve_upload_dir)"
+  db="$(resolve_db_name)"
+  record inventory "uploadDir" "$upload_dir"
+  record inventory "databaseName" "$db"
+  record files "uploadsFiles" "$(count_files "$upload_dir")"
+  record files "uploadsBytes" "$(bytes_of "$upload_dir")"
+  local table
+  while IFS= read -r table; do
+    [ -n "$table" ] || continue
+    local count
+    count="$(psql_ro "$db" -c "SET statement_timeout='20s'" -c "SELECT count(*) FROM ${table}" 2>/dev/null || true)"
+    [ -n "$count" ] && record tableRows "$table" "exact=${count}"
+  done < <(psql_ro "$db" -c "SELECT format('%s.%s', schemaname, relname) FROM pg_stat_user_tables ORDER BY 1" 2>/dev/null || true)
+  record db "migrationLatest" "$(psql_ro "$db" -c "SELECT COALESCE(max(version),'none') FROM schema_migrations" 2>/dev/null || echo unknown)"
+  install -m 0600 "$RECORD_FILE" "$target"
+  RECORD_FILE="$saved"
+}
+
+# ---------------------------------------------------------------------------
+# verify-bundle — integrity check without touching any data
+# ---------------------------------------------------------------------------
+cmd_verify_bundle() {
+  require_root
+  local bundle="" key_file=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --bundle) shift; bundle="${1:-}" ;;
+      --key) shift; key_file="${1:-}" ;;
+      *) fail_closed "unknown argument for verify-bundle: $1" ;;
+    esac
+    shift
+  done
+  [ -f "$bundle" ] || fail_closed "bundle not found: ${bundle}"
+  [ -f "$key_file" ] || fail_closed "recovery key missing"
+
+  record_reset
+  record bundle "path" "$(basename "$bundle")"
+  record bundle "bytes" "$(stat -c '%s' "$bundle")"
+  record bundle "sha256" "$(sha256sum "$bundle" | awk '{print $1}')"
+
+  local work
+  work="$(mktemp -d)"
+  # shellcheck disable=SC2064
+  trap "rm -rf '$work'" EXIT
+
+  case "$bundle" in
+    *.pishkan.enc)
+      local crypto="${APP_ROOT}/current/scripts/lib/backup-crypto-cli.mjs"
+      [ -f "$crypto" ] || fail_closed "backup-crypto-cli.mjs is missing"
+      node "$crypto" decrypt "$bundle" "${work}/decrypted.tar.gz" "$key_file" \
+        || fail_closed "the bundle did not authenticate with the supplied key"
+      tar -tzf "${work}/decrypted.tar.gz" >/dev/null || fail_closed "the decrypted archive is unreadable"
+      record bundle "decrypted" "true"
+      if tar -tzf "${work}/decrypted.tar.gz" | grep -qx './database.dump'; then
+        tar -xzf "${work}/decrypted.tar.gz" -C "$work" ./database.dump ./manifest.json 2>/dev/null || true
+        if [ -f "${work}/database.dump" ]; then
+          pg_restore_bin >/dev/null || fail_closed "pg_restore is not installed on this host"
+          pg_restore --list "${work}/database.dump" >/dev/null 2>&1 || fail_closed "the PostgreSQL dump inside the bundle is unreadable"
+          record bundle "databaseDump" "readable"
+        fi
+        if [ -f "${work}/manifest.json" ]; then
+          record bundle "manifestVersion" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("appVersion",""))' "${work}/manifest.json" 2>/dev/null || echo unknown)"
+          record bundle "manifestCommit" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("commit",""))' "${work}/manifest.json" 2>/dev/null || echo unknown)"
+        fi
+      fi
+      ;;
+    *.tar.gz)
+      tar -tzf "$bundle" >/dev/null || fail_closed "the archive is unreadable"
+      ;;
+    *)
+      fail_closed "unrecognised bundle type"
+      ;;
+  esac
+
+  emit_json ok
+}
+
+# ---------------------------------------------------------------------------
+# restore — replace this host's data with a verified bundle
+# ---------------------------------------------------------------------------
+cmd_restore() {
+  require_root
+  local bundle="" key_file="" operation_id="" expect=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --bundle) shift; bundle="${1:-}" ;;
+      --key) shift; key_file="${1:-}" ;;
+      --operation-id) shift; operation_id="${1:-}" ;;
+      --expect) shift; expect="${1:-}" ;;
+      *) fail_closed "unknown argument for restore: $1" ;;
+    esac
+    shift
+  done
+  [ -f "$bundle" ] || fail_closed "bundle not found"
+  [ -f "$key_file" ] || fail_closed "recovery key missing"
+  [ -n "$operation_id" ] || fail_closed "restore requires --operation-id"
+  command -v pishkan >/dev/null 2>&1 || fail_closed "pishkan CLI missing; install the destination first"
+
+  record_reset
+  record restore "operationId" "$operation_id"
+  record restore "bundle" "$(basename "$bundle")"
+  record restore "bundleSha256" "$(sha256sum "$bundle" | awk '{print $1}')"
+  record restore "startedAt" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+  # A destination with customer data already present is never overwritten
+  # silently: the runner must have recorded an explicit approval for it.
+  local db users_count tables_count
+  db="$(resolve_db_name)"
+  tables_count="$(psql_ro "$db" -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'" 2>/dev/null || echo 0)"
+  users_count="$(psql_ro "$db" -c "SELECT count(*) FROM users" 2>/dev/null || echo 0)"
+  record restore "destinationTablesBefore" "${tables_count:-0}"
+  record restore "destinationUsersBefore" "${users_count:-0}"
+  if [ "${users_count:-0}" != "0" ] && [ "${PISHKAN_ALLOW_EXISTING_DATA:-0}" != "1" ]; then
+    fail_closed "the destination already contains users; refusing to replace them without explicit approval"
+  fi
+
+  # `pishkan restore` already stops the service, takes a safety backup, restores
+  # the dump, swaps uploads, applies the source application key and health-checks.
+  step "restoring the application bundle (safety backup included)"
+  if ! pishkan restore "$bundle" --recovery-file "$key_file" --yes; then
+    fail_closed "pishkan restore failed; inspect /var/log/pishkan and the safety backup"
+  fi
+  record restore "applicationRestored" "true"
+  record restore "restoredAt" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+  emit_json ok
+}
+
+cmd_restore_extra() {
+  require_root
+  local bundle="" key_file="" operation_id=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --bundle) shift; bundle="${1:-}" ;;
+      --key) shift; key_file="${1:-}" ;;
+      --operation-id) shift; operation_id="${1:-}" ;;
+      *) fail_closed "unknown argument for restore-extra: $1" ;;
+    esac
+    shift
+  done
+  [ -f "$bundle" ] || fail_closed "extra bundle not found"
+  [ -n "$operation_id" ] || fail_closed "restore-extra requires --operation-id"
+  command -v node >/dev/null 2>&1 || fail_closed "node is required"
+
+  record_reset
+  record restoreExtra "operationId" "$operation_id"
+  record restoreExtra "bundle" "$(basename "$bundle")"
+
+  local work upload_dir quarantine
+  work="$(mktemp -d)"
+  # shellcheck disable=SC2064
+  trap "rm -rf '$work'" EXIT
+  local crypto="${APP_ROOT}/current/scripts/lib/backup-crypto-cli.mjs"
+  [ -f "$crypto" ] || fail_closed "backup-crypto-cli.mjs is missing"
+  node "$crypto" decrypt "$bundle" "${work}/extra.tar.gz" "$key_file" || fail_closed "extra bundle did not authenticate"
+  tar -xzf "${work}/extra.tar.gz" -C "$work" || fail_closed "extra bundle is unreadable"
+
+  upload_dir="$(resolve_upload_dir)"
+  quarantine="$(dirname "$upload_dir")/quarantine"
+
+  if [ -f "${work}/quarantine.tar.gz" ]; then
+    # The quarantine directory is restored beside uploads, never inside them.
+    rm -rf "${quarantine}.incoming"
+    mkdir -p "$(dirname "$quarantine")"
+    tar -xzf "${work}/quarantine.tar.gz" -C "$(dirname "$quarantine")" || fail_closed "quarantine extraction failed"
+    if [ -d "$quarantine" ]; then
+      chown -R pishkan:pishkan "$quarantine" 2>/dev/null || true
+      chmod 0700 "$quarantine" 2>/dev/null || true
+    fi
+    record restoreExtra "quarantineFiles" "$(count_files "$quarantine")"
+  fi
+
+  # Configuration is compared, not blindly overwritten: the destination keeps
+  # its own DATABASE_URL, DB_PASSWORD and paths while domain-level settings are
+  # applied by `provision` from the runner.
+  if [ -d "${work}/config" ]; then
+    local file
+    for file in "${work}/config"/*; do
+      [ -f "$file" ] || continue
+      record restoreExtra "configCandidate" "$(basename "$file")"
+      cp -a "$file" "${MIGRATION_DIR}/$(basename "$file").from-source" 2>/dev/null || true
+    done
+    # `provision --import-conf` reads this stable path; it carries the domain,
+    # aliases and ACME contact of the installation (never the DB credentials,
+    # which stay host-specific).
+    if [ -f "${work}/config/deploy.conf" ]; then
+      install -m 0600 "${work}/config/deploy.conf" "${MIGRATION_DIR}/deploy.conf.from-source"
+      record restoreExtra "deployConfFromSource" "${MIGRATION_DIR}/deploy.conf.from-source"
+    fi
+  fi
+  if [ -f "${work}/uploads.sha256" ]; then
+    cp -a "${work}/uploads.sha256" "${MIGRATION_DIR}/uploads.from-source.sha256"
+    record restoreExtra "manifestLines" "$(wc -l <"${MIGRATION_DIR}/uploads.from-source.sha256" | tr -d ' ')"
+  fi
+  if [ -f "${work}/inventory.tsv" ]; then
+    cp -a "${work}/inventory.tsv" "${MIGRATION_DIR}/inventory.from-source.tsv"
+  fi
+
+  emit_json ok
+}
+
+# ---------------------------------------------------------------------------
+# verify-data — compare this host against the recorded source inventory
+# ---------------------------------------------------------------------------
+cmd_verify_data() {
+  require_root
+  local expect="" operation_id=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --expect) shift; expect="${1:-}" ;;
+      --operation-id) shift; operation_id="${1:-}" ;;
+      *) fail_closed "unknown argument for verify-data: $1" ;;
+    esac
+    shift
+  done
+  [ -f "$expect" ] || fail_closed "recorded inventory not found: ${expect}"
+  [ -n "$operation_id" ] || fail_closed "verify-data requires --operation-id"
+
+  record_reset
+  record verify "operationId" "$operation_id"
+  record verify "expectFile" "$(basename "$expect")"
+
+  local db upload_dir
+  db="$(resolve_db_name)"
+  upload_dir="$(resolve_upload_dir)"
+  record verify "databaseName" "$db"
+  record verify "uploadDir" "$upload_dir"
+
+  local mismatches=0 compared=0
+  local section key value
+  while IFS=$'\t' read -r section key value; do
+    case "$section" in
+      tableRows)
+        compared=$((compared + 1))
+        local expected="${value#exact=}"
+        local actual
+        actual="$(psql_ro "$db" -c "SELECT count(*) FROM ${key}" 2>/dev/null || echo missing)"
+        if [ "$actual" != "$expected" ]; then
+          mismatches=$((mismatches + 1))
+          record mismatch "$key" "expected=${expected} actual=${actual}"
+        fi
+        ;;
+      files)
+        case "$key" in
+          uploadsFiles)
+            compared=$((compared + 1))
+            local files
+            files="$(count_files "$upload_dir")"
+            record verify "uploadsFiles" "expected=${value} actual=${files}"
+            [ "$files" = "$value" ] || { mismatches=$((mismatches + 1)); record mismatch "uploadsFiles" "expected=${value} actual=${files}"; }
+            ;;
+          uploadsBytes)
+            record verify "uploadsBytes" "expected=${value} actual=$(bytes_of "$upload_dir")"
+            ;;
+        esac
+        ;;
+      db)
+        case "$key" in
+          migrationLatest)
+            compared=$((compared + 1))
+            local actual
+            actual="$(psql_ro "$db" -c "SELECT COALESCE(max(version),'none') FROM schema_migrations" 2>/dev/null || echo missing)"
+            record verify "migrationLatest" "expected=${value} actual=${actual}"
+            [ "$actual" = "$value" ] || { mismatches=$((mismatches + 1)); record mismatch "migrationLatest" "expected=${value} actual=${actual}"; }
+            ;;
+        esac
+        ;;
+    esac
+  done <"$expect"
+
+  # File-level proof: compare the uploaded per-file digest manifest produced on
+  # the source with a freshly computed one on the destination.
+  local expected_manifest="${MIGRATION_DIR}/uploads.from-source.sha256"
+  if [ -f "$expected_manifest" ]; then
+    local work
+    work="$(mktemp -d)"
+    manifest_files "$upload_dir" "${work}/current.sha256"
+    record verify "manifestCompared" "true"
+    record verify "manifestSourceSha256" "$(sha256sum "$expected_manifest" | awk '{print $1}')"
+    record verify "manifestLocalSha256" "$(sha256sum "${work}/current.sha256" | awk '{print $1}')"
+    if ! cmp -s "$expected_manifest" "${work}/current.sha256"; then
+      local missing extra
+      missing="$(comm -23 <(sort "$expected_manifest") <(sort "${work}/current.sha256") | wc -l | tr -d ' ')"
+      extra="$(comm -13 <(sort "$expected_manifest") <(sort "${work}/current.sha256") | wc -l | tr -d ' ')"
+      mismatches=$((mismatches + 1))
+      record mismatch "uploadsManifest" "missingOrDifferent=${missing} unexpected=${extra}"
+    fi
+    rm -rf "$work"
+  else
+    record verify "manifestCompared" "false"
+    record verify "manifestNote" "no source manifest on this host; run the restore phase first"
+  fi
+
+  record verify "tablesCompared" "$compared"
+  record verify "mismatches" "$mismatches"
+
+  if [ "$mismatches" -gt 0 ]; then
+    step "verification found ${mismatches} mismatch(es)"
+    emit_json mismatch
+    exit 2
+  fi
+  step "verification passed"
+  emit_json ok
+}
+
+# ---------------------------------------------------------------------------
+# test-mode — silence outbound side effects on a non-production copy
+# ---------------------------------------------------------------------------
+cmd_test_mode() {
+  require_root
+  local state="${1:-}"
+  case "$state" in on|off) ;; *) fail_closed "test-mode requires on|off" ;; esac
+  local operation_id=""
+  shift || true
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --operation-id) shift; operation_id="${1:-}" ;;
+      *) fail_closed "unknown argument for test-mode: $1" ;;
+    esac
+    shift
+  done
+  [ -n "$operation_id" ] || fail_closed "test-mode requires --operation-id"
+
+  record_reset
+  record testMode "state" "$state"
+  record testMode "operationId" "$operation_id"
+
+  local db
+  db="$(resolve_db_name)"
+
+  # The settings are the single switch every outbound module reads. Turning them
+  # off is reversible and touches no customer record.
+  local value key
+  if [ "$state" = "on" ]; then value=false; else value=true; fi
+  for key in \
+    sms.enabled sms.notify_enabled \
+    email.enabled email.notify_new_request email.notify_payment email.notify_status_change email.notify_security email.notify_tickets email.staff_welcome \
+    payments.enabled payments.zarinpal.enabled payments.zibal.enabled \
+    messaging.telegram_enabled messaging.bale_enabled messaging.rubika_enabled \
+    push.live_enabled push.relay_enabled push.fcm_enabled push.sms_fallback_enabled \
+    backup.auto backup.enabled backup.external_enabled backup.external_multi_enabled backup.external_prune_enabled ; do
+    local changed
+    changed="$(runuser -u postgres -- psql -X -q -A -t -v ON_ERROR_STOP=1 -d "$db" \
+      -c "UPDATE settings SET value='${value}', updated_at=now() WHERE key='${key}' AND value <> '${value}' RETURNING key" 2>/dev/null | tr -d '[:space:]' || true)"
+    [ -n "$changed" ] && record testMode "changed" "$key=${value}"
+  done
+
+  # Scheduled timers would send mail and email on a copy of the data.
+  if command -v systemctl >/dev/null 2>&1; then
+    if [ "$state" = "on" ]; then
+      systemctl stop pishkan-backup.timer 2>/dev/null || true
+      systemctl disable pishkan-backup.timer 2>/dev/null || true
+      systemctl stop pishkan-log-maintenance.timer 2>/dev/null || true
+    else
+      systemctl enable --now pishkan-backup.timer 2>/dev/null || true
+      systemctl enable --now pishkan-log-maintenance.timer 2>/dev/null || true
+    fi
+    record testMode "timers" "$(systemctl is-active pishkan-backup.timer 2>/dev/null || echo inactive)"
+  fi
+
+  # The API caches settings; a restart is the only way to be sure the new flags
+  # are live before anyone browses the copy.
+  systemctl restart pishkan-api 2>/dev/null || fail_closed "restarting the API failed after applying test mode"
+  local waited=0
+  while [ "$waited" -lt 60 ]; do
+    if curl -fsS --max-time 3 "http://127.0.0.1:$(grep -E '^PORT=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2 || echo 3000)/api/health" >/dev/null 2>&1; then
+      record testMode "apiHealthy" "true"
+      break
+    fi
+    waited=$((waited + 2)); sleep 2
+  done
+
+  emit_json ok
+}
+
+# ---------------------------------------------------------------------------
+# provision — apply deploy.conf (nginx/TLS/CORS/APP_URL)
+# ---------------------------------------------------------------------------
+cmd_provision() {
+  require_root
+  local domain="" email="" tls=0 operation_id="" import_conf=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --domain) shift; domain="${1:-}" ;;
+      --email) shift; email="${1:-}" ;;
+      --tls) tls=1 ;;
+      --import-conf) shift; import_conf="${1:-}" ;;
+      --operation-id) shift; operation_id="${1:-}" ;;
+      *) fail_closed "unknown argument for provision: $1" ;;
+    esac
+    shift
+  done
+  [ -n "$operation_id" ] || fail_closed "provision requires --operation-id"
+  command -v pishkan >/dev/null 2>&1 || fail_closed "pishkan CLI missing"
+
+  record_reset
+  record provision "operationId" "$operation_id"
+  record provision "domain" "$domain"
+  record provision "tlsRequested" "$([ "$tls" = 1 ] && echo true || echo false)"
+
+  [ -f "$DEPLOY_CONF" ] || fail_closed "deploy.conf missing on this host"
+
+  conf_set() {
+    local file="$1" key="$2" value="$3"
+    if grep -qE "^${key}=" "$file"; then
+      sed -i "s|^${key}=.*|${key}=${value}|" "$file"
+    else
+      printf '%s=%s\n' "$key" "$value" >>"$file"
+    fi
+  }
+
+  # Deployment keys that belong to the *installation*, not to the host: the
+  # domain, its aliases, the ACME contact and the blog/alias policy travel from
+  # the source. Host-specific keys (paths, DB credentials) never do.
+  if [ -n "$import_conf" ] && [ -f "$import_conf" ]; then
+    local key value
+    for key in DOMAIN DOMAIN_WWW DOMAIN_ALIASES ACME_EMAIL BLOG_MODE BLOG_SUBDOMAIN \
+               TIMEZONE KEEP_RELEASES CLOUDFLARE_SSL_MODE TRUST_PROXY BACKUP_ENABLED; do
+      value="$(grep -E "^${key}=" "$import_conf" 2>/dev/null | tail -1 | cut -d= -f2- || true)"
+      [ -n "$value" ] || continue
+      conf_set "$DEPLOY_CONF" "$key" "$value"
+      record provision "imported" "${key}"
+    done
+  fi
+  if [ -n "$domain" ]; then
+    conf_set "$DEPLOY_CONF" DOMAIN "$domain"
+    [ -n "$email" ] && conf_set "$DEPLOY_CONF" ACME_EMAIL "$email"
+  fi
+  # Until DNS points here, TLS is off so the copy is reachable over plain HTTP
+  # for the verification window. The activation phase turns it back on.
+  if [ "$tls" = 1 ]; then
+    conf_set "$DEPLOY_CONF" TLS_MODE auto
+  else
+    conf_set "$DEPLOY_CONF" TLS_MODE off
+  fi
+  record provision "tlsMode" "$(grep -E '^TLS_MODE=' "$DEPLOY_CONF" | cut -d= -f2)"
+
+  if ! pishkan provision >"${MIGRATION_DIR}/provision.log" 2>&1; then
+    record provision "logTail" "$(tail -n 25 "${MIGRATION_DIR}/provision.log" | tr '\n' ' ' | cut -c1-1800)"
+    emit_json failed
+    exit 1
+  fi
+  record provision "applied" "true"
+  record provision "appUrl" "$(env_value APP_URL)"
+  record provision "corsOrigins" "$(env_value CORS_ORIGINS)"
+  record provision "nginxTest" "$(nginx -t >/dev/null 2>&1 && echo ok || echo failed)"
+  emit_json ok
+}
+
+# ---------------------------------------------------------------------------
+# freeze — hold or release the public site
+# ---------------------------------------------------------------------------
+cmd_freeze() {
+  require_root
+  local state="${1:-}" minutes="120" operation_id="" code=""
+  shift || true
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --minutes) shift; minutes="${1:-120}" ;;
+      --operation-id) shift; operation_id="${1:-}" ;;
+      --code) shift; code="${1:-}" ;;
+      *) fail_closed "unknown argument for freeze: $1" ;;
+    esac
+    shift
+  done
+  case "$state" in on|off) ;; *) fail_closed "freeze requires on|off" ;; esac
+  [ -n "$operation_id" ] || fail_closed "freeze requires --operation-id"
+  command -v pishkan >/dev/null 2>&1 || fail_closed "pishkan CLI missing"
+
+  record_reset
+  record freeze "state" "$state"
+  record freeze "operationId" "$operation_id"
+
+  if [ "$state" = "on" ]; then
+    [ -n "$code" ] || code="$(shuf -i 100000-999999 -n 1 2>/dev/null || echo 483920)"
+    PISHKAN_NONINTERACTIVE=1 pishkan maintenance on "$code" --minutes "$minutes" >"${MIGRATION_DIR}/freeze.log" 2>&1 \
+      || { record freeze "logTail" "$(tail -n 20 "${MIGRATION_DIR}/freeze.log" | tr '\n' ' ')"; emit_json failed; exit 1; }
+    record freeze "maintenance" "$(pishkan maintenance status 2>/dev/null | tr '\n' ' ' | cut -c1-300)"
+  else
+    pishkan maintenance off >"${MIGRATION_DIR}/freeze.log" 2>&1 || { emit_json failed; exit 1; }
+    record freeze "maintenance" "$(pishkan maintenance status 2>/dev/null | tr '\n' ' ' | cut -c1-300)"
+  fi
+  # The owner bypass code stays on the host for the operator; it is never
+  # printed to the CI log by this script.
+  if [ "$state" = "on" ]; then
+    printf '%s\n' "$code" >"${MIGRATION_DIR}/freeze-code.txt"
+    chmod 0600 "${MIGRATION_DIR}/freeze-code.txt"
+    record freeze "bypassCodeFile" "${MIGRATION_DIR}/freeze-code.txt (root only)"
+  fi
+  emit_json ok
+}
+
+# ---------------------------------------------------------------------------
+# health — read-only probe
+# ---------------------------------------------------------------------------
+cmd_health() {
+  record_reset
+  local port
+  port="$(grep -E '^PORT=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2 || echo 3000)"
+  record health "apiHttp" "$(curl -sS -o /dev/null --max-time 6 -w '%{http_code}' "http://127.0.0.1:${port}/api/health" 2>/dev/null || echo 000)"
+  record health "apiBody" "$(curl -sS --max-time 6 "http://127.0.0.1:${port}/api/health" 2>/dev/null | head -c 400 || true)"
+  local domain=""
+  [ -f "$DEPLOY_CONF" ] && domain="$(grep -E '^DOMAIN=' "$DEPLOY_CONF" | tail -1 | cut -d= -f2 || true)"
+  if [ -n "$domain" ]; then
+    record health "domain" "$domain"
+    record health "homeViaOrigin" "$(curl -sk -o /dev/null --max-time 8 --resolve "${domain}:443:127.0.0.1" -w '%{http_code}' "https://${domain}/" 2>/dev/null || echo 000)"
+    record health "apiViaOrigin" "$(curl -sk -o /dev/null --max-time 8 --resolve "${domain}:443:127.0.0.1" -w '%{http_code}' "https://${domain}/api/health" 2>/dev/null || echo 000)"
+    record health "homeViaIp" "$(curl -s -o /dev/null --max-time 8 -w '%{http_code}' "http://127.0.0.1/" -H "Host: ${domain}" 2>/dev/null || echo 000)"
+  fi
+  record health "serviceState" "$(service_state pishkan-api)"
+  record health "dbConnections" "$(psql_ro postgres -c 'SELECT count(*) FROM pg_stat_activity' 2>/dev/null || echo unknown)"
+  record health "restoreGuard" "$([ -e "${CONFIG_DIR}/restore-in-progress" ] && echo present || echo absent)"
+  record health "diskFreeKB" "$(disk_kb /var)"
+  emit_json ok
+}
+
+# ---------------------------------------------------------------------------
+# dispatch
+# ---------------------------------------------------------------------------
+SUBCOMMAND="${1:-help}"
+shift || true
+
+case "$SUBCOMMAND" in
+  preflight)      cmd_preflight ;;
+  inventory)      cmd_inventory ;;
+  assess)         cmd_assess ;;
+  backup)         cmd_backup "$@" ;;
+  verify-bundle)  cmd_verify_bundle "$@" ;;
+  restore)        cmd_restore "$@" ;;
+  restore-extra)  cmd_restore_extra "$@" ;;
+  verify-data)    cmd_verify_data "$@" ;;
+  test-mode)      cmd_test_mode "$@" ;;
+  provision)      cmd_provision "$@" ;;
+  freeze)         cmd_freeze "$@" ;;
+  health)         cmd_health ;;
+  help|-h|--help)
+    sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'
+    ;;
+  *)
+    fail_closed "unknown subcommand: ${SUBCOMMAND}"
+    ;;
+esac

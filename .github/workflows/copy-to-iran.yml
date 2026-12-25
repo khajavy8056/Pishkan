@@ -1,0 +1,172 @@
+name: Copy Production to Iran
+
+# ---------------------------------------------------------------------------
+# France → Iran migration. Deliberately a SEPARATE workflow from deploy.yml:
+#
+#   * deploy.yml keeps deploying France exactly as before — not one line of it
+#     is changed or re-used for a destructive step;
+#   * this workflow is phase-based, resumable and re-runnable, and it refuses to
+#     run a write phase without the operator's typed confirmation;
+#   * the France server is only ever read from, except for two coordinated,
+#     reversible actions (the holding page during the final sync, and the same
+#     holding page left armed after activation so stale-DNS visitors cannot
+#     create records the new server will never see). Nothing is deleted.
+#
+# Every phase writes its outcome to a state branch (pishkan-migration-state)
+# before the next one starts, so a cancelled run, a dead runner or a closed
+# browser loses no progress. See docs/MIGRATION-IRAN-FA.md.
+#
+# Secrets (already configured, never printed):
+#   VPS_HOST / VPS_USER / VPS_SSH_KEY / VPS_PORT / VPS_HOST_KEY      — France
+#   VPS_HOST2 / VPS_USER2 / VPS_SSH_KEY2 / VPS_PORT2 / VPS_HOST_KEY2 — Iran
+# ---------------------------------------------------------------------------
+
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: 'Phase to run (auto = read-only preflight+inventory+assess)'
+        type: choice
+        required: true
+        default: auto
+        options:
+          - auto
+          - preflight
+          - inventory
+          - assess
+          - prepare
+          - backup
+          - transfer
+          - restore
+          - validate
+          - test-mode
+          - sync
+          - dns-check
+          - activate
+          - verify
+          - rollback
+          - status
+      operation_id:
+        description: 'Operation id (blank = continue the recorded operation, or a new one)'
+        type: string
+        required: false
+        default: ''
+      confirm:
+        description: 'Typed approval (COPY / SYNC / ACTIVATE / ROLLBACK-A / ROLLBACK-B); required by write phases'
+        type: string
+        required: false
+        default: ''
+      domain:
+        description: 'Public domain (blank = use the one recorded on the source server)'
+        type: string
+        required: false
+        default: ''
+      acme_email:
+        description: "Contact address for the Let's Encrypt certificate (blank = reuse the source's)"
+        type: string
+        required: false
+        default: ''
+      rollback_mode:
+        description: 'Rollback mode: a = destination never took new data, b = it did'
+        type: choice
+        required: false
+        default: a
+        options: [a, b]
+      notes:
+        description: 'Free-text note stored in the operation record'
+        type: string
+        required: false
+        default: ''
+
+# Only one migration operation may touch the two servers at a time. Cancelling
+# is allowed but never aborts a write phase halfway through a restore: the
+# confirm gate and the per-phase state are what make that safe.
+permissions:
+  contents: write
+
+concurrency:
+  group: pishkan-copy-to-iran
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    name: "${{ inputs.phase }}"
+    runs-on: ubuntu-latest
+    # A full destination build (npm ci + two builds) can take 20–30 minutes; the
+    # final sync adds a backup, a transfer and a restore. 350 minutes is the
+    # GitHub ceiling minus room for the publish step.
+    timeout-minutes: 350
+    env:
+      PHASE: ${{ inputs.phase }}
+      OPERATION_ID: ${{ inputs.operation_id }}
+      CONFIRM: ${{ inputs.confirm }}
+      DOMAIN: ${{ inputs.domain }}
+      ACME_EMAIL: ${{ inputs.acme_email }}
+      ROLLBACK_MODE: ${{ inputs.rollback_mode }}
+      NOTES: ${{ inputs.notes }}
+      MIG_STATE_BRANCH: pishkan-migration-state
+      GH_TOKEN: ${{ github.token }}
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_PORT: ${{ secrets.VPS_PORT }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_HOST_KEY: ${{ secrets.VPS_HOST_KEY }}
+      VPS_HOST2: ${{ secrets.VPS_HOST2 }}
+      VPS_USER2: ${{ secrets.VPS_USER2 }}
+      VPS_PORT2: ${{ secrets.VPS_PORT2 }}
+      VPS_SSH_KEY2: ${{ secrets.VPS_SSH_KEY2 }}
+      VPS_HOST_KEY2: ${{ secrets.VPS_HOST_KEY2 }}
+    steps:
+      - name: Checkout migration tooling
+        uses: actions/checkout@v4
+
+      - name: Restore the recorded operation state
+        run: |
+          set -euo pipefail
+          # The state lives outside the workspace so it can never be committed by
+          # accident, and it is exported to every later step through GITHUB_ENV.
+          state_dir="$RUNNER_TEMP/migration-state"
+          mkdir -p "$state_dir"
+          echo "MIG_STATE_FILE=$state_dir/state.json" >> "$GITHUB_ENV"
+          echo "MIG_REPORT_FILE=$state_dir/report.md" >> "$GITHUB_ENV"
+          MIG_STATE_FILE="$state_dir/state.json"
+          if git clone --quiet --depth 1 --branch "$MIG_STATE_BRANCH" \
+               "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$RUNNER_TEMP/state-repo" 2>/dev/null; then
+            [ -f "$RUNNER_TEMP/state-repo/state.json" ] && cp "$RUNNER_TEMP/state-repo/state.json" "$MIG_STATE_FILE"
+            [ -f "$RUNNER_TEMP/state-repo/REPORT.md" ] && cp "$RUNNER_TEMP/state-repo/REPORT.md" "$RUNNER_TEMP/migration-state/report-previous.md"
+            echo "::notice::resumed the recorded operation $(python3 scripts/migration/lib/migration-state.py get "$MIG_STATE_FILE" operationId)"
+          else
+            echo "::notice::no recorded operation yet — this run starts a new one"
+          fi
+
+      - name: Refuse to run a France deploy and a migration at the same time
+        run: |
+          set -euo pipefail
+          # deploy.yml has its own concurrency group; a deploy running right now
+          # would change the source underneath a snapshot. Read-only phases are
+          # always safe, so only write phases wait.
+          case "$PHASE" in
+            prepare|backup|transfer|restore|test-mode|sync|activate|rollback) ;;
+            *) echo "read-only phase; no deploy check needed"; exit 0 ;;
+          esac
+          runs="$(gh run list --workflow deploy.yml --limit 20 --json status,conclusion,createdAt \
+            --jq '[.[] | select(.status == "in_progress" or .status == "queued")] | length')"
+          if [ "${runs:-0}" != "0" ]; then
+            echo "::error::a 'Deploy to VPS' run is in progress. Wait for it to finish, then re-run this phase."
+            exit 1
+          fi
+
+      - name: Run the migration phase
+        run: bash scripts/migration/copy-run.sh
+
+      - name: Publish the operation state
+        if: ${{ always() }}
+        continue-on-error: true
+        run: |
+          bash scripts/migration/publish-state.sh \
+            "$MIG_STATE_FILE" "$MIG_REPORT_FILE" "$PHASE"
+
+      - name: Add the state to the job summary
+        if: ${{ always() }}
+        run: |
+          if [ -s "$MIG_REPORT_FILE" ]; then cat "$MIG_REPORT_FILE" >> "$GITHUB_STEP_SUMMARY"; fi

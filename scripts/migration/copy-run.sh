@@ -1,0 +1,811 @@
+#!/usr/bin/env bash
+# ---------------------------------------------------------------------------
+# Pishkan — France → Iran migration, phase runner
+#
+#   bash scripts/migration/copy-run.sh
+#
+# Driven by .github/workflows/copy-to-iran.yml. Every phase is an idempotent
+# function: re-running it after a failure continues the operation instead of
+# starting over, and each one records its outcome in the durable state file
+# before the next phase is allowed to run.
+#
+# Phases
+#   preflight    read-only  identity, access and capabilities of BOTH servers
+#   inventory    read-only  what the live source installation actually consists of
+#   assess       read-only  whether the destination can hold it
+#   prepare      writes     install the exact source commit on the destination
+#   backup       writes     consistent, encrypted migration bundle on the source
+#   transfer     writes     stream both bundles source → destination
+#   restore      writes     restore the bundle on the destination (safety backup kept)
+#   validate     read-only  compare destination against the recorded source state
+#   test-mode    writes     silence outbound SMS/email/payments on the copy
+#   sync         writes     short freeze, final bundle, final restore, re-verify
+#   dns-check    read-only  is the domain really answering from the destination?
+#   activate     writes     HTTPS on the destination, integrations back on
+#   verify       read-only  end-to-end verification of the live destination
+#   rollback     writes     controlled return to the source (two modes)
+#   status       read-only  print the recorded operation state
+#   auto         read-only  preflight + inventory + assess, then stop
+#
+# Environment (set by the workflow; secrets never reach this script's argv)
+#   PHASE, OPERATION_ID, CONFIRM, DOMAIN, ACME_EMAIL, NOTES, MIG_STATE_FILE
+#   VPS_HOST/VPS_USER/VPS_PORT/VPS_SSH_KEY/VPS_HOST_KEY          — source (France)
+#   VPS_HOST2/VPS_USER2/VPS_PORT2/VPS_SSH_KEY2/VPS_HOST_KEY2     — destination (Iran)
+# ---------------------------------------------------------------------------
+
+set -Eeuo pipefail
+
+SCRIPT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=lib/runner.sh
+. "${SCRIPT_ROOT}/scripts/migration/lib/runner.sh"
+
+PHASE="${PHASE:-auto}"
+OPERATION_ID="${OPERATION_ID:-}"
+CONFIRM="${CONFIRM:-}"
+DOMAIN="${DOMAIN:-}"
+ACME_EMAIL="${ACME_EMAIL:-}"
+NOTES="${NOTES:-}"
+MIG_STATE_FILE="${MIG_STATE_FILE:-}"
+
+MIG_WORKDIR="$(mktemp -d)"
+chmod 0700 "$MIG_WORKDIR"
+MIG_STATE_FILE="${MIG_STATE_FILE:-${MIG_WORKDIR}/state.json}"
+# Read by mig_fail in the library, so it is part of the runner's exported state.
+export CURRENT_PHASE=""
+export MIG_WORKDIR MIG_STATE_FILE
+
+cleanup() {
+  local rc=$?
+  [ -n "${SOURCE_AGENT:-}" ] && mig_agent_cleanup source "$SOURCE_AGENT"
+  [ -n "${DEST_AGENT:-}" ] && mig_agent_cleanup dest "$DEST_AGENT"
+  # The workstation copy of the state is written by the workflow step that
+  # publishes it; keep the workdir files, drop the credentials.
+  find "$MIG_WORKDIR" -maxdepth 1 -name '*_key' -delete 2>/dev/null || true
+  find "$MIG_WORKDIR" -maxdepth 1 -name '*_known_hosts' -delete 2>/dev/null || true
+  return "$rc"
+}
+trap cleanup EXIT
+
+# ---------------------------------------------------------------------------
+# Bootstrap: identity of the operation, SSH, and the agent
+# ---------------------------------------------------------------------------
+bootstrap_operation() {
+  MIG_STATE_BRANCH="${MIG_STATE_BRANCH:-pishkan-migration-state}"
+
+  if [ -z "$OPERATION_ID" ]; then
+    if [ -s "$MIG_STATE_FILE" ]; then
+      OPERATION_ID="$(mig_state_get operationId)"
+    fi
+  fi
+  if [ -z "$OPERATION_ID" ]; then
+    OPERATION_ID="mig-$(date -u +%Y%m%dT%H%M%SZ)-$(openssl rand -hex 3)"
+  fi
+  [[ "$OPERATION_ID" =~ ^[A-Za-z0-9._-]{6,64}$ ]] || mig_fail "OPERATION_ID must be 6–64 characters of [A-Za-z0-9._-]"
+  mig_state init "$MIG_STATE_FILE" "$OPERATION_ID" >/dev/null
+  mig_state_set phase "$PHASE"
+  mig_state_set notes "${NOTES:-}"
+  MIG_STATE_SET_PHASE="$PHASE"
+  export MIG_STATE_SET_PHASE
+
+  CURRENT_PHASE="bootstrap"
+  mig_log "operation ${OPERATION_ID}, phase ${PHASE}"
+
+  # The workflow exports secrets as environment variables; turn them into files
+  # with mode 600 before anything touches the network.
+  mig_setup_host source "${VPS_HOST:-}" "${VPS_USER:-}" "${VPS_PORT:-22}" "${VPS_SSH_KEY:-}" "${VPS_HOST_KEY:-}"
+  mig_setup_host dest "${VPS_HOST2:-}" "${VPS_USER2:-}" "${VPS_PORT2:-22}" "${VPS_SSH_KEY2:-}" "${VPS_HOST_KEY2:-}"
+
+  mig_require_root source >/dev/null
+  mig_require_root dest >/dev/null
+
+  mig_agent_prepare source
+  mig_agent_prepare dest
+}
+
+# Read the recorded facts for a host out of the state file.
+fact() { mig_state_get "$1"; }
+
+require_phase_ok() {
+  local name="$1" hint="$2"
+  if [ "$(mig_phase_status "$name")" != "ok" ] && [ "$(mig_phase_status "$name")" != "completed" ]; then
+    mig_fail "phase '${name}' has not completed successfully yet (${hint})" 5
+  fi
+}
+
+source_domain() { fact source.domain; }
+source_commit() { fact source.installCommit; }
+
+# ---------------------------------------------------------------------------
+# preflight
+# ---------------------------------------------------------------------------
+phase_preflight() {
+  CURRENT_PHASE="preflight"
+  mig_log "── preflight: proving both endpoints and their capabilities"
+
+  PISHKAN_ROLE=source mig_run_agent source preflight || mig_fail "source preflight failed"
+  cp "$MIG_LAST_JSON" "${MIG_WORKDIR}/state-source.json"
+  mig_state_merge_agent_json source "$MIG_LAST_JSON"
+  mig_state_set source.hostname "$(mig_json_value "$MIG_LAST_JSON" host.hostname unknown)"
+  mig_state_set source.machineFingerprint "$(mig_json_value "$MIG_LAST_JSON" host.machineFingerprint unknown)"
+  mig_state_set source.osPretty "$(mig_json_value "$MIG_LAST_JSON" host.osPretty unknown)"
+  mig_state_set source.arch "$(mig_json_value "$MIG_LAST_JSON" host.architecture unknown)"
+  mig_state_set source.installVersion "$(mig_json_value "$MIG_LAST_JSON" install.version none)"
+  mig_state_set source.installCommit "$(mig_json_value "$MIG_LAST_JSON" install.commit none)"
+  mig_state_set source.installed "$(mig_json_value "$MIG_LAST_JSON" install.present false)"
+  mig_state_set source.domain "$(mig_json_value "$MIG_LAST_JSON" install.domain '')"
+  mig_state_set source.publicIp "$(mig_json_value "$MIG_LAST_JSON" network.publicIp unknown | mig_mask_ip)"
+  mig_state_set source.adminAccess "$(mig_json_value "$MIG_LAST_JSON" access.root false)"
+
+  PISHKAN_ROLE=destination mig_run_agent dest preflight || mig_fail "destination preflight failed"
+  cp "$MIG_LAST_JSON" "${MIG_WORKDIR}/state-destination.json"
+  mig_state_merge_agent_json destination "$MIG_LAST_JSON"
+  mig_state_set destination.hostname "$(mig_json_value "$MIG_LAST_JSON" host.hostname unknown)"
+  mig_state_set destination.machineFingerprint "$(mig_json_value "$MIG_LAST_JSON" host.machineFingerprint unknown)"
+  mig_state_set destination.osPretty "$(mig_json_value "$MIG_LAST_JSON" host.osPretty unknown)"
+  mig_state_set destination.arch "$(mig_json_value "$MIG_LAST_JSON" host.architecture unknown)"
+  mig_state_set destination.installed "$(mig_json_value "$MIG_LAST_JSON" install.present false)"
+  mig_state_set destination.installVersion "$(mig_json_value "$MIG_LAST_JSON" install.version none)"
+  mig_state_set destination.installCommit "$(mig_json_value "$MIG_LAST_JSON" install.commit none)"
+  mig_state_set destination.domain "$(mig_json_value "$MIG_LAST_JSON" install.domain '')"
+  mig_state_set destination.publicIp "$(mig_json_value "$MIG_LAST_JSON" network.publicIp unknown | mig_mask_ip)"
+  mig_state_set destination.adminAccess "$(mig_json_value "$MIG_LAST_JSON" access.root false)"
+  mig_state_set destination.memoryMB "$(mig_json_value "$MIG_LAST_JSON" host.memoryMB 0)"
+  mig_state_set destination.cpuCores "$(mig_json_value "$MIG_LAST_JSON" host.cpuCores 0)"
+
+  local src_fp dst_fp src_host dst_host
+  src_fp="$(fact source.machineFingerprint)"
+  dst_fp="$(fact destination.machineFingerprint)"
+  src_host="$(fact source.hostname)"
+  dst_host="$(fact destination.hostname)"
+
+  [ -n "$src_fp" ] && [ "$src_fp" != "unknown" ] || mig_fail "the source host fingerprint could not be read"
+  [ -n "$dst_fp" ] && [ "$dst_fp" != "unknown" ] || mig_fail "the destination host fingerprint could not be read"
+  [ "$src_fp" != "$dst_fp" ] || mig_fail "both SSH endpoints report the SAME machine — the two secret sets point at one host"
+  [ "$src_host" != "$dst_host" ] || mig_fail "both SSH endpoints report the same hostname; refusing to treat them as two servers"
+
+  [ "$(fact source.installed)" = "true" ] || mig_fail "no Pishkan installation was found on the source server"
+  [ -n "$(fact source.installCommit)" ] && [ "$(fact source.installCommit)" != "none" ] \
+    || mig_fail "the source installation does not record the active commit"
+
+  local src_os dst_os
+  src_os="$(mig_json_value "${MIG_WORKDIR}/state-source.json" host.osId unknown)"
+  dst_os="$(mig_json_value "${MIG_WORKDIR}/state-destination.json" host.osId unknown)"
+  [ "$src_os" = "ubuntu" ] || mig_warn "source runs '${src_os}', not Ubuntu — the installer expects Ubuntu"
+  [ "$dst_os" = "ubuntu" ] || mig_fail "destination runs '${dst_os}'; the installer supports Ubuntu 22.04/24.04 only"
+
+  if [ "$(mig_json_value "${MIG_WORKDIR}/state-destination.json" network.egressNpm unreachable)" != "200" ]; then
+    mig_warn "destination cannot reach registry.npmjs.org — the destination build will fail. Fix egress (or an npm mirror) before the prepare phase."
+  fi
+  if [ "$(mig_json_value "${MIG_WORKDIR}/state-destination.json" network.egressGithub unreachable)" != "200" ]; then
+    mig_warn "destination cannot reach github.com — the installer clones the pinned commit and will fail."
+  fi
+
+  mig_phase preflight ok "src=${src_host} dst=${dst_host} commit=$(fact source.installCommit)"
+  mig_notice "preflight OK — source ${src_host} ($(fact source.installVersion)) → destination ${dst_host} ($(fact destination.osPretty))"
+}
+
+# ---------------------------------------------------------------------------
+# inventory
+# ---------------------------------------------------------------------------
+phase_inventory() {
+  CURRENT_PHASE="inventory"
+  require_phase_ok preflight "run preflight first"
+  mig_log "── inventory: reading the live source installation (read-only)"
+
+  PISHKAN_ROLE=source mig_run_agent source inventory || mig_fail "source inventory failed"
+  cp "$MIG_LAST_JSON" "${MIG_WORKDIR}/state-inventory.json"
+  mig_state_merge_agent_json sourceInventory "$MIG_LAST_JSON"
+  mig_state_set inventory.uploadDir "$(mig_json_value "$MIG_LAST_JSON" inventory.uploadDir unknown)"
+  mig_state_set inventory.database "$(mig_json_value "$MIG_LAST_JSON" inventory.databaseName unknown)"
+  mig_state_set inventory.databaseBytes "$(mig_json_value "$MIG_LAST_JSON" db.sizeBytes 0)"
+  mig_state_set inventory.uploadsFiles "$(mig_json_value "$MIG_LAST_JSON" files.uploadsFiles 0)"
+  mig_state_set inventory.uploadsBytes "$(mig_json_value "$MIG_LAST_JSON" files.uploadsBytes 0)"
+  mig_state_set inventory.quarantineFiles "$(mig_json_value "$MIG_LAST_JSON" extraFiles.quarantineFiles 0)"
+  mig_state_set inventory.migrationLatest "$(mig_json_value "$MIG_LAST_JSON" db.migrationLatest unknown)"
+  mig_state_set inventory.commit "$(mig_json_value "$MIG_LAST_JSON" install.commit none)"
+
+  local db_bytes upload_bytes total_bytes
+  db_bytes="$(fact inventory.databaseBytes)"
+  upload_bytes="$(fact inventory.uploadsBytes)"
+  total_bytes=$(( ${db_bytes:-0} + ${upload_bytes:-0} ))
+  mig_state_set inventory.totalBytes "$total_bytes"
+
+  mig_phase inventory ok "db=$(fact inventory.databaseBytes)B uploads=$(fact inventory.uploadsFiles) files/$(fact inventory.uploadsBytes)B"
+  mig_notice "inventory OK — database $(awk -v b="${db_bytes:-0}" 'BEGIN{printf "%.1f MB", b/1048576}'), uploads $(fact inventory.uploadsFiles) files / $(awk -v b="${upload_bytes:-0}" 'BEGIN{printf "%.1f MB", b/1048576}'), migrations at $(fact inventory.migrationLatest)"
+}
+
+# ---------------------------------------------------------------------------
+# assess
+# ---------------------------------------------------------------------------
+phase_assess() {
+  CURRENT_PHASE="assess"
+  require_phase_ok inventory "run inventory first"
+  mig_log "── assess: can the destination hold this installation?"
+
+  PISHKAN_ROLE=destination mig_run_agent dest assess || mig_fail "destination assessment failed"
+  cp "$MIG_LAST_JSON" "${MIG_WORKDIR}/state-assessment.json"
+
+  # Disk free on /var is what the restore actually consumes; ask the host
+  # directly instead of parsing the human-readable form out of the report.
+  local free_kb
+  free_kb="$(mig_ssh dest "df -Pk /var | awk 'NR==2 {print \$4}'" 2>/dev/null | tr -d '\r')"
+  [[ "${free_kb:-}" =~ ^[0-9]+$ ]] || mig_fail "could not read free disk space on the destination"
+  local total_bytes
+  total_bytes="$(fact inventory.totalBytes)"
+  # Three copies of the data (bundle, unpacked restore, safety backup) plus the
+  # built application and its node_modules.
+  need_kb=$(( (${total_bytes:-0} / 1024) * 3 + 6 * 1024 * 1024 ))
+  mig_state_set destination.varFreeKB "${free_kb:-0}"
+  mig_state_set destination.requiredKB "$need_kb"
+  if [ -n "$free_kb" ] && [ "$free_kb" -lt "$need_kb" ]; then
+    mig_fail "destination has $((free_kb / 1024))MB free on /var but this operation needs about $((need_kb / 1024))MB"
+  fi
+
+  local mem
+  mem="$(fact destination.memoryMB)"
+  [ "${mem:-0}" -ge 1800 ] || mig_warn "destination has only ${mem}MB RAM; 2GB or more is recommended for npm ci and the builds"
+
+  local conflicts=""
+  local ports
+  ports="$(mig_json_value "$MIG_LAST_JSON" network.listeningPorts '')"
+  case "$ports" in
+    *" 80 "*|*"80  "*|"80 "*|*" 80") conflicts="${conflicts} port80" ;;
+  esac
+  case "$ports" in
+    *" 443 "*|*" 443") conflicts="${conflicts} port443" ;;
+  esac
+  if [ -n "$conflicts" ]; then
+    mig_warn "destination already listens on:${conflicts} — confirm the installer may take over nginx"
+    mig_state_set destination.portConflicts "$conflicts"
+  fi
+  if [ "$(fact destination.installed)" = "true" ] && [ "$(fact destination.installCommit)" != "$(source_commit)" ]; then
+    mig_warn "destination already has a Pishkan installation at a different commit ($(fact destination.installCommit)); the prepare phase will align it"
+  fi
+  local dbs
+  dbs="$(mig_json_value "$MIG_LAST_JSON" db.databases '')"
+  mig_state_set destination.databases "$dbs"
+
+  mig_phase assess ok "freeKB=${free_kb:-0} requiredKB=${need_kb}"
+  mig_notice "assess OK — destination free $(( ${free_kb:-0} / 1024 ))MB, required ≈$((need_kb / 1024))MB"
+}
+
+# ---------------------------------------------------------------------------
+# prepare — install the exact source commit on the destination
+# ---------------------------------------------------------------------------
+phase_prepare() {
+  CURRENT_PHASE="prepare"
+  require_phase_ok assess "run assess first"
+  require_confirm COPY "installs the application on the destination server"
+
+  local commit
+  commit="$(source_commit)"
+  mig_log "── prepare: installing commit ${commit} on the destination (project installer, IP first, TLS later)"
+
+  # Use the project's own installer, over the project's own SSH path: the same
+  # script, the same validation, the same pinned-commit guarantee as the France
+  # deployment. No parallel installer is introduced.
+  local remote_deploy="${SCRIPT_ROOT}/scripts/ci/remote-deploy.sh"
+  [ -f "$remote_deploy" ] || mig_fail "scripts/ci/remote-deploy.sh is missing from the repository"
+
+  local path="/tmp/pishkan-deploy-${OPERATION_ID}.sh"
+  mig_ssh_stdin dest "$remote_deploy" "sudo -n install -m 0700 /dev/stdin '$path'" >/dev/null 2>&1 \
+    || mig_fail "could not upload the deployment entry point to the destination"
+
+  local rc=0
+  mig_log "running the installer on the destination — this builds the app and can take several minutes"
+  mig_ssh dest "sudo -n env PISHKAN_CONFIG_DIR=/etc/pishkan PISHKAN_STATE_DIR=/var/lib/pishkan PISHKAN_LOG_DIR=/var/log/pishkan bash '$path' install '' '' 0 '$commit' main" 2>&1 \
+    | mig_redact | tail -n 120 || rc=$?
+  mig_ssh dest "sudo -n rm -f '$path'" >/dev/null 2>&1 || true
+  [ "$rc" = "0" ] || mig_fail "the installer failed on the destination (exit ${rc}); see the job log for the redacted installer output"
+
+  # Prove the destination now runs the same commit as the source.
+  mig_run_agent dest preflight >/dev/null || mig_fail "destination preflight after install failed"
+  local installed_commit installed_version
+  installed_commit="$(mig_json_value "$MIG_LAST_JSON" install.commit none)"
+  installed_version="$(mig_json_value "$MIG_LAST_JSON" install.version none)"
+  mig_state_set destination.installCommit "$installed_commit"
+  mig_state_set destination.installVersion "$installed_version"
+  mig_state_set destination.installed "$(mig_json_value "$MIG_LAST_JSON" install.present false)"
+  [ "$installed_commit" = "$commit" ] \
+    || mig_fail "the destination reports commit ${installed_commit} but the source runs ${commit}"
+
+  # Point the destination at the same domain, but keep TLS off until DNS moves.
+  local domain
+  domain="${DOMAIN:-$(source_domain)}"
+  [ -n "$domain" ] || mig_warn "no domain recorded on the source; the destination stays IP-only until provision is run with a domain"
+  mig_state_set destination.domain "$domain"
+  PISHKAN_ROLE=destination mig_run_agent dest provision --domain "$domain" \
+    --import-conf "/var/lib/pishkan/migration/deploy.conf.from-source" \
+    --operation-id "$OPERATION_ID" \
+    || mig_fail "provisioning the destination nginx/domain configuration failed"
+
+  mig_phase prepare ok "commit=${installed_commit} version=${installed_version} domain=${domain} tls=off"
+  mig_notice "prepare OK — destination installed at ${installed_commit:0:12} (${installed_version}), HTTP only until DNS moves"
+}
+
+# ---------------------------------------------------------------------------
+# backup — the encrypted migration bundle on the source
+# ---------------------------------------------------------------------------
+RECOVERY_KEY_PATH="/etc/pishkan/migration-recovery.key"
+
+phase_backup() {
+  CURRENT_PHASE="backup"
+  require_phase_ok prepare "prepare the destination first, so the bundle has somewhere to go"
+  require_confirm COPY "creates a backup bundle on the production server"
+
+  local tag="${BACKUP_TAG:-initial}"
+  mig_log "── backup (${tag}): consistent database snapshot + files + configuration, encrypted"
+
+  # One recovery key, generated once, stored on both hosts at 0600 root-only.
+  # It is never printed and never leaves the servers.
+  local key_exists
+  key_exists="$(mig_ssh source "[ -f '$RECOVERY_KEY_PATH' ] && echo yes || echo no" 2>/dev/null | tr -d '\r')"
+  if [ "$key_exists" != "yes" ]; then
+    mig_log "generating the migration recovery key on the source (root-only, never logged)"
+    mig_ssh source "sudo -n sh -c 'umask 077; set -C; openssl rand -hex 32 > \"$RECOVERY_KEY_PATH\"'" >/dev/null 2>&1 \
+      || mig_fail "could not create the recovery key on the source"
+  fi
+  local dest_key
+  dest_key="$(mig_ssh dest "[ -f '$RECOVERY_KEY_PATH' ] && echo yes || echo no" 2>/dev/null | tr -d '\r')"
+  if [ "$dest_key" != "yes" ]; then
+    mig_log "copying the recovery key to the destination (root-only, streamed, never displayed)"
+    mig_ssh source "sudo -n cat '$RECOVERY_KEY_PATH'" 2>/dev/null \
+      | mig_ssh dest "sudo -n sh -c 'umask 077; cat > \"$RECOVERY_KEY_PATH\"'" >/dev/null 2>&1 \
+      || mig_fail "could not install the recovery key on the destination"
+  fi
+  local src_key_sha dst_key_sha
+  src_key_sha="$(mig_remote_sha source "$RECOVERY_KEY_PATH")"
+  dst_key_sha="$(mig_remote_sha dest "$RECOVERY_KEY_PATH")"
+  [ -n "$src_key_sha" ] && [ "$src_key_sha" = "$dst_key_sha" ] \
+    || mig_fail "the recovery key on the two hosts differs; refusing to continue"
+  mig_state_set backup.recoveryKeyMatches "true"
+
+  PISHKAN_ROLE=source mig_run_agent source backup --key "$RECOVERY_KEY_PATH" --tag "$tag" --operation-id "$OPERATION_ID" \
+    || mig_fail "creating the migration bundle on the source failed"
+  local json_copy="${MIG_WORKDIR}/state-backup-${tag}.json"
+  cp "$MIG_LAST_JSON" "$json_copy"
+  mig_state_merge_agent_json backup "$MIG_LAST_JSON"
+  mig_state_set backup.tag "$tag"
+  mig_state_set backup.createdAt "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+  local app_bundle extra_bundle app_sha extra_sha
+  app_bundle="$(mig_json_value "$MIG_LAST_JSON" backup.appBundle '')"
+  extra_bundle="$(mig_json_value "$MIG_LAST_JSON" backup.extraBundle '')"
+  app_sha="$(mig_json_value "$MIG_LAST_JSON" backup.appBundleSha256 '')"
+  extra_sha="$(mig_json_value "$MIG_LAST_JSON" backup.extraBundleSha256 '')"
+  [ -n "$app_bundle" ] && [ -n "$app_sha" ] || mig_fail "the source did not report an application bundle"
+
+  # Verify the bundle from the destination's point of view before any transfer:
+  # a bundle that cannot be decrypted there is worthless after the freeze.
+  mig_state_set backup.appBundle "$app_bundle"
+  mig_state_set backup.appBundleSha256 "$app_sha"
+  mig_state_set backup.extraBundle "$extra_bundle"
+  mig_state_set backup.extraBundleSha256 "$extra_sha"
+  mig_state_set backup.uploadsFiles "$(mig_json_value "$MIG_LAST_JSON" backup.uploadsFiles 0)"
+  mig_state_set backup.uploadsManifestSha256 "$(mig_json_value "$MIG_LAST_JSON" backup.uploadsManifestSha256 '')"
+  mig_state_set backup.databaseSizeBytes "$(mig_json_value "$MIG_LAST_JSON" backup.databaseSizeBytes 0)"
+  mig_state_set backup.sourceCommit "$(mig_json_value "$MIG_LAST_JSON" backup.sourceCommit '')"
+
+  mig_phase backup ok "tag=${tag} app=${app_bundle} extra=${extra_bundle}"
+  mig_notice "backup OK (${tag}) — $(mig_json_value "$MIG_LAST_JSON" backup.uploadsFiles 0) files, database $(mig_json_value "$MIG_LAST_JSON" backup.databaseSizeBytes 0) bytes"
+}
+
+# ---------------------------------------------------------------------------
+# transfer — stream both bundles to the destination
+# ---------------------------------------------------------------------------
+phase_transfer() {
+  CURRENT_PHASE="transfer"
+  require_phase_ok backup "create the bundle first"
+  require_confirm COPY "writes the migration bundle onto the destination server"
+
+  local tag="${BACKUP_TAG:-$(fact backup.tag)}"
+  local app_bundle extra_bundle app_sha extra_sha
+  app_bundle="$(fact backup.appBundle)"
+  extra_bundle="$(fact backup.extraBundle)"
+  app_sha="$(fact backup.appBundleSha256)"
+  extra_sha="$(fact backup.extraBundleSha256)"
+  [ -n "$app_bundle" ] || mig_fail "no application bundle recorded in the state"
+  [ -n "$app_sha" ] || mig_fail "the application bundle checksum is missing from the state"
+
+  mig_log "── transfer: streaming ${tag} bundles to the destination (nothing is stored on the runner)"
+  mig_ssh dest "sudo -n install -d -m 0700 /var/lib/pishkan/migration" || mig_fail "could not prepare the migration directory on the destination"
+
+  mig_transfer_file "/var/backups/pishkan/${app_bundle}" "/var/lib/pishkan/migration/${app_bundle}" "$app_sha"
+  mig_state_set transfer.appBundle "$app_bundle"
+
+  if [ -n "$extra_bundle" ] && [ -n "$extra_sha" ]; then
+    mig_transfer_file "/var/lib/pishkan/migration/${extra_bundle}" "/var/lib/pishkan/migration/${extra_bundle}" "$extra_sha"
+    mig_state_set transfer.extraBundle "$extra_bundle"
+  fi
+
+  # The manifest that proves the file tree is byte-identical travels with the
+  # bundle as a plain digest list (no file content).
+  mig_ssh dest "sudo -n sh -c 'test -f /var/lib/pishkan/migration/${app_bundle}'" || mig_fail "the bundle is missing on the destination after transfer"
+
+  mig_log "verifying the bundle is decryptable on the destination"
+  mig_run_agent dest verify-bundle --bundle "/var/lib/pishkan/migration/${app_bundle}" --key "$RECOVERY_KEY_PATH" \
+    || mig_fail "the bundle does not verify on the destination — refusing to restore from it"
+  mig_state_set transfer.verified "true"
+
+  mig_phase transfer ok "bundle=${app_bundle} verified=true"
+  mig_notice "transfer OK — bundle ${app_bundle} verified on the destination"
+}
+
+# ---------------------------------------------------------------------------
+# restore
+# ---------------------------------------------------------------------------
+phase_restore() {
+  CURRENT_PHASE="restore"
+  require_phase_ok transfer "transfer the bundle first"
+  require_confirm COPY "replaces the destination database and files"
+
+  local app_bundle extra_bundle
+  app_bundle="$(fact backup.appBundle)"
+  extra_bundle="$(fact backup.extraBundle)"
+  mig_log "── restore: replacing the destination data with the verified bundle"
+
+  # Replacing a destination that already holds users needs an explicit approval
+  # flag; a first restore into an empty database does not. The agent fails closed
+  # on its own when users exist and the flag is absent.
+  local previous_env="${MIG_REMOTE_ENV:-}"
+  if [ "$(fact restore.completed)" = "true" ] || [ "${ALLOW_EXISTING_DATA:-0}" = "1" ]; then
+    MIG_REMOTE_ENV="PISHKAN_ALLOW_EXISTING_DATA=1"
+  else
+    MIG_REMOTE_ENV=""
+  fi
+  mig_run_agent dest restore --bundle "/var/lib/pishkan/migration/${app_bundle}" --key "$RECOVERY_KEY_PATH" --operation-id "$OPERATION_ID" \
+    || { MIG_REMOTE_ENV="$previous_env"; mig_fail "restoring the bundle on the destination failed"; }
+  MIG_REMOTE_ENV="$previous_env"
+  mig_state_merge_agent_json restore "$MIG_LAST_JSON"
+  mig_state_set restore.completed "true"
+  mig_state_set restore.finishedAt "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+  if [ -n "$extra_bundle" ]; then
+    mig_run_agent dest restore-extra --bundle "/var/lib/pishkan/migration/${extra_bundle}" --key "$RECOVERY_KEY_PATH" --operation-id "$OPERATION_ID" \
+      || mig_fail "restoring the configuration and quarantine bundle failed"
+    mig_state_merge_agent_json restoreExtra "$MIG_LAST_JSON"
+  fi
+
+  mig_phase restore ok "bundle=${app_bundle}"
+  mig_notice "restore OK — destination database and files replaced from ${app_bundle}"
+}
+
+# ---------------------------------------------------------------------------
+# validate — compare the destination with what the source recorded
+# ---------------------------------------------------------------------------
+phase_validate() {
+  CURRENT_PHASE="validate"
+  require_phase_ok restore "restore first"
+
+  mig_log "── validate: comparing the destination against the recorded source inventory"
+  local expect="/var/lib/pishkan/migration/inventory.from-source.tsv"
+  local exists
+  exists="$(mig_ssh dest "[ -f '$expect' ] && echo yes || echo no" 2>/dev/null | tr -d '\r')"
+  [ "$exists" = "yes" ] || mig_fail "the recorded source inventory did not arrive with the bundle; re-run the restore phase"
+
+  local rc=0
+  mig_run_agent dest verify-data --expect "$expect" --operation-id "$OPERATION_ID" || rc=$?
+  cp "$MIG_LAST_JSON" "${MIG_WORKDIR}/state-verification.json"
+  mig_state_merge_agent_json verification "$MIG_LAST_JSON"
+
+  local mismatches
+  mismatches="$(mig_json_value "$MIG_LAST_JSON" verify.mismatches unknown)"
+  mig_state_set verification.mismatches "$mismatches"
+  mig_state_set verification.at "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+  if [ "$rc" != "0" ]; then
+    mig_phase validate failed "mismatches=${mismatches}"
+    mig_fail "verification found ${mismatches} mismatch(es); the destination does not match the source snapshot" 6
+  fi
+
+  mig_state_set verification.passed "true"
+  mig_phase validate ok "tables=$(mig_json_value "$MIG_LAST_JSON" verify.tablesCompared 0) mismatches=0"
+  mig_notice "validate OK — $(mig_json_value "$MIG_LAST_JSON" verify.tablesCompared 0) tables and the full file manifest match the source snapshot"
+}
+
+# ---------------------------------------------------------------------------
+# test-mode — no real side effects from the copy
+# ---------------------------------------------------------------------------
+phase_test_mode() {
+  CURRENT_PHASE="test-mode"
+  require_phase_ok restore "restore first"
+  require_confirm COPY "silences outbound SMS, email, payments and chat on the destination"
+
+  mig_log "── test-mode: muting outbound integrations on the destination copy"
+  mig_run_agent dest test-mode on --operation-id "$OPERATION_ID" || mig_fail "could not enable test mode on the destination"
+  mig_state_merge_agent_json testMode "$MIG_LAST_JSON"
+  mig_run_agent dest health || mig_warn "the destination health probe did not complete"
+  mig_state_merge_agent_json destinationHealth "$MIG_LAST_JSON"
+  mig_phase test-mode ok "outbound integrations off on the destination"
+  mig_notice "test-mode ON — the destination copy will not send SMS, email, chat messages or take payments"
+}
+
+# ---------------------------------------------------------------------------
+# sync — controlled freeze, final bundle, final restore, re-verify
+# ---------------------------------------------------------------------------
+phase_sync() {
+  CURRENT_PHASE="sync"
+  require_phase_ok test-mode "prepare and verify the copy first (test-mode)"
+  require_confirm SYNC "briefly freezes the live site and replaces the destination data"
+
+  mig_log "── sync: freezing the source, taking the final snapshot, re-restoring the destination"
+
+  # 1. Hold the public site behind the holding page. Customers keep a clear page,
+  #    nothing writes to the source, and the gate reopens by itself if this run
+  #    dies while the operator is looking at the outcome.
+  local freeze_minutes="${FREEZE_MINUTES:-180}"
+  PISHKAN_ROLE=source mig_run_agent source freeze on --minutes "$freeze_minutes" --operation-id "$OPERATION_ID" \
+    || mig_fail "could not put the source behind the holding page"
+  mig_state_set sync.frozenAt "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+  mig_state_set sync.freezeMinutes "$freeze_minutes"
+  mig_notice "source frozen behind the holding page for up to ${freeze_minutes} minutes (reopens automatically)"
+
+  # 2. Let in-flight requests drain before the snapshot so the dump is not taken
+  #    while a write transaction is committing.
+  sleep 10
+
+  # 3. Final bundle + transfer + restore + verify, reusing the same phases.
+  BACKUP_TAG=final phase_backup
+  BACKUP_TAG=final phase_transfer
+  ALLOW_EXISTING_DATA=1 phase_restore
+  phase_validate
+
+  mig_state_set sync.completedAt "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+  mig_phase sync ok "frozen=${freeze_minutes}min final bundle restored and verified"
+  mig_notice "sync OK — the destination holds the final snapshot; the source stays frozen until activation"
+}
+
+# ---------------------------------------------------------------------------
+# dns-check
+# ---------------------------------------------------------------------------
+phase_dns_check() {
+  CURRENT_PHASE="dns-check"
+  require_phase_ok sync "run the final sync first"
+
+  local domain
+  domain="${DOMAIN:-$(source_domain)}"
+  [ -n "$domain" ] || mig_fail "no domain is known for this operation; pass domain=..."
+  mig_state_set dns.domain "$domain"
+
+  mig_log "── dns-check: does ${domain} answer from the destination?"
+  # The addresses themselves stay out of the public artefacts; the comparison
+  # and a masked form are enough to confirm the change without publishing the
+  # origin IP behind Cloudflare.
+  local resolved dest_live source_live
+  resolved="$(getent ahostsv4 "$domain" 2>/dev/null | awk 'NR==1 {print $1}' || true)"
+  dest_live="$(mig_ssh dest "curl -fsS -m 8 https://api.ipify.org" 2>/dev/null | tr -d '\r')"
+  source_live="$(mig_ssh source "curl -fsS -m 8 https://api.ipify.org" 2>/dev/null | tr -d '\r')"
+  mig_state_set dns.resolved "$(printf '%s' "$resolved" | mig_mask_ip)"
+  mig_state_set dns.destinationPublicIp "$(printf '%s' "$dest_live" | mig_mask_ip)"
+  mig_state_set dns.sourcePublicIp "$(printf '%s' "$source_live" | mig_mask_ip)"
+
+  if [ -z "$resolved" ]; then
+    mig_phase dns-check pending "domain does not resolve yet"
+    mig_notice "dns-check: ${domain} does not resolve yet — the DNS change has not propagated"
+    exit 0
+  fi
+  # Compare against the live destination address (fetched now, not remembered).
+  if [ -n "$dest_live" ] && [ "$resolved" = "$dest_live" ]; then
+    mig_state_set dns.pointsToDestination "true"
+    mig_phase dns-check ok "resolved=$(printf '%s' "$resolved" | mig_mask_ip)"
+    mig_notice "dns-check: ${domain} resolves to the destination server"
+  elif [ -n "$source_live" ] && [ "$resolved" = "$source_live" ]; then
+    mig_state_set dns.pointsToDestination "false"
+    mig_phase dns-check pending "still pointing at the source"
+    mig_notice "dns-check: ${domain} still resolves to the source — change the A record to the destination IP, then re-run"
+  else
+    mig_state_set dns.pointsToDestination "unknown"
+    mig_phase dns-check pending "resolved=$(printf '%s' "$resolved" | mig_mask_ip) is neither host"
+    mig_warn "dns-check: ${domain} resolves to an address that is neither host (Cloudflare proxy or a third party?)"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# activate
+# ---------------------------------------------------------------------------
+phase_activate() {
+  CURRENT_PHASE="activate"
+  require_phase_ok sync "run the final sync first"
+  require_confirm ACTIVATE "turns on TLS and real SMS/email/payments on the destination"
+
+  local domain
+  domain="${DOMAIN:-$(source_domain)}"
+  [ -n "$domain" ] || mig_fail "no domain recorded; activate requires domain=..."
+
+  # Refuse to activate before the domain actually reaches the destination: a
+  # certificate request would fail and the copy would stay on HTTP.
+  local resolved dest_public
+  resolved="$(getent ahostsv4 "$domain" 2>/dev/null | awk 'NR==1 {print $1}' || true)"
+  dest_public="$(mig_ssh dest "curl -fsS -m 8 https://api.ipify.org" 2>/dev/null | tr -d '\r')"
+  if [ -n "$dest_public" ] && [ "$resolved" != "$dest_public" ] && [ "$(fact dns.pointsToDestination)" != "true" ]; then
+    mig_fail "the domain does not resolve to the destination yet; finish the DNS change, run dns-check, then activate" 7
+  fi
+
+  mig_log "── activate: HTTPS on the destination, then real integrations"
+  mig_run_agent dest provision --domain "$domain" --email "$ACME_EMAIL" --tls \
+    --import-conf "/var/lib/pishkan/migration/deploy.conf.from-source" \
+    --operation-id "$OPERATION_ID" \
+    || mig_fail "provisioning TLS on the destination failed"
+  mig_state_merge_agent_json activation.provision "$MIG_LAST_JSON"
+
+  local cert_days
+  cert_days="$(mig_ssh dest "openssl x509 -enddate -noout -in /etc/letsencrypt/live/${domain}/fullchain.pem 2>/dev/null | cut -d= -f2" 2>/dev/null | tr -d '\r')"
+  [ -n "$cert_days" ] || mig_warn "no certificate found for ${domain} after provisioning — HTTPS is not active yet"
+  mig_state_set activation.certificateValidUntil "$cert_days"
+
+  # Real integrations are enabled only now, on the live destination.
+  mig_run_agent dest test-mode off --operation-id "$OPERATION_ID" || mig_fail "could not re-enable integrations on the destination"
+  mig_state_set activation.integrationsEnabledAt "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+  # The source keeps its data and its certificate, but stays closed to writes so
+  # a visitor on stale DNS cannot create records the destination will never see.
+  mig_run_agent source freeze on --minutes "${SOURCE_HOLD_MINUTES:-10080}" --operation-id "$OPERATION_ID" \
+    || mig_warn "the source could not be re-armed behind the holding page — check it by hand"
+
+  mig_phase activate ok "domain=${domain} tls=auto integrations=on source=held"
+  mig_notice "activate OK — ${domain} now serves from the destination, integrations enabled"
+}
+
+# ---------------------------------------------------------------------------
+# verify
+# ---------------------------------------------------------------------------
+phase_verify() {
+  CURRENT_PHASE="verify"
+  require_phase_ok activate "activate first"
+
+  local domain
+  domain="${DOMAIN:-$(source_domain)}"
+  mig_log "── verify: end-to-end checks against the public domain"
+
+  local home api login assets
+  home="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://${domain}/" || echo 000)"
+  api="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://${domain}/api/health" || echo 000)"
+  login="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://${domain}/login" || echo 000)"
+  assets="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://${domain}/manifest.webmanifest" || echo 000)"
+  mig_state_set verification.public.home "$home"
+  mig_state_set verification.public.api "$api"
+  mig_state_set verification.public.login "$login"
+  mig_state_set verification.public.manifest "$assets"
+
+  # TLS chain validation from a real client, not a local socket.
+  local tls_ok="false"
+  if curl -fsS --max-time 20 "https://${domain}/api/health" >/dev/null 2>&1; then tls_ok="true"; fi
+  mig_state_set verification.public.tls "$tls_ok"
+
+  mig_run_agent dest health || mig_warn "the destination health probe did not complete"
+  mig_state_merge_agent_json destinationHealth "$MIG_LAST_JSON"
+
+  # Customer data must be readable through the public API, not just present in
+  # the database: the service catalogue is public and proves the DB link works.
+  local services
+  services="$(curl -s --max-time 20 "https://${domain}/api/public/services" | head -c 200 || true)"
+  mig_state_set verification.public.servicesReachable "$([ -n "$services" ] && echo true || echo false)"
+
+  local failures=0
+  for pair in "home:${home}" "api:${api}" "login:${login}"; do
+    case "${pair#*:}" in 200|30*) ;; *) failures=$((failures + 1)) ;; esac
+  done
+  [ "$tls_ok" = "true" ] || failures=$((failures + 1))
+  mig_state_set verification.public.failures "$failures"
+
+  if [ "$failures" -gt 0 ]; then
+    mig_phase verify failed "home=${home} api=${api} login=${login} tls=${tls_ok}"
+    mig_fail "public verification failed (${failures} check(s)); the source is still intact and frozen" 8
+  fi
+
+  mig_phase verify ok "home=${home} api=${api} tls=${tls_ok}"
+  mig_notice "verify OK — homepage ${home}, API ${api}, TLS ${tls_ok}"
+}
+
+# ---------------------------------------------------------------------------
+# rollback
+# ---------------------------------------------------------------------------
+phase_rollback() {
+  CURRENT_PHASE="rollback"
+  local mode="${ROLLBACK_MODE:-a}"
+  case "$mode" in
+    a|b) ;; *) mig_fail "ROLLBACK_MODE must be a (destination has no new data) or b (destination took new data)"; esac
+  require_confirm "ROLLBACK-$(printf '%s' "$mode" | tr '[:lower:]' '[:upper:]')" "returns service to the source server"
+
+  mig_log "── rollback (mode ${mode})"
+
+  if [ "$mode" = "a" ]; then
+    # Nothing new was written on the destination: reopen the source and let DNS
+    # come back. The destination is left untouched (data preserved) and frozen.
+    mig_run_agent source freeze off --operation-id "$OPERATION_ID" \
+      || mig_fail "could not reopen the source site; run: sudo pishkan maintenance off"
+    mig_state_set rollback.mode "a"
+    mig_state_set rollback.sourceReopenedAt "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+    mig_phase rollback ok "mode=a source reopened; destination data preserved"
+    mig_notice "rollback (mode a) — the source serves again; point DNS back to the source IP. The destination copy is untouched."
+    return 0
+  fi
+
+  # Mode B: the destination has accepted real writes. Capture them, move them
+  # back, and only then reopen the source — never overwrite live destination
+  # data with the older source copy.
+  mig_warn "mode b: the destination has new data; it will be captured and moved back to the source before the source is reopened"
+  require_phase_ok restore "nothing was ever restored; use mode a"
+
+  BACKUP_TAG=rollback phase_backup
+  local app_bundle app_sha
+  app_bundle="$(fact backup.appBundle)"
+  app_sha="$(fact backup.appBundleSha256)"
+
+  # Destination → source (reverse of the initial transfer).
+  mig_ssh source "sudo -n install -d -m 0700 /var/lib/pishkan/migration"
+  mig_log "streaming the destination snapshot back to the source"
+  set +e
+  mig_ssh dest "sudo -n cat '/var/lib/pishkan/migration/${app_bundle}'" 2>/dev/null \
+    | mig_ssh source "sudo -n sh -c 'cat > \"\$1\" && chmod 0600 \"\$1\"' _ '/var/lib/pishkan/migration/${app_bundle}'"
+  set -e
+  local src_sha
+  src_sha="$(mig_remote_sha source "/var/lib/pishkan/migration/${app_bundle}")"
+  [ "$src_sha" = "$app_sha" ] || mig_fail "the reverse transfer checksum does not match"
+
+  mig_ssh source "sudo -n env PISHKAN_ALLOW_EXISTING_DATA=1 bash '${SOURCE_AGENT}' restore --bundle '/var/lib/pishkan/migration/${app_bundle}' --key '${RECOVERY_KEY_PATH}' --operation-id '${OPERATION_ID}'" \
+    || mig_fail "restoring the destination snapshot on the source failed; both servers still hold their data"
+  mig_run_agent source freeze off --operation-id "$OPERATION_ID" || mig_warn "could not reopen the source; run sudo pishkan maintenance off"
+  mig_state_set rollback.mode "b"
+  mig_state_set rollback.completedAt "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+  mig_phase rollback ok "mode=b destination data moved to the source"
+  mig_notice "rollback (mode b) — destination data was restored onto the source and the source serves again; point DNS back"
+}
+
+# ---------------------------------------------------------------------------
+# status
+# ---------------------------------------------------------------------------
+phase_status() {
+  CURRENT_PHASE="status"
+  mig_log "── status"
+  python3 "$MIG_STATE_PY" summary "$MIG_STATE_FILE"
+  mig_phase status ok
+}
+
+# ---------------------------------------------------------------------------
+# Dispatch
+# ---------------------------------------------------------------------------
+run_phase() {
+  case "$1" in
+    preflight)  phase_preflight ;;
+    inventory)  phase_inventory ;;
+    assess)     phase_assess ;;
+    prepare)    phase_prepare ;;
+    backup)     phase_backup ;;
+    transfer)   phase_transfer ;;
+    restore)    phase_restore ;;
+    validate)   phase_validate ;;
+    test-mode)  phase_test_mode ;;
+    sync)       phase_sync ;;
+    dns-check)  phase_dns_check ;;
+    activate)   phase_activate ;;
+    verify)     phase_verify ;;
+    rollback)   phase_rollback ;;
+    status)     phase_status ;;
+    *) mig_fail "unknown phase '${1}'" 2 ;;
+  esac
+}
+
+main() {
+  bootstrap_operation
+  if [ "$PHASE" = "auto" ]; then
+    # `auto` is deliberately read-only: it never changes either server.
+    phase_preflight
+    phase_inventory
+    phase_assess
+    mig_notice "auto finished (read-only) — review the report, then run the prepare phase with confirm=COPY"
+  else
+    run_phase "$PHASE"
+  fi
+
+  # A human-readable summary is written next to the machine state, so the
+  # publish step (which runs even when a phase fails) can commit both.
+  local report="${MIG_REPORT_FILE:-${MIG_WORKDIR}/report.md}"
+  python3 "$MIG_STATE_PY" summary "$MIG_STATE_FILE" | mig_redact >"$report" || true
+  chmod 0644 "$report" 2>/dev/null || true
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$report" ]; then
+    cat "$report" >>"$GITHUB_STEP_SUMMARY"
+  fi
+}
+
+main "$@"

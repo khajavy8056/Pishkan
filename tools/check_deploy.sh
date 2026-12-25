@@ -1361,6 +1361,136 @@ android_release_workflow_contract() {
 check "the Android workflow publishes only a checked, replaceable server APK bundle" android_release_workflow_contract
 
 # ---------------------------------------------------------------------------
+# France → Iran migration tooling
+#
+# The migration adds a second, separate workflow. These checks keep the two from
+# bleeding into each other: the France deploy must keep working exactly as it
+# did, the migration must stay manual and gated, and the sensitive parts (the
+# agent's destructive paths, the state publisher) must keep their guards.
+# ---------------------------------------------------------------------------
+MIG_REMOTE="$REPO_ROOT/scripts/migration/remote/pishkan-migrate-remote.sh"
+MIG_RUNNER="$REPO_ROOT/scripts/migration/lib/runner.sh"
+MIG_PHASES="$REPO_ROOT/scripts/migration/copy-run.sh"
+MIG_STATE="$REPO_ROOT/scripts/migration/lib/migration-state.py"
+MIG_PUBLISH="$REPO_ROOT/scripts/migration/publish-state.sh"
+MIG_WORKFLOW="$REPO_ROOT/.github/workflows/copy-to-iran.yml"
+
+migration_files_exist() {
+  [ -s "$MIG_REMOTE" ] && [ -s "$MIG_RUNNER" ] && [ -s "$MIG_PHASES" ] \
+    && [ -s "$MIG_STATE" ] && [ -s "$MIG_PUBLISH" ] && [ -s "$MIG_WORKFLOW" ]
+}
+check "the migration tooling is present (agent, runner, phases, state, publisher, workflow)" migration_files_exist
+
+migration_scripts_parse() {
+  local f ok=0
+  for f in "$MIG_REMOTE" "$MIG_RUNNER" "$MIG_PHASES" "$MIG_PUBLISH"; do
+    bash -n "$f" || ok=1
+  done
+  python3 -m py_compile "$MIG_STATE" || ok=1
+  return "$ok"
+}
+check "every migration script parses" migration_scripts_parse
+
+migration_is_manual_only() {
+  [ "$(grep -c '^on:' "$MIG_WORKFLOW")" = "1" ] \
+    && grep -q '^  workflow_dispatch:' "$MIG_WORKFLOW" \
+    && ! grep -qE '^  (push|pull_request|schedule|release):' "$MIG_WORKFLOW"
+}
+check "the migration workflow can only be started by hand" migration_is_manual_only
+
+migration_does_not_touch_france_deploy() {
+  ! grep -q 'copy-to-iran\|migration/copy-run' "$REPO_ROOT/.github/workflows/deploy.yml" \
+    && grep -q 'target:' "$REPO_ROOT/.github/workflows/deploy.yml" \
+    && grep -q 'server2' "$REPO_ROOT/.github/workflows/deploy.yml"
+}
+check "deploy.yml is untouched and still handles both servers" migration_does_not_touch_france_deploy
+
+migration_uses_the_existing_secrets() {
+  local w="$MIG_WORKFLOW" n
+  for n in VPS_HOST VPS_USER VPS_PORT VPS_SSH_KEY VPS_HOST_KEY \
+           VPS_HOST2 VPS_USER2 VPS_PORT2 VPS_SSH_KEY2 VPS_HOST_KEY2; do
+    grep -q "secrets\.${n} " "$w" || grep -q "secrets\.${n}$" "$w" || return 1
+  done
+  # ... and no invented secret name.
+  [ "$(grep -oE 'secrets\.[A-Z0-9_]+' "$w" | sort -u | wc -l)" = "10" ]
+}
+check "the workflow reads exactly the ten existing secrets" migration_uses_the_existing_secrets
+
+migration_never_prints_secrets() {
+  ! grep -nE '(echo|printf|say|mig_log)[^\n]*(VPS_SSH_KEY|VPS_HOST_KEY|SSH_KEY2|HOST_KEY2)' \
+      "$MIG_WORKFLOW" "$MIG_PHASES" "$MIG_RUNNER" "$MIG_PUBLISH" >/dev/null 2>&1
+}
+check "no step echoes key material" migration_never_prints_secrets
+
+migration_needs_the_pinned_host_key() {
+  grep -q 'StrictHostKeyChecking=yes' "$MIG_RUNNER" \
+    && grep -q 'IdentitiesOnly=yes' "$MIG_RUNNER" \
+    && grep -q 'known_hosts' "$MIG_RUNNER" \
+    && ! grep -q 'StrictHostKeyChecking=no\|UserKnownHostsFile=/dev/null' "$MIG_RUNNER"
+}
+check "SSH pins host keys and never falls back to trust-on-first-use" migration_needs_the_pinned_host_key
+
+migration_gates_every_write() {
+  local phase
+  for phase in prepare backup transfer restore test-mode; do
+    awk "/^phase_${phase//-/_}\\(\\)/,/^}/" "$MIG_PHASES" | grep -q 'require_confirm COPY' || return 1
+  done
+  awk '/^phase_sync\(\)/,/^}/' "$MIG_PHASES" | grep -q 'require_confirm SYNC' || return 1
+  awk '/^phase_activate\(\)/,/^}/' "$MIG_PHASES" | grep -q 'require_confirm ACTIVATE' || return 1
+  awk '/^phase_rollback\(\)/,/^}/' "$MIG_PHASES" | grep -q 'require_confirm "ROLLBACK-' || return 1
+  # Read-only phases must not carry a gate at all (so `auto` never blocks).
+  for phase in preflight inventory assess validate dns-check verify status; do
+    awk "/^phase_${phase//-/_}\\(\\)/,/^}/" "$MIG_PHASES" | grep -q 'require_confirm' && return 1
+  done
+  return 0
+}
+check "write phases are gated and read-only phases are not" migration_gates_every_write
+
+migration_agent_fails_closed() {
+  # exit 3 on every refusal, root required for every write, an existing
+  # destination database needs explicit approval, and nothing on the source is
+  # ever removed.
+  grep -q 'EXIT_FAIL_CLOSED=3' "$MIG_REMOTE" \
+    && grep -q 'PISHKAN_ALLOW_EXISTING_DATA' "$MIG_REMOTE" \
+    && grep -q 'require_root' "$MIG_REMOTE" \
+    && grep -q 'pishkan restore' "$MIG_REMOTE" \
+    && ! grep -qE 'rm -rf .*(uploads|UPLOAD_DIR)' "$MIG_REMOTE"
+}
+check "the agent refuses to proceed unprivileged and never deletes the source data" migration_agent_fails_closed
+
+migration_keeps_the_app_key() {
+  # The encryption key must travel with the backup, never be regenerated, or
+  # every encrypted field and private document on the destination becomes
+  # unreadable. The key is inside the encrypted recovery file that `pishkan
+  # restore --recovery-file` applies, and pishkan.env travels in the extra
+  # bundle; neither script may ever invent a key.
+  grep -q -- '--recovery-file' "$MIG_REMOTE" \
+    && grep -q 'pishkan.env' "$MIG_REMOTE" \
+    && ! grep -qE 'openssl rand.*(APP_)?ENCRYPTION_KEY' "$MIG_REMOTE" "$MIG_PHASES" "$MIG_RUNNER"
+}
+check "the migration carries the application key instead of generating one" migration_keeps_the_app_key
+
+migration_state_is_private() {
+  grep -q '0o600' "$MIG_STATE" && grep -q 'os.replace' "$MIG_STATE"
+}
+check "the state document is written atomically and privately" migration_state_is_private
+
+migration_publisher_refuses_credentials() {
+  grep -q 'PRIVATE KEY' "$MIG_PUBLISH" && grep -qF 'postgres(ql)?://' "$MIG_PUBLISH"
+}
+check "the state publisher refuses to publish a credential" migration_publisher_refuses_credentials
+
+migration_documents_itself() {
+  [ -s "$REPO_ROOT/docs/MIGRATION-IRAN-FA.md" ]
+}
+check "the Persian migration runbook exists" migration_documents_itself
+
+migration_tests_pass() {
+  bash "$REPO_ROOT/scripts/migration/tests/test-migration.sh" >/dev/null 2>&1
+}
+check "the migration test suite passes" migration_tests_pass
+
+# ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 printf '\n----------------------------------------------------------------\n'
 printf 'check_deploy: %d passed, %d failed\n' "$PASS" "$FAIL"
