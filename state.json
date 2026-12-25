@@ -127,6 +127,16 @@
   },
   "varFreeKB": 41086604
  },
+ "destinationProvision": {
+  "provision": {
+   "domain": "takpishkhan.com",
+   "logTail": "",
+   "operationId": "mig-20261225T130650Z-69c2a5",
+   "tlsMode": "off",
+   "tlsRequested": "false"
+  },
+  "result": "failed"
+ },
  "diagnostics": {
   "dest": {
    "deploy-session": {
@@ -781,6 +791,12 @@
   {
    "at": "2026-12-25T17:50:45Z",
    "detail": "provisioning the destination nginx/domain configuration failed",
+   "phase": "prepare",
+   "status": "failed"
+  },
+  {
+   "at": "2026-12-25T18:04:42Z",
+   "detail": "provisioning the destination nginx/domain configuration failed: no detail recorded",
    "phase": "prepare",
    "status": "failed"
   }
@@ -1493,6 +1509,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T17:39:43Z",
- "updatedAt": "2026-12-25T17:50:45Z"
+ "startedAt": "2026-12-25T18:03:29Z",
+ "updatedAt": "2026-12-25T18:04:42Z"
 }
