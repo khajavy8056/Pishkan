@@ -342,21 +342,21 @@
      "apiBody": "{\"ok\":true,\"status\":\"ok\",\"service\":\"pishkan\"}",
      "apiHttp": "200",
      "apiViaOrigin": "000000",
-     "busyProcesses": "1549 sshd: /usr/sbin/sshd -D [listener] 1 of 10-100 startups;1952 /snap/microk8s/9072/kubelite --scheduler-args-file=/var/snap/microk8s/9072/args/kube-scheduler --controller-manager-args-file=/var/snap/microk8s/9072/args/kube-controller-manager --proxy-args-file=/var/snap/microk8s/9072/args/kube-proxy --kubelet-args-file=/var/snap/microk8s/9072/args/kubelet --apiserver-args-file=/var/snap/microk8s/9072/args/kube-apiserver --kubeconfig-file=/var/snap/microk8s/9072/credentials/client.config --start-control-plane=true;402672 /usr/bin/node dist/index.js;",
-     "dbConnections": "8",
-     "diskFreeKB": "39225580",
+     "busyProcesses": "1549 sshd: /usr/sbin/sshd -D [listener] 1 of 10-100 startups;541749 /snap/microk8s/9072/kubelite --scheduler-args-file=/var/snap/microk8s/9072/args/kube-scheduler --controller-manager-args-file=/var/snap/microk8s/9072/args/kube-controller-manager --proxy-args-file=/var/snap/microk8s/9072/args/kube-proxy --kubelet-args-file=/var/snap/microk8s/9072/args/kubelet --apiserver-args-file=/var/snap/microk8s/9072/args/kube-apiserver --kubeconfig-file=/var/snap/microk8s/9072/credentials/client.config --start-control-plane=true;556254 /usr/bin/node dist/index.js;",
+     "dbConnections": "9",
+     "diskFreeKB": "37146696",
      "domain": "takpishkhan.com",
      "dpkgLocked": "no",
      "homeViaIp": "200",
      "homeViaOrigin": "000000",
-     "installedTools": "node=yes npm=yes psql=yes pg_restore=yes nginx=yes certbot=yes docker=no ",
-     "loadAvg1m": "1.25",
+     "installedTools": "node=yes npm=yes psql=yes pg_restore=yes nginx=yes certbot=yes docker=yes ",
+     "loadAvg1m": "0.67",
      "restoreGuard": "absent",
      "serviceState": "active"
     },
     "healthLog": {
      "log": [
-      "api-2026-12-25.jsonl bytes=4076 modified=18:18:10Z",
+      "api-2026-12-25.jsonl bytes=24127 modified=20:53:29Z",
       "deploy-session-runner.sh bytes=461 modified=17:34:55Z",
       "deploy-session.exit bytes=2 modified=17:49:36Z",
       "deploy-session.log bytes=19553 modified=17:49:36Z",
@@ -646,6 +646,18 @@
     "install-journal.jsonl": "bytes=1672 modified=2026-12-25T17:49:36Z",
     "install.log": "bytes=17668 modified=2026-12-25T17:49:36Z",
     "prepare.out": "bytes=20431 modified=2026-12-25T17:49:39Z"
+   },
+   "mail": {
+    "mailStatus": {
+     "containers": "pishkan-webmail-db|running|Up 11 minutes (healthy)",
+     "docker": "present",
+     "mailEnv": "present",
+     "maildirFiles": "33",
+     "result": "ok",
+     "running": "1",
+     "total": "1"
+    },
+    "result": "ok"
    },
    "prepare": {
     "out": {
@@ -1017,9 +1029,21 @@
     }
    },
    "logFile": {
-    "deploy-session.log": "bytes=46237 modified=2026-12-25T04:31:18Z",
+    "deploy-session.log": "bytes=0 modified=2026-12-25T20:30:01Z",
     "install-journal.jsonl": "bytes=0 modified=2026-12-11T20:30:01Z",
     "install.log": "bytes=0 modified=2026-12-11T20:30:01Z"
+   },
+   "mail": {
+    "mailStatus": {
+     "containers": "pishkan-mail|running|Up 12 days (healthy) pishkan-webmail|running|Up 16 hours pishkan-webmail-db|running|Up 2 weeks (healthy)",
+     "docker": "present",
+     "mailEnv": "present",
+     "maildirFiles": "33",
+     "result": "ok",
+     "running": "3",
+     "total": "3"
+    },
+    "result": "ok"
    },
    "prepare": {
     "out": {
@@ -1033,9 +1057,9 @@
    "probe1": "rc=0 cmd=id -u out=1001",
    "probe2": "rc=0 cmd=sudo -n id -u out=0",
    "probe3": "rc=0 cmd=sudo -n sh -c 'echo outer-ok' out=outer-ok",
-   "probe4": "rc=0 cmd=sudo -n sh -c 'umask 077; openssl rand -hex 4' out=cc281b8b",
+   "probe4": "rc=0 cmd=sudo -n sh -c 'umask 077; openssl rand -hex 4' out=4be01cde",
    "probe5": "rc=0 cmd=sudo -n sh -c 't=$(mktemp /etc/pishkan/.probe.XXXXXX) && echo made:$(dirname $t) && rm -f $t' out=made:/etc/pishkan",
-   "probe6": "rc=0 cmd=ls -ld /etc/pishkan out=drwxr-x--- 4 root pishkan 4096 Dec 25 21:57 /etc/pishkan",
+   "probe6": "rc=0 cmd=ls -ld /etc/pishkan out=drwxr-x--- 4 root pishkan 4096 Dec 26 00:25 /etc/pishkan",
    "probe7": "rc=1 cmd=sudo -n test -x /usr/local/sbin/pishkan-migrate-remote && echo agent-exec-ok out=",
    "result": "ok"
   }
@@ -1055,13 +1079,13 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "test-mode",
+ "lastPhase": "diagnose",
  "lastStatus": "ok",
- "lastSuccessAt": "2026-12-25T20:53:34Z",
- "lastSuccessPhase": "test-mode",
+ "lastSuccessAt": "2026-12-25T20:55:40Z",
+ "lastSuccessPhase": "diagnose",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "test-mode",
+ "phase": "diagnose",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1427,6 +1451,12 @@
    "at": "2026-12-25T20:53:34Z",
    "detail": "outbound integrations off on the destination",
    "phase": "test-mode",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-25T20:55:40Z",
+   "detail": "logs collected",
+   "phase": "diagnose",
    "status": "ok"
   }
  ],
@@ -2177,7 +2207,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T20:52:55Z",
+ "startedAt": "2026-12-25T20:54:49Z",
  "testMode": {
   "result": "ok",
   "testMode": {
@@ -2211,7 +2241,7 @@
   "extraBundle": "pishkan-migration-initial-20261225T183808Z.tar.gz.pishkan.enc",
   "verified": true
  },
- "updatedAt": "2026-12-25T20:53:34Z",
+ "updatedAt": "2026-12-25T20:55:40Z",
  "verification": {
   "at": "2026-12-25T20:52:12Z",
   "driftAccepted": {

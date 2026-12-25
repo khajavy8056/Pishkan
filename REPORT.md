@@ -1,8 +1,8 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-25T20:53:34Z
-- last phase: test-mode (ok)
+- updated: 2026-12-25T20:55:40Z
+- last phase: diagnose (ok)
 
 | Phase | Status | At | Detail |
 | --- | --- | --- | --- |
@@ -67,6 +67,7 @@
 | validate | failed | 2026-12-25T20:49:52Z | verification found 7 mismatch(es); the destination does not match the source snapshot |
 | validate | ok | 2026-12-25T20:52:12Z | tables=135 mismatches=0 |
 | test-mode | ok | 2026-12-25T20:53:34Z | outbound integrations off on the destination |
+| diagnose | ok | 2026-12-25T20:55:40Z | logs collected |
 
 ## Source
 - hostname: 79137125492670162907
