@@ -50,6 +50,7 @@
   "installExitCode": "none",
   "installRunning": true,
   "installSessionAlive": "yes",
+  "installStalledOnPrompt": "(e.g. pishkan.example.ir — without https:// and without a path): ",
   "installVersion": "none",
   "installed": false,
   "machineFingerprint": "9d1102344027c2bea36e1e0228e1fdc336e8369f35043d6d41d6a3109284f951",
@@ -571,13 +572,13 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "diagnose",
- "lastStatus": "ok",
+ "lastPhase": "prepare",
+ "lastStatus": "failed",
  "lastSuccessAt": "2026-12-25T17:33:23Z",
  "lastSuccessPhase": "diagnose",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "diagnose",
+ "phase": "prepare",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -770,6 +771,12 @@
    "detail": "logs collected",
    "phase": "diagnose",
    "status": "ok"
+  },
+  {
+   "at": "2026-12-25T17:36:43Z",
+   "detail": "the installer is waiting for input on its terminal ('(e.g. pishkan.example.ir — without https:// and without a path): '), which no detached run can give it. Nothing was changed; re-run prepare (it now passes the domain explicitly).",
+   "phase": "prepare",
+   "status": "failed"
   }
  ],
  "schemaVersion": 1,
@@ -1468,6 +1475,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T17:32:46Z",
- "updatedAt": "2026-12-25T17:33:23Z"
+ "startedAt": "2026-12-25T17:34:13Z",
+ "updatedAt": "2026-12-25T17:36:43Z"
 }
