@@ -372,12 +372,29 @@ mig_transfer_file() {
   local remote_path="$1" dest_path="$2" expected_sha="$3"
   mig_log "transferring $(basename "$remote_path") ($(mig_ssh source "sudo -n stat -c %s '$remote_path'" 2>/dev/null | tr -d '\r') bytes, streamed)"
 
+  # A long stream with no output is indistinguishable from a stalled one, so the
+  # destination's file size is reported while the bytes are still moving.
+  local expected_bytes reporter=""
+  expected_bytes="$(mig_ssh source "sudo -n stat -c %s '$remote_path'" </dev/null 2>/dev/null | tr -d '\r')"
+  (
+    local last=0 size
+    while sleep 45; do
+      size="$(mig_ssh dest "sudo -n stat -c %s '$dest_path' 2>/dev/null || echo 0" </dev/null 2>/dev/null | tr -d '\r')"
+      size="${size:-0}"
+      [ "$size" -gt "$last" ] 2>/dev/null || continue
+      last="$size"
+      mig_log "  … $(basename "$remote_path"): $((size / 1048576)) of $(( ${expected_bytes:-0} / 1048576 )) MiB"
+    done
+  ) &
+  reporter=$!
+
   local -a pipe_status=()
   set +e
   mig_ssh source "sudo -n cat '$remote_path'" 2>"${MIG_WORKDIR}/transfer-source.err" \
     | mig_ssh dest "sudo -n sh -c 'cat > \"\$1\" && chmod 0600 \"\$1\"' _ '$dest_path'" 2>"${MIG_WORKDIR}/transfer-dest.err"
   pipe_status=("${PIPESTATUS[@]}")
   set -e
+  [ -n "$reporter" ] && kill "$reporter" 2>/dev/null || true
 
   if [ "${pipe_status[0]}" != "0" ]; then
     mig_fail "reading $(basename "$remote_path") on the source host failed"
