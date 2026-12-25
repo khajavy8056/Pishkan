@@ -25,6 +25,7 @@
 #   snapshot-logs [--lines N]
 #   conf-value --key KEY
 #   journal --unit UNIT [--lines N] [--grep PATTERN]
+#   set-env-key --key COOKIE_SECURE --value true --operation-id ID
 #                             apply deploy.conf (nginx/TLS/API settings)
 #   freeze on|off [--minutes N]
 #                             hold/restore the public site behind the holding page
@@ -1727,6 +1728,76 @@ cmd_journal() {
 }
 
 # ---------------------------------------------------------------------------
+# set-env-key — one allowlisted key in pishkan.env, atomically
+#
+# Needed because the installer writes COOKIE_SECURE=false for an HTTP-only
+# install, while the API refuses to boot in production unless it is true: the
+# destination would otherwise sit in a restart loop with a dead API and no
+# obvious reason. Only two keys may be changed here — this is not a general
+# environment writer on a production host.
+# ---------------------------------------------------------------------------
+cmd_set_env_key() {
+  require_root
+  ensure_migration_dir
+  local key="" value="" operation_id=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --key) shift; key="${1:-}" ;;
+      --value) shift; value="${1:-}" ;;
+      --operation-id) shift; operation_id="${1:-}" ;;
+      *) fail_closed "unknown argument for set-env-key: $1" ;;
+    esac
+    shift
+  done
+  case "$key" in
+    COOKIE_SECURE|TRUST_PROXY) ;;
+    *) fail_closed "only COOKIE_SECURE and TRUST_PROXY may be changed here" ;;
+  esac
+  case "$value" in
+    true|false) ;;
+    *) fail_closed "value must be true or false" ;;
+  esac
+  [ -n "$operation_id" ] || fail_closed "set-env-key requires --operation-id"
+  [ -f "$ENV_FILE" ] || fail_closed "pishkan.env is missing"
+
+  record_reset
+  record envKey "key" "$key"
+  record envKey "previous" "$(grep -E "^${key}=" "$ENV_FILE" | tail -1 | cut -d= -f2- || echo none)"
+  local tmp
+  tmp="$(mktemp "${CONFIG_DIR}/.env.XXXXXX")"
+  if grep -qE "^${key}=" "$ENV_FILE"; then
+    sed -E "s|^${key}=.*|${key}=${value}|" "$ENV_FILE" >"$tmp"
+  else
+    cp "$ENV_FILE" "$tmp"
+    printf '%s=%s\n' "$key" "$value" >>"$tmp"
+  fi
+  chown --reference="$ENV_FILE" "$tmp" 2>/dev/null || true
+  chmod --reference="$ENV_FILE" "$tmp" 2>/dev/null || true
+  mv "$tmp" "$ENV_FILE"
+  record envKey "now" "$(grep -E "^${key}=" "$ENV_FILE" | tail -1 | cut -d= -f2- || echo none)"
+
+  systemctl restart pishkan-api 2>/dev/null || true
+  local i health=failed
+  for i in $(seq 1 30); do
+    if curl -fsS --max-time 3 "http://127.0.0.1:$(api_port)/api/health" >/dev/null 2>&1; then
+      health=ok
+      break
+    fi
+    sleep 2
+  done
+  record envKey "apiHealth" "$health"
+  record envKey "serviceState" "$(service_state pishkan-api)"
+  [ "$health" = "ok" ] || { emit_json failed; exit 1; }
+  emit_json ok
+}
+
+api_port() {
+  local port=""
+  [ -f "$ENV_FILE" ] && port="$(grep -E '^PORT=' "$ENV_FILE" | tail -1 | cut -d= -f2- || true)"
+  printf '%s' "${port:-4000}"
+}
+
+# ---------------------------------------------------------------------------
 # dispatch
 # ---------------------------------------------------------------------------
 SUBCOMMAND="${1:-help}"
@@ -1749,6 +1820,7 @@ case "$SUBCOMMAND" in
   snapshot-logs)  cmd_snapshot_logs "$@" ;;
   conf-value)     cmd_conf_value "$@" ;;
   journal)        cmd_journal "$@" ;;
+  set-env-key)    cmd_set_env_key "$@" ;;
   health)         cmd_health ;;
   help|-h|--help)
     sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'

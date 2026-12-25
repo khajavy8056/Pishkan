@@ -507,7 +507,16 @@ phase_prepare() {
   fi
   mig_state_merge_agent_json destinationProvision "$MIG_LAST_JSON"
 
-  mig_phase prepare ok "commit=${installed_commit} version=${installed_version} domain=${domain} tls=off"
+  # The installer writes COOKIE_SECURE=false for an HTTP-only install, and the
+  # API refuses to boot in production unless it is true — so the destination
+  # would restart-loop with a dead API until activation. Keep the API running,
+  # and say plainly that the public vhost is HTTP-only until then.
+  mig_run_agent dest set-env-key --key COOKIE_SECURE --value true --operation-id "$OPERATION_ID" \
+    || mig_fail "the destination API did not become healthy (cookie security versus the production guard); inspect the diagnose phase" 9
+  mig_state_merge_agent_json destinationEnv "$MIG_LAST_JSON"
+  mig_notice "destination API is healthy; its public vhost stays HTTP-only until activate issues the certificate"
+
+  mig_phase prepare ok "commit=${installed_commit} version=${installed_version} domain=${domain} tls=off api=healthy"
   mig_notice "prepare OK — destination installed at ${installed_commit:0:12} (${installed_version}), HTTP only until DNS moves"
 }
 
