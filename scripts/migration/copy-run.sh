@@ -59,6 +59,9 @@ export CURRENT_PHASE=""
 on_error() {
   local rc=$? line="$1" cmd="$2"
   trap - ERR
+  # mig_fail already explained the failure and recorded it; this trap exists for
+  # the failures nobody predicted.
+  [ -n "${MIG_FAILED:-}" ] && exit "$rc"
   printf '::error::migration aborted at %s line %s (exit %s): %s\n' \
     "${BASH_SOURCE[0]##*/}" "$line" "$rc" "$(printf '%s' "$cmd" | cut -c1-200 | mig_redact)"
   mig_phase "${CURRENT_PHASE:-unknown}" failed "aborted at line ${line} (exit ${rc})" 2>/dev/null || true
@@ -386,7 +389,7 @@ phase_prepare() {
   [ -n "$domain" ] || mig_fail "the source has no domain configured; refusing an interactive install on the destination"
 
   local session_exit="/var/log/pishkan/deploy-session.exit"
-  local budget_min="${PREPARE_TIMEOUT_MIN:-150}"
+  local budget_min="${PREPARE_TIMEOUT_MIN:-290}"
   local deadline=$(( $(date +%s) + budget_min * 60 ))
   local running rc_file waited=0
 
@@ -425,9 +428,18 @@ phase_prepare() {
     fi
     waited=$((waited + 1))
     if [ $((waited % 10)) -eq 0 ]; then
-      local step
-      step="$(mig_ssh_retry dest "tail -n 1 /var/log/pishkan/install-journal.jsonl 2>/dev/null | cut -c1-160 || echo '(no journal yet)'" | tr -d '\r')" || true
-      mig_log "installer running ($((waited * 30 / 60)) min): $(printf '%s' "${step:-unknown}" | mig_redact)"
+      local step tools load
+      step="$(mig_ssh_retry dest "tail -n 1 /var/log/pishkan/install-journal.jsonl 2>/dev/null | cut -c1-200 || echo '(no journal yet)'" | tr -d '\r')" || true
+      tools="$(mig_ssh_retry dest "for t in node npm psql nginx; do command -v \$t >/dev/null 2>&1 && printf '%s=yes ' \$t || printf '%s=no ' \$t; done; ls -d /opt/pishkan/releases/* 2>/dev/null | tail -1" | tr -d '\r')" || true
+      load="$(mig_ssh_retry dest "cut -d' ' -f1 /proc/loadavg" | tr -d '\r')" || true
+      # Recorded, not just printed: the operation record is readable while the
+      # run is still going, which is the only way to see progress from outside.
+      mig_state_set prepareProgress.at "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+      mig_state_set prepareProgress.elapsedMin "$((waited * 30 / 60))"
+      mig_state_set prepareProgress.journalStep "$(printf '%s' "${step:-unknown}" | mig_redact | cut -c1-300)"
+      mig_state_set prepareProgress.tools "$(printf '%s' "${tools:-unknown}" | cut -c1-200)"
+      mig_state_set prepareProgress.load1m "${load:-unknown}"
+      mig_log "installer running ($((waited * 30 / 60)) min): tools=${tools:-unknown} load=${load:-?}"
     fi
     sleep 30
   done

@@ -33,6 +33,7 @@ mig_warn() { printf '::warning::%s\n' "$*"; }
 mig_notice() { printf '::notice::%s\n' "$*"; }
 mig_fail() {
   local message="$1" code="${2:-1}"
+  MIG_FAILED=1
   printf '::error::%s\n' "$message" >&2
   mig_phase "${CURRENT_PHASE:-unknown}" failed "$message"
   exit "$code"
@@ -260,6 +261,8 @@ mig_agent_cleanup() {
 # ---------------------------------------------------------------------------
 
 MIG_LAST_JSON=""
+# Set by mig_fail so the ERR trap does not report the same failure twice.
+export MIG_FAILED=""
 
 mig_run_agent() {
   local role="$1"; shift
