@@ -80,7 +80,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: pishkan-vps-deploy
+  group: ${{ inputs.action == 'migration-audit' && format('pishkan-migration-audit-{0}', inputs.target || 'primary') || 'pishkan-vps-deploy' }}
   cancel-in-progress: false
 
 jobs:
