@@ -1,4 +1,7 @@
 {
+ "backup": {
+  "recoveryKeyMatches": true
+ },
  "createdAt": "2026-12-25T13:06:50Z",
  "destination": {
   "access": {
@@ -966,13 +969,13 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "prepare",
- "lastStatus": "ok",
+ "lastPhase": "backup",
+ "lastStatus": "failed",
  "lastSuccessAt": "2026-12-25T18:18:12Z",
  "lastSuccessPhase": "prepare",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "prepare",
+ "phase": "backup",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1207,6 +1210,12 @@
    "detail": "commit=27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b version=1.0.1269 domain=takpishkhan.com tls=off api=healthy",
    "phase": "prepare",
    "status": "ok"
+  },
+  {
+   "at": "2026-12-25T18:20:03Z",
+   "detail": "creating the migration bundle on the source failed",
+   "phase": "backup",
+   "status": "failed"
   }
  ],
  "prepareProgress": {
@@ -1917,6 +1926,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T18:16:11Z",
- "updatedAt": "2026-12-25T18:18:12Z"
+ "startedAt": "2026-12-25T18:18:58Z",
+ "updatedAt": "2026-12-25T18:20:03Z"
 }
