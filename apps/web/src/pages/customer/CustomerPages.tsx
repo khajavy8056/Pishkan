@@ -189,7 +189,7 @@ export function CustomerDashboard() {
               >
                 <CategoryArt name={category.icon} color={category.color} className="mx-auto size-16 transition duration-300 group-hover:scale-110 group-hover:-rotate-3 sm:size-[4.4rem]" glyphClassName="size-9" />
                 <span className="mt-3 block whitespace-normal break-words text-xs leading-5 font-bold text-navy-900">{category.title}</span>
-                <span className="absolute bottom-3 left-3 grid size-5.5 place-items-center rounded-full bg-surface-3 text-brand-700 ring-1 ring-line transition group-hover:-translate-x-0.5">
+                <span className="absolute bottom-3 left-3 grid size-5.5 place-items-center rounded-full bg-surface-3 text-accent ring-1 ring-line transition group-hover:-translate-x-0.5">
                   <ChevronLeft className="size-3.5" />
                 </span>
               </Link>
@@ -355,7 +355,7 @@ export function CustomerDashboard() {
             {noticeItems.map((item, index) => {
               const inner = (
                 <>
-                  <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-sky-400 to-brand-600 text-white shadow-md shadow-brand-600/25">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-brand-700 to-brand-600 text-white shadow-md shadow-brand-600/25">
                     {noticeIcons[index % noticeIcons.length]}
                   </span>
                   <span className="min-w-0 flex-1">
@@ -378,9 +378,9 @@ export function CustomerDashboard() {
       {/* ----------------------------- trust strip ------------------------- */}
       <footer className="mt-6 flex flex-wrap items-center gap-3 rounded-[1.4rem] bg-surface px-4 py-3.5 shadow-soft ring-1 ring-line sm:px-5">
         <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-navy-700">
-          <span className="flex items-center gap-2 rounded-full bg-surface-2 px-3.5 py-2 ring-1 ring-line"><Landmark className="size-4 text-brand-600" /> سامانهٔ هوشمند خدمات دولتی</span>
-          <span className="flex items-center gap-2 rounded-full bg-surface-2 px-3.5 py-2 ring-1 ring-line"><ShieldCheck className="size-4 text-emerald-600" /> امنیت و اعتماد</span>
-          <span className="flex items-center gap-2 rounded-full bg-surface-2 px-3.5 py-2 ring-1 ring-line"><Headset className="size-4 text-sky-600" /> پشتیبانی {setting('office.working_hours') || 'در تمام روزهای هفته'}</span>
+          <span className="flex items-center gap-2 rounded-full bg-surface-2 px-3.5 py-2 ring-1 ring-line"><Landmark className="size-4 text-accent" /> سامانهٔ هوشمند خدمات دولتی</span>
+          <span className="flex items-center gap-2 rounded-full bg-surface-2 px-3.5 py-2 ring-1 ring-line"><ShieldCheck className="size-4 text-emerald-700" /> امنیت و اعتماد</span>
+          <span className="flex items-center gap-2 rounded-full bg-surface-2 px-3.5 py-2 ring-1 ring-line"><Headset className="size-4 text-sky-700" /> پشتیبانی {setting('office.working_hours') || 'در تمام روزهای هفته'}</span>
         </div>
         <span className="ms-auto text-xs font-semibold text-navy-400">{brand.name} | همراه شما، در مسیر خدمات بهتر</span>
       </footer>
@@ -712,10 +712,10 @@ export function CustomerRequestDetail() {
 
           {request.serviceRequiresVerificationCode && request.verificationCode && (
             <Card className="border-amber-200 bg-amber-50/60">
-              <h2 className="mb-2 flex items-center gap-2 font-bold text-amber-950"><ShieldCheck className="size-4" /> کد تأییدِ لازم برای همین پرونده</h2>
+              <h2 className="mb-2 flex items-center gap-2 font-bold text-amber-900"><ShieldCheck className="size-4" /> کد تأییدِ لازم برای همین پرونده</h2>
               {request.verificationCode.status === 'requested' ? (
                 <div className="space-y-3">
-                  <p className="text-xs leading-6 text-amber-950">
+                  <p className="text-xs leading-6 text-amber-900">
                     کارشناس مسئول در مرحلهٔ «{request.verificationCode.stageTitle}» درخواست کد کرده است. فقط کدی را وارد کنید که برای اقدام همین خدمت و در همین زمان از سامانهٔ مقصد گرفته‌اید؛ کد ورود پیکشان، رمز ثابت، کد دسترسی، کد پیگیری یا کد خروجی خدمت نیست.
                   </p>
                   <Field label="کد یک‌بارمصرف" required hint="اگر پیام سامانهٔ مقصد می‌گوید کد را با دیگران به اشتراک نگذارید، آن را اینجا ثبت نکنید.">
@@ -732,9 +732,9 @@ export function CustomerRequestDetail() {
                   <p className="text-[10px] text-amber-800">درخواست در {faDateTime(request.verificationCode.requestedAt)} ثبت شده و تا {faDateTime(request.verificationCode.expiresAt)} معتبر است. کد در پیامک یا اعلان نمایش داده نمی‌شود.</p>
                 </div>
               ) : request.verificationCode.status === 'submitted' ? (
-                <p className="text-xs leading-6 text-amber-950">کد در پرونده ثبت شده است و فقط کارشناس مسئول یا مدیرِ مجاز دفتر می‌تواند برای ادامهٔ همین مرحله آن را ببیند. برای امنیت، در یادداشت یا گفت‌وگو دوباره نفرستید.</p>
+                <p className="text-xs leading-6 text-amber-900">کد در پرونده ثبت شده است و فقط کارشناس مسئول یا مدیرِ مجاز دفتر می‌تواند برای ادامهٔ همین مرحله آن را ببیند. برای امنیت، در یادداشت یا گفت‌وگو دوباره نفرستید.</p>
               ) : (
-                <p className="text-xs leading-6 text-amber-950">
+                <p className="text-xs leading-6 text-amber-900">
                   {request.verificationCode.status === 'used' ? 'کارشناس ثبت کرده که کد برای همین مرحله استفاده شد.'
                     : request.verificationCode.status === 'invalidated' ? 'کارشناس ثبت کرده که کد پذیرفته نشد؛ اگر نیاز به کد تازه باشد، درخواست جدیدی در همین پرونده می‌بینید.'
                       : request.verificationCode.status === 'expired' ? 'مهلت این درخواست تمام شده است. اگر کار ادامه دارد، از کارشناس بخواهید درخواست تازه‌ای در همین پرونده ثبت کند.'
@@ -818,7 +818,7 @@ export function CustomerRequestDetail() {
                     </div>
                     <FileSummary file={doc.file} />
                     {doc.reviewNote && <p className="mt-1 text-[11px] text-rose-700">{doc.reviewNote}</p>}
-                    {doc.replacesDocumentId && <p className="mt-1 text-[10px] text-brand-700">نسخه جایگزین مدرک قبلی است.</p>}
+                    {doc.replacesDocumentId && <p className="mt-1 text-[10px] text-accent">نسخه جایگزین مدرک قبلی است.</p>}
                     <div className="mt-1 flex flex-wrap items-center gap-2">
                       <button type="button" onClick={() => setViewer(doc)} className="inline-flex items-center gap-1 text-[11px] text-accent hover:underline">
                         <Download className="size-3" /> مشاهده
@@ -1457,7 +1457,7 @@ export function CustomerMessages() {
                   <span className="min-w-0">
                     <span className="flex items-center gap-1.5">
                       {thread.request && (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700">
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-accent">
                           <FileText className="size-3" />
                           {faNum(thread.request.trackingCode)}
                         </span>
@@ -1481,7 +1481,7 @@ export function CustomerMessages() {
                   <p className="text-sm font-semibold text-navy-900">{active.subject}</p>
                   {active.request ? (
                     <Link to={`/app/requests/${active.request.id}`}
-                      className="mt-1 inline-flex max-w-full items-center gap-1.5 rounded-md bg-brand-50 px-1.5 py-0.5 text-[11px] font-bold text-brand-700 transition hover:bg-brand-100">
+                      className="mt-1 inline-flex max-w-full items-center gap-1.5 rounded-md bg-brand-50 px-1.5 py-0.5 text-[11px] font-bold text-accent transition hover:bg-brand-100">
                       <FileText className="size-3.5 shrink-0" />
                       <span className="truncate">پرونده {faNum(active.request.trackingCode)} — {active.request.title}</span>
                       <span className="shrink-0 text-navy-500">وضعیت: {STATUS_LABELS[active.request.status] ?? active.request.status}</span>
@@ -1499,7 +1499,7 @@ export function CustomerMessages() {
                     return (
                       <div key={message.id} className={clsx('flex gap-2', isMine ? 'justify-start' : 'justify-end')}>
                         {!isMine && (
-                          <div className="mt-1 flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-100 text-[11px] font-bold text-brand-700">
+                          <div className="mt-1 flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-100 text-[11px] font-bold text-accent">
                             {avatar ? <img src={avatar} alt="" className="size-full object-cover" /> : (message.senderName || 'د').slice(0, 1)}
                           </div>
                         )}
@@ -1635,7 +1635,7 @@ export function CustomerProfile() {
             {user?.profileState?.complete === false && <div className="rounded-2xl border border-brand-200 bg-brand-50/60 p-4 dark:border-brand-500/20 dark:bg-brand-500/10">
               <div className="mb-2 flex items-center justify-between gap-3"><b className="text-sm text-navy-900 dark:text-white">کد معرف (اختیاری)</b>{referralApplied && <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">ثبت شد</span>}</div>
               {referralApplied ? <p className="text-xs text-emerald-700 dark:text-emerald-300">کد معرف برای این حساب ثبت شد.</p> : <>
-                <p className="mb-3 text-xs leading-6 text-navy-500 dark:text-slate-300">اگر کد دعوت دارید، آن را اینجا وارد کنید. ثبت کد معرف اختیاری است.</p>
+                <p className="mb-3 text-xs leading-6 text-navy-500 dark:text-slate-700">اگر کد دعوت دارید، آن را اینجا وارد کنید. ثبت کد معرف اختیاری است.</p>
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <Input value={referralCode} onChange={(event) => { setReferralCode(event.target.value); if (event.target.value) saveReferral(event.target.value); else clearReferral(); }} dir="ltr" className="text-left" placeholder="کد معرف" autoComplete="off" />
                   <Button variant="ghost" loading={referralSaving} disabled={!referralCode.trim()} onClick={applyReferral}>ثبت کد معرف</Button>

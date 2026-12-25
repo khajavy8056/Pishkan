@@ -357,7 +357,7 @@ function SupportCore({ mode }: { mode: Mode }) {
                   <div className="mt-2 flex items-center gap-1">
                     {[1, 2, 3, 4, 5].map((star) => (
                       <button key={star} type="button" aria-label={`امتیاز ${star}`} onClick={() => setRating(star)} className="p-0.5">
-                        <Star className={clsx('size-6', star <= rating ? 'fill-amber-400 text-amber-400' : 'text-navy-300')} />
+                        <Star className={clsx('size-6', star <= rating ? 'fill-amber-700 text-amber-700' : 'text-slate-500')} />
                       </button>
                     ))}
                   </div>

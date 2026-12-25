@@ -671,8 +671,8 @@ export function AdminSystem() {
                   {externalTest.message}
                 </p>
               )}
-              {retentionUnavailable && <p role="alert" className="mb-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-950">وضعیت حذف‌های نیازمند بررسی دریافت نشد؛ سلامت اتصال و مجوز را بررسی کنید.</p>}
-              {retentionIncidents.length > 0 && <div className="mb-3 space-y-2 rounded-lg bg-amber-50 p-3 text-xs leading-6 text-amber-950" role="alert">
+              {retentionUnavailable && <p role="alert" className="mb-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">وضعیت حذف‌های نیازمند بررسی دریافت نشد؛ سلامت اتصال و مجوز را بررسی کنید.</p>}
+              {retentionIncidents.length > 0 && <div className="mb-3 space-y-2 rounded-lg bg-amber-50 p-3 text-xs leading-6 text-amber-900" role="alert">
                 <p>حذف خودکار متوقف یا ناتمام مانده است. هر فایل و مقصد را دستی بررسی کنید؛ بازخوانی مجدد یا حذف خودکار این مجموعه انجام نمی‌شود.</p>
                 {retentionIncidents.map((incident) => <div key={incident.id} className="border-t border-amber-200 pt-2">
                   <p>نسخه: <span dir="ltr">{incident.backup_id}</span></p>

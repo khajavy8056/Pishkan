@@ -41,6 +41,7 @@ const AssistantPage = lazyPage(() => import('./pages/public/Assistant'), 'Assist
 const BlogHome = lazyPage(() => import('./pages/public/Blog'), 'BlogHome');
 const BlogPostPage = lazyPage(() => import('./pages/public/Blog'), 'BlogPostPage');
 const DownloadAppPage = lazyPage(() => import('./pages/public/DownloadApp'), 'DownloadAppPage');
+const ContactPage = lazyPage(() => import('./pages/public/Contact'), 'ContactPage');
 
 const LegacyOfficeRedirect = lazyPage(() => import('./pages/shared/LegacyOfficeRedirect'), 'LegacyOfficeRedirect');
 const TechnicalSettings = lazyPage(() => import('./pages/shared/Office'), 'TechnicalSettings');
@@ -170,6 +171,7 @@ function App() {
               <Route path="/assistant" element={<AssistantPage />} />
               <Route path="/download" element={<DownloadAppPage />} />
               <Route path="/legal" element={<LegalPage />} />
+              <Route path="/contact" element={<ContactPage />} />
               <Route path="/login" element={<LoginPage />} />
               {/* Staff/admin door — intentionally not linked from any public page. */}
               <Route path="/login-admin" element={<StaffLoginPage />} />

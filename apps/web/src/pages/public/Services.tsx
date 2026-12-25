@@ -66,7 +66,7 @@ function ServiceGuideBlock({ guide }: { guide: ServiceGuide }) {
       )}
       {guide.tips.length > 0 && (
         <div className="mt-4 rounded-xl bg-brand-50/60 p-4 ring-1 ring-brand-100">
-          <h3 className="text-xs font-bold text-brand-700">نکته‌های مهم</h3>
+          <h3 className="text-xs font-bold text-accent">نکته‌های مهم</h3>
           <ul className="mt-2 list-inside list-disc space-y-1 text-xs leading-6 text-navy-700">
             {guide.tips.map((item, index) => <li key={index}>{item}</li>)}
           </ul>
@@ -931,7 +931,7 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
                 {timedEnded && <span className="badge bg-rose-100 text-rose-800 ring-1 ring-rose-200">مهلت پایان یافته</span>}
               </h1>
               {timedEnded && (
-                <div role="status" className="mt-4 rounded-2xl border border-rose-200 bg-gradient-to-l from-rose-50 via-white to-amber-50 p-4 text-sm leading-7 text-rose-950 shadow-sm">
+                <div role="status" className="mt-4 rounded-2xl border border-rose-200 bg-gradient-to-l from-rose-50 via-white to-amber-50 p-4 text-sm leading-7 text-rose-950 shadow-sm dark:from-rose-950 dark:via-surface dark:to-amber-950 dark:text-navy-900">
                   <p className="font-bold">مهلت ثبت این خدمت پایان یافته است</p>
                   <p>این صفحه برای اطلاع و پیگیری باقی می‌ماند؛ اگر فرصت دوبارهای برای این خدمت باز شود، با «خبرم کن» برایتان پیام می‌فرستیم.</p>
                   {service.timedEndsAt && <p className="mt-1 text-xs font-semibold">پایان مهلت: {new Date(service.timedEndsAt).toLocaleString('fa-IR')}</p>}
@@ -954,7 +954,7 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
               )}
               {(service.seo?.aiSummary || '').trim() && (
                 <div className="mt-4 rounded-xl bg-brand-50/60 p-4 text-sm leading-7 text-navy-700 ring-1 ring-brand-100">
-                  <p className="mb-1 text-[11px] font-bold text-brand-700">خلاصه خدمت</p>
+                  <p className="mb-1 text-[11px] font-bold text-accent">خلاصه خدمت</p>
                   <p>{String(service.seo?.aiSummary).trim()}</p>
                 </div>
               )}
@@ -1151,7 +1151,7 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
                  over, exactly like the public showcase above. */
               <div className="card card-pad sticky top-24">
                 <h2 className="flex items-center gap-2 font-bold text-navy-900">
-                  <Clock className="size-5 text-rose-600" />
+                  <Clock className="size-5 text-rose-700" />
                   مهلت ثبت این خدمت پایان یافته
                   <span className="badge bg-rose-100 text-rose-800">مهلت تمام شده</span>
                 </h2>
@@ -1188,7 +1188,7 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
               {user?.kind === 'customer' && autofill && (
                 <div className="mt-3 rounded-xl border border-brand-200 bg-brand-50 p-3">
                   <p className="flex items-start gap-2 text-xs leading-6 text-brand-900">
-                    <UserRoundCheck className="mt-1 size-4 shrink-0 text-brand-700" />
+                    <UserRoundCheck className="mt-1 size-4 shrink-0 text-accent" />
                     {autofillMatches.length > 0
                       ? 'بخشی از اطلاعات این فرم در پروفایل شما موجود است و لازم نیست دوباره بنویسید.'
                       : 'اطلاعات پروفایل شما برای تکمیل خودکار فرم‌ها استفاده می‌شود.'}
@@ -1208,7 +1208,7 @@ export function ServiceDetailPage({ variant = 'public' }: { variant?: 'public' |
                   <div data-autofill-hint role="status"
                     className="absolute inset-x-0 top-0 z-20 -translate-y-full pb-2">
                     <div className="flex items-start gap-2 rounded-xl border border-brand-200 bg-surface px-3 py-2.5 shadow-lg shadow-navy-900/10">
-                      <UserRoundCheck className="mt-0.5 size-4 shrink-0 text-brand-700" />
+                      <UserRoundCheck className="mt-0.5 size-4 shrink-0 text-accent" />
                       <p className="flex-1 text-xs leading-6 text-navy-700">
                         {faNum(autofillMatches.length)} مورد از اطلاعات این فرم در پروفایل شما هست؛ لازم نیست دوباره بنویسید.
                       </p>

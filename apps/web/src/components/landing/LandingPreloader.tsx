@@ -130,7 +130,7 @@ export function LandingPreloader() {
       }`}
     >
       <div className="relative flex flex-col items-center text-center">
-        <div className="relative grid size-20 place-items-center rounded-[1.75rem] bg-gradient-to-br from-cyan-400 via-sky-500 to-brand-700 text-white shadow-2xl shadow-cyan-500/35">
+        <div className="relative grid size-20 place-items-center rounded-[1.75rem] bg-gradient-to-br from-brand-700 via-brand-600 to-brand-700 text-white shadow-2xl shadow-cyan-500/35">
           {brand.logoUrl ? (
             <img src={brand.logoUrl} alt="" className="size-12 rounded-xl object-contain" />
           ) : (

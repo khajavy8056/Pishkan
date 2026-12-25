@@ -189,7 +189,7 @@ export function AdminDiscountsPage({ variant = 'admin' }: { variant?: 'admin' | 
                     {code.audience === 'assigned' && <Button size="sm" variant="ghost" onClick={() => { setAssigning(code); setCustomerQuery(''); setCustomers([]); }}>تخصیص مشتری</Button>}
                     <Button size="sm" variant="ghost" aria-label="مصرف‌ها" onClick={() => void showUsages(code)}><ReceiptText className="size-4" /> مصرف‌ها</Button>
                     <Button size="sm" variant="ghost" aria-label="ویرایش" onClick={() => openEdit(code)}><Pencil className="size-4" /> ویرایش</Button>
-                    <Button size="sm" variant="ghost" aria-label="حذف" loading={busy === code.id} onClick={() => void remove(code)}><Trash2 className="size-4 text-rose-600" /></Button>
+                    <Button size="sm" variant="ghost" aria-label="حذف" loading={busy === code.id} onClick={() => void remove(code)}><Trash2 className="size-4 text-rose-700" /></Button>
                   </div>
                 </div>
               ))}
@@ -229,7 +229,7 @@ export function AdminDiscountsPage({ variant = 'admin' }: { variant?: 'admin' | 
                           {code.audience === 'assigned' && <Button size="sm" variant="ghost" onClick={() => { setAssigning(code); setCustomerQuery(''); setCustomers([]); }}>تخصیص مشتری</Button>}
                           <Button size="sm" variant="ghost" aria-label="مصرف‌ها" onClick={() => void showUsages(code)}><ReceiptText className="size-4" /></Button>
                           <Button size="sm" variant="ghost" aria-label="ویرایش" onClick={() => openEdit(code)}><Pencil className="size-4" /></Button>
-                          <Button size="sm" variant="ghost" aria-label="حذف" loading={busy === code.id} onClick={() => void remove(code)}><Trash2 className="size-4 text-rose-600" /></Button>
+                          <Button size="sm" variant="ghost" aria-label="حذف" loading={busy === code.id} onClick={() => void remove(code)}><Trash2 className="size-4 text-rose-700" /></Button>
                         </div>
                       </td>
                     </tr>

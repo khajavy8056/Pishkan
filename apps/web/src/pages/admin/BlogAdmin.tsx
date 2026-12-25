@@ -166,9 +166,9 @@ function PostsTab({ variant }: { variant: Variant }) {
                 <div className="flex items-start gap-3">
                   {post.coverUrl
                     ? <img src={post.coverUrl} alt="" className="h-12 w-16 shrink-0 rounded-lg object-cover" />
-                    : <span className="grid h-12 w-16 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600"><Newspaper className="size-5" /></span>}
+                    : <span className="grid h-12 w-16 shrink-0 place-items-center rounded-lg bg-brand-50 text-accent"><Newspaper className="size-5" /></span>}
                   <div className="min-w-0 flex-1">
-                    <Link to={`${base}/${post.id}/edit`} className="block truncate font-bold text-navy-900 hover:text-brand-700">{post.title}</Link>
+                    <Link to={`${base}/${post.id}/edit`} className="block truncate font-bold text-navy-900 hover:text-accent">{post.title}</Link>
                     <p className="mt-0.5 truncate text-[11px] text-navy-400">/blog/{post.slug}{post.categoryTitle ? ` · ${post.categoryTitle}` : ''}</p>
                     <p className="mt-1 text-[11px] text-navy-500">{post.authorName}{post.authorId === user?.id ? ' (شما)' : ''} · {relative(post.updatedAt)}</p>
                   </div>
@@ -188,7 +188,7 @@ function PostsTab({ variant }: { variant: Variant }) {
                       ? <button type="button" className="btn-ghost btn-sm" disabled={busy === post.id} onClick={() => void act(post, 'unpublish')} title="لغو انتشار"><X className="size-4" /></button>
                       : <button type="button" className="btn-ghost btn-sm text-emerald-700" disabled={busy === post.id} onClick={() => void act(post, 'publish')} title="انتشار"><Send className="size-4" /></button>)}
                     {can('blog.delete') && (
-                      <button type="button" className="btn-ghost btn-sm text-rose-600" onClick={() => setToDelete(post)} title="حذف"><Trash2 className="size-4" /></button>
+                      <button type="button" className="btn-ghost btn-sm text-rose-700" onClick={() => setToDelete(post)} title="حذف"><Trash2 className="size-4" /></button>
                     )}
                   </span>
                 </div>
@@ -207,9 +207,9 @@ function PostsTab({ variant }: { variant: Variant }) {
                       <span className="flex items-center gap-3">
                         {post.coverUrl
                           ? <img src={post.coverUrl} alt="" className="h-10 w-14 shrink-0 rounded-lg object-cover" />
-                          : <span className="grid h-10 w-14 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600"><Newspaper className="size-5" /></span>}
+                          : <span className="grid h-10 w-14 shrink-0 place-items-center rounded-lg bg-brand-50 text-accent"><Newspaper className="size-5" /></span>}
                         <span className="min-w-0">
-                          <Link to={`${base}/${post.id}/edit`} className="block max-w-72 truncate font-bold text-navy-900 hover:text-brand-700">{post.title}</Link>
+                          <Link to={`${base}/${post.id}/edit`} className="block max-w-72 truncate font-bold text-navy-900 hover:text-accent">{post.title}</Link>
                           <span className="block text-[11px] text-navy-400">/blog/{post.slug}{post.categoryTitle ? ` · ${post.categoryTitle}` : ''}</span>
                         </span>
                       </span>
@@ -237,7 +237,7 @@ function PostsTab({ variant }: { variant: Variant }) {
                           ? <button type="button" className="btn-ghost btn-sm" disabled={busy === post.id} onClick={() => void act(post, 'unpublish')} title="لغو انتشار"><X className="size-4" /></button>
                           : <button type="button" className="btn-ghost btn-sm text-emerald-700" disabled={busy === post.id} onClick={() => void act(post, 'publish')} title="انتشار"><Send className="size-4" /></button>)}
                         {can('blog.delete') && (
-                          <button type="button" className="btn-ghost btn-sm text-rose-600" onClick={() => setToDelete(post)} title="حذف"><Trash2 className="size-4" /></button>
+                          <button type="button" className="btn-ghost btn-sm text-rose-700" onClick={() => setToDelete(post)} title="حذف"><Trash2 className="size-4" /></button>
                         )}
                       </span>
                     </td>
@@ -345,7 +345,7 @@ function CategoriesTab() {
               {canManage && (
                 <span className="flex shrink-0 gap-1">
                   <button type="button" className="btn-ghost btn-sm" onClick={() => setEditing({ ...c })} title="ویرایش"><Pencil className="size-4" /></button>
-                  <button type="button" className="btn-ghost btn-sm text-rose-600" onClick={() => setToDelete(c)} title="حذف"><Trash2 className="size-4" /></button>
+                  <button type="button" className="btn-ghost btn-sm text-rose-700" onClick={() => setToDelete(c)} title="حذف"><Trash2 className="size-4" /></button>
                 </span>
               )}
             </div>
@@ -461,7 +461,7 @@ function CommentsTab({ variant }: { variant: Variant }) {
         {rows?.map((row) => (
           <Card key={row.id}>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="grid size-9 place-items-center rounded-full bg-brand-50 text-xs font-black text-brand-700">{row.authorName.trim().charAt(0) || '؟'}</span>
+              <span className="grid size-9 place-items-center rounded-full bg-brand-50 text-xs font-black text-accent">{row.authorName.trim().charAt(0) || '؟'}</span>
               <span className="min-w-0">
                 <span className="block text-sm font-bold text-navy-900">{row.authorName}{row.authorEmail ? <span className="ms-2 text-[11px] font-normal text-navy-400" dir="ltr">{row.authorEmail}</span> : null}</span>
                 <span className="block text-[11px] text-navy-400">
@@ -481,7 +481,7 @@ function CommentsTab({ variant }: { variant: Variant }) {
                 {row.status !== 'spam' && (
                   <button type="button" className="btn-ghost btn-sm" disabled={busy === row.id} onClick={() => void decide(row, 'spam')} title="هرزنامه"><ShieldAlert className="size-4" /></button>
                 )}
-                <button type="button" className="btn-ghost btn-sm text-rose-600" disabled={busy === row.id} onClick={() => void remove(row)} title="حذف"><Trash2 className="size-4" /></button>
+                <button type="button" className="btn-ghost btn-sm text-rose-700" disabled={busy === row.id} onClick={() => void remove(row)} title="حذف"><Trash2 className="size-4" /></button>
               </span>
             </div>
             <p className="mt-2.5 whitespace-pre-wrap text-sm leading-7 text-navy-700">{row.body}</p>
@@ -597,7 +597,7 @@ const slugPreview = (title: string) => title.trim().toLowerCase().replace(/[\u20
 function AddRowButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button type="button" onClick={onClick}
-      className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-line py-2 text-xs font-bold text-navy-500 transition hover:border-brand-400 hover:text-brand-700">
+      className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-line py-2 text-xs font-bold text-navy-500 transition hover:border-brand-400 hover:text-accent">
       <Plus className="size-3.5" /> {label}
     </button>
   );
@@ -607,7 +607,7 @@ function MiniIconButton({ label, onClick, danger }: { label: string; onClick: ()
   return (
     <button type="button" aria-label={label} onClick={onClick}
       className={clsx('grid size-8 shrink-0 place-items-center rounded-lg transition',
-        danger ? 'text-rose-500 hover:bg-rose-50' : 'text-navy-400 hover:bg-surface-3')}>
+        danger ? 'text-rose-700 hover:bg-rose-50' : 'text-navy-400 hover:bg-surface-3')}>
       <Trash2 className="size-4" />
     </button>
   );
@@ -713,7 +713,7 @@ function CtaServicePicker({ value, onPick }: { value: string; onPick: (v: string
             <button type="button" aria-label="حذف خدمت" onClick={() => { onPick(''); setTitle(''); }}><X className="size-3" /></button>
           </span>
         ) : (
-          <span className="text-[11px] font-bold text-rose-600">هیچ خدمتی انتخاب نشده — CTA نمایش داده نمی‌شود</span>
+          <span className="text-[11px] font-bold text-rose-700">هیچ خدمتی انتخاب نشده — CTA نمایش داده نمی‌شود</span>
         )}
         {value && title && <span className="text-[11px] font-bold text-navy-600">{title}</span>}
       </div>
@@ -725,7 +725,7 @@ function CtaServicePicker({ value, onPick }: { value: string; onPick: (v: string
             <button key={s.slug} type="button"
               className="block w-full px-3 py-2 text-start text-xs font-bold text-navy-700 hover:bg-brand-50"
               onClick={() => { onPick(s.slug); setTitle(s.title); setOpen(false); setQuery(''); }}>
-              {s.title} <span className="text-navy-300" dir="ltr">({s.slug})</span>
+              {s.title} <span className="text-navy-500" dir="ltr">({s.slug})</span>
             </button>
           ))}
         </div>
@@ -773,7 +773,7 @@ function WriterNotesPanel({ notes, onNotes, suggestions, onSuggestions }: {
   return (
     <PanelCard title="یادداشت‌های نویسنده و پیشنهادهای لینک‌سازی آینده">
       <div className="mb-3 flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2.5 ring-1 ring-amber-200">
-        <ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-600" />
+        <ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-700" />
         <p className="text-[11px] font-bold leading-5 text-amber-800">
           کاملاً خصوصی: این بخش فقط در استودیو ذخیره و ویرایش می‌شود و هرگز در HTML صفحهٔ عمومی، خروجی API عمومی یا نقشهٔ سایت قرار نمی‌گیرد.
         </p>
@@ -1043,7 +1043,7 @@ export function BlogEditor({ variant }: { variant: Variant }) {
             </div>
             <div className="mt-3 rounded-2xl bg-surface-3 p-3.5 ring-1 ring-line">
               <p className="mb-1 text-[10px] font-bold text-navy-400">پیش‌نمایش در نتایج جست‌وجو</p>
-              <p className="truncate text-[13px] font-bold text-[#1a0dab]">{seoTitleText}</p>
+              <p className="truncate text-[13px] font-bold text-accent">{seoTitleText}</p>
               <p className="truncate text-[11px] text-emerald-700" dir="ltr">/blog/{effectiveSlug || '…'}</p>
               <p className="mt-0.5 line-clamp-2 text-xs leading-6 text-navy-500">{seoDescText}</p>
             </div>
@@ -1121,7 +1121,7 @@ export function BlogEditor({ variant }: { variant: Variant }) {
             {form.coverUrl ? (
               <img src={form.coverUrl} alt={form.coverAlt || ''} className="h-40 w-full rounded-2xl object-cover ring-1 ring-line" />
             ) : (
-              <div className="grid h-40 place-items-center rounded-2xl bg-surface-3 text-navy-300 ring-1 ring-line"><FileText className="size-10" /></div>
+              <div className="grid h-40 place-items-center rounded-2xl bg-surface-3 text-navy-500 ring-1 ring-line"><FileText className="size-10" /></div>
             )}
             <label className="btn-soft btn-md mt-3 w-full cursor-pointer">
               {coverBusy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />} بارگذاری تصویر
@@ -1141,7 +1141,7 @@ export function BlogEditor({ variant }: { variant: Variant }) {
                 </button>
               )}
             </div>
-            <Link to={base} className="mt-4 flex items-center gap-1 text-xs font-bold text-brand-700 hover:underline">
+            <Link to={base} className="mt-4 flex items-center gap-1 text-xs font-bold text-accent hover:underline">
               بازگشت به فهرست مطالب <ArrowLeft className="size-3.5" />
             </Link>
           </PanelCard>

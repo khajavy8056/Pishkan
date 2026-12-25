@@ -145,12 +145,13 @@ export async function createApp(): Promise<Express> {
   // a self-hosted script (/api/public/analytics.js), so no 'unsafe-inline'.
   app.use(async (req, res, next) => {
     try {
-      const [ga, gtm, enamadEnabled] = await Promise.all([
+      const [ga, gtm, enamadEnabled, contactMapEnabled] = await Promise.all([
         getString('seo.ga_measurement_id').catch(() => ''),
         getString('seo.gtm_container_id').catch(() => ''),
         getBool('site.enamad_enabled').catch(() => false),
+        req.path.replace(/\/+$/, '') === '/contact' ? getBool('contact.map_enabled').catch(() => true) : Promise.resolve(false),
       ]);
-      if (!ga && !gtm && !enamadEnabled) return next();
+      if (!ga && !gtm && !enamadEnabled && !contactMapEnabled) return next();
       const current = res.getHeader('Content-Security-Policy');
       if (typeof current !== 'string') return next();
       let csp = current;
@@ -171,6 +172,7 @@ export async function createApp(): Promise<Express> {
         addTo('img-src', ['https://trustseal.enamad.ir', 'https://logo.enamad.ir']);
         addTo('frame-src', ['https://trustseal.enamad.ir']);
       }
+      if (contactMapEnabled) addTo('frame-src', ['https://www.openstreetmap.org']);
       res.setHeader('Content-Security-Policy', csp);
     } catch { /* keep the strict default on any settings read failure */ }
     next();
@@ -524,7 +526,7 @@ export async function createApp(): Promise<Express> {
       // route (public entry pages, private panels and redirects). Anything
       // outside this list is a genuine 404 below — never a soft-404 shell.
       const SPA_EXACT = new Set([
-        '/', '/panel', '/dashboard', '/services', '/blog', '/assistant', '/download', '/legal',
+        '/', '/panel', '/dashboard', '/services', '/blog', '/assistant', '/download', '/legal', '/contact',
         '/login', '/login-admin', '/register', '/invite', '/reset-password', '/verify-email',
         '/app', '/staff', '/admin',
       ]);
@@ -991,8 +993,8 @@ export async function createApp(): Promise<Express> {
           const { getString, getJson } = await import('../modules/settings/service.js');
           const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'تک پیشخوان').trim();
           const siteNameEn = (await getString('site.name_en').catch(() => '')).trim();
-          const officeCity = (await getString('office.city').catch(() => '')).trim();
-          const officeProvince = (await getString('office.province').catch(() => '')).trim();
+          const officeCity = (await getString('contact.city').catch(() => '')).trim();
+          const officeProvince = (await getString('contact.province').catch(() => '')).trim();
           // ZERO-01B: the brand entity crawlers should associate with the site —
           // the Persian wordmark, its Latin spellings and the live name_en.
           const alternateNames = ['تک‌پیشخوان', 'Tak Pishkhan', 'TakPishkhan', siteNameEn]
@@ -1015,17 +1017,23 @@ export async function createApp(): Promise<Express> {
             return `${base}${s.startsWith('/') ? '' : '/'}${s}`;
           };
           const image = resolve(ogImageSetting) || resolve(logo);
-          const phone = (await getString('office.phone').catch(() => '')).trim();
-          const email = (await getString('office.email').catch(() => '')).trim();
-          const address = (await getString('office.address').catch(() => '')).trim();
+          const [configuredPhone, legacyPhone, email, configuredAddress, legacyAddress] = await Promise.all([
+            getString('contact.phone').catch(() => ''),
+            getString('office.phone').catch(() => ''),
+            getString('office.email').catch(() => ''),
+            getString('contact.address').catch(() => ''),
+            getString('office.address').catch(() => ''),
+          ]);
+          const phone = configuredPhone.trim() || legacyPhone.trim();
+          const address = configuredAddress.trim() || legacyAddress.trim();
           const twitterCardRaw = (await getString('seo.twitter_card').catch(() => '')).trim();
           const twitterCard = twitterCardRaw === 'summary' || twitterCardRaw === 'summary_large_image' ? twitterCardRaw : undefined;
           const faq = await getJson<any[]>('landing.faq', []).catch(() => [] as any[]);
           const faqItems = Array.isArray(faq) ? faq.filter((f: any) => f && String(f.q || '').trim() && String(f.a || '').trim()).slice(0, 30) : [];
           const socials = await getJson<any[]>('site.social_links', []).catch(() => [] as any[]);
           const sameAs = (Array.isArray(socials) ? socials : []).map((s: any) => String(s?.url || '').trim()).filter((u: string) => /^https?:\/\//i.test(u));
-          // ZERO-01B: street/city/region all come from the live office settings
-          // (trimmed), and image/logo are already absolute via resolve().
+          // Public contact details come from the dedicated contact settings;
+          // optional city/region fields stay absent until the office confirms them.
           const orgAddress = address || officeCity || officeProvince
             ? {
                 '@type': 'PostalAddress',
@@ -1133,8 +1141,8 @@ export async function createApp(): Promise<Express> {
           const { getString } = await import('../modules/settings/service.js');
           const siteName = ((await getString('site.short_name').catch(() => '')) || (await getString('site.name').catch(() => '')) || 'تک پیشخوان').trim();
           const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
-          const title = `قوانین و حریم خصوصی | ${siteName}`;
-          const description = `شرایط استفاده و سیاست حریم خصوصی ${siteName}.`;
+          const title = `شرایط استفاده و حریم خصوصی | ${siteName}`;
+          const description = `شرایط استفاده از خدمات، پرداخت و پیگیری درخواست‌ها؛ سیاست حریم خصوصی، داده‌های دریافتی، نگهداری و راه‌های درخواست اصلاح یا حذف اطلاعات در ${siteName}.`;
           return res.type('html').send(await injectMeta(spaTemplate, {
             title, description, canonical: `${base}/legal`,
             siteName,
@@ -1143,6 +1151,68 @@ export async function createApp(): Promise<Express> {
               { '@type': 'BreadcrumbList', itemListElement: [
                 { '@type': 'ListItem', position: 1, name: 'خانه', item: `${base}/` },
                 { '@type': 'ListItem', position: 2, name: 'قوانین و حریم خصوصی', item: `${base}/legal` },
+              ] },
+            ] },
+          }));
+        }
+
+        if (urlPath === '/contact') {
+          const { getBool, getString } = await import('../modules/settings/service.js');
+          const [siteNameRaw, officeNameRaw, pageTitleRaw, introRaw, phoneRaw, addressRaw, cityRaw, provinceRaw, postalCodeRaw, emailRaw, latRaw, lonRaw, mapEnabled] = await Promise.all([
+            getString('site.short_name').catch(() => ''),
+            getString('office.name').catch(() => ''),
+            getString('contact.page_title').catch(() => ''),
+            getString('contact.intro').catch(() => ''),
+            getString('contact.phone').catch(() => ''),
+            getString('contact.address').catch(() => ''),
+            getString('contact.city').catch(() => ''),
+            getString('contact.province').catch(() => ''),
+            getString('office.postal_code').catch(() => ''),
+            getString('office.email').catch(() => ''),
+            getString('contact.map_latitude').catch(() => '32.862765'),
+            getString('contact.map_longitude').catch(() => '59.219895'),
+            getBool('contact.map_enabled').catch(() => true),
+          ]);
+          const siteName = (siteNameRaw || (await getString('site.name').catch(() => '')) || 'تک پیشخوان').trim();
+          const officeName = officeNameRaw.trim() || siteName;
+          const pageTitle = pageTitleRaw.trim() || 'تماس با ما';
+          const title = `${pageTitle} | ${siteName}`;
+          const description = introRaw.trim() || `راه‌های تماس با ${officeName}: تماس تلفنی، گفت‌وگوی آنلاین، ثبت تیکت پشتیبانی و نشانی دفتر.`;
+          const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
+          const phone = phoneRaw.trim() || '+98 56 9101 0250';
+          const address = addressRaw.trim();
+          const city = cityRaw.trim();
+          const province = provinceRaw.trim();
+          const postalCode = postalCodeRaw.trim();
+          const fullAddress = [address, city, province].filter(Boolean).join('، ');
+          const email = emailRaw.trim();
+          const latitude = Number(latRaw);
+          const longitude = Number(lonRaw);
+          const postalAddress = address || city || province || postalCode ? {
+            '@type': 'PostalAddress',
+            ...(address ? { streetAddress: address } : {}),
+            ...(city ? { addressLocality: city } : {}),
+            ...(province ? { addressRegion: province } : {}),
+            ...(postalCode ? { postalCode } : {}),
+            addressCountry: 'IR',
+          } : undefined;
+          const validGeo = mapEnabled && Number.isFinite(latitude) && latitude >= -90 && latitude <= 90
+            && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180;
+          return res.type('html').send(await injectMeta(spaTemplate, {
+            title, description, canonical: `${base}/contact`, siteName,
+            jsonLd: { '@context': 'https://schema.org', '@graph': [
+              {
+                '@type': 'ContactPage', '@id': `${base}/contact#webpage`, url: `${base}/contact`, name: title, description, inLanguage: 'fa-IR',
+                mainEntity: {
+                  '@type': 'Organization', name: officeName, telephone: phone,
+                  ...(email ? { email } : {}),
+                  ...(postalAddress ? { address: postalAddress } : {}),
+                  ...(validGeo ? { geo: { '@type': 'GeoCoordinates', latitude, longitude } } : {}),
+                },
+              },
+              { '@type': 'BreadcrumbList', itemListElement: [
+                { '@type': 'ListItem', position: 1, name: 'خانه', item: `${base}/` },
+                { '@type': 'ListItem', position: 2, name: pageTitle, item: `${base}/contact` },
               ] },
             ] },
           }));

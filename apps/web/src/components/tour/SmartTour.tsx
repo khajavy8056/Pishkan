@@ -298,18 +298,18 @@ function TourTip({ tip, dim }: { tip: TourHintCopy | null; dim?: boolean }) {
     : { top: window.innerHeight - size.height - 20, left: window.innerWidth - size.width - 20 };
   return createPortal(
     <div ref={cardRef} role="status" aria-live="polite" data-tour-hint={tip.key}
-      className={`pishkan-tour-tip rounded-2xl border p-3.5 shadow-xl backdrop-blur ${dim ? 'border-white/15 bg-[#0d1f39]/95 text-white' : 'border-amber-300 bg-amber-50 text-[#0d1f39]'}`}
+      className={`pishkan-tour-tip rounded-2xl border p-3.5 shadow-xl backdrop-blur ${dim ? 'border-white/15 bg-[#0d1f39]/95 text-white' : 'border-amber-300 bg-amber-50 text-[#0d1f39] dark:text-amber-900'}`}
       style={{ top: position.top, left: position.left }}>
       <div className="flex items-start gap-2.5">
-        <span aria-hidden="true" className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-full text-[13px] ${dim ? 'bg-accent text-white' : 'bg-amber-400 text-[#0d1f39]'}`}>
+        <span aria-hidden="true" className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-full text-[13px] ${dim ? 'bg-brand-700 text-white' : 'bg-amber-400 text-[#0d1f39]'}`}>
           ✦
         </span>
         <div className="min-w-0">
-          <p className={`text-[13px] font-bold ${dim ? 'text-white' : 'text-[#0d1f39]'}`}>{tip.title}</p>
-          <p className={`mt-0.5 text-xs leading-6 ${dim ? 'text-white/85' : 'text-[#3a4a63]'}`}>{tip.body}</p>
+          <p className={`text-[13px] font-bold ${dim ? 'text-white' : 'text-[#0d1f39] dark:text-amber-900'}`}>{tip.title}</p>
+          <p className={`mt-0.5 text-xs leading-6 ${dim ? 'text-white/85' : 'text-[#3a4a63] dark:text-amber-900'}`}>{tip.body}</p>
         </div>
         <button type="button" onClick={dismissTourHint} aria-label="بستن این راهنما"
-          className={`mr-auto shrink-0 rounded-lg p-1 text-xs font-semibold transition ${dim ? 'text-white/70 hover:bg-white/10' : 'text-[#55688a] hover:bg-amber-100'}`}>
+          className={`mr-auto shrink-0 rounded-lg p-1 text-xs font-semibold transition ${dim ? 'text-white/70 hover:bg-white/10' : 'text-[#55688a] hover:bg-amber-100 dark:text-amber-900'}`}>
           ✕
         </button>
       </div>

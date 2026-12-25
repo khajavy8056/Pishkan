@@ -284,9 +284,9 @@ export function SliderCaptcha({
         <span
           className={`flex size-7 shrink-0 items-center justify-center rounded-lg border-2 transition-all duration-200 ${
             solved
-              ? 'border-emerald-500 bg-emerald-500 text-white shadow-sm shadow-emerald-500/25'
+              ? 'border-emerald-500 bg-emerald-600 text-white shadow-sm shadow-emerald-500/25'
               : status === 'error'
-                ? 'border-rose-400 bg-white text-rose-500 dark:bg-rose-500/10'
+                ? 'border-rose-400 bg-white text-rose-700 dark:bg-rose-500/10'
                 : loading || status === 'loading'
                   ? 'border-sky-300 bg-white dark:border-sky-400/40 dark:bg-surface'
                   : 'border-slate-300 bg-white text-transparent shadow-[inset_0_1px_2px_rgba(15,23,42,0.08)] group-hover:border-sky-400 dark:border-slate-500/60 dark:bg-slate-800/80 dark:shadow-none dark:group-hover:border-sky-400/70'
@@ -304,10 +304,10 @@ export function SliderCaptcha({
         </span>
 
         <span className="min-w-0 flex-1">
-          <span className={`block text-[13px] font-semibold leading-5 ${solved ? 'text-emerald-800 dark:text-emerald-200' : status === 'error' ? 'text-rose-700 dark:text-rose-200' : 'text-slate-800 dark:text-navy-900'}`}>
+          <span className={`block text-[13px] font-semibold leading-5 ${solved ? 'text-emerald-800 dark:text-emerald-800' : status === 'error' ? 'text-rose-700 dark:text-rose-800' : 'text-slate-800 dark:text-navy-900'}`}>
             {statusLabel}
           </span>
-          <span className={`mt-0.5 block text-[11px] leading-4 ${solved ? 'text-emerald-700/80 dark:text-emerald-300/80' : status === 'error' ? 'text-rose-600/80 dark:text-rose-300/80' : 'text-slate-500 dark:text-navy-500'}`}>
+          <span className={`mt-0.5 block text-[11px] leading-4 ${solved ? 'text-emerald-700 dark:text-emerald-300' : status === 'error' ? 'text-rose-700 dark:text-rose-300' : 'text-slate-500 dark:text-navy-500'}`}>
             {statusHint}
           </span>
         </span>
@@ -316,10 +316,10 @@ export function SliderCaptcha({
           solved
             ? 'border-emerald-200 bg-white/80 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300'
             : status === 'error'
-              ? 'border-rose-200 bg-white/80 text-rose-600 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300'
+              ? 'border-rose-200 bg-white/80 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300'
               : 'border-sky-200/80 bg-white/90 text-slate-600 dark:border-sky-400/20 dark:bg-surface dark:text-navy-400'
         }`}>
-          <ShieldCheck className={`size-3.5 ${solved ? 'text-emerald-600 dark:text-emerald-300' : status === 'error' ? 'text-rose-500 dark:text-rose-300' : 'text-sky-600 dark:text-sky-300'}`} />
+          <ShieldCheck className={`size-3.5 ${solved ? 'text-emerald-700 dark:text-emerald-300' : status === 'error' ? 'text-rose-700 dark:text-rose-300' : 'text-sky-700 dark:text-sky-300'}`} />
           <span>امنیت</span>
         </span>
       </button>
@@ -332,7 +332,7 @@ export function SliderCaptcha({
             <div className="mb-4 flex items-start justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-navy-900">
-                  <span className={`flex size-8 items-center justify-center rounded-xl ${solved ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300'}`}>
+                  <span className={`flex size-8 items-center justify-center rounded-xl ${solved ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300'}`}>
                     <ShieldCheck className="size-4.5" />
                   </span>
                   {solved ? 'اعتبارسنجی انجام شد' : 'تأیید کنید ربات نیستید'}
@@ -373,8 +373,8 @@ export function SliderCaptcha({
             {challenge?.kind === 'external' && challenge.provider === 'arcaptcha' && status !== 'loading' && (
               <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 dark:border-line dark:bg-surface-2/50">
                 <div id={`arcaptcha-${challenge.challengeId}`} className="min-h-[88px] overflow-hidden rounded-xl" />
-                {error ? <p className="mt-2 text-[11px] text-rose-600 dark:text-rose-300">{error}</p> : null}
-                {solved ? <p className="mt-2 flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-300"><CheckCircle2 className="size-3.5" /> اعتبارسنجی امنیتی انجام شد.</p> : null}
+                {error ? <p className="mt-2 text-[11px] text-rose-700 dark:text-rose-300">{error}</p> : null}
+                {solved ? <p className="mt-2 flex items-center gap-1 text-[11px] text-emerald-700 dark:text-emerald-300"><CheckCircle2 className="size-3.5" /> اعتبارسنجی امنیتی انجام شد.</p> : null}
               </div>
             )}
 
@@ -444,7 +444,7 @@ export function SliderCaptcha({
                       className={`absolute inset-y-0 left-0 rounded-2xl transition-[width] ${status === 'success' ? 'bg-emerald-500/15 dark:bg-emerald-500/20' : status === 'wrong' ? 'bg-rose-500/10 dark:bg-rose-500/15' : 'bg-sky-500/10 dark:bg-accent/10'}`}
                       style={{ width: `calc(${progress * 100}% + 44px)`, maxWidth: '100%' }}
                     />
-                    <div className={`pointer-events-none absolute inset-0 flex items-center justify-center px-14 text-[11px] font-medium ${status === 'success' ? 'text-emerald-700 dark:text-emerald-300' : status === 'wrong' ? 'text-rose-600 dark:text-rose-300' : 'text-slate-500 dark:text-navy-500'}`}>
+                    <div className={`pointer-events-none absolute inset-0 flex items-center justify-center px-14 text-[11px] font-medium ${status === 'success' ? 'text-emerald-700 dark:text-emerald-300' : status === 'wrong' ? 'text-rose-700 dark:text-rose-300' : 'text-slate-500 dark:text-navy-500'}`}>
                       {status === 'success' ? 'پازل درست قرار گرفت' : status === 'wrong' ? 'در حال بارگذاری چالش جدید...' : status === 'verifying' ? 'لطفاً صبر کنید...' : 'قطعه را با این دکمه حرکت دهید تا جای خالی پر شود'}
                     </div>
                     <div
@@ -473,9 +473,9 @@ export function SliderCaptcha({
                       }}
                       className={`absolute top-1 bottom-1 flex w-11 touch-none select-none items-center justify-center rounded-xl border shadow-sm transition-colors ${
                         status === 'success'
-                          ? 'border-emerald-600 bg-emerald-500 text-white'
+                          ? 'border-emerald-600 bg-emerald-600 text-white'
                           : status === 'wrong'
-                            ? 'border-rose-600 bg-rose-500 text-white'
+                            ? 'border-rose-600 bg-rose-600 text-white'
                             : 'border-slate-300 bg-white text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.12)] hover:border-sky-400 hover:bg-sky-50 hover:text-sky-700 dark:border-slate-500/60 dark:bg-surface-3 dark:text-navy-800 dark:hover:bg-surface-2'
                       } ${status === 'ready' ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'}`}
                       style={{ left: `calc(${progress * 100}% - ${progress * 44}px)` }}
@@ -487,7 +487,7 @@ export function SliderCaptcha({
                   </div>
                 </div>
 
-                {error ? <p className={`mt-2 text-[11px] ${status === 'wrong' ? 'text-rose-600 dark:text-rose-300' : 'text-navy-500'}`}>{error}</p> : null}
+                {error ? <p className={`mt-2 text-[11px] ${status === 'wrong' ? 'text-rose-700 dark:text-rose-300' : 'text-navy-500'}`}>{error}</p> : null}
                 {status === 'ready' ? <p className="mt-2 text-[11px] text-navy-400">قطعه پازل را بکشید تا دقیقاً در جای خالی بنشیند. اگر تصویر نامشخص است، تازه‌سازی کنید.</p> : null}
               </div>
             )}

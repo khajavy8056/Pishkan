@@ -71,7 +71,7 @@ export function Loading({ label = 'در حال بارگذاری…', rows = 3 }:
 export function EmptyState({ title, description, action, icon }: { title: string; description?: string; action?: ReactNode; icon?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-line-strong bg-surface-2/70 px-6 py-12 text-center">
-      <div className="grid size-12 place-items-center rounded-2xl bg-surface-3 text-navy-400">
+      <div className="grid size-12 place-items-center rounded-2xl bg-surface-3 text-navy-500">
         {icon ?? <Inbox className="size-6" />}
       </div>
       <p className="font-medium text-navy-800">{title}</p>

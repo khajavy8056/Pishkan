@@ -55,7 +55,6 @@ export interface PaymentProvider {
 }
 
 const ZIBAL_BASE = 'https://gateway.zibal.ir';
-const ZIBAL_ANDROID_REFERER = 'android-app://ir.takpishkhan.app';
 
 function timeoutSignal(seconds: number) {
   return AbortSignal.timeout(Math.min(60, Math.max(5, seconds)) * 1000);
@@ -238,32 +237,6 @@ async function zibalJson(path: string, payload: object, operation: 'request' | '
   }
 }
 
-async function zibalStartPage(trackId: string, platform: ClientPlatform): Promise<string> {
-  const url = `${ZIBAL_BASE}/start/${encodeURIComponent(trackId)}`;
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      method: 'GET',
-      headers: { Referer: platform === 'android' ? ZIBAL_ANDROID_REFERER : (await configuredCallbackBase()).replace(/\/$/, '') },
-      redirect: 'manual', signal: timeoutSignal(await timeoutSeconds()),
-    });
-  } catch {
-    throw new ProviderStartError('شروع صفحه پرداخت زیبال ممکن نشد.', true, 'zibal_start_failed');
-  }
-  // Zibal's documented start endpoint redirects to its hosted checkout. For an
-  // Android client the API performs this first hop with the documented
-  // android-app:// Referer, then the app opens the resulting HTTPS checkout URL.
-  const location = response.headers.get('location');
-  if (response.status >= 300 && response.status < 400 && location) {
-    const destination = new URL(location, url);
-    if (destination.protocol !== 'https:' || destination.username || destination.password) {
-      throw new ProviderStartError('نشانی بازگشتی شروع پرداخت زیبال معتبر نیست.', true, 'zibal_redirect_invalid');
-    }
-    return destination.toString();
-  }
-  throw new ProviderStartError('زیبال مسیر هدایت به صفحه پرداخت را برنگرداند.', true, 'zibal_start_failed');
-}
-
 const zibalProvider: PaymentProvider = {
   code: 'zibal', label: 'زیبال', sandboxCapable: false,
   async start(input) {
@@ -282,9 +255,11 @@ const zibalProvider: PaymentProvider = {
       throw new ProviderStartError('زیبال درخواست پرداخت را نپذیرفت یا شناسه پیگیری معتبر نبود.', true, `zibal_${String(response?.result ?? 'unknown')}`);
     }
     const trackId = String(trackIdNumber);
-    const paymentUrl = input.clientPlatform === 'android'
-      ? await zibalStartPage(trackId, 'android')
-      : `${ZIBAL_BASE}/start/${encodeURIComponent(trackId)}`;
+    // Return Zibal's documented hosted-checkout URL directly. The browser on
+    // the customer's device must follow the gateway's redirect: probing this
+    // endpoint from the API server fails on some networks and caused Android
+    // payments to stop before the app could open the checkout at all.
+    const paymentUrl = `${ZIBAL_BASE}/start/${encodeURIComponent(trackId)}`;
     return { paymentUrl, authority: trackId, provider: 'zibal', sandbox: false };
   },
   async verify(input) {
@@ -395,7 +370,7 @@ export async function selectedProvider(code?: string): Promise<PaymentProvider |
 }
 
 /** Rebuild a valid checkout URL for a still-pending payment on retry. */
-export async function resumePaymentUrl(payment: { id: string; amount: number; gateway: string | null; gateway_authority: string | null; gateway_sandbox: number | boolean }, platform: ClientPlatform = 'web'): Promise<string | null> {
+export async function resumePaymentUrl(payment: { id: string; amount: number; gateway: string | null; gateway_authority: string | null; gateway_sandbox: number | boolean }): Promise<string | null> {
   const code = payment.gateway as ProviderCode | null;
   if (code === 'sandbox') {
     if (env.isProd) return null;
@@ -405,7 +380,6 @@ export async function resumePaymentUrl(payment: { id: string; amount: number; ga
     return `${zarinpalBase(Boolean(Number(payment.gateway_sandbox)))}/pg/StartPay/${encodeURIComponent(payment.gateway_authority)}`;
   }
   if (code === 'zibal' && payment.gateway_authority) {
-    if (platform === 'android') return zibalStartPage(String(payment.gateway_authority), 'android');
     return `${ZIBAL_BASE}/start/${encodeURIComponent(payment.gateway_authority)}`;
   }
   return null;
@@ -416,4 +390,4 @@ export async function selectionMode(): Promise<'automatic' | 'customer_choice'> 
   return value === 'customer_choice' ? 'customer_choice' : 'automatic';
 }
 
-export { ZIBAL_BASE, ZIBAL_ANDROID_REFERER };
+export { ZIBAL_BASE };

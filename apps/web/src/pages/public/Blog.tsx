@@ -138,11 +138,11 @@ function PostCard({ post }: { post: BlogPost }) {
       </Link>
       <div className="flex min-w-0 flex-col p-3.5 sm:p-4">
         <Link to={href} className="min-w-0">
-          <h3 className="line-clamp-2 min-h-11 text-[14px] font-black leading-6 text-navy-900 transition group-hover:text-brand-700 sm:text-[15px]">{post.title}</h3>
+          <h3 className="line-clamp-2 min-h-11 text-[14px] font-black leading-6 text-navy-900 transition group-hover:text-accent sm:text-[15px]">{post.title}</h3>
         </Link>
         <p className="mt-1 line-clamp-2 text-xs leading-6 text-navy-500">{post.excerpt}</p>
         <div className="mt-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-2 pt-3">
-          <Link to={href} className="inline-flex items-center gap-1 text-[11px] font-black text-brand-700 transition group-hover:text-brand-800">
+          <Link to={href} className="inline-flex items-center gap-1 text-[11px] font-black text-accent transition group-hover:text-brand-800">
             مطالعه مقاله <ArrowLeft className="size-3.5" />
           </Link>
           <PostMeta post={post} />
@@ -218,7 +218,7 @@ function FeaturedCarousel({ posts }: { posts: BlogPost[] }) {
               <span className="text-[11px] font-bold text-navy-400">پیشنهاد تحریریه</span>
             </div>
             <Link to={articleHref} className="mt-3">
-              <h2 className="line-clamp-3 text-xl font-black leading-9 text-navy-900 transition hover:text-brand-700 sm:text-[1.65rem] sm:leading-[2.7rem]">
+              <h2 className="line-clamp-3 text-xl font-black leading-9 text-navy-900 transition hover:text-accent sm:text-[1.65rem] sm:leading-[2.7rem]">
                 {current.title}
               </h2>
             </Link>
@@ -280,10 +280,10 @@ function NewsletterCard() {
     } finally { setBusy(false); }
   };
   return (
-    <section className="overflow-hidden rounded-[1.4rem] bg-gradient-to-b from-brand-700 to-brand-500 p-5 text-white shadow-soft">
+    <section className="overflow-hidden rounded-[1.4rem] bg-gradient-to-b from-brand-700 to-brand-600 p-5 text-white shadow-soft">
       <span className="grid size-12 place-items-center rounded-2xl bg-white/15"><Mail className="size-6" /></span>
       <h3 className="mt-3 text-lg font-black">عضویت در خبرنامه</h3>
-      <p className="mt-1.5 text-xs leading-6 text-white/80">برای دریافت جدیدترین مطالب و آموزش‌ها، ایمیل خود را وارد کنید.</p>
+      <p className="mt-1.5 text-xs leading-6 text-white/95">برای دریافت جدیدترین مطالب و آموزش‌ها، ایمیل خود را وارد کنید.</p>
       <form onSubmit={submit} className="mt-4 space-y-2">
         <Input type="email" required dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)}
           placeholder="ایمیل شما…" className="border-white/25 bg-white/95 text-left text-[#0c1d37] placeholder:text-[#64748b]" aria-label="ایمیل خبرنامه" />
@@ -310,7 +310,7 @@ function CategoriesPanel({ categories, active, totalAll, onPick }: {
     <section className="blog-category-panel rounded-[1.55rem] bg-surface p-4 shadow-soft ring-1 ring-navy-900/10 sm:p-5">
       <div className="mb-3 flex items-center justify-between gap-2 border-b border-line pb-3">
         <h2 className="flex items-center gap-2 font-black text-navy-900">
-          <LayoutGrid className="size-5 text-brand-600" /> دسته‌بندی مقالات
+          <LayoutGrid className="size-5 text-accent" /> دسته‌بندی مقالات
         </h2>
         <span className="rounded-full bg-brand-50 px-2.5 py-1 text-[10px] font-black text-brand-800">{faNum(totalAll)} مطلب</span>
       </div>
@@ -319,7 +319,7 @@ function CategoriesPanel({ categories, active, totalAll, onPick }: {
           <button type="button" onClick={() => onPick('')}
             className={clsx('flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start text-[13px] font-bold transition',
               !active ? 'bg-brand-50 text-brand-800 ring-1 ring-brand-100' : 'text-navy-600 hover:bg-surface-3')}>
-            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-3 text-brand-600">
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-3 text-accent">
               <LayoutGrid className="size-4" />
             </span>
             <span>همهٔ مقالات</span>
@@ -340,7 +340,7 @@ function CategoriesPanel({ categories, active, totalAll, onPick }: {
       </ul>
       {ranked.length > 6 && (
         <button type="button" onClick={() => setShowAll((value) => !value)}
-          className="mt-3 w-full rounded-xl border border-line px-3 py-2 text-xs font-black text-brand-700 transition hover:border-brand-300 hover:bg-brand-50">
+          className="mt-3 w-full rounded-xl border border-line px-3 py-2 text-xs font-black text-accent transition hover:border-brand-300 hover:bg-brand-50">
           {showAll ? 'نمایش دسته‌های کمتر' : 'مشاهدهٔ همهٔ دسته‌ها'}
         </button>
       )}
@@ -552,7 +552,7 @@ export function BlogHome() {
               onSubmit={(e) => { e.preventDefault(); setParam('q', searchInput.trim()); }}
               role="search"
             >
-              <Search className="ms-2 size-4 shrink-0 text-brand-600" />
+              <Search className="ms-2 size-4 shrink-0 text-accent" />
               <input value={searchInput} onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="جستجوی مقاله در بلاگ…" aria-label="جستجو در مقالات"
                 className="min-w-0 flex-1 bg-transparent py-2 text-sm text-navy-900 outline-none placeholder:text-navy-400" />
@@ -570,7 +570,7 @@ export function BlogHome() {
             {activeCategory && <span className="rounded-full bg-brand-50 px-2.5 py-1 font-bold text-brand-800">دستهٔ {activeCategory.title}</span>}
             {tag && <span className="flex items-center gap-1 rounded-full bg-brand-50 px-2.5 py-1 font-bold text-brand-800"><Tag className="size-3" /> {tag}</span>}
             {query && <span className="rounded-full bg-brand-50 px-2.5 py-1 font-bold text-brand-800">«{query}»</span>}
-            <button type="button" className="font-bold text-brand-700 hover:underline"
+            <button type="button" className="font-bold text-accent hover:underline"
               onClick={() => { setParams(new URLSearchParams(), { replace: true }); setSearchInput(''); }}>
               پاک کردن فیلترها
             </button>
@@ -583,7 +583,7 @@ export function BlogHome() {
               to={`${typeof window !== 'undefined' ? window.location.pathname : '/blog'}?${
                 (() => { const p = new URLSearchParams(params); p.set('preview', '1'); return p.toString(); })()
               }`}
-              className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/70 bg-amber-50 px-3.5 py-1.5 text-xs font-black text-amber-800 transition hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+              className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/70 bg-amber-50 px-3.5 py-1.5 text-xs font-black text-amber-800 transition hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-900">
               <Star className="size-3.5" /> پیش‌نمایش پیش‌نویس‌ها
             </Link>
           </div>
@@ -595,7 +595,7 @@ export function BlogHome() {
         <div id="articles" className="mt-5 grid scroll-mt-28 gap-5 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:gap-7" dir="ltr">
           <div className="min-w-0 space-y-6" dir="rtl">
             {isPreview && !error && (
-              <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+              <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-900">
                 <strong>پیش‌نمایش پیش‌نویس‌ها</strong>
                 <span>این فهرست شامل مقالات منتشرنشده است؛ فقط دارندگان مجوز blog.view آن را می‌بینند.</span>
               </div>
@@ -614,13 +614,13 @@ export function BlogHome() {
               <section aria-labelledby="latest-blog-heading">
                 <div className="blog-section-heading mb-4 flex items-end justify-between gap-3">
                   <div>
-                    <span className="text-[11px] font-black text-brand-700">تازه‌های تحریریه</span>
+                    <span className="text-[11px] font-black text-accent">تازه‌های تحریریه</span>
                     <h2 id="latest-blog-heading" className="mt-1 flex items-center gap-2 text-lg font-black text-navy-900 sm:text-xl">
-                      <Flame className="size-5 text-orange-500" /> جدیدترین مقالات
+                      <Flame className="size-5 text-orange-700" /> جدیدترین مقالات
                     </h2>
                   </div>
                   <button type="button" onClick={() => { setParams(new URLSearchParams(), { replace: true }); setSearchInput(''); }}
-                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-black text-brand-700 transition hover:bg-brand-50 hover:underline">
+                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-black text-accent transition hover:bg-brand-50 hover:underline">
                     مشاهدهٔ همه <ArrowLeft className="size-3.5" />
                   </button>
                 </div>
@@ -657,13 +657,13 @@ function CommentNode({ comment, onReply, depth = 0 }: { comment: BlogComment; on
     <li className={clsx(depth > 0 && 'me-6 border-r-2 border-brand-100 pe-4')}>
       <div className="rounded-2xl bg-surface-3/70 px-4 py-3 ring-1 ring-navy-900/5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="grid size-8 place-items-center rounded-full bg-brand-50 text-xs font-black text-brand-700">
+          <span className="grid size-8 place-items-center rounded-full bg-brand-50 text-xs font-black text-accent">
             {comment.authorName.trim().charAt(0) || '؟'}
           </span>
           <span className="text-[13px] font-bold text-navy-900">{comment.authorName}</span>
           {comment.isStaff && <span className="rounded-full bg-brand-700 px-2 py-0.5 text-[10px] font-bold text-white">تیم پیشخوان</span>}
           <span className="text-[11px] text-navy-400">{relative(comment.createdAt)}</span>
-          <button type="button" onClick={() => onReply(comment)} className="ms-auto text-[11px] font-bold text-brand-700 hover:underline">پاسخ</button>
+          <button type="button" onClick={() => onReply(comment)} className="ms-auto text-[11px] font-bold text-accent hover:underline">پاسخ</button>
         </div>
         <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-navy-700">{comment.body}</p>
       </div>
@@ -722,7 +722,7 @@ function TocList({ items, active }: { items: TocItem[]; active: string }) {
               item.level === 3 && 'ps-6',
               active === item.id ? 'bg-brand-50 font-black text-brand-800' : 'font-bold text-navy-600 hover:bg-surface-3 hover:text-navy-900')}>
             <span className={clsx('mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-black',
-              active === item.id ? 'bg-brand-600 text-white' : 'bg-brand-50 text-brand-700')}>
+              active === item.id ? 'bg-brand-600 text-white' : 'bg-brand-50 text-accent')}>
               {faNum(i + 1)}
             </span>
             <span className="min-w-0">{item.text}</span>
@@ -740,14 +740,14 @@ function TableOfContents({ items, active }: { items: TocItem[]; active: string }
       {/* desktop: sticky sidebar */}
       <nav aria-label="فهرست مطالب" className="blog-toc sticky top-6 hidden rounded-[1.4rem] bg-surface p-5 shadow-soft ring-1 ring-navy-900/5 lg:block" dir="rtl">
         <h3 className="mb-4 flex items-center gap-2 font-black text-navy-900">
-          <LayoutGrid className="size-5 text-brand-600" /> فهرست مطالب
+          <LayoutGrid className="size-5 text-accent" /> فهرست مطالب
         </h3>
         <TocList items={items} active={active} />
       </nav>
       {/* mobile: collapsible */}
       <details className="blog-toc-mobile group rounded-[1.4rem] bg-surface p-4 shadow-soft ring-1 ring-navy-900/5 lg:hidden" dir="rtl">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-black text-navy-900">
-          <span className="flex items-center gap-2"><LayoutGrid className="size-5 text-brand-600" /> فهرست مطالب</span>
+          <span className="flex items-center gap-2"><LayoutGrid className="size-5 text-accent" /> فهرست مطالب</span>
           <ChevronDown className="size-4 text-navy-400 transition group-open:rotate-180" />
         </summary>
         <div className="mt-3">
@@ -787,7 +787,7 @@ function FaqSection({ faq }: { faq: PostFaqItem[] }) {
   return (
     <section className="blog-faq rounded-[1.4rem] bg-surface p-5 shadow-soft ring-1 ring-navy-900/5">
       <h2 className="flex items-center gap-2 text-lg font-black text-navy-900">
-        <CircleHelp className="size-5 text-brand-600" /> سؤالات متداول
+        <CircleHelp className="size-5 text-accent" /> سؤالات متداول
       </h2>
       <div className="mt-3 divide-y divide-line">
         {faq.map((item, i) => (
@@ -809,7 +809,7 @@ function TipsBox({ tips }: { tips: string[] }) {
   return (
     <aside className="blog-tips-box rounded-[1.4rem] bg-gradient-to-b from-amber-50 to-orange-50 p-5 ring-1 ring-amber-200/70">
       <h2 className="flex items-center gap-2 font-black text-amber-900">
-        <Lightbulb className="size-5 text-amber-500" /> نکات مهم
+        <Lightbulb className="size-5 text-amber-700" /> نکات مهم
       </h2>
       <ul className="mt-3 space-y-2.5">
         {tips.map((tip, i) => (
@@ -828,7 +828,7 @@ function SourcesCard({ sources, reviewDate }: { sources: PostSource[]; reviewDat
   return (
     <section className="blog-sources rounded-[1.4rem] bg-surface-3 p-5 ring-1 ring-line">
       <h2 className="flex items-center gap-2 font-black text-navy-900">
-        <ShieldCheck className="size-5 text-emerald-600" /> منابع و مراجع
+        <ShieldCheck className="size-5 text-emerald-700" /> منابع و مراجع
       </h2>
       {sources.length > 0 && (
         <ol className="mt-3 space-y-2">
@@ -836,7 +836,7 @@ function SourcesCard({ sources, reviewDate }: { sources: PostSource[]; reviewDat
             <li key={i} className="flex gap-2 text-sm leading-7">
               <span className="shrink-0 font-black text-navy-400">{faNum(i + 1)}.</span>
               <a href={source.url} target="_blank" rel="noopener noreferrer"
-                className="break-all font-bold text-brand-700 underline-offset-4 hover:underline">
+                className="break-all font-bold text-accent underline-offset-4 hover:underline">
                 {source.title}
               </a>
             </li>
@@ -845,7 +845,7 @@ function SourcesCard({ sources, reviewDate }: { sources: PostSource[]; reviewDat
       )}
       {reviewDate && (
         <p className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-xs font-bold text-navy-500">
-          <CalendarDays className="size-4 text-emerald-600" />
+          <CalendarDays className="size-4 text-emerald-700" />
           تاریخ راستی‌آزمایی مطالب: {faDate(reviewDate)}
         </p>
       )}
@@ -859,12 +859,12 @@ function RelatedRow({ related }: { related: BlogPost[] }) {
     <section className="blog-related" aria-labelledby="related-blog-heading">
       <div className="flex items-end justify-between gap-3">
         <div>
-          <span className="text-[11px] font-black text-brand-700">برای ادامهٔ مطالعه</span>
+          <span className="text-[11px] font-black text-accent">برای ادامهٔ مطالعه</span>
           <h2 id="related-blog-heading" className="mt-1 flex items-center gap-2 text-lg font-black text-navy-900 sm:text-xl">
-            <Link2 className="size-5 text-brand-600" /> مقالات مرتبط
+            <Link2 className="size-5 text-accent" /> مقالات مرتبط
           </h2>
         </div>
-        <Link to="/blog" className="hidden items-center gap-1 rounded-full px-3 py-2 text-xs font-black text-brand-700 transition hover:bg-brand-50 sm:inline-flex">
+        <Link to="/blog" className="hidden items-center gap-1 rounded-full px-3 py-2 text-xs font-black text-accent transition hover:bg-brand-50 sm:inline-flex">
           همهٔ مقالات <ArrowLeft className="size-3.5" />
         </Link>
       </div>
@@ -874,9 +874,9 @@ function RelatedRow({ related }: { related: BlogPost[] }) {
             className="blog-related-card group block min-w-0 overflow-hidden rounded-[1.25rem] bg-surface shadow-soft ring-1 ring-navy-900/10 transition hover:-translate-y-0.5 hover:ring-brand-300">
             <PostCover post={relatedPost} className="h-28 w-full object-cover transition duration-500 group-hover:scale-[1.03]" glyphClassName="size-6" />
             <div className="p-3.5">
-              {relatedPost.categoryTitle && <span className="text-[10px] font-black text-brand-700">{relatedPost.categoryTitle}</span>}
-              <h3 className="mt-1 line-clamp-2 min-h-11 text-[13px] font-black leading-6 text-navy-900 transition group-hover:text-brand-700">{relatedPost.title}</h3>
-              <span className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-black text-brand-700">
+              {relatedPost.categoryTitle && <span className="text-[10px] font-black text-accent">{relatedPost.categoryTitle}</span>}
+              <h3 className="mt-1 line-clamp-2 min-h-11 text-[13px] font-black leading-6 text-navy-900 transition group-hover:text-accent">{relatedPost.title}</h3>
+              <span className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-black text-accent">
                 مطالعهٔ مقاله <ArrowLeft className="size-3" />
               </span>
             </div>
@@ -1033,7 +1033,7 @@ export function BlogPostPage() {
         {post && data && (
           <>
             {isPreview && (
-              <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+              <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-900">
                 <Eye className="size-4 shrink-0" />
                 <strong>پیش‌نمایش پیش‌نویس</strong>
                 <span>
@@ -1051,13 +1051,13 @@ export function BlogPostPage() {
               </div>
               <div className="blog-article-hero__copy min-w-0 p-5 sm:p-7 lg:p-8" dir="rtl">
                 <nav aria-label="مسیر راهنما" className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-navy-500">
-                  <Link to="/" className="transition hover:text-brand-700">خانه</Link>
+                  <Link to="/" className="transition hover:text-accent">خانه</Link>
                   <ChevronLeft className="size-3.5" />
-                  <Link to="/blog" className="transition hover:text-brand-700">بلاگ</Link>
+                  <Link to="/blog" className="transition hover:text-accent">بلاگ</Link>
                   {post.categorySlug && (
                     <>
                       <ChevronLeft className="size-3.5" />
-                      <Link to={`/blog/category/${encodeURIComponent(post.categorySlug)}`} className="transition hover:text-brand-700">{post.categoryTitle}</Link>
+                      <Link to={`/blog/category/${encodeURIComponent(post.categorySlug)}`} className="transition hover:text-accent">{post.categoryTitle}</Link>
                     </>
                   )}
                   <ChevronLeft className="size-3.5" />
@@ -1080,14 +1080,14 @@ export function BlogPostPage() {
                   {post.subtitle && <p className="mt-3 max-w-3xl text-sm font-bold leading-8 text-navy-700 sm:text-base">{post.subtitle}</p>}
 
                   <div className="blog-article-meta mt-5 flex flex-wrap items-center gap-x-2 gap-y-2 text-xs font-bold text-navy-600">
-                    <span className="blog-article-meta__item"><Clock3 className="size-4 text-brand-600" /> {faNum(post.readingMinutes)} دقیقه مطالعه</span>
-                    <span className="blog-article-meta__item"><CalendarDays className="size-4 text-brand-600" /> انتشار: {faDate(post.publishedAt ?? post.createdAt)}</span>
+                    <span className="blog-article-meta__item"><Clock3 className="size-4 text-accent" /> {faNum(post.readingMinutes)} دقیقه مطالعه</span>
+                    <span className="blog-article-meta__item"><CalendarDays className="size-4 text-accent" /> انتشار: {faDate(post.publishedAt ?? post.createdAt)}</span>
                     {updatedDifferent && (
-                      <span className="blog-article-meta__item"><ShieldCheck className="size-4 text-emerald-600" /> به‌روزرسانی: {faDate(post.updatedAt)}</span>
+                      <span className="blog-article-meta__item"><ShieldCheck className="size-4 text-emerald-700" /> به‌روزرسانی: {faDate(post.updatedAt)}</span>
                     )}
-                    <span className="blog-article-meta__item"><Eye className="size-4 text-brand-600" /> {faNum(post.viewsCount)} بازدید</span>
-                    <span className="blog-article-meta__item"><User className="size-4 text-brand-600" /> {post.authorName ?? brand.name}</span>
-                    <button type="button" onClick={() => void share()} className="blog-article-meta__share inline-flex items-center gap-1.5 font-black text-brand-700 transition hover:underline">
+                    <span className="blog-article-meta__item"><Eye className="size-4 text-accent" /> {faNum(post.viewsCount)} بازدید</span>
+                    <span className="blog-article-meta__item"><User className="size-4 text-accent" /> {post.authorName ?? brand.name}</span>
+                    <button type="button" onClick={() => void share()} className="blog-article-meta__share inline-flex items-center gap-1.5 font-black text-accent transition hover:underline">
                       <Link2 className="size-4" /> اشتراک‌گذاری
                     </button>
                   </div>
@@ -1128,7 +1128,7 @@ export function BlogPostPage() {
                 <section className="blog-comments">
                   <h2 className="flex items-center gap-2 text-xl font-black text-navy-900">
                     <MessageSquare className="size-5 text-accent" /> دیدگاه‌ها
-                    <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-black text-brand-700">{faNum(post.commentsCount)}</span>
+                    <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-black text-accent">{faNum(post.commentsCount)}</span>
                   </h2>
 
                   {post.allowComments ? (
@@ -1173,14 +1173,14 @@ export function BlogPostPage() {
                 <TableOfContents items={tocItems} active={tocActive} />
 
                 <section className="blog-popular rounded-[1.4rem] bg-surface p-5 shadow-soft ring-1 ring-navy-900/5">
-                  <h3 className="mb-4 flex items-center gap-2 font-black text-navy-900"><Flame className="size-5 text-rose-500" /> محبوب‌ترین مطالب</h3>
+                  <h3 className="mb-4 flex items-center gap-2 font-black text-navy-900"><Flame className="size-5 text-rose-700" /> محبوب‌ترین مطالب</h3>
                   <ol className="space-y-3">
                     {popular.filter((p) => p.id !== post.id).slice(0, 5).map((p, i) => (
                       <li key={p.id}>
                         <Link to={`/blog/${encodeURIComponent(p.slug)}`} className="group flex items-center gap-3">
-                          <span className="grid size-7 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-black text-brand-700">{faNum(i + 1)}</span>
+                          <span className="grid size-7 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-black text-accent">{faNum(i + 1)}</span>
                           <PostCover post={p} className="h-11 w-16 shrink-0 rounded-xl" glyphClassName="size-5" />
-                          <span className="line-clamp-2 text-[13px] font-bold leading-6 text-navy-800 transition group-hover:text-brand-700">{p.title}</span>
+                          <span className="line-clamp-2 text-[13px] font-bold leading-6 text-navy-800 transition group-hover:text-accent">{p.title}</span>
                         </Link>
                       </li>
                     ))}

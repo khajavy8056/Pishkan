@@ -27,6 +27,12 @@ describe('admin settings', () => {
     // what this test is actually about (the masking below).
     expect(res.body.data.groups.map((group: any) => group.code)).toEqual(SETTING_GROUPS.map((group) => group.code));
     const secret = res.body.data.settings.find((s: any) => s.key === 'sms.password');
+    const configured = (key: string) => res.body.data.settings.find((item: any) => item.key === key);
+    expect(configured('contact.phone')).toMatchObject({ group: 'contact', value: '+98 56 9101 0250' });
+    expect(configured('contact.address')).toMatchObject({ group: 'contact', value: 'باهنر غربی، پلاک ۵۶' });
+    expect(configured('site.terms').group).toBe('legal');
+    expect(configured('site.privacy').group).toBe('legal');
+    expect(configured('legal.last_updated').group).toBe('legal');
     expect(secret.isSecret).toBe(true);
     expect(secret.value).toBe('');
     expect(secret.hasValue).toBe(true);
@@ -183,6 +189,18 @@ describe('admin settings', () => {
     // services must be untouched by a settings change
     const services = await request(server).get('/api/public/services?pageSize=100');
     expect(services.body.meta.total).toBeGreaterThanOrEqual(30);
+  });
+
+  it('serves the legal text and public office contact without requiring sign-in', async () => {
+    const server = await app();
+    const response = await request(server).get('/api/settings/legal').expect(200);
+    expect(response.body.data).toMatchObject({
+      terms: expect.any(String),
+      privacy: expect.any(String),
+      supportPhone: '+98 56 9101 0250',
+      officeName: expect.any(String),
+      lastUpdated: expect.any(String),
+    });
   });
 
   it('configures event-specific SMS patterns without exposing SMS credentials', async () => {

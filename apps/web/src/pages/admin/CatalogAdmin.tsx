@@ -254,7 +254,7 @@ export function AdminServices() {
           <section aria-label="ورود و خروج اکسل" className="card mb-4 flex flex-col gap-3 border-brand-200 bg-brand-50/40 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:p-4">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <FileSpreadsheet className="size-5 shrink-0 text-brand-700" />
+                <FileSpreadsheet className="size-5 shrink-0 text-accent" />
                 <h2 className="text-sm font-semibold text-navy-900">ورود و خروج اکسل قیمت و زمان خدمات</h2>
               </div>
               <p className="mt-1 text-xs leading-6 text-navy-700">
@@ -827,7 +827,7 @@ export function AdminServiceEditor() {
           {tab === 'timed' && (
             <div className="space-y-4">
               <Card>
-                <div className="mb-4 flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-950"><CalendarClock className="size-5" /></span><div><h2 className="font-bold text-navy-900 dark:text-white">تنظیمات عمومی و زمان‌بندی</h2><p className="text-xs text-navy-500">زمان ذخیره‌شده با مرجع سرور محاسبه می‌شود؛ منطقهٔ زمانی نمایش Asia/Tehran است.</p></div></div>
+                <div className="mb-4 flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-brand-50 text-accent dark:bg-brand-50"><CalendarClock className="size-5" /></span><div><h2 className="font-bold text-navy-900 dark:text-white">تنظیمات عمومی و زمان‌بندی</h2><p className="text-xs text-navy-500">زمان ذخیره‌شده با مرجع سرور محاسبه می‌شود؛ منطقهٔ زمانی نمایش Asia/Tehran است.</p></div></div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="عنوان نمایشی کارت" required><Input value={timed.title} onChange={(e) => setTimed({ ...timed, title: e.target.value })} /></Field>
                   <Field label="متن دکمه اقدام"><Input value={timed.actionLabel} onChange={(e) => setTimed({ ...timed, actionLabel: e.target.value })} /></Field>
@@ -845,7 +845,7 @@ export function AdminServiceEditor() {
                   <Field label="منبع رسمی/معتبر مهلت"><Input value={timed.sourceUrl} dir="ltr" onChange={(e) => setTimed({ ...timed, sourceUrl: e.target.value })} placeholder="https://..." /></Field>
                   <Field label="عنوان منبع"><Input value={timed.sourceTitle} onChange={(e) => setTimed({ ...timed, sourceTitle: e.target.value })} placeholder="نام نهاد یا اطلاعیه" /></Field>
                   <Field label="وضعیت تأیید"><Select value={timed.verificationStatus} onChange={(e) => setTimed({ ...timed, verificationStatus: e.target.value, isTestData: e.target.value !== 'verified' })} options={[{ value: 'unverified', label: 'تأییدنشده (فقط دادهٔ آزمایشی)' }, { value: 'verified', label: 'تأیید منبع رسمی' }]} /></Field>
-                  <label className="flex items-center gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100"><input type="checkbox" checked={Boolean(timed.isTestData)} disabled={timed.verificationStatus !== 'verified'} onChange={(e) => setTimed({ ...timed, isTestData: e.target.checked })} />این رکورد دادهٔ آزمایشی است؛ برچسب برای کاربران نمایش داده می‌شود. تأییدنشده‌ها همیشه آزمایشی می‌مانند.</label>
+                  <label className="flex items-center gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><input type="checkbox" checked={Boolean(timed.isTestData)} disabled={timed.verificationStatus !== 'verified'} onChange={(e) => setTimed({ ...timed, isTestData: e.target.checked })} />این رکورد دادهٔ آزمایشی است؛ برچسب برای کاربران نمایش داده می‌شود. تأییدنشده‌ها همیشه آزمایشی می‌مانند.</label>
                   <Field label="توضیحات کامل"><Textarea value={timed.description} className="min-h-24" onChange={(e) => setTimed({ ...timed, description: e.target.value })} /></Field>
                 </div>
                 <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -1071,7 +1071,7 @@ export function AdminServiceEditor() {
                                 placeholder="مبلغ (ریال)" />
                               <Button size="sm" variant="ghost" aria-label="حذف"
                                 onClick={() => set({ externalCostItems: (service.externalCostItems ?? []).filter((_: any, i: number) => i !== index) })}>
-                                <Trash2 className="size-3.5 text-rose-600" />
+                                <Trash2 className="size-3.5 text-rose-700" />
                               </Button>
                             </div>
                           ))}
@@ -1151,7 +1151,7 @@ export function AdminServiceEditor() {
 
                   <div className="rounded-2xl bg-surface-3 p-4 ring-1 ring-line">
                     <p className="mb-1 text-[10px] font-bold text-navy-400">پیش‌نمایش تقریبی در نتایج گوگل</p>
-                    <p className="truncate text-[13px] font-bold text-[#1a0dab]">{seo.metaTitle || service.title || 'عنوان خدمت'}</p>
+                    <p className="truncate text-[13px] font-bold text-accent">{seo.metaTitle || service.title || 'عنوان خدمت'}</p>
                     <p className="truncate text-[11px] text-emerald-700" dir="ltr">/services/{service.slug || 'service-slug'}</p>
                     <p className="mt-0.5 line-clamp-2 text-xs leading-6 text-navy-500">{seo.metaDescription || service.summary || service.description || 'توضیح متا اینجا نمایش داده می‌شود.'}</p>
                   </div>
@@ -1241,7 +1241,7 @@ export function AdminServiceEditor() {
                         <div className="flex items-center gap-1">
                           <button type="button" className="rounded-lg p-1.5 text-navy-500 hover:bg-surface-3" onClick={() => moveFaq(index, -1)} aria-label="بالا"><ArrowUp className="size-4" /></button>
                           <button type="button" className="rounded-lg p-1.5 text-navy-500 hover:bg-surface-3" onClick={() => moveFaq(index, 1)} aria-label="پایین"><ArrowDown className="size-4" /></button>
-                          <button type="button" className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50" onClick={() => removeFaq(index)} aria-label="حذف"><Trash2 className="size-4" /></button>
+                          <button type="button" className="rounded-lg p-1.5 text-rose-700 hover:bg-rose-50" onClick={() => removeFaq(index)} aria-label="حذف"><Trash2 className="size-4" /></button>
                         </div>
                       </div>
                       <div className="space-y-3">
@@ -1319,7 +1319,7 @@ export function AdminServiceEditor() {
                         <div className="flex items-center gap-1">
                           <button type="button" className="rounded-lg p-1.5 text-navy-500 hover:bg-surface-3" onClick={() => moveGuideStep(index, -1)} aria-label="بالا"><ArrowUp className="size-4" /></button>
                           <button type="button" className="rounded-lg p-1.5 text-navy-500 hover:bg-surface-3" onClick={() => moveGuideStep(index, 1)} aria-label="پایین"><ArrowDown className="size-4" /></button>
-                          <button type="button" className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50" onClick={() => removeGuideStep(index)} aria-label="حذف"><Trash2 className="size-4" /></button>
+                          <button type="button" className="rounded-lg p-1.5 text-rose-700 hover:bg-rose-50" onClick={() => removeGuideStep(index)} aria-label="حذف"><Trash2 className="size-4" /></button>
                         </div>
                       </div>
                       <div className="space-y-3">

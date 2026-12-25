@@ -55,9 +55,9 @@ export function HomePage() {
   const sameAs = parseListSetting<{ title?: string; url?: string }>(setting('site.social_links'), [])
     .map((s) => String(s?.url || '').trim())
     .filter((u) => /^https?:\/\//i.test(u));
-  const phone = String(setting('office.phone') || '').trim();
+  const phone = String(setting('contact.phone') || '').trim();
   const email = String(setting('office.email') || '').trim();
-  const address = String(setting('office.address') || '').trim();
+  const address = String(setting('contact.address') || '').trim();
   const logo = toAbs(setting('site.logo_url'));
   const twitterCardRaw = String(setting('seo.twitter_card') || '').trim();
   const twitterCard = twitterCardRaw === 'summary' || twitterCardRaw === 'summary_large_image' ? twitterCardRaw : undefined;

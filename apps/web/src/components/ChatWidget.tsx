@@ -7,7 +7,7 @@ import clsx from 'clsx';
 import { api, ApiFailure } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { faNum, relative } from '../lib/format';
-import { useSite } from '../lib/site';
+import { telephoneHref, useSite } from '../lib/site';
 import { useBrand } from '../lib/brand';
 import { useToast } from './ui';
 
@@ -102,6 +102,7 @@ export function ChatWidget({ placement = 'shell' }: { placement?: 'shell' | 'pag
   }, [guest, open, guestToken, loadGuestConversation]);
 
   const guestChatEnabled = setting('support.guest_chat_enabled') !== 'false';
+  const contactPhone = setting('contact.phone') || '+98 56 9101 0250';
   const startGuestChat = async () => {
     if (!guestChatEnabled) { notify('چت آنلاین در حال حاضر غیرفعال است.', 'error'); return; }
     if (guestDraft.trim().length < 2) { notify('لطفاً پیام خود را بنویسید.', 'error'); return; }
@@ -341,7 +342,7 @@ export function ChatWidget({ placement = 'shell' }: { placement?: 'shell' | 'pag
                   ? (isCustomer ? active.subject : `${active.customerName ?? 'مشتری'} — ${active.subject}`)
                   : view === 'compose' ? 'گفت‌وگوی جدید' : guest ? 'پشتیبانی آنلاین' : 'پیام‌ها و پشتیبانی'}
               </p>
-              <p className="truncate text-[10px] text-white/70">
+              <p className="truncate text-[10px] text-white/85">
                 {view === 'thread' && active
                   ? `${active.number} · ${STATUS_LABELS[active.status] ?? active.status}${active.requestTrackingCode ? ` · پرونده ${active.requestTrackingCode}` : ''}`
                   : guest ? 'گفت‌وگوی زنده با کارشناسان دفتر' : isCustomer ? 'پاسخ را در همین پنجره دریافت می‌کنید' : 'صف گفت‌وگوهای مشتریان'}
@@ -379,9 +380,9 @@ export function ChatWidget({ placement = 'shell' }: { placement?: 'shell' | 'pag
                     </button>
                     <p className="text-[10px] leading-5 text-navy-400">اگر قبلاً وارد شده‌اید، می‌توانید از <Link to="/login" className="font-bold text-accent underline">ورود</Link> استفاده کنید تا گفت‌وگو در حساب شما ذخیره شود.</p>
                   </div>
-                  {setting('office.phone') && (
-                    <a href={`tel:${setting('office.phone')}`} className="mt-4 flex items-center justify-center gap-2 text-sm font-bold text-accent">
-                      <Phone className="size-4" /> تماس: <span dir="ltr">{setting('office.phone')}</span>
+                  {contactPhone && (
+                    <a href={telephoneHref(contactPhone)} className="mt-4 flex items-center justify-center gap-2 text-sm font-bold text-accent">
+                      <Phone className="size-4" /> تماس: <span dir="ltr">{contactPhone}</span>
                     </a>
                   )}
                 </div>
@@ -406,7 +407,7 @@ export function ChatWidget({ placement = 'shell' }: { placement?: 'shell' | 'pag
                     <div className="flex items-end gap-2">
                       <textarea value={guestDraft} onChange={(e) => setGuestDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendGuestMessage(); } }}
                         rows={2} className="input min-h-[44px] flex-1 resize-none" placeholder="پیام خود را بنویسید…" />
-                      <button type="button" disabled={guestBusy || guestDraft.trim().length < 2} onClick={() => void sendGuestMessage()} className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-700 text-white transition hover:bg-brand-800 disabled:opacity-50" aria-label="ارسال">
+                      <button type="button" disabled={guestBusy || guestDraft.trim().length < 2} onClick={() => void sendGuestMessage()} className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-700 text-white transition hover:bg-brand-800 dark:hover:bg-brand-600 disabled:opacity-50" aria-label="ارسال">
                         <Send className="size-4" />
                       </button>
                     </div>
@@ -420,7 +421,7 @@ export function ChatWidget({ placement = 'shell' }: { placement?: 'shell' | 'pag
               <div className="scrollbar-thin flex-1 overflow-y-auto">
                 {tickets.length === 0 && (
                   <div className="px-6 py-12 text-center">
-                    <MessagesSquare className="mx-auto size-10 text-navy-200" />
+                    <MessagesSquare className="mx-auto size-10 text-navy-400" />
                     <p className="mt-3 text-sm font-medium text-navy-700">
                       {isCustomer ? 'هنوز گفت‌وگویی ندارید' : 'گفت‌وگویی در صف نیست'}
                     </p>

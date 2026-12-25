@@ -53,7 +53,7 @@ export function ScrollTopButton() {
       onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
       className={clsx(
         'scroll-top-fab fixed z-40 grid size-11 place-items-center rounded-full',
-        'border border-line bg-surface/90 text-brand-700 shadow-xl ring-1 ring-black/5 backdrop-blur-md',
+        'border border-line bg-surface/90 text-accent shadow-xl ring-1 ring-black/5 backdrop-blur-md',
         'transition-all duration-300 hover:-translate-y-0.5 hover:bg-brand-600 hover:text-white hover:shadow-2xl',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600',
         position,

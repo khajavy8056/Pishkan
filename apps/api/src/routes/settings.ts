@@ -21,6 +21,27 @@ import { availableProviders } from '../modules/payments/providers.js';
 import { applyDomainMigration, buildDomainMigrationPreview, normalizeDomain } from '../modules/domain/migration.js';
 
 export const settingsRouter = Router();
+
+/** Public legal texts and contact details; this endpoint contains no secrets. */
+settingsRouter.get('/legal', asyncRoute(async (_req, res) => {
+  const [terms, privacy, configuredPhone, maintenancePhone, legacyPhone, officeName, lastUpdated] = await Promise.all([
+    getString('site.terms'),
+    getString('site.privacy'),
+    getString('contact.phone'),
+    getString('maintenance.support_phone'),
+    getString('office.phone'),
+    getString('office.name'),
+    getString('legal.last_updated'),
+  ]);
+  ok(res, {
+    terms,
+    privacy,
+    supportPhone: configuredPhone.trim() || maintenancePhone.trim() || legacyPhone.trim(),
+    officeName,
+    lastUpdated,
+  });
+}));
+
 settingsRouter.use(requireAuth);
 
 // A narrow reviewed allow-list, not settings.edit: the full settings API can
@@ -565,16 +586,6 @@ settingsRouter.post('/import', requirePermission('settings.edit'), asyncRoute(as
   }).parse(req.body);
   const result = await updateSettings(body.values as Record<string, unknown>, { id: req.auth!.user.id, name: req.auth!.user.fullName, ip: req.ip }, { confirmCritical: body.confirmCritical });
   ok(res, { updated: result.updated });
-}));
-
-/** Public legal texts edited from the admin panel. */
-settingsRouter.get('/legal', asyncRoute(async (_req, res) => {
-  ok(res, {
-    terms: await getString('site.terms'),
-    privacy: await getString('site.privacy'),
-    supportPhone: await getString('maintenance.support_phone'),
-    officeName: await getString('office.name'),
-  });
 }));
 
 settingsRouter.post('/maintenance-mode', requirePermission('settings.edit'), asyncRoute(async (req, res) => {

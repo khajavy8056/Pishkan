@@ -126,7 +126,7 @@ function CaseCardView({ card, onAction }: { card: AssistantCaseCard; onAction: (
           {card.documents.map((doc) => (
             <div key={`${doc.title}-${doc.status}`} className="flex items-center justify-between gap-2 text-[11px]">
               <span className="inline-flex items-center gap-1 text-navy-700">
-                {doc.status === 'rejected' ? <XCircle className="size-3 text-rose-600" /> : doc.status === 'approved' ? <CheckCircle2 className="size-3 text-emerald-600" /> : <FileText className="size-3 text-navy-400" />}
+                {doc.status === 'rejected' ? <XCircle className="size-3 text-rose-700" /> : doc.status === 'approved' ? <CheckCircle2 className="size-3 text-emerald-700" /> : <FileText className="size-3 text-navy-400" />}
                 {doc.title}
               </span>
               <span className={clsx(doc.status === 'rejected' ? 'text-rose-700' : 'text-navy-500')}>
@@ -970,7 +970,7 @@ export function AssistantPage() {
                       <ul className="space-y-2">
                         {message.reply.researchSources.map((source) => (
                           <li key={source.url}>
-                            <a href={source.url} target="_blank" rel="noopener noreferrer" className="font-medium text-brand-700 underline decoration-brand-300 underline-offset-2 dark:text-brand-300">
+                            <a href={source.url} target="_blank" rel="noopener noreferrer" className="font-medium text-accent underline decoration-brand-300 underline-offset-2 dark:text-accent">
                               {source.title} <span className="text-navy-500">({source.domain})</span>
                             </a>
                             {source.excerpt && <p className="mt-0.5 text-navy-600">{source.excerpt}</p>}

@@ -225,7 +225,7 @@ function JalaliControl(props: JalaliDateFieldProps & { native: boolean }) {
         {clearable && !readOnly && (iso || text) && (
           <button
             type="button"
-            className="shrink-0 rounded-xl px-2 text-sm text-navy-400 hover:bg-navy-50"
+            className="shrink-0 rounded-xl px-2 text-sm text-navy-500 hover:bg-navy-50"
             aria-label="پاک کردن تاریخ"
             onClick={() => {
               setText('');

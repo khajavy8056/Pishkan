@@ -5,7 +5,7 @@ import {
   Menu, MessageCircle, Newspaper, Phone, Send, ShieldCheck, Sparkles, UserRound, X,
 } from 'lucide-react';
 import clsx from 'clsx';
-import { parseListSetting, useSite } from '../lib/site';
+import { parseListSetting, telephoneHref, useSite } from '../lib/site';
 import { PublicSeoExtras, EnamadBadge } from '../lib/trust-seo';
 import { useAuth, homeFor } from '../lib/auth';
 import { useBrand, BrandLockup } from '../lib/brand';
@@ -22,7 +22,8 @@ const links = [
   { to: '/services', label: 'خدمات', icon: <LayoutGrid className="size-4" /> },
   { to: '/blog', label: 'بلاگ', icon: <Newspaper className="size-4" /> },
   { to: '/assistant', label: 'دستیار هوشمند', icon: <Sparkles className="size-4" /> },
-  { to: '/legal', label: 'درباره و شرایط', icon: <Info className="size-4" /> },
+  { to: '/contact', label: 'تماس با ما', icon: <Phone className="size-4" /> },
+  { to: '/legal', label: 'قوانین و حریم خصوصی', icon: <Info className="size-4" /> },
 ];
 
 function socialIcon(title: string) {
@@ -48,6 +49,8 @@ export function PublicLayout({ children }: { children: ReactNode }) {
 
   const socials = parseListSetting<SocialLink>(setting('site.social_links'), [])
     .filter((item) => item?.title && item?.url);
+  const contactPhone = setting('contact.phone') || '+98 56 9101 0250';
+  const contactAddress = setting('contact.address') || 'باهنر غربی، پلاک ۵۶';
   const appUrl = ANDROID_APK_PATH;
   const panelLink = homeFor(user);
   const dockItems: { to: string; label: string; icon: ReactNode; end?: boolean }[] = [
@@ -63,9 +66,9 @@ export function PublicLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col">
       <PublicSeoExtras />
-      <SiteAnnouncement />
+      <div className="print:hidden"><SiteAnnouncement /></div>
 
-      <header className="glass sticky top-0 z-30">
+      <header className="glass sticky top-0 z-30 print:hidden">
         <div className="mx-auto flex max-w-7xl items-center gap-2 px-4 py-3 sm:gap-3 sm:px-6">
           <Link to="/" className="min-w-0 flex-1 rounded-2xl transition hover:opacity-90 lg:flex-none" aria-label={brand.name}>
             <BrandLockup compact />
@@ -90,9 +93,9 @@ export function PublicLayout({ children }: { children: ReactNode }) {
             ))}
           </nav>
 
-          {setting('office.phone') && (
-            <a href={`tel:${setting('office.phone')}`} className="hidden items-center gap-1.5 text-sm font-medium text-navy-600 transition hover:text-navy-900 xl:flex">
-              <Phone className="size-4" /> <span dir="ltr">{setting('office.phone')}</span>
+          {contactPhone && (
+            <a href={telephoneHref(contactPhone)} className="hidden items-center gap-1.5 text-sm font-medium text-navy-600 transition hover:text-navy-900 xl:flex">
+              <Phone className="size-4" /> <span dir="ltr">{contactPhone}</span>
             </a>
           )}
 
@@ -144,14 +147,14 @@ export function PublicLayout({ children }: { children: ReactNode }) {
       </header>
 
       {site?.maintenance && (
-        <div className="bg-amber-50 px-4 py-2 text-center text-xs text-amber-800 ring-1 ring-amber-200">
+        <div className="bg-amber-50 px-4 py-2 text-center text-xs text-amber-800 ring-1 ring-amber-200 print:hidden">
           سامانه در حال به‌روزرسانی است؛ برخی بخش‌ها موقتاً در دسترس نیستند.
         </div>
       )}
 
       <main className="flex-1">{children}</main>
 
-      <footer className="relative mt-16 overflow-hidden border-t border-shell-line bg-shell text-shell-muted">
+      <footer className="relative mt-16 overflow-hidden border-t border-shell-line bg-shell text-shell-muted print:hidden">
         <div aria-hidden="true" className="pointer-events-none absolute -top-32 left-1/4 size-80 rounded-full bg-brand-500/15 blur-3xl" />
         <div aria-hidden="true" className="pointer-events-none absolute -top-24 right-0 size-64 rounded-full bg-brand-400/10 blur-3xl" />
         <div className="relative mx-auto max-w-7xl px-4 pt-12 pb-6 sm:px-6">
@@ -169,7 +172,9 @@ export function PublicLayout({ children }: { children: ReactNode }) {
                 { to: '/assistant', label: 'دستیار هوشمند' },
                 { to: '/download', label: 'دانلود اپلیکیشن' },
                 { to: '/login', label: 'ورود مشتریان' },
-                { to: '/legal', label: 'شرایط و حریم خصوصی' },
+                { to: '/contact', label: 'تماس با ما' },
+                { to: '/legal#terms', label: 'شرایط استفاده' },
+                { to: '/legal#privacy', label: 'حریم خصوصی' },
               ].map((link, index, arr) => (
                 <span key={link.to} className="flex items-center gap-2">
                   <Link to={link.to} className="rounded-lg px-2 py-1 transition hover:text-shell-fg">{link.label}</Link>
@@ -198,10 +203,10 @@ export function PublicLayout({ children }: { children: ReactNode }) {
           </div>
 
           <div className="mt-9 flex flex-wrap items-center gap-x-8 gap-y-2.5 border-t border-shell-line pt-5 text-xs text-shell-muted">
-            {setting('office.address') && <span className="flex items-center gap-1.5"><MapPin className="size-3.5 text-accent" />{setting('office.address')}</span>}
-            {setting('office.phone') && (
-              <a href={`tel:${setting('office.phone')}`} className="flex items-center gap-1.5 transition hover:text-shell-fg">
-                <Phone className="size-3.5 text-accent" /> <span dir="ltr">{setting('office.phone')}</span>
+            {contactAddress && <span className="flex items-center gap-1.5"><MapPin className="size-3.5 text-accent" />{contactAddress}</span>}
+            {contactPhone && (
+              <a href={telephoneHref(contactPhone)} className="flex items-center gap-1.5 transition hover:text-shell-fg">
+                <Phone className="size-3.5 text-accent" /> <span dir="ltr">{contactPhone}</span>
               </a>
             )}
             {setting('office.email') && (
@@ -235,7 +240,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
         </div>
       </footer>
 
-      <nav aria-label="دسترسی سریع موبایل" className="mobile-dock fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-line px-2 pt-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
+      <nav aria-label="دسترسی سریع موبایل" className="mobile-dock fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-line px-2 pt-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden print:hidden">
         {dockItems.map((item) => item.to === '/login' && !isCustomerAuthRoute ? (
           <button
             key={`${item.to}-${item.label}`}
@@ -268,7 +273,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
         ))}
       </nav>
 
-      <ChatWidget placement="page" />
+      <div className="print:hidden"><ChatWidget placement="page" /></div>
       {authOpen && <CustomerPhoneFirstFlow presentation="modal" onClose={closeAuth} />}
     </div>
   );

@@ -43,7 +43,8 @@ const bootstrap = {
 
 const thread = {
   id: 'th_1', subject: 'پیگیری پرونده تعویض پلاک', customerName: 'مشتری نمونه',
-  lastMessage: 'ممنون از راهنمایی', scope: 'general', status: 'open', unread: 1,
+  lastMessage: 'ممنون از راهنمایی', scope: 'general', status: 'open', queueState: 'new',
+  channel: 'web', unread: 1,
 };
 
 function json(data: unknown, status = 200, meta?: unknown) {
@@ -66,7 +67,7 @@ function installApi() {
     if (path.startsWith('/api/customers/me/notifications')) return json([], 200, { unread: 0, total: 0 });
     if (path.startsWith('/api/requests/queue/eligible')) return json([]);
     if (method === 'GET' && path.startsWith('/api/requests')) return json([], 200, { total: 0, page: 1, pageSize: 15 });
-    if (method === 'GET' && path.match(/^\/api\/messages\/threads\/[^/]+/)) return json({ ...thread, messages: [] });
+    if (method === 'GET' && path.match(/^\/api\/messages\/threads\/[^/]+/)) return json({ thread: { ...thread }, messages: [] });
     if (path.startsWith('/api/messages/threads')) return json([thread], 200, { total: 1, page: 1, pageSize: 100 });
     return json({ code: 'not_found', message: 'یافت نشد' }, 404);
   });
@@ -98,9 +99,11 @@ describe('public mobile navigation', () => {
 
     const dock = await waitFor(() => dockOf());
     const hrefs = within(dock).getAllByRole('link').map((a) => a.getAttribute('href'));
-    expect(hrefs).toEqual(['/', '/services', '/blog', '/assistant', '/login']);
+    expect(hrefs).toEqual(['/', '/services', '/blog', '/assistant']);
     expect(within(dock).getByText('خانه')).toBeTruthy();
-    expect(within(dock).getByText('ورود')).toBeTruthy();
+    const login = within(dock).getByRole('button', { name: 'ورود' });
+    fireEvent.click(login);
+    expect(await screen.findByRole('dialog', { name: 'ورود و ثبت‌نام' })).toBeTruthy();
     const chat=screen.getByRole('button',{name:'پیام‌ها و پشتیبانی'});
     expect(chat.className).toContain('bottom-[calc(5rem+env(safe-area-inset-bottom))]');
     expect(chat.className).toContain('lg:bottom-6');
@@ -274,8 +277,8 @@ describe('conversation center on a phone', () => {
     installApi();
     renderAt(<MessageCenter variant="staff" />, '/staff/messages');
 
-    const row = await screen.findByRole('button', { name: /پیگیری پرونده تعویض پلاک/ });
-    const listCard = screen.getByPlaceholderText('جست‌وجو در گفت‌وگوها…').closest('.card') as HTMLElement;
+    const row = await screen.findByRole('button', { name: /ممنون از راهنمایی/ });
+    const listCard = screen.getByPlaceholderText('جست‌وجو: نام، پیام، شماره…').closest('.card') as HTMLElement;
     const threadCard = screen.getByText('یک گفت‌وگو را انتخاب کنید.').closest('.card') as HTMLElement;
 
     // nothing selected: list visible, thread pane parked for lg only

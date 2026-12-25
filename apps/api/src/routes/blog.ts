@@ -346,7 +346,7 @@ blogSeoRouter.get('/sitemap.xml', asyncRoute(async (req, res) => {
   const base = await seoBase(req);
   // ZERO-08B: entry/auth pages (/login, /register) are not indexable landing
   // pages and must never appear in the sitemap.
-  const staticPaths = ['/', '/services', '/blog', '/assistant', '/download', '/legal'];
+  const staticPaths = ['/', '/services', '/blog', '/assistant', '/download', '/legal', '/contact'];
   const posts = await sitemapPosts();
   // Published, non-custom services are public catalogue pages and belong in
   // the sitemap; private customer/staff/admin areas never do. The category

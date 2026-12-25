@@ -180,7 +180,7 @@ export function PhoneMockup({ className }: { className?: string }) {
           <div className="relative flex flex-col items-center px-4 pt-9 text-center">
             <BrandMark className="size-14" />
             <p className="mt-3 text-base font-black text-white">{brand.name}</p>
-            {brand.nameEn && <p className="mt-0.5 text-[10px] font-medium tracking-wide text-white/70" dir="ltr">{brand.nameEn}</p>}
+            {brand.nameEn && <p className="mt-0.5 text-[10px] font-medium tracking-wide text-white/95" dir="ltr">{brand.nameEn}</p>}
             <div className="mt-5 w-full space-y-2">
               {['ثبت درخواست جدید', 'پیگیری پرونده‌ها', 'کیف پول و پرداخت'].map((label, i) => (
                 <div key={label} className={clsx('flex items-center gap-2 rounded-xl px-3 py-2 text-right text-[11px] font-semibold', i === 0 ? 'bg-white text-[#0d1c30] shadow-lg' : 'bg-white/12 text-white ring-1 ring-white/15')}>

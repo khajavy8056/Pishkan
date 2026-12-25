@@ -85,7 +85,7 @@ function PhoneScreen({ visible, brandName }: { visible: boolean; brandName: stri
           <div className="animate-[fadeUp_.4s_ease_both] space-y-1.5">
             <div className="flex items-center justify-between">
               <p className="app-screen-strong text-[10px] font-black">درخواست جدید</p>
-              <span className="rounded-full bg-cyan-400/15 px-2 py-0.5 text-[8px] font-extrabold text-cyan-600 dark:text-cyan-300">
+              <span className="rounded-full bg-cyan-400/15 px-2 py-0.5 text-[8px] font-extrabold text-cyan-700 dark:text-cyan-300">
                 ۴۵ ثانیه
               </span>
             </div>

@@ -208,7 +208,7 @@ export function LandingHero() {
           <ul className="mt-7 flex flex-wrap gap-x-5 gap-y-2.5 text-xs font-semibold text-muted">
             {trustPoints.map((point) => (
               <li key={point} className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="size-4 shrink-0 text-emerald-500" />
+                <CheckCircle2 className="size-4 shrink-0 text-emerald-700" />
                 <span>{point}</span>
               </li>
             ))}

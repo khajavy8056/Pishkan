@@ -29,6 +29,11 @@ function returnLocation(payment: any, confirmed: boolean) {
     link.searchParams.set('paymentId', String(payment.id));
     link.searchParams.set('purpose', purpose);
     link.searchParams.set('result', confirmed ? 'confirmed' : 'failed');
+    // Keep the customer in the app and return invoice payments to the case
+    // they started from. Only server-owned payment data selects this route.
+    if (purpose === 'invoice' && payment.request_id) {
+      link.searchParams.set('requestId', String(payment.request_id));
+    }
     return link.toString();
   }
   return returnPath(purpose === 'wallet' ? 'wallet' : 'invoices', confirmed);
@@ -63,7 +68,7 @@ paymentsRouter.get('/callback/:provider', asyncRoute(async (req, res) => {
     // Kept only for old simulator callbacks; provider environment is stored on the payment.
     sandbox: String(req.query.sandbox ?? ''),
   };
-  const payment = await one<any>('SELECT id, purpose, client_platform FROM payments WHERE id=?', [paymentId]);
+  const payment = await one<any>('SELECT id, purpose, client_platform, request_id FROM payments WHERE id=?', [paymentId]);
   if (!payment) throw notFound('تراکنش یافت نشد.');
   res.setHeader('cache-control', 'no-store');
   try {
@@ -138,7 +143,7 @@ paymentsRouter.post('/sandbox/:paymentId/finish', asyncRoute(async (req, res) =>
     decision: z.enum(['paid', 'cancelled']),
   }).parse(req.body ?? {});
   const paymentId = param(req, 'paymentId');
-  const payment = await one<any>('SELECT id, purpose, amount, client_platform FROM payments WHERE id=?', [paymentId]);
+  const payment = await one<any>('SELECT id, purpose, amount, client_platform, request_id FROM payments WHERE id=?', [paymentId]);
   if (!payment) throw notFound('تراکنش یافت نشد.');
   if (!verifySandboxToken(body.token, payment.id, Number(payment.amount))) {
     throw forbidden('توکن شبیه‌ساز درگاه معتبر نیست.');

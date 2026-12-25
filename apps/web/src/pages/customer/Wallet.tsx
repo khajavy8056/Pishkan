@@ -233,8 +233,8 @@ export function CustomerWallet() {
                         {tx.status !== 'completed' && <span className="mr-1 inline-flex"><StatusBadge status={tx.status} /></span>}
                       </td>
                       <td className="text-left">
-                        {tx.requestId && <Link to={`/app/requests/${tx.requestId}`} className="text-[11px] text-brand-700 hover:underline">پرونده</Link>}
-                        {!tx.requestId && tx.invoiceId && <Link to="/app/invoices" className="text-[11px] text-brand-700 hover:underline"><ReceiptText className="inline size-3" /> فاکتور</Link>}
+                        {tx.requestId && <Link to={`/app/requests/${tx.requestId}`} className="text-[11px] text-accent hover:underline">پرونده</Link>}
+                        {!tx.requestId && tx.invoiceId && <Link to="/app/invoices" className="text-[11px] text-accent hover:underline"><ReceiptText className="inline size-3" /> فاکتور</Link>}
                       </td>
                     </tr>
                   ))}

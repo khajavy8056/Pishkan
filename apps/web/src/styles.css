@@ -1122,3 +1122,21 @@ body[data-chat-open='true'] .scroll-top-fab {
 @media (prefers-reduced-motion: no-preference) {
   .site-announcement-arrow { animation: site-announcement-arrow 1.3s ease-in-out infinite; }
 }
+
+@media print {
+  @page { margin: 14mm; }
+  html, body { background: #fff !important; color: #111 !important; color-scheme: light !important; }
+  body { font-size: 10.5pt; }
+  .legal-page-print { max-width: none !important; color: #111 !important; }
+  .legal-page-print, .legal-page-print * {
+    color: #111 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+  .legal-page-print article, .legal-page-print section, .legal-page-print aside {
+    background: #fff !important;
+    break-inside: auto;
+  }
+  .legal-page-print h1, .legal-page-print h2, .legal-page-print h3 { break-after: avoid-page; }
+  .legal-page-print a { text-decoration: none !important; }
+}

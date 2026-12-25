@@ -361,25 +361,25 @@ export function CustomerPhoneFirstFlow({ presentation = 'page', onClose }: Custo
             : 'min-h-[min(760px,calc(100dvh-190px))] max-w-6xl gap-8 px-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(390px,470px)] lg:gap-16',
         )}>
           {presentation === 'page' && <div className="hidden lg:block" dir="rtl">
-            <div className="inline-flex items-center gap-2 rounded-full border border-brand-500/20 bg-white/65 px-4 py-2 text-xs font-bold text-brand-800 shadow-sm backdrop-blur dark:border-blue-300/15 dark:bg-white/5 dark:text-blue-200">
+            <div className="inline-flex items-center gap-2 rounded-full border border-brand-500/20 bg-white/65 px-4 py-2 text-xs font-bold text-brand-800 shadow-sm backdrop-blur dark:border-blue-300/15 dark:bg-white/5 dark:text-blue-300">
               <LockKeyhole className="size-4" /> ورود امن با تأیید شماره موبایل
             </div>
             <h2 className="mt-6 max-w-xl text-4xl font-black leading-[1.55] text-[#102447] dark:text-white">
               خدمات پیشخوان،<br /><span className="bg-gradient-to-l from-blue-600 via-indigo-600 to-violet-600 bg-clip-text text-transparent dark:from-cyan-300 dark:via-blue-300 dark:to-violet-300">ساده و در دسترس</span>
             </h2>
-            <p className="mt-4 max-w-lg text-sm leading-8 text-slate-600 dark:text-slate-300">
+            <p className="mt-4 max-w-lg text-sm leading-8 text-slate-600 dark:text-slate-700">
               یک شماره موبایل برای ورود و ساخت حساب کافی است. سامانه مسیر مناسب را خودش تشخیص می‌دهد؛ بدون نام کاربری و رمز عبور.
             </p>
             <div className="relative mt-9 flex h-60 max-w-lg items-center justify-center overflow-hidden rounded-[2rem] border border-white/70 bg-gradient-to-br from-white/80 via-blue-50/70 to-violet-100/70 shadow-xl shadow-blue-900/10 backdrop-blur-xl dark:border-white/10 dark:from-[#122653]/85 dark:via-[#111d3c]/80 dark:to-[#21163f]/80 dark:shadow-black/30">
               <div className="absolute size-48 rounded-full border border-blue-400/25 dark:border-blue-300/20" />
               <div className="absolute size-36 rounded-full border border-dashed border-violet-400/35 dark:border-violet-300/30" />
-              <div className="relative grid size-28 place-items-center rounded-[2rem] bg-gradient-to-br from-blue-500 to-indigo-700 text-white shadow-2xl shadow-blue-600/35">
+              <div className="relative grid size-28 place-items-center rounded-[2rem] bg-gradient-to-br from-blue-500 to-indigo-700 text-white shadow-2xl shadow-blue-600/35 dark:from-brand-700 dark:to-brand-600">
                 <Smartphone className="size-12" strokeWidth={1.6} />
-                <span className="absolute -bottom-2 -left-3 grid size-11 place-items-center rounded-2xl border-4 border-white bg-emerald-500 text-white shadow-lg dark:border-[#132346]"><CheckCircle2 className="size-5" /></span>
+                <span className="absolute -bottom-2 -left-3 grid size-11 place-items-center rounded-2xl border-4 border-white bg-emerald-600 text-white shadow-lg dark:border-[#132346]"><CheckCircle2 className="size-5" /></span>
               </div>
               <Sparkles className="absolute right-[18%] top-[24%] size-6 text-violet-500 dark:text-violet-300" />
               <ShieldCheck className="absolute bottom-[20%] left-[18%] size-7 text-blue-500 dark:text-cyan-300" />
-              <div className="absolute bottom-5 right-5 rounded-xl border border-white/70 bg-white/65 px-3 py-2 text-[11px] font-bold text-slate-700 backdrop-blur dark:border-white/10 dark:bg-white/5 dark:text-slate-200">سریع، امن، بدون رمز عبور</div>
+              <div className="absolute bottom-5 right-5 rounded-xl border border-white/70 bg-white/65 px-3 py-2 text-[11px] font-bold text-slate-700 backdrop-blur dark:border-white/10 dark:bg-white/5 dark:text-slate-700">سریع، امن، بدون رمز عبور</div>
             </div>
           </div>}
 
@@ -398,7 +398,7 @@ export function CustomerPhoneFirstFlow({ presentation = 'page', onClose }: Custo
                     else navigate('/');
                   }}
                   disabled={step === 'details' && registrationComplete}
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200/80 bg-white/70 px-3 py-2 text-xs font-bold text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:border-blue-300/30 dark:hover:text-white"
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200/80 bg-white/70 px-3 py-2 text-xs font-bold text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-700 dark:hover:border-blue-300/30 dark:hover:text-white"
                 >
                   {presentation === 'modal' && step === 'phone' ? <X className="size-4" /> : <ArrowRight className="size-4" />}
                   {presentation === 'modal' && step === 'phone' ? 'بستن' : 'بازگشت'}
@@ -412,12 +412,12 @@ export function CustomerPhoneFirstFlow({ presentation = 'page', onClose }: Custo
 
               {step === 'phone' ? (
                 <div className="relative mt-7">
-                  <div className="mx-auto mb-5 grid size-[4.5rem] place-items-center rounded-[1.55rem] bg-gradient-to-br from-blue-500 to-indigo-700 text-white shadow-lg shadow-blue-700/25 ring-4 ring-blue-100/80 dark:from-blue-500 dark:to-violet-700 dark:ring-blue-400/10">
+                  <div className="mx-auto mb-5 grid size-[4.5rem] place-items-center rounded-[1.55rem] bg-gradient-to-br from-blue-500 to-indigo-700 text-white shadow-lg shadow-blue-700/25 ring-4 ring-blue-100/80 dark:from-brand-700 dark:to-brand-600 dark:ring-blue-400/10">
                     <Smartphone className="size-8" />
                   </div>
                   <div className="text-center">
                     <h1 className="text-2xl font-black tracking-tight text-[#132849] dark:text-white">ورود یا ثبت‌نام</h1>
-                    <p className="mx-auto mt-2 max-w-sm text-sm leading-7 text-slate-500 dark:text-slate-300">
+                    <p className="mx-auto mt-2 max-w-sm text-sm leading-7 text-slate-500 dark:text-slate-700">
                       شماره موبایل را وارد کنید؛ برای حساب‌های موجود ورود انجام می‌شود و برای شماره‌های جدید، ثبت‌نام را ادامه می‌دهید.
                     </p>
                   </div>
@@ -436,13 +436,13 @@ export function CustomerPhoneFirstFlow({ presentation = 'page', onClose }: Custo
                         <Smartphone className="absolute left-4 top-1/2 size-5 -translate-y-1/2 text-blue-500 dark:text-blue-300" />
                       </div>
                     </Field>
-                    {error && <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs leading-6 text-rose-700 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-200">{error}</p>}
+                    {error && <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs leading-6 text-rose-700 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-800">{error}</p>}
                     <Button type="submit" className="h-13 w-full rounded-2xl bg-gradient-to-l from-blue-600 via-indigo-600 to-violet-600 text-base font-extrabold text-white shadow-lg shadow-blue-700/25 transition hover:-translate-y-0.5 hover:shadow-xl disabled:opacity-60" loading={loading} disabled={!validMobile}>
                       دریافت کد با پیامک <ArrowLeft className="size-4" />
                     </Button>
                   </form>
-                  <div className="mt-5 flex items-center justify-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                    <LockKeyhole className="size-3.5 text-emerald-600 dark:text-emerald-300" /> شماره شما برای ورود امن و سریع استفاده می‌شود.
+                  <div className="mt-5 flex items-center justify-center gap-2 text-[11px] text-slate-500 dark:text-slate-500">
+                    <LockKeyhole className="size-3.5 text-emerald-700 dark:text-emerald-300" /> شماره شما برای ورود امن و سریع استفاده می‌شود.
                   </div>
                 </div>
               ) : step === 'code' ? (
@@ -450,22 +450,22 @@ export function CustomerPhoneFirstFlow({ presentation = 'page', onClose }: Custo
                   <div aria-hidden="true" className="relative mx-auto mb-4 flex h-28 w-48 items-center justify-center">
                     <span className="absolute h-24 w-40 rotate-[-12deg] rounded-[50%] border-2 border-blue-400/35 shadow-[0_0_28px_rgba(59,130,246,.18)] dark:border-cyan-300/25" />
                     <span className="absolute size-24 rounded-full bg-blue-400/20 blur-2xl dark:bg-violet-500/20" />
-                    <div className="relative grid h-24 w-14 -rotate-[10deg] place-items-center rounded-[1.2rem] border-[3px] border-blue-200 bg-gradient-to-b from-slate-800 to-[#10234c] text-white shadow-xl shadow-blue-800/25 dark:border-blue-300/50">
-                      <div className="absolute inset-1.5 rounded-[.85rem] bg-gradient-to-br from-blue-500 via-indigo-600 to-violet-700" />
+                    <div className="relative grid h-24 w-14 -rotate-[10deg] place-items-center rounded-[1.2rem] border-[3px] border-blue-200 bg-gradient-to-b from-slate-800 to-[#10234c] text-white shadow-xl shadow-blue-800/25 dark:border-blue-300/50 dark:from-[#0b1324] dark:to-[#10234c]">
+                      <div className="absolute inset-1.5 rounded-[.85rem] bg-gradient-to-br from-blue-500 via-indigo-600 to-violet-700 dark:from-brand-700 dark:via-brand-600 dark:to-brand-700" />
                       <Smartphone className="relative size-8 opacity-50" />
                       <ShieldCheck className="absolute size-7 text-cyan-100 drop-shadow-[0_0_8px_rgba(103,232,249,.9)]" />
                     </div>
-                    <span className="absolute bottom-1 left-[3.1rem] grid size-9 place-items-center rounded-xl border-2 border-white bg-emerald-500 text-white shadow-lg shadow-emerald-600/30 dark:border-[#101d3c]">
+                    <span className="absolute bottom-1 left-[3.1rem] grid size-9 place-items-center rounded-xl border-2 border-white bg-emerald-600 text-white shadow-lg shadow-emerald-600/30 dark:border-[#101d3c]">
                       <CheckCircle2 className="size-5" />
                     </span>
                     <span className="absolute right-8 top-2 size-2.5 rounded-full bg-cyan-400 shadow-[0_0_14px_rgba(34,211,238,.9)]" />
                   </div>
                   <div className="text-center">
                     <h1 className="text-xl font-black text-[#132849] dark:text-white">تأیید شماره موبایل</h1>
-                    <p className="mt-1.5 text-sm leading-6 text-slate-500 dark:text-slate-300">
+                    <p className="mt-1.5 text-sm leading-6 text-slate-500 dark:text-slate-700">
                       کد تأیید برای شماره <b dir="ltr" className="inline-block font-extrabold text-slate-800 dark:text-white">{mobile}</b> ارسال شد؛ لطفاً کد شش‌رقمی را وارد کنید.
                     </p>
-                    <p className="mt-1 text-xs text-slate-400 dark:text-slate-400">
+                    <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">
                       {deliveredChannel === 'voice' ? 'کد از طریق تماس صوتی اعلام شد.' : 'کد از طریق پیامک ارسال شد.'}
                       {' '}{flow === 'register' ? 'پس از تأیید، ساخت حساب را ادامه می‌دهید.' : 'پس از تأیید وارد حساب خود می‌شوید.'}
                     </p>
@@ -473,10 +473,10 @@ export function CustomerPhoneFirstFlow({ presentation = 'page', onClose }: Custo
 
                   <form onSubmit={verifyCode} className="mt-6 space-y-4">
                     <OtpInput value={code} onChange={setCode} length={6} autoFocus verified={verified} onComplete={() => { void verifyCodeRef.current(); }} />
-                    <div className={`flex items-center justify-center gap-1.5 text-[11px] ${expiresIn > 0 ? 'text-blue-700 dark:text-blue-200' : 'font-bold text-rose-600 dark:text-rose-300'}`}>
+                    <div className={`flex items-center justify-center gap-1.5 text-[11px] ${expiresIn > 0 ? 'text-blue-700 dark:text-blue-300' : 'font-bold text-rose-700 dark:text-rose-300'}`}>
                       <Clock3 className="size-3.5" /> {expiresIn > 0 ? `اعتبار کد: ${formatTime(expiresIn)}` : 'اعتبار کد تمام شده است؛ کد تازه درخواست کنید.'}
                     </div>
-                    {debugCode && <p className="rounded-xl border border-amber-300/50 bg-amber-50/90 px-3 py-2.5 text-center text-xs text-amber-900 dark:border-amber-300/20 dark:bg-amber-500/10 dark:text-amber-100">کد آزمایشی محیط توسعه: <b dir="ltr">{debugCode}</b></p>}
+                    {debugCode && <p className="rounded-xl border border-amber-300/50 bg-amber-50/90 px-3 py-2.5 text-center text-xs text-amber-900 dark:border-amber-300/20 dark:bg-amber-500/10 dark:text-amber-900">کد آزمایشی محیط توسعه: <b dir="ltr">{debugCode}</b></p>}
                     {flow === 'login' && <SliderCaptcha
                       purpose="login_customer"
                       audience="customer"
@@ -486,7 +486,7 @@ export function CustomerPhoneFirstFlow({ presentation = 'page', onClose }: Custo
                       onClear={() => setCaptcha(null)}
                     />}
                     {verified && <div role="status" className="flex items-center justify-center gap-2 rounded-xl bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300"><CheckCircle2 className="size-4" /> شماره موبایل تأیید شد</div>}
-                    {error && <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs leading-6 text-rose-700 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-200">{error}</p>}
+                    {error && <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs leading-6 text-rose-700 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-800">{error}</p>}
                     <Button type="submit" className={verified ? 'h-13 w-full rounded-2xl bg-emerald-600 text-base font-extrabold text-white shadow-lg shadow-emerald-700/20' : 'h-13 w-full rounded-2xl bg-gradient-to-l from-blue-600 via-indigo-600 to-violet-600 text-base font-extrabold text-white shadow-lg shadow-blue-700/25'} loading={loading} disabled={!verified && (code.length !== 6 || expiresIn === 0)}>
                       {verified ? 'کد تأیید شد' : flow === 'register' ? 'تأیید شماره و ادامه ثبت‌نام' : 'تأیید و ورود'}
                       {verified ? <CheckCircle2 className="size-4" /> : <ArrowLeft className="size-4" />}
@@ -494,25 +494,25 @@ export function CustomerPhoneFirstFlow({ presentation = 'page', onClose }: Custo
                   </form>
 
                   <div className="mt-3 grid grid-cols-2 gap-2">
-                    <button type="button" disabled={loading || countdown > 0} onClick={() => void requestCode('voice')} className="flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl border border-blue-300/70 bg-gradient-to-l from-blue-600 to-cyan-500 px-2 py-1.5 text-[11px] font-extrabold text-white shadow-md shadow-blue-800/15 transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-55 dark:border-blue-300/25">
+                    <button type="button" disabled={loading || countdown > 0} onClick={() => void requestCode('voice')} className="flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl border border-blue-300/70 bg-gradient-to-l from-blue-700 to-blue-800 px-2 py-1.5 text-[11px] font-extrabold text-white shadow-md shadow-blue-800/15 transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-55 dark:border-blue-300/25 dark:from-brand-700 dark:to-brand-600">
                       <span className="flex items-center gap-1.5"><PhoneCall className="size-3.5 shrink-0" /> تماس صوتی</span>
                       {countdown > 0 && <span className="text-[9px] font-semibold opacity-85">پس از {fa(countdown)} ثانیه</span>}
                     </button>
-                    <button type="button" disabled={loading || countdown > 0} onClick={() => void requestCode('sms')} className="flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl border border-violet-300/60 bg-gradient-to-l from-violet-600 via-blue-600 to-cyan-500 px-2 py-1.5 text-[11px] font-extrabold text-white shadow-md shadow-blue-800/15 transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-55">
+                    <button type="button" disabled={loading || countdown > 0} onClick={() => void requestCode('sms')} className="flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl border border-violet-300/60 bg-gradient-to-l from-brand-700 via-brand-700 to-brand-600 px-2 py-1.5 text-[11px] font-extrabold text-white shadow-md shadow-blue-800/15 transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-55">
                       <span className="flex items-center gap-1.5"><MessageSquareText className="size-3.5 shrink-0" /> ارسال مجدد پیامک</span>
                       {countdown > 0 && <span className="text-[9px] font-semibold opacity-85">پس از {fa(countdown)} ثانیه</span>}
                     </button>
                   </div>
-                  <p className="flex items-center justify-center gap-1.5 pt-2 text-[10px] text-slate-500 dark:text-slate-400"><Headset className="size-3.5" /> اگر کد را دریافت نکردید، با پشتیبانی تماس بگیرید.</p>
+                  <p className="flex items-center justify-center gap-1.5 pt-2 text-[10px] text-slate-500 dark:text-slate-500"><Headset className="size-3.5" /> اگر کد را دریافت نکردید، با پشتیبانی تماس بگیرید.</p>
                 </div>
               ) : step === 'details' ? (
                 <div className="relative mt-6">
-                  <div className="mx-auto mb-4 grid size-[4.25rem] place-items-center rounded-[1.45rem] bg-gradient-to-br from-blue-500 to-indigo-700 text-white shadow-lg shadow-blue-700/25 ring-4 ring-blue-100/80 dark:from-blue-500 dark:to-violet-700 dark:ring-blue-400/10"><UserRound className="size-8" /></div>
+                  <div className="mx-auto mb-4 grid size-[4.25rem] place-items-center rounded-[1.45rem] bg-gradient-to-br from-blue-500 to-indigo-700 text-white shadow-lg shadow-blue-700/25 ring-4 ring-blue-100/80 dark:from-brand-700 dark:to-brand-600 dark:ring-blue-400/10"><UserRound className="size-8" /></div>
                   <div className="text-center">
                     <h1 className="text-xl font-black text-[#132849] dark:text-white">تکمیل اطلاعات حساب</h1>
-                    <p className="mt-1.5 text-sm leading-6 text-slate-500 dark:text-slate-300">شماره <b dir="ltr" className="inline-block text-slate-800 dark:text-white">{mobile}</b> تأیید شد. نام و شهر را وارد کنید تا حساب ساخته شود.</p>
+                    <p className="mt-1.5 text-sm leading-6 text-slate-500 dark:text-slate-700">شماره <b dir="ltr" className="inline-block text-slate-800 dark:text-white">{mobile}</b> تأیید شد. نام و شهر را وارد کنید تا حساب ساخته شود.</p>
                   </div>
-                  {registrationComplete && <p role="status" className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs leading-6 text-emerald-800 dark:border-emerald-400/20 dark:bg-emerald-500/10 dark:text-emerald-200">اطلاعات ثبت شد؛ برای جلوگیری از ثبت دوباره، فقط نشست را بررسی می‌کنیم.</p>}
+                  {registrationComplete && <p role="status" className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs leading-6 text-emerald-800 dark:border-emerald-400/20 dark:bg-emerald-500/10 dark:text-emerald-800">اطلاعات ثبت شد؛ برای جلوگیری از ثبت دوباره، فقط نشست را بررسی می‌کنیم.</p>}
                   <form onSubmit={submitRegistration} className="mt-5 space-y-4">
                     <Field label="نام و نام خانوادگی" hint="این نام در حساب و درخواست‌های شما نمایش داده می‌شود." required>
                       <Input value={fullName} onChange={(event) => setFullName(event.target.value)} maxLength={120} autoComplete="name" disabled={registrationComplete} />
@@ -537,8 +537,8 @@ export function CustomerPhoneFirstFlow({ presentation = 'page', onClose }: Custo
                         />
                       </Field>
                     </div>
-                    {citiesLoading && <p role="status" className="text-center text-xs text-slate-500 dark:text-slate-400">در حال دریافت فهرست شهرها…</p>}
-                    {citiesError && <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs leading-6 text-rose-700 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-200">
+                    {citiesLoading && <p role="status" className="text-center text-xs text-slate-500 dark:text-slate-500">در حال دریافت فهرست شهرها…</p>}
+                    {citiesError && <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs leading-6 text-rose-700 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-800">
                       <p>{citiesError}</p>
                       <button type="button" className="mt-1 font-extrabold underline underline-offset-2" onClick={() => {
                         setCitiesLoading(true); setCitiesError('');
@@ -549,8 +549,8 @@ export function CustomerPhoneFirstFlow({ presentation = 'page', onClose }: Custo
                       }}>تلاش دوباره</button>
                     </div>}
                     <div className="rounded-2xl border border-blue-200/80 bg-blue-50/65 p-4 dark:border-blue-300/15 dark:bg-blue-400/[0.06]">
-                      <div className="mb-1 flex items-center gap-2 text-sm font-extrabold text-slate-800 dark:text-white"><Gift className="size-4 text-blue-600 dark:text-blue-300" /> کد دعوت <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">اختیاری</span></div>
-                      <p className="mb-3 text-xs leading-6 text-slate-500 dark:text-slate-300">اگر کسی شما را دعوت کرده، کد او را وارد کنید. کد پس از ساخت حساب به‌صورت امن ثبت می‌شود.</p>
+                      <div className="mb-1 flex items-center gap-2 text-sm font-extrabold text-slate-800 dark:text-white"><Gift className="size-4 text-blue-600 dark:text-blue-300" /> کد دعوت <span className="text-[10px] font-medium text-slate-500 dark:text-slate-500">اختیاری</span></div>
+                      <p className="mb-3 text-xs leading-6 text-slate-500 dark:text-slate-700">اگر کسی شما را دعوت کرده، کد او را وارد کنید. کد پس از ساخت حساب به‌صورت امن ثبت می‌شود.</p>
                       <Field label="کد دعوت (اختیاری)">
                         <Input
                           value={referralCode}
@@ -563,8 +563,8 @@ export function CustomerPhoneFirstFlow({ presentation = 'page', onClose }: Custo
                         />
                       </Field>
                     </div>
-                    <p className="flex items-start gap-2 rounded-xl bg-slate-100/75 px-3 py-2.5 text-[11px] leading-6 text-slate-600 dark:bg-white/[0.04] dark:text-slate-300"><MapPin className="mt-1 size-3.5 shrink-0 text-blue-600 dark:text-blue-300" />برای ثبت درخواست، کد ملی را هم بعداً در پروفایل تکمیل کنید.</p>
-                    {error && <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs leading-6 text-rose-700 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-200">{error}</p>}
+                    <p className="flex items-start gap-2 rounded-xl bg-slate-100/75 px-3 py-2.5 text-[11px] leading-6 text-slate-600 dark:bg-white/[0.04] dark:text-slate-700"><MapPin className="mt-1 size-3.5 shrink-0 text-blue-600 dark:text-blue-300" />برای ثبت درخواست، کد ملی را هم بعداً در پروفایل تکمیل کنید.</p>
+                    {error && <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs leading-6 text-rose-700 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-800">{error}</p>}
                     <Button type="submit" className="h-13 w-full rounded-2xl bg-gradient-to-l from-blue-600 via-indigo-600 to-violet-600 text-base font-extrabold text-white shadow-lg shadow-blue-700/25" loading={loading} disabled={!registrationComplete && (citiesLoading || cities.length === 0)}>
                       {registrationComplete ? 'بررسی نشست و ادامه' : 'ساخت حساب و ادامه'} <ArrowLeft className="size-4" />
                     </Button>
@@ -572,9 +572,9 @@ export function CustomerPhoneFirstFlow({ presentation = 'page', onClose }: Custo
                 </div>
               ) : (
                 <div className="relative mt-8 text-center">
-                  <div className="mx-auto mb-4 grid size-16 place-items-center rounded-[1.5rem] bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"><CheckCircle2 className="size-9" /></div>
+                  <div className="mx-auto mb-4 grid size-16 place-items-center rounded-[1.5rem] bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"><CheckCircle2 className="size-9" /></div>
                   <h1 className="text-xl font-black text-slate-900 dark:text-white">{flow === 'register' ? 'درخواست ثبت‌نام ارسال شد' : 'حساب شما در انتظار تأیید است'}</h1>
-                  <p className="mt-3 text-sm leading-7 text-slate-600 dark:text-slate-300">{flow === 'register' ? 'شماره موبایل و مشخصات شما برای بررسی به دفتر ارسال شد. پس از فعال‌شدن حساب، با همین شماره وارد شوید.' : 'پس از تأیید حساب، با همین شماره موبایل وارد شوید.'}</p>
+                  <p className="mt-3 text-sm leading-7 text-slate-600 dark:text-slate-700">{flow === 'register' ? 'شماره موبایل و مشخصات شما برای بررسی به دفتر ارسال شد. پس از فعال‌شدن حساب، با همین شماره وارد شوید.' : 'پس از تأیید حساب، با همین شماره موبایل وارد شوید.'}</p>
                   <Button className="mt-6 w-full" onClick={() => { setStep('phone'); setMobile(''); setCode(''); setError(''); }}>بازگشت</Button>
                 </div>
               )}

@@ -1,13 +1,10 @@
 /**
- * A customer tells us their name once, at sign-up.
+ * Customer sign-up and the profile use one canonical `full_name` value.
  *
- * Sign-up (web and Android) has one «نام و نام خانوادگی» field while the
- * profile stores two columns, and nothing used to bridge them: the profile
- * screen opened empty and demanded the family name that had been typed minutes
- * earlier, and `profileState` called the account incomplete. These tests pin
- * the three parts of the fix — the split at registration, the derivation for
- * accounts that predate it, and the boot-time repair that makes the stored row
- * agree with the account.
+ * The profile schema retains legacy first/last columns, but Persian family
+ * names can contain several words and the product deliberately does not guess
+ * a split. These tests protect the single-name contract, including for legacy
+ * rows and the boot-time compatibility hook.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
@@ -25,52 +22,54 @@ async function registerWith(fullName: string) {
   return { cookie, id: me.body.data.id as string, me: me.body.data };
 }
 
-describe('profile names come from the sign-up name', () => {
+describe('profile names use the canonical full name', () => {
   beforeAll(async () => {
     server = await app();
   });
 
-  it('splits the sign-up name into both profile columns', async () => {
+  it('stores and returns the full sign-up name without guessing profile columns', async () => {
     const { id, me } = await registerWith('سارا محمدی نیا');
     const state = me.profileState;
-    expect(state.profile.first_name).toBe('سارا');
-    expect(state.profile.last_name).toBe('محمدی نیا');
-    expect(state.missing).not.toContain('نام');
-    expect(state.missing).not.toContain('نام خانوادگی');
-    // Persisted, not merely rendered: the office's own customer view reads the
-    // columns, and a name that only exists at read time would vanish there.
-    const row = await one<any>('SELECT first_name, last_name FROM customer_profiles WHERE user_id = ?', [id]);
-    expect(row).toMatchObject({ first_name: 'سارا', last_name: 'محمدی نیا' });
-    expect(`${row.first_name} ${row.last_name}`.trim()).toBe('سارا محمدی نیا');
+    expect(state.profile.full_name).toBe('سارا محمدی نیا');
+    expect(state.profile.first_name).toBeNull();
+    expect(state.profile.last_name).toBeNull();
+    expect(state.missing).not.toContain('نام و نام خانوادگی');
+    // The full name is persisted on the account; the legacy split columns are
+    // deliberately left blank rather than storing a guessed interpretation.
+    const row = await one<any>(
+      'SELECT u.full_name, p.first_name, p.last_name FROM users u JOIN customer_profiles p ON p.user_id = u.id WHERE u.id = ?',
+      [id],
+    );
+    expect(row).toMatchObject({ full_name: 'سارا محمدی نیا', first_name: null, last_name: null });
   });
 
-  it('derives the halves for a legacy profile whose columns were never filled', async () => {
+  it('keeps a legacy full name intact without deriving ambiguous split columns', async () => {
     const { id, cookie } = await registerWith('کاوه رضایی');
     await run('UPDATE customer_profiles SET first_name = NULL, last_name = NULL WHERE user_id = ?', [id]);
 
     const me = await request(server).get('/api/auth/me').set('Cookie', cookie).expect(200);
-    expect(me.body.data.profileState.profile.first_name).toBe('کاوه');
-    expect(me.body.data.profileState.profile.last_name).toBe('رضایی');
-    expect(me.body.data.profileState.missing).not.toContain('نام خانوادگی');
+    expect(me.body.data.profileState.profile.full_name).toBe('کاوه رضایی');
+    expect(me.body.data.profileState.profile.first_name).toBeNull();
+    expect(me.body.data.profileState.profile.last_name).toBeNull();
+    expect(me.body.data.profileState.missing).not.toContain('نام و نام خانوادگی');
   });
 
-  it('repairs those rows on boot without inventing a family name', async () => {
+  it('keeps the legacy backfill hook a no-op instead of rewriting names on boot', async () => {
     const { id } = await registerWith('نگار احمدی');
     await run('UPDATE customer_profiles SET first_name = NULL, last_name = NULL WHERE user_id = ?', [id]);
     const result = await backfillProfileNames();
-    expect(result.updated).toBeGreaterThanOrEqual(1);
+    expect(result).toEqual({ updated: 0, scanned: 0 });
     const row = await one<any>('SELECT first_name, last_name FROM customer_profiles WHERE user_id = ?', [id]);
-    expect(row).toMatchObject({ first_name: 'نگار', last_name: 'احمدی' });
+    expect(row).toMatchObject({ first_name: null, last_name: null });
 
-    // A single-word name has no second half to recover — say so instead of
-    // making one up, and keep asking for it.
+    // A single-word full name is still present and valid; the application does
+    // not invent or request a family name in the legacy split columns.
     const single = await registerWith('میلاد');
     await run('UPDATE customer_profiles SET first_name = NULL, last_name = NULL WHERE user_id = ?', [single.id]);
     await backfillProfileNames();
     const after = await request(server).get('/api/auth/me').set('Cookie', single.cookie).expect(200);
-    expect(after.body.data.profileState.missing).toContain('نام خانوادگی');
-    expect(after.body.data.profileState.profile.first_name).toBe('میلاد');
-    expect(after.body.data.profileState.profile.last_name ?? null).toBeNull();
+    expect(after.body.data.profileState.profile.full_name).toBe('میلاد');
+    expect(after.body.data.profileState.missing).not.toContain('نام و نام خانوادگی');
   });
 
   it('never overwrites names an office already edited', async () => {
@@ -82,13 +81,13 @@ describe('profile names come from the sign-up name', () => {
     expect(row).toMatchObject({ first_name: 'علی‌رضا', last_name: 'محمدی‌پور' });
   });
 
-  it('splits names the way the profile form rejoins them', () => {
+  it('keeps the legacy split helper deterministic but never derives stored columns', () => {
     expect(splitFullName('  علی   محمدی ')).toEqual({ firstName: 'علی', lastName: 'محمدی' });
     expect(splitFullName('میلاد')).toEqual({ firstName: 'میلاد', lastName: '' });
     expect(splitFullName('')).toEqual({ firstName: '', lastName: '' });
     expect(withDerivedNames({ full_name: 'سارا محمدی نیا', first_name: '', last_name: '' }))
-      .toMatchObject({ first_name: 'سارا', last_name: 'محمدی نیا' });
+      .toMatchObject({ full_name: 'سارا محمدی نیا', first_name: '', last_name: '' });
     expect(withDerivedNames({ full_name: 'سارا محمدی', first_name: 'بی‌نام', last_name: '' }))
-      .toMatchObject({ first_name: 'بی‌نام', last_name: 'محمدی' });
+      .toMatchObject({ full_name: 'سارا محمدی', first_name: 'بی‌نام', last_name: '' });
   });
 });

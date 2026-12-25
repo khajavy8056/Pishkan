@@ -15,7 +15,7 @@ import {
 import { useAuth } from '../../lib/auth';
 import { useBrand } from '../../lib/brand';
 import { faNum } from '../../lib/format';
-import { parseListSetting, useSite } from '../../lib/site';
+import { parseListSetting, telephoneHref, useSite } from '../../lib/site';
 import { PublicSeoExtras, EnamadBadge } from '../../lib/trust-seo';
 import { useRevealOnScroll } from '../landing-motion';
 import { CustomHtml } from '../visual';
@@ -192,8 +192,8 @@ export function LandingFooter() {
   const description = setting('site.description');
   const footerText = setting('site.footer_text') || 'تمامی حقوق این سامانه محفوظ است.';
   const email = setting('office.email');
-  const phone = setting('office.phone');
-  const address = setting('office.address');
+  const phone = setting('contact.phone');
+  const address = setting('contact.address');
   const workingHours = setting('office.working_hours');
   const socials = parseListSetting<SocialItem>(setting('site.social_links'), []);
 
@@ -214,7 +214,7 @@ export function LandingFooter() {
                   className="size-10 rounded-xl border border-line bg-white/95 object-contain p-1 shadow-lg shadow-cyan-500/20"
                 />
               ) : (
-                <span className="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-cyan-400 to-brand-600 shadow-lg shadow-cyan-500/30">
+                <span className="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-brand-700 to-brand-600 shadow-lg shadow-cyan-500/30">
                   <ShieldCheck className="size-5 text-white" />
                 </span>
               )}
@@ -293,6 +293,11 @@ export function LandingFooter() {
                   </Link>
                 </li>
                 <li>
+                  <Link to="/contact" className="footer-link">
+                    تماس با ما
+                  </Link>
+                </li>
+                <li>
                   <Link to="/legal" className="footer-link">
                     شرایط و حریم خصوصی
                   </Link>
@@ -349,7 +354,7 @@ export function LandingFooter() {
                 {phone ? (
                   <li className="flex items-center gap-2">
                     <Phone className="size-3.5 shrink-0 text-brand-text" />
-                    <span dir="ltr">{phone}</span>
+                    <a href={telephoneHref(phone)} dir="ltr" className="underline-offset-2 hover:underline">{phone}</a>
                   </li>
                 ) : null}
                 {email ? (

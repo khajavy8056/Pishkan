@@ -182,8 +182,8 @@ export function AdminFinance() {
         <StatCard label="دریافتی هزینه سازمانی" value={rial(analytics.totals.external)} hint="جزو سود دفتر نیست" tone="amber" icon={<Receipt className="size-5" />} />
         <StatCard label="مانده پس از هزینه و حقوق ثبت‌شده" value={rial(analytics.totals.fee-summary.summary.expenses-summary.summary.payrollAccrued)} hint="برآورد؛ جزئیات و محدودیت‌ها در گزارش" icon={<BarChart3 className="size-5" />} />
       </div>
-      <div className="mt-4 rounded-xl bg-amber-50 p-4 text-sm leading-7 text-amber-950">پرداخت‌های ثبت‌شده به سازمان: <b>{rial(analytics.organization.recordedPaid)}</b> · مالیات منتسب به وصول: <b>{rial(analytics.totals.tax)}</b> · مطالبات فعلی: <b>{rial(summary.summary.receivable + summary.summary.externalCostReceivable)}</b><div>پرداخت به سازمان ثبت دستی است، نه تأیید بانکی؛ اطلاعات قدیمی فقط در صورت ثبت نمایش داده می‌شوند.</div>{can('reports.view') && <Link className="font-bold underline" to={user?.kind === 'admin' ? '/admin/reports' : '/staff/reports'}>مشاهده گزارش کامل و سودآوری</Link>}</div>
-      </> : <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">خلاصه مالی در دسترس نیست؛ مجوز گزارش یا اتصال را بررسی کنید.</p>}
+      <div className="mt-4 rounded-xl bg-amber-50 p-4 text-sm leading-7 text-amber-900">پرداخت‌های ثبت‌شده به سازمان: <b>{rial(analytics.organization.recordedPaid)}</b> · مالیات منتسب به وصول: <b>{rial(analytics.totals.tax)}</b> · مطالبات فعلی: <b>{rial(summary.summary.receivable + summary.summary.externalCostReceivable)}</b><div>پرداخت به سازمان ثبت دستی است، نه تأیید بانکی؛ اطلاعات قدیمی فقط در صورت ثبت نمایش داده می‌شوند.</div>{can('reports.view') && <Link className="font-bold underline" to={user?.kind === 'admin' ? '/admin/reports' : '/staff/reports'}>مشاهده گزارش کامل و سودآوری</Link>}</div>
+      </> : <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">خلاصه مالی در دسترس نیست؛ مجوز گزارش یا اتصال را بررسی کنید.</p>}
       <div className="mt-4 flex flex-wrap gap-1 rounded-xl bg-surface p-1 ring-1 ring-line sm:w-fit">
         {[
           { key: 'invoices', label: `فاکتورها (${faNum(invoices.length)})` },
@@ -227,7 +227,7 @@ export function AdminFinance() {
                         <div className="flex justify-end gap-1">
                           {invoice.purpose === 'external_cost' && !['draft','void'].includes(invoice.status) && can('expenses.create') && <Button size="sm" variant="ghost" onClick={() => openOrganization(invoice)}>ثبت پرداخت سازمان</Button>}
                           {invoice.remaining > 0 && invoice.status !== 'void' && (
-                            <Link to="/admin/wallet" className="text-[11px] text-brand-700 hover:underline">کیف پول مشتری</Link>
+                            <Link to="/admin/wallet" className="text-[11px] text-accent hover:underline">کیف پول مشتری</Link>
                           )}
                           {invoice.status !== 'void' && invoice.status !== 'paid' && can('invoices.cancel') && (
                             <Button size="sm" variant="ghost" onClick={() => voidInvoice(invoice)} aria-label="لغو"><Ban className="size-3.5" /></Button>

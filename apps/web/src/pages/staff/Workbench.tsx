@@ -170,15 +170,15 @@ function AttendanceCard({ ctx }: { ctx: Ctx }) {
       <div className="flex items-center justify-between gap-4">
         <dl className="min-w-0 flex-1 space-y-2.5 text-[13px]">
           <div className="flex items-center justify-between gap-2">
-            <dt className="flex items-center gap-1.5 text-navy-500"><LogIn className="size-4 text-emerald-600" /> ساعت ورود</dt>
+            <dt className="flex items-center gap-1.5 text-navy-500"><LogIn className="size-4 text-emerald-700" /> ساعت ورود</dt>
             <dd className="font-bold text-navy-900">{att?.checkIn ? faTime(att.checkIn) : '—'}</dd>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <dt className="flex items-center gap-1.5 text-navy-500"><LogOut className="size-4 text-rose-500" /> ساعت خروج</dt>
+            <dt className="flex items-center gap-1.5 text-navy-500"><LogOut className="size-4 text-rose-700" /> ساعت خروج</dt>
             <dd className="font-bold text-navy-900">{att?.checkOut ? faTime(att.checkOut) : '—'}</dd>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <dt className="flex items-center gap-1.5 text-navy-500"><CalendarClock className="size-4 text-brand-600" /> ساعات کاری</dt>
+            <dt className="flex items-center gap-1.5 text-navy-500"><CalendarClock className="size-4 text-accent" /> ساعات کاری</dt>
             <dd className="font-bold text-navy-900">{checkInMs ? durationText(worked) : '—'}</dd>
           </div>
           {shift && <p className="text-[11px] text-navy-400">شیفت امروز: {faNum(shift.startTime)} تا {faNum(shift.endTime)}</p>}
@@ -214,7 +214,7 @@ function EmployeeInfoCard({ ctx }: { ctx: Ctx }) {
   return (
     <PanelCard title="اطلاعات کاربری">
       <div className="mb-4 flex items-center gap-3">
-        <span className="grid size-14 shrink-0 place-items-center rounded-full bg-gradient-to-b from-brand-500 to-brand-700 text-xl font-black text-white shadow-soft">
+        <span className="grid size-14 shrink-0 place-items-center rounded-full bg-gradient-to-b from-brand-700 to-brand-700 text-xl font-black text-white shadow-soft">
           {(user?.fullName ?? 'ک').trim().charAt(0)}
         </span>
         <div className="min-w-0">
@@ -338,7 +338,7 @@ function FixedHome({ ctx }: { ctx: Ctx }) {
                   <span className="font-bold text-navy-900">{avgSalary ? rial(avgSalary) : '—'}</span></span>
               </div>
               <div className="flex items-center gap-2.5 rounded-xl bg-surface-3 px-3 py-2.5">
-                <CheckCircle2 className="size-5 shrink-0 text-emerald-600" />
+                <CheckCircle2 className="size-5 shrink-0 text-emerald-700" />
                 <span className="min-w-0"><span className="block text-[11px] text-navy-500">آخرین واریز حقوق</span>
                   <span className="font-bold text-navy-900">{lastPayment ? `${rial(lastPayment.amount)} · ${faDate(lastPayment.paidAt)}` : '—'}</span></span>
               </div>

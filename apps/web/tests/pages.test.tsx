@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from '../src/lib/auth';
-import { formatDuration, SiteProvider } from '../src/lib/site';
+import { formatDuration, SiteContext, SiteProvider } from '../src/lib/site';
 import { ToastProvider } from '../src/components/ui';
 import { PublicLayout } from '../src/components/public-layout';
 import { AppShell } from '../src/components/shell';
 
 import { HomePage } from '../src/pages/public/Home';
+import { ContactPage } from '../src/pages/public/Contact';
 import { ServicesPage, ServiceDetailPage } from '../src/pages/public/Services';
 import { LoginPage, StaffLoginPage, RegisterPage, LegalPage, AssistantPage } from '../src/pages/public/Auth';
 import { NotFoundPage } from '../src/pages/public/Auth';
@@ -47,6 +48,69 @@ describe('public pages render', () => {
     expect(cta.getAttribute('href')).toBe('/login?next=%2Fapp%2Fservices');
     // Floating support button is present on public pages too.
     expect(screen.getByRole('button', { name: 'پیام‌ها و پشتیبانی' })).toBeTruthy();
+  });
+
+  it('renders contact details from the digital card with chat, ticket, map, and the explicit phone', async () => {
+    renderAt('/contact', <ContactPage />);
+    await screen.findByRole('heading', { level: 1, name: 'تماس با ما' });
+    expect(screen.getAllByText('+98 56 9101 0250').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('باهنر غربی، پلاک ۵۶').length).toBeGreaterThan(0);
+    expect(screen.getByText(/برای پرسش و پیگیری/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: /ورود و ثبت تیکت/ }).getAttribute('href')).toBe('/login?next=%2Fapp%2Fsupport');
+    const callLinks = [...document.querySelectorAll<HTMLAnchorElement>('a[href^="tel:"]')];
+    expect(callLinks.length).toBeGreaterThan(0);
+    expect(callLinks.every((link) => link.getAttribute('href') === 'tel:+985691010250')).toBe(true);
+    expect(callLinks.some((link) => link.getAttribute('href')?.includes('02100000000'))).toBe(false);
+    const map = screen.getByTitle('موقعیت دفتر و مسیریابی') as HTMLIFrameElement;
+    expect(map.getAttribute('src')).toContain('marker=32.862765%2C59.219895');
+
+    fireEvent.click(screen.getByRole('button', { name: 'شروع گفت‌وگو' }));
+    expect(await screen.findByLabelText('پنجرهٔ گفت‌وگو')).toBeTruthy();
+  });
+
+  it('uses a theme-aware foreground for the Legal page amber warning', async () => {
+    renderAt('/legal', <LegalPage />);
+    const warningText = await screen.findByText(/کد ورود، رمز پویا، CVV2/);
+    const warning = warningText.closest('.bg-amber-50');
+
+    expect(warning).toBeTruthy();
+    expect(warning?.className).toContain('bg-amber-50');
+    expect(warning?.className).toContain('text-amber-900');
+  });
+
+  it('uses configured contact details, coordinates, and guest-chat availability', async () => {
+    const settings: Record<string, string | number | boolean> = {
+      'site.name': 'دفتر پیشخوان', 'site.short_name': 'دفتر پیشخوان',
+      'office.name': 'دفتر آمستردام', 'office.postal_code': '1012 AB',
+      'contact.phone': '+31 20 123 4567', 'contact.address': 'Damrak 1',
+      'contact.city': 'Amsterdam', 'contact.province': 'Noord-Holland',
+      'contact.page_title': 'تماس دفتر', 'contact.intro': 'راه‌های تماس دفتر آمستردام.',
+      'contact.map_enabled': true, 'contact.map_title': 'نقشه دفتر آمستردام',
+      'contact.map_latitude': 52.37, 'contact.map_longitude': 4.89, 'contact.map_zoom': 14,
+      'support.guest_chat_enabled': false,
+    };
+    const site = {
+      settings, categories: [], popularServices: [], newestServices: [],
+      authMethods: { staffOtp: false, otp: true, password: false, registrationOpen: true, passwordReset: false },
+      maintenance: false, assistant: { enabled: false, name: '', welcome: '', disclaimer: '' },
+    };
+    const setting = (key: string) => settings[key] === undefined ? '' : String(settings[key]);
+
+    render(
+      <AuthProvider>
+        <SiteContext.Provider value={{ site, loading: false, reload: async () => undefined, setting }}>
+          <ToastProvider><MemoryRouter initialEntries={['/contact']}><ContactPage /></MemoryRouter></ToastProvider>
+        </SiteContext.Provider>
+      </AuthProvider>,
+    );
+
+    await screen.findByRole('heading', { level: 1, name: 'تماس دفتر' });
+    expect(screen.getAllByText('+31 20 123 4567').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Damrak 1').length).toBeGreaterThan(0);
+    expect(screen.getByText(/کد پستی:/).textContent).toContain('1012 AB');
+    expect(screen.getByTitle('نقشه دفتر آمستردام').getAttribute('src')).toContain('marker=52.37%2C4.89');
+    expect((screen.getByRole('button', { name: 'چت مهمان موقتاً غیرفعال است' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('link', { name: /مسیریابی/ }).getAttribute('href')).toContain('mlat=52.37&mlon=4.89');
   });
 
   it('lists services returned by the API', async () => {
@@ -500,9 +564,47 @@ describe('public pages render', () => {
     }
   });
 
-  it('renders the legal page', async () => {
+  it('renders the complete legal and privacy center with navigable sections', async () => {
     renderAt('/legal', <LegalPage />);
-    await waitFor(() => expect(screen.getByText('شرایط استفاده و حریم خصوصی')).toBeTruthy());
+    await screen.findByRole('heading', { level: 1, name: 'شرایط استفاده و حریم خصوصی' });
+    expect(screen.getByRole('heading', { level: 2, name: 'شرایط استفاده' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'سیاست حریم خصوصی' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'پرسش‌های متداول' })).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: 'فهرست این سند' })).toBeTruthy();
+    expect(document.body.textContent).toContain('آخرین به‌روزرسانی: ۲۸ آذر ۱۴۰۵');
+    expect(document.body.textContent).not.toContain('${brandName}');
+    expect(screen.getByRole('heading', { level: 2, name: 'برای پیگیری، با دفتر در تماس باشید' })).toBeTruthy();
+    expect(screen.getByText(/اطلاعات پرونده:/)).toBeTruthy();
+    expect(screen.getAllByText(/کد ورود، رمز پویا، CVV2/).length).toBeGreaterThan(0);
+    expect(screen.queryByText('متن شرایط استفاده در حال آماده‌سازی است.')).toBeNull();
+  });
+
+  it('uses administrator-provided full legal text and revision date instead of the built-in copy', async () => {
+    const originalFetch = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : String(input.url);
+      if (url === '/api/settings/legal') {
+        const data = {
+          terms: 'شرایط ویرایش‌شدهٔ دفتر\n\nاین بند به‌صورت کامل از مدیریت آمده است.',
+          privacy: 'سیاست حریم خصوصی ویرایش‌شده',
+          officeName: 'دفتر آزمون',
+          supportPhone: '+98 56 9101 0250',
+          lastUpdated: '۱۴۰۵/۰۹/۲۸',
+        };
+        return { ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), json: async () => ({ ok: true, data }), blob: async () => new Blob(), text: async () => '' } as unknown as Response;
+      }
+      return originalFetch!(input, init);
+    });
+    try {
+      renderAt('/legal', <LegalPage />);
+      expect(await screen.findByText('شرایط ویرایش‌شدهٔ دفتر')).toBeTruthy();
+      expect(screen.getByText('این بند به‌صورت کامل از مدیریت آمده است.')).toBeTruthy();
+      expect(screen.getByText('سیاست حریم خصوصی ویرایش‌شده')).toBeTruthy();
+      expect(document.body.textContent).toContain('آخرین به‌روزرسانی: ۱۴۰۵/۰۹/۲۸');
+      expect(screen.queryByText('۱. دامنه و پذیرش شرایط')).toBeNull();
+    } finally {
+      fetchMock.mockImplementation(originalFetch!);
+    }
   });
 
   it('renders a 404 page for unknown routes', async () => {

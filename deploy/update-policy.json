@@ -1,4 +1,4 @@
 {
   "mode": "online",
-  "reason": "Online-safe additive rollout. Migration 098 adds content_revision INTEGER NOT NULL DEFAULT 1 to sms_templates and payam_event_templates; no rows are deleted or rewritten. Older releases ignore the columns; inserts use the default. New code withholds revision-1 SMS templates until an operator saves the provider-approved pattern; in-app notifications continue. Updater backs up/builds before the atomic release switch. No offline conversion or traffic closure required."
+  "reason": "Online-safe additive rollout. Migration 098 adds defaulted revision columns; 099 adds nullable blog_posts.main_keyword. No rows are deleted or rewritten; older releases ignore the new columns. Payment changes preserve API response fields, return Zibal's hosted URL for device-side checkout, and add optional requestId to verified Android invoice-return links. API restarts wait for active requests to drain; no maintenance gate or breaking API change is needed."
 }
