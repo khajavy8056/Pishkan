@@ -571,11 +571,12 @@ phase_backup() {
   for attempt in 1 2; do
     if [ "$dest_key" != "yes" ] || [ "$src_key_sha" != "$(mig_remote_sha dest "$RECOVERY_KEY_PATH")" ]; then
       mig_log "copying the recovery key to the destination (root-only, streamed, never displayed)"
-      # Streamed through this runner; the destination side is a script on stdin so
-      # the key never appears in an argument list or in a log.
+      # Streamed through this runner; the key arrives on stdin and never appears
+      # in an argument list or a log. `install -m` (not a stdin script) because a
+      # shell fed its script on stdin has already consumed the stream that the
+      # key would travel on — that mistake produced an empty key file once.
       mig_ssh source "sudo -n cat '$RECOVERY_KEY_PATH'" </dev/null 2>/dev/null \
-        | { printf '%s\n' 'set -eu' 'umask 077' "cat > \"$RECOVERY_KEY_PATH\"" 'echo written' \
-            | mig_ssh dest "sudo -n sh -s" 2>&1; } >/dev/null 2>&1 || true
+        | mig_ssh dest "sudo -n install -m 0600 /dev/stdin '$RECOVERY_KEY_PATH'" >/dev/null 2>&1 || true
       dest_key="$(mig_ssh dest "sudo -n test -f '$RECOVERY_KEY_PATH' && echo yes || echo no" </dev/null 2>/dev/null | tr -d '\r')" || true
       dst_key_sha="$(mig_remote_sha dest "$RECOVERY_KEY_PATH")"
       [ -n "$src_key_sha" ] && [ "$src_key_sha" = "$dst_key_sha" ] && break
