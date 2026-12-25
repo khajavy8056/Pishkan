@@ -705,6 +705,13 @@ cmd_inventory() {
     if [ -d /opt/pishkan/mail ]; then
       record mail "configDir" "/opt/pishkan/mail (files=$(count_files /opt/pishkan/mail) bytes=$(bytes_of /opt/pishkan/mail))"
       [ -f /opt/pishkan/mail/mail.env ] && record mail "mailEnvKeys" "$(cut -d= -f1 /opt/pishkan/mail/mail.env | grep -E '^[A-Z_]+$' | sort -u | tr '\n' ' ')"
+        # The mail hostname as the stack itself derives it, so the DNS check can
+        # look at the same record the MX points to.
+        local mail_domain mail_label
+        mail_domain="$(awk -F= '/^MAIL_DOMAIN=/{print $2}' /opt/pishkan/mail/mail.env 2>/dev/null | tail -1)"
+        mail_label="$(awk -F= '/^MAIL_HOSTNAME=/{print $2}' /opt/pishkan/mail/mail.env 2>/dev/null | tail -1)"
+        record mail "hostname" "${mail_label:-mail}.${mail_domain}"
+        record mail "domain" "${mail_domain:-none}"
     fi
     local volume
     while IFS= read -r volume; do

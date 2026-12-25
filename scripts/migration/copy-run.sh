@@ -181,6 +181,21 @@ phase_preflight() {
   [ -n "$(fact source.installCommit)" ] && [ "$(fact source.installCommit)" != "none" ] \
     || mig_fail "the source installation does not record the active commit"
 
+  # The destination is installed from the source's commit, never from main. A
+  # commit that exists only on the server cannot be built on the destination, so
+  # find that out now instead of after twenty minutes of package installation.
+  local commit_reachable="unknown"
+  if command -v gh >/dev/null 2>&1 && [ -n "${GITHUB_REPOSITORY:-}" ]; then
+    if gh api "repos/${GITHUB_REPOSITORY}/commits/$(source_commit)" --jq .sha >/dev/null 2>&1; then
+      commit_reachable="true"
+    else
+      commit_reachable="false"
+    fi
+  fi
+  mig_state_set source.commitReachable "$commit_reachable"
+  [ "$commit_reachable" != "false" ] \
+    || mig_fail "the source's active commit $(source_commit) is not reachable on GitHub, so the destination cannot be installed from it"
+
   local src_os dst_os
   src_os="$(mig_json_value "${MIG_WORKDIR}/state-source.json" host.osId unknown)"
   dst_os="$(mig_json_value "${MIG_WORKDIR}/state-destination.json" host.osId unknown)"
