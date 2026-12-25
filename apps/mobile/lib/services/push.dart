@@ -258,7 +258,7 @@ class PushService {
         // The honest head of the «no registered device» trail: Firebase has
         // not given this phone a token at all. Say so, where the customer can
         // see it — not in a log only the developer reads.
-        await _rememberError('این گوشی هنوز توکن فایربیس را از گوگل نگرفته است؛ Google Play services به‌روز باشد و شبکه به گوگل برسد.');
+        await _rememberError('گوگل هنوز توکن اعلان نداده است؛ دسترسی خود Google Play services به اینترنت/VPN را بررسی و دوباره تلاش کنید.');
       }
     }
   }

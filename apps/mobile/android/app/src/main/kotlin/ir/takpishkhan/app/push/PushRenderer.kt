@@ -332,49 +332,68 @@ object PushBridge {
                     // Fetched on sign-in so the first registration does not have
                     // to wait for the next token rotation.
                     "getToken" -> {
-                        if (context == null) {
-                            result.success(null)
-                        } else if (!FirebaseBootstrap.isConfigured(context)) {
-                            // No Firebase project on this build: answer null
-                            // rather than throwing, so the app falls back to
-                            // polling without an error dialog.
-                            result.success(null)
-                        } else {
-                            // A failed or silent fetch must reach the customer as
-                            // a sentence, not as a mystery: the Dart side stores
-                            // the message in pishkan.push.lastError and the
-                            // «اعلان‌ها» screen shows it. The20s watchdog exists
-                            // because a Play Services call that never answers
-                            // would otherwise strand the Dart future forever and
-                            // registration would silently never run.
-                            val replied = java.util.concurrent.atomic.AtomicBoolean(false)
-                            val handler = android.os.Handler(android.os.Looper.getMainLooper())
-                            val watchdog = Runnable {
-                                if (replied.compareAndSet(false, true)) {
-                                    result.error("TOKEN_TIMEOUT", "دریافت توکن فایربیس بیش از حد طول کشید.", null)
-                                }
-                            }
-                            handler.postDelayed(watchdog, 20_000)
-                            try {
-                                com.google.firebase.messaging.FirebaseMessaging.getInstance().token
-                                    .addOnCompleteListener { task ->
-                                        handler.removeCallbacks(watchdog)
-                                        if (!replied.compareAndSet(false, true)) return@addOnCompleteListener
-                                        if (task.isSuccessful) {
-                                            result.success(task.result)
-                                        } else {
-                                            result.error(
-                                                "TOKEN_FAILED",
-                                                task.exception?.message
-                                                    ?: "توکن فایربیس از گوگل دریافت نشد.",
-                                                null,
-                                            )
-                                        }
+                        when {
+                            context == null -> result.error(
+                                "PUSH_CONTEXT_UNAVAILABLE",
+                                "سرویس اعلان آماده نیست؛ برنامه را ببندید و دوباره باز کنید.",
+                                null,
+                            )
+                            !FirebaseBootstrap.isConfigured(context) -> result.error(
+                                "FIREBASE_NOT_CONFIGURED",
+                                FirebaseBootstrap.failureMessage(),
+                                null,
+                            )
+                            else -> {
+                                // A failed or silent fetch must reach the customer as
+                                // a sentence, not as a mystery: the Dart side stores
+                                // the message in pishkan.push.lastError and the
+                                // «اعلان‌ها» screen shows it. The 20s watchdog exists
+                                // because a Play Services call that never answers
+                                // would otherwise strand the Dart future forever and
+                                // registration would silently never run.
+                                val replied = java.util.concurrent.atomic.AtomicBoolean(false)
+                                val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                                val watchdog = Runnable {
+                                    if (replied.compareAndSet(false, true)) {
+                                        result.error("TOKEN_TIMEOUT", "دریافت توکن فایربیس بیش از حد طول کشید؛ دسترسی Google Play services به اینترنت/VPN را بررسی کنید.", null)
                                     }
-                            } catch (e: Exception) {
-                                handler.removeCallbacks(watchdog)
-                                if (replied.compareAndSet(false, true)) {
-                                    result.error("NOT_INITIALISED", e.message ?: "Firebase در دسترس نیست.", null)
+                                }
+                                handler.postDelayed(watchdog, 20_000)
+                                try {
+                                    com.google.firebase.messaging.FirebaseMessaging.getInstance().token
+                                        .addOnCompleteListener { task ->
+                                            handler.removeCallbacks(watchdog)
+                                            if (!replied.compareAndSet(false, true)) return@addOnCompleteListener
+                                            if (task.isSuccessful) {
+                                                val token = task.result
+                                                if (token.isNullOrBlank()) {
+                                                    result.error(
+                                                        "TOKEN_EMPTY",
+                                                        "Google Play services توکن اعلان برنگرداند؛ دسترسی خود سرویس به اینترنت/VPN را بررسی کنید.",
+                                                        null,
+                                                    )
+                                                } else {
+                                                    result.success(token)
+                                                }
+                                            } else {
+                                                val error = task.exception
+                                                result.error(
+                                                    "TOKEN_FAILED",
+                                                    error?.message?.takeIf { it.isNotBlank() }
+                                                        ?: "دریافت توکن فایربیس ناموفق شد (${error?.javaClass?.simpleName ?: "خطای نامشخص"}).",
+                                                    null,
+                                                )
+                                            }
+                                        }
+                                } catch (e: Exception) {
+                                    handler.removeCallbacks(watchdog)
+                                    if (replied.compareAndSet(false, true)) {
+                                        result.error(
+                                            "NOT_INITIALISED",
+                                            "Firebase آماده نیست (${e.javaClass.simpleName})؛ Google Play services را بررسی کنید.",
+                                            null,
+                                        )
+                                    }
                                 }
                             }
                         }
