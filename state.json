@@ -12,12 +12,12 @@
   "cpuCores": 3,
   "databases": "",
   "disk": {
-   "/": "totalKB=49677140 freeKB=41087008",
+   "/": "totalKB=49677140 freeKB=41086712",
    "/Human": "free=39.2GB of 47.4GB",
-   "/opt": "totalKB=49677140 freeKB=41087008",
+   "/opt": "totalKB=49677140 freeKB=41086712",
    "/optHuman": "free=39.2GB of 47.4GB",
-   "/var": "totalKB=49677140 freeKB=41087008",
-   "/var/backups": "totalKB=49677140 freeKB=41087008",
+   "/var": "totalKB=49677140 freeKB=41086712",
+   "/var/backups": "totalKB=49677140 freeKB=41086712",
    "/var/backupsHuman": "free=39.2GB of 47.4GB",
    "/varHuman": "free=39.2GB of 47.4GB"
   },
@@ -28,7 +28,7 @@
    "fqdn": "19451771242670163029",
    "hostname": "19451771242670163029",
    "kernel": "Linux 6.8.0-163-generic x86_64",
-   "loadAvg1m": "0.46",
+   "loadAvg1m": "0.44",
    "machineFingerprint": "9d1102344027c2bea36e1e0228e1fdc336e8369f35043d6d41d6a3109284f951",
    "memoryMB": "5877",
    "osId": "ubuntu",
@@ -37,7 +37,7 @@
    "role": "unknown",
    "swapMB": "1377",
    "uptimeDays": "0",
-   "utcNow": "2026-12-25T13:27:25Z",
+   "utcNow": "2026-12-25T13:32:25Z",
    "virtualization": "vmware"
   },
   "hostname": 19451771242670163029,
@@ -85,7 +85,7 @@
   },
   "osPretty": "Ubuntu 24.04.5 LTS",
   "publicIp": "194.5.177.x",
-  "requiredKB": 7644273,
+  "requiredKB": 7644465,
   "result": "ok",
   "runtime": {
    "ntpSynchronized": "yes",
@@ -121,28 +121,28 @@
    "tar": "present",
    "ufw": "present"
   },
-  "varFreeKB": 41086872
+  "varFreeKB": 41086604
  },
  "inventory": {
   "commit": "27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b",
   "database": "pishkan",
-  "databaseBytes": 391093271,
+  "databaseBytes": 391158807,
   "migrationCount": 101,
   "migrationLatest": "100_android_release_1269.sql",
   "migrationsSha256": "e77d27caa65ab66d84dbdc72ba789e60",
   "quarantineFiles": 0,
   "stateDirBytes": 70668288,
   "stateDirFiles": 52,
-  "totalBytes": 461761559,
+  "totalBytes": 461827095,
   "uploadDir": "/var/lib/pishkan/uploads",
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
  "lastPhase": "assess",
  "lastStatus": "ok",
- "lastSuccessAt": "2026-12-25T13:29:24Z",
+ "lastSuccessAt": "2026-12-25T13:34:14Z",
  "lastSuccessPhase": "assess",
- "notes": "phase1 final read-only verification",
+ "notes": "phase1 final run on committed code",
  "operationId": "mig-20261225T130650Z-69c2a5",
  "phase": "auto",
  "phases": [
@@ -247,6 +247,24 @@
    "detail": "freeKB=41086872 requiredKB=7644273",
    "phase": "assess",
    "status": "ok"
+  },
+  {
+   "at": "2026-12-25T13:32:45Z",
+   "detail": "src=79137125492670162907 dst=19451771242670163029 commit=27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b",
+   "phase": "preflight",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-25T13:33:48Z",
+   "detail": "db=391158807B state=52 files/70668288B migrations=101",
+   "phase": "inventory",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-25T13:34:14Z",
+   "detail": "freeKB=41086604 requiredKB=7644465",
+   "phase": "assess",
+   "status": "ok"
   }
  ],
  "schemaVersion": 1,
@@ -265,12 +283,12 @@
    "databases": "pishkan postgres "
   },
   "disk": {
-   "/": "totalKB=49677140 freeKB=25660560",
+   "/": "totalKB=49677140 freeKB=25660544",
    "/Human": "free=24.5GB of 47.4GB",
-   "/opt": "totalKB=49677140 freeKB=25660560",
+   "/opt": "totalKB=49677140 freeKB=25660544",
    "/optHuman": "free=24.5GB of 47.4GB",
-   "/var": "totalKB=49677140 freeKB=25660560",
-   "/var/backups": "totalKB=49677140 freeKB=25660560",
+   "/var": "totalKB=49677140 freeKB=25660544",
+   "/var/backups": "totalKB=49677140 freeKB=25660544",
    "/var/backupsHuman": "free=24.5GB of 47.4GB",
    "/varHuman": "free=24.5GB of 47.4GB"
   },
@@ -312,7 +330,7 @@
    "fqdn": "79137125492670162907",
    "hostname": "79137125492670162907",
    "kernel": "Linux 6.8.0-151-generic x86_64",
-   "loadAvg1m": "0.92",
+   "loadAvg1m": "1.05",
    "machineFingerprint": "6a2e7ad5bec5b236f6a13473251a3dbdd48fcb4ae2663bef26e26c1342f751a0",
    "memoryMB": "5878",
    "osId": "ubuntu",
@@ -321,7 +339,7 @@
    "role": "unknown",
    "swapMB": "1377",
    "uptimeDays": "26",
-   "utcNow": "2026-12-25T13:27:11Z",
+   "utcNow": "2026-12-25T13:32:06Z",
    "virtualization": "vmware"
   },
   "hostname": 79137125492670162907,
@@ -473,19 +491,19 @@
    "migrationsSha256": "e77d27caa65ab66d84dbdc72ba789e60",
    "requestCount": "13",
    "sequenceCount": "0",
-   "sizeBytes": "391093271",
+   "sizeBytes": "391158807",
    "superuserBypass": "160016",
    "tableCount": "131",
    "triggerCount": "0",
    "userCount": "15"
   },
   "disk": {
-   "/": "totalKB=49677140 freeKB=25660532",
+   "/": "totalKB=49677140 freeKB=25660496",
    "/Human": "free=24.5GB of 47.4GB",
-   "/opt": "totalKB=49677140 freeKB=25660540",
+   "/opt": "totalKB=49677140 freeKB=25660496",
    "/optHuman": "free=24.5GB of 47.4GB",
-   "/var": "totalKB=49677140 freeKB=25660540",
-   "/var/backups": "totalKB=49677140 freeKB=25660540",
+   "/var": "totalKB=49677140 freeKB=25660496",
+   "/var/backups": "totalKB=49677140 freeKB=25660496",
    "/var/backupsHuman": "free=24.5GB of 47.4GB",
    "/varHuman": "free=24.5GB of 47.4GB"
   },
@@ -548,7 +566,7 @@
    "fqdn": "79137125492670162907",
    "hostname": "79137125492670162907",
    "kernel": "Linux 6.8.0-151-generic x86_64",
-   "loadAvg1m": "1.05",
+   "loadAvg1m": "1.02",
    "machineFingerprint": "6a2e7ad5bec5b236f6a13473251a3dbdd48fcb4ae2663bef26e26c1342f751a0",
    "memoryMB": "5878",
    "osId": "ubuntu",
@@ -557,7 +575,7 @@
    "role": "source",
    "swapMB": "1377",
    "uptimeDays": "26",
-   "utcNow": "2026-12-25T13:27:46Z",
+   "utcNow": "2026-12-25T13:32:48Z",
    "virtualization": "vmware"
   },
   "install": {
@@ -837,6 +855,7 @@
    "public.metric_samples\\t1255608": "estimate=public.metric_samples\\t1255608",
    "public.metric_samples\\t1255788": "estimate=public.metric_samples\\t1255788",
    "public.metric_samples\\t1255914": "estimate=public.metric_samples\\t1255914",
+   "public.metric_samples\\t1256094": "estimate=public.metric_samples\\t1256094",
    "public.mfa_recoveries\\t0": "estimate=public.mfa_recoveries\\t0",
    "public.mfa_sms_challenges\\t0": "estimate=public.mfa_sms_challenges\\t0",
    "public.notification_acks\\t154": "estimate=public.notification_acks\\t154",
@@ -896,6 +915,7 @@
    "public.system_logs\\t14068": "estimate=public.system_logs\\t14068",
    "public.system_logs\\t14073": "estimate=public.system_logs\\t14073",
    "public.system_logs\\t14076": "estimate=public.system_logs\\t14076",
+   "public.system_logs\\t14081": "estimate=public.system_logs\\t14081",
    "public.threads\\t3": "estimate=public.threads\\t3",
    "public.timed_service_watchers\\t0": "estimate=public.timed_service_watchers\\t0",
    "public.timed_services\\t5": "estimate=public.timed_services\\t5",
@@ -943,6 +963,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T13:26:49Z",
- "updatedAt": "2026-12-25T13:29:24Z"
+ "startedAt": "2026-12-25T13:31:40Z",
+ "updatedAt": "2026-12-25T13:34:14Z"
 }
