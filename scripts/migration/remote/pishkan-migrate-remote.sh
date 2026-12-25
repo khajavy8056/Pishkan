@@ -23,6 +23,7 @@
 #   set-dns-target --ip A.B.C.D --operation-id ID
 #   logs --path FILE [--lines N] | logs --tmux SESSION
 #   snapshot-logs [--lines N]
+#   conf-value --key KEY
 #                             apply deploy.conf (nginx/TLS/API settings)
 #   freeze on|off [--minutes N]
 #                             hold/restore the public site behind the holding page
@@ -1640,6 +1641,35 @@ cmd_snapshot_logs() {
 }
 
 # ---------------------------------------------------------------------------
+# conf-value — one installation-level value from deploy.conf (read-only)
+#
+# The destination is installed by the project's own entry point, which prompts
+# for the domain when it is not supplied — and a detached install has nobody to
+# answer. So the runner reads the two values it needs (domain, ACME address)
+# from the source and passes them in. Only non-secret keys are readable here.
+# ---------------------------------------------------------------------------
+cmd_conf_value() {
+  local key=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --key) shift; key="${1:-}" ;;
+      *) fail_closed "unknown argument for conf-value: $1" ;;
+    esac
+    shift
+  done
+  case "$key" in
+    DOMAIN|DOMAIN_WWW|DOMAIN_ALIASES|ACME_EMAIL|BLOG_MODE|BLOG_SUBDOMAIN|TIMEZONE|TLS_MODE|KEEP_RELEASES|CLOUDFLARE_SSL_MODE|TRUST_PROXY|BACKUP_ENABLED) ;;
+    *) fail_closed "only installation-level deploy.conf keys are readable" ;;
+  esac
+  record_reset
+  local value=""
+  [ -f "$DEPLOY_CONF" ] && value="$(grep -E "^${key}=" "$DEPLOY_CONF" | tail -1 | cut -d= -f2- || true)"
+  record conf "key" "$key"
+  record conf "value" "$value"
+  emit_json ok
+}
+
+# ---------------------------------------------------------------------------
 # dispatch
 # ---------------------------------------------------------------------------
 SUBCOMMAND="${1:-help}"
@@ -1660,6 +1690,7 @@ case "$SUBCOMMAND" in
   set-dns-target) cmd_set_dns_target "$@" ;;
   logs)           cmd_logs "$@" ;;
   snapshot-logs)  cmd_snapshot_logs "$@" ;;
+  conf-value)     cmd_conf_value "$@" ;;
   health)         cmd_health ;;
   help|-h|--help)
     sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'

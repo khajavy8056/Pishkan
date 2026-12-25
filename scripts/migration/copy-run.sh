@@ -360,6 +360,18 @@ phase_prepare() {
   # a first build on a slow link. So we start it detached and poll the session's
   # own exit marker ourselves, with a budget the operator can see. Re-running
   # this phase after an interrupted run resumes the wait instead of restarting it.
+  # The installer asks on its terminal for the domain and the ACME address when
+  # they are not supplied, and a detached install has nobody to answer — that is
+  # exactly how the first attempt stalled for an hour. Read both from the source
+  # and pass them in.
+  mig_run_agent source conf-value --key DOMAIN >/dev/null 2>&1 \
+    || mig_fail "could not read the source's domain from deploy.conf"
+  local domain email
+  domain="${DOMAIN:-$(mig_json_value "$MIG_LAST_JSON" conf.value '')}"
+  mig_run_agent source conf-value --key ACME_EMAIL >/dev/null 2>&1 || true
+  email="$(mig_json_value "$MIG_LAST_JSON" conf.value '')"
+  [ -n "$domain" ] || mig_fail "the source has no domain configured; refusing an interactive install on the destination"
+
   local session_exit="/var/log/pishkan/deploy-session.exit"
   local budget_min="${PREPARE_TIMEOUT_MIN:-150}"
   local deadline=$(( $(date +%s) + budget_min * 60 ))
@@ -384,7 +396,7 @@ phase_prepare() {
   if ! printf '%s' "$running" | grep -qE 'marker|yes'; then
     mig_log "starting the installer on the destination (detached; this builds the app)"
     mig_ssh dest "sudo -n rm -f '${session_exit}'" >/dev/null 2>&1 || true
-    mig_ssh dest "sudo -n env PISHKAN_CONFIG_DIR=/etc/pishkan PISHKAN_STATE_DIR=/var/lib/pishkan PISHKAN_LOG_DIR=/var/log/pishkan setsid bash '$path' install '' '' 0 '$commit' main >/var/log/pishkan/prepare.out 2>&1 < /dev/null & sleep 1; echo started" >/dev/null 2>&1 \
+    mig_ssh dest "sudo -n env PISHKAN_CONFIG_DIR=/etc/pishkan PISHKAN_STATE_DIR=/var/lib/pishkan PISHKAN_LOG_DIR=/var/log/pishkan setsid bash '$path' install '$domain' '$email' 0 '$commit' main >/var/log/pishkan/prepare.out 2>&1 < /dev/null & sleep 1; echo started" >/dev/null 2>&1 \
       || mig_fail "could not start the installer on the destination"
     mig_ssh dest "sudo -n rm -f '$path'" >/dev/null 2>&1 || true
   fi
@@ -417,6 +429,7 @@ phase_prepare() {
   [ "$rc_file" = "0" ] \
     || mig_fail "the installer failed on the destination (exit ${rc_file}); run the diagnose phase to read its log" 9
 
+  mig_notice "the installer's own certificate request cannot succeed before DNS moves; activate issues it"
   # Prove the destination now runs the same commit as the source.
   mig_run_agent dest preflight >/dev/null || mig_fail "destination preflight after install failed"
   local installed_commit installed_version
