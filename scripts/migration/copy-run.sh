@@ -539,8 +539,13 @@ phase_backup() {
   key_exists="$(mig_ssh source "[ -f '$RECOVERY_KEY_PATH' ] && echo yes || echo no" 2>/dev/null | tr -d '\r')" || true
   if [ "$key_exists" != "yes" ]; then
     mig_log "generating the migration recovery key on the source (root-only, never logged)"
-    mig_ssh source "sudo -n sh -c 'umask 077; set -C; openssl rand -hex 32 > \"$RECOVERY_KEY_PATH\"'" >/dev/null 2>&1 \
-      || mig_fail "could not create the recovery key on the source"
+    # Written to a temporary file and renamed: no clobber semantics, no partial
+    # key if the command is interrupted, and the reason is kept if it fails.
+    local key_err=""
+    key_err="$(mig_ssh source "sudo -n sh -c 'umask 077; t=\$(mktemp /etc/pishkan/.recovery.XXXXXX) && openssl rand -hex 32 > \"\$t\" && mv \"\$t\" \"$RECOVERY_KEY_PATH\"' 2>&1" 2>&1 | tail -n 2)" || true
+    key_exists="$(mig_ssh source "[ -f '$RECOVERY_KEY_PATH' ] && echo yes || echo no" 2>/dev/null | tr -d '\r')" || true
+    [ "$key_exists" = "yes" ] \
+      || mig_fail "could not create the recovery key on the source: ${key_err:-no output from the remote command}"
   fi
   local dest_key
   dest_key="$(mig_ssh dest "[ -f '$RECOVERY_KEY_PATH' ] && echo yes || echo no" 2>/dev/null | tr -d '\r')" || true
