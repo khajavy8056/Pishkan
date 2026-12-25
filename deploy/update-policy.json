@@ -1,4 +1,4 @@
 {
   "mode": "online",
-  "reason": "Online-safe additive rollout. Migration 098 adds defaulted revision columns; 099 adds nullable blog_posts.main_keyword. No rows are deleted or rewritten; older releases ignore the new columns. Payment changes preserve API response fields, return Zibal's hosted URL for device-side checkout, and add optional requestId to verified Android invoice-return links. API restarts wait for active requests to drain; no maintenance gate or breaking API change is needed."
+  "reason": "Online-safe. Migration 100 only advances app.latest_version from the shipped default 1.0.1266 to 1.0.1269; office-selected values are preserved, with no schema or customer-data rewrite. The remaining changes align release metadata only; the verified APK is already installed at the unchanged URL. Remote validation adds read-only HEAD and four-byte Range GET probes. No breaking API/config change or maintenance gate is required."
 }

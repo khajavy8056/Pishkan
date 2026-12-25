@@ -217,6 +217,22 @@ run_seo_probes() {
     metrics="$(curl -s -I -m 8 -o /dev/null -w '%{http_code} %{time_total}' "${bypass[@]}" "${base}${p}" 2>/dev/null || printf '000 0')"
     _line "HEAD ${p} → code=${metrics%% *} total=$(printf '%s' "$metrics" | awk '{print $2}')s"
   done
+
+  # Check the customer's real, stable APK URL rather than assuming that a
+  # successful /download page means its binary link works. HEAD records the
+  # public metadata; a four-byte range GET verifies the CDN/Nginx path serves
+  # the ZIP payload without downloading the full (large) APK on every deploy.
+  say "--- official Android APK — public download URL ---"
+  local apk_path='/downloads/pishkan-android-latest.apk' apk_head apk_code apk_type apk_length apk_cache
+  apk_code="$(curl -s -I -m 8 -o "${tmp}/apk-headers" -w '%{http_code}' "${bypass[@]}" "${base}${apk_path}" 2>/dev/null || printf '000')"
+  apk_type="$(grep -i '^content-type:' "${tmp}/apk-headers" 2>/dev/null | tail -1 | tr -d '\r' | sed 's/^[^:]*:[[:space:]]*//')"
+  apk_length="$(grep -i '^content-length:' "${tmp}/apk-headers" 2>/dev/null | tail -1 | tr -d '\r' | sed 's/^[^:]*:[[:space:]]*//')"
+  apk_cache="$(grep -i '^cache-control:' "${tmp}/apk-headers" 2>/dev/null | tail -1 | tr -d '\r' | sed 's/^[^:]*:[[:space:]]*//')"
+  _line "HEAD ${apk_path} → code=${apk_code} content-type=${apk_type:-missing} content-length=${apk_length:-missing} cache-control=${apk_cache:-missing}"
+  apk_head="$(curl -s -m 8 --max-filesize 4096 -H 'Range: bytes=0-3' -o "${tmp}/apk-prefix" -w '%{http_code} %{size_download}' "${bypass[@]}" "${base}${apk_path}" 2>/dev/null || true)"
+  [ -n "$apk_head" ] || apk_head='000 0'
+  _line "GET ${apk_path} Range: bytes=0-3 → code=${apk_head%% *} bytes=$(printf '%s' "$apk_head" | awk '{print $2}') signature=$(od -An -tx1 -N4 "${tmp}/apk-prefix" 2>/dev/null | tr -d ' \n' || true)"
+
   local hints
   hints="$(curl -sv -m 8 -o /dev/null "${bypass[@]}" "${base}/" 2>&1 | grep -c '103 Early Hints' || true)"
   _line "HTTP 103 Early Hints observed on /: ${hints} (expect 0)"
