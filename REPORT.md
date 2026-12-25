@@ -1,7 +1,7 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-25T14:49:35Z
+- updated: 2026-12-25T14:51:31Z
 - last phase: diagnose (ok)
 
 | Phase | Status | At | Detail |
@@ -29,6 +29,7 @@
 | preflight | ok | 2026-12-25T13:42:15Z | src=79137125492670162907 dst=19451771242670163029 commit=27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b |
 | prepare | failed | 2026-12-25T14:43:45Z | the installer failed on the destination (exit 1); see the job log for the redacted installer output |
 | diagnose | ok | 2026-12-25T14:49:35Z | logs collected |
+| diagnose | ok | 2026-12-25T14:51:31Z | logs collected |
 
 ## Source
 - hostname: 79137125492670162907

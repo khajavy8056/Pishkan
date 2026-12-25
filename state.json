@@ -193,6 +193,27 @@
      },
      "result": "ok"
     }
+   },
+   "sessionScreen": {
+    "log": {
+     "alive": "true",
+     "session": "pishkan-deploy"
+    },
+    "logLine": {
+     "(e.g. pishkan.example.ir — without https:// and without a path):": "x",
+     "=== Pishkan remote deploy: action=install ref=27cdd1c91e7c branch=main ===": "x",
+     "Enter the domain this system will run on": "x",
+     "Fetching installer from https://github.com/khajavy8056/Pishkan.git (branch main)…": "x",
+     "No domain supplied — installing IP-only over HTTP (TLS off). Enable HTTPS later with provision-tls.": "x",
+     "Reading deployment configuration": "x",
+     "Running installer (pinned commit 27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b)…": "x",
+     "Server preflight": "x",
+     "✔ Architecture: x86_64": "x",
+     "✔ Disk free: 39740MB": "x",
+     "✔ Memory: 5877MB": "x",
+     "✔ Operating system: Ubuntu 24.04.5 LTS": "x"
+    },
+    "result": "ok"
    }
   },
   "source": {
@@ -409,9 +430,9 @@
  },
  "lastPhase": "diagnose",
  "lastStatus": "ok",
- "lastSuccessAt": "2026-12-25T14:49:35Z",
+ "lastSuccessAt": "2026-12-25T14:51:31Z",
  "lastSuccessPhase": "diagnose",
- "notes": "see how far the install got",
+ "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
  "phase": "diagnose",
  "phases": [
@@ -549,6 +570,12 @@
   },
   {
    "at": "2026-12-25T14:49:35Z",
+   "detail": "logs collected",
+   "phase": "diagnose",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-25T14:51:31Z",
    "detail": "logs collected",
    "phase": "diagnose",
    "status": "ok"
@@ -1250,6 +1277,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T14:48:44Z",
- "updatedAt": "2026-12-25T14:49:35Z"
+ "startedAt": "2026-12-25T14:50:36Z",
+ "updatedAt": "2026-12-25T14:51:31Z"
 }
