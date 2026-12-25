@@ -1211,7 +1211,7 @@ run_phase() {
     prepare)    phase_prepare ;;
     backup)     phase_backup ;;
     transfer-bench) phase_transfer_bench ;;
-  transfer)   phase_transfer ;;
+    transfer)   phase_transfer ;;
     restore)    phase_restore ;;
     validate)   phase_validate ;;
     test-mode)  phase_test_mode ;;
