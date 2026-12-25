@@ -130,7 +130,7 @@
  "destinationProvision": {
   "provision": {
    "domain": "takpishkhan.com",
-   "logTail": "",
+   "logTail": " [1mApplying deployment configuration[0m [0;32m✔[0m File: /etc/pishkan/deploy.conf [0;33m![0m deploy.conf: DOMAIN_WWW is still the sample value (www.pishkan.example.ir) and was ignored. Set it to match the real domain. [0;32m✔[0m Domain: takpishkhan.com [0;32m✔[0m CORS: http://takpishkhan.com [0;34m•[0m Updating API settings… [0;32m✔[0m API settings updated. [0;34m•[0m Rewriting Nginx configuration… [0;34m•[0m Rendering the shared nginx configuration… [0;34m•[0m Validating the nginx configuration… [0;32m✔[0m Nginx reloaded with the new configuration. [0;34m•[0m Restarting the API to apply settings… [0;31m✖[0m API did not respond after the configuration change. [0;31m✖[0m Inspect with: journalctl -u pishkan-api -n 100 --no-pager ",
    "operationId": "mig-20261225T130650Z-69c2a5",
    "tlsMode": "off",
    "tlsRequested": "false"
@@ -797,6 +797,12 @@
   {
    "at": "2026-12-25T18:04:42Z",
    "detail": "provisioning the destination nginx/domain configuration failed: no detail recorded",
+   "phase": "prepare",
+   "status": "failed"
+  },
+  {
+   "at": "2026-12-25T18:07:31Z",
+   "detail": "provisioning the destination nginx/domain configuration failed:  [1mApplying deployment configuration[0m [0;32m✔[0m File: /etc/pishkan/deploy.conf [0;33m![0m deploy.conf: DOMAIN_WWW is still the sample value (www.pishkan.example.ir) and was ignored. Set it to match the real domain. [0;32m✔[0m Domain: takpishkhan.com [0;32m✔[0m CORS: http://takpishkhan.com [0;34m•[0m Updating API settings… [0;32m✔[0m API settings updated. [0;34m•[0m Rewriting Nginx configuration… [0;34m•[0m Rendering the shared nginx configuration… [0;34m•[0m Validating the nginx configuration… [0;32m✔[0m Nginx reloaded with the new configuration. [0;34m•[0m Restarting the API to apply settings… [0;31m✖[0m API did not respond after the configuration change. [0;31m✖[0m Inspect with: journalctl -u pishkan-api -n 100 --no-pager ",
    "phase": "prepare",
    "status": "failed"
   }
@@ -1509,6 +1515,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T18:03:29Z",
- "updatedAt": "2026-12-25T18:04:42Z"
+ "startedAt": "2026-12-25T18:05:27Z",
+ "updatedAt": "2026-12-25T18:07:31Z"
 }
