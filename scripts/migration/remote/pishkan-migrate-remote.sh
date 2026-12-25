@@ -168,6 +168,81 @@ except Exception:
 PYVER
 }
 
+MAIL_ROOT_DEFAULT="/opt/pishkan/mail"
+
+# The organisational mail server is a separate stack: docker-mailserver with
+# bind-mounted config and mailboxes, plus a MariaDB container for webmail. It is
+# not covered by `pishkan backup`, and a migration that quietly skipped it would
+# lose every mailbox — the users would keep their accounts and lose their mail.
+mail_snapshot() {
+  local out="$1" root="${MAIL_ROOT_DEFAULT}"
+  [ -d "$root" ] || { record mail "present" "false"; return 0; }
+  mkdir -p "$out"
+
+  # Maildir is file-per-message, so a live tar is crash-consistent: the worst
+  # case is a message that was being delivered at that instant (the sender
+  # retries). The final sync stops the containers first, so the last copy is
+  # exact. Logs are excluded: they are large, unverifiable and not data.
+  tar -C "$root" --exclude='./logs' --exclude='./logs/*' -czf "${out}/mail.tar.gz" . \
+    || fail_closed "archiving the mail tree failed"
+  record mail "present" "true"
+  record mail "archiveBytes" "$(stat -c '%s' "${out}/mail.tar.gz" 2>/dev/null || echo 0)"
+  record mail "archiveSha256" "$(sha256sum "${out}/mail.tar.gz" | awk '{print $1}')"
+  record mail "mailboxFiles" "$(count_files "${root}/data" 2>/dev/null || echo 0)"
+  record mail "accountFile" "$([ -f "${root}/config/postfix-accounts.cf" ] && echo present || echo missing)"
+  record mail "composeFile" "$([ -f "${root}/docker-compose.yml" ] && echo present || echo missing)"
+
+  # Webmail database: dumped, not copied as a volume. A dump is portable across
+  # the image's internal layout and can be re-imported idempotently.
+  if command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'pishkan-webmail-db'; then
+    if docker exec pishkan-webmail-db sh -c \
+         'exec mariadb-dump -uroot -p"$MARIADB_ROOT_PASSWORD" --single-transaction --databases roundcube' \
+         >"${out}/roundcube.sql" 2>/dev/null; then
+      record mail "webmailDbDump" "ok bytes=$(stat -c '%s' "${out}/roundcube.sql" 2>/dev/null || echo 0)"
+    else
+      record mail "webmailDbDump" "failed"
+      return 1
+    fi
+  else
+    record mail "webmailDbDump" "skipped (webmail-db not running)"
+  fi
+  return 0
+}
+
+# Put the mail stack back on the destination. Containers are started, not
+# re-provisioned: a fresh `pishkan-mail install` would generate new DKIM keys and
+# new account files, and mail would stop validating at the receivers.
+mail_restore() {
+  local src="$1" root="${MAIL_ROOT_DEFAULT}" i
+  [ -f "${src}/mail.tar.gz" ] || { record mailRestore "present" "false"; return 0; }
+  command -v docker >/dev/null 2>&1 || fail_closed "the mail bundle arrived but docker is not installed on the destination"
+  install -d -m 0750 "$root"
+  tar -C "$root" -xzf "${src}/mail.tar.gz" || fail_closed "extracting the mail archive failed"
+  chmod 0600 "${root}/mail.env" 2>/dev/null || true
+  chmod 0600 "${root}/docker-compose.yml" 2>/dev/null || true
+  record mailRestore "present" "true"
+  record mailRestore "mailboxFiles" "$(count_files "${root}/data" 2>/dev/null || echo 0)"
+
+  if [ -f "${src}/roundcube.sql" ] && [ -s "${src}/roundcube.sql" ]; then
+    ( cd "$root" && docker compose up -d webmail-db ) >/dev/null 2>&1 \
+      || fail_closed "could not start the webmail database container"
+    i=0
+    while [ "$i" -lt 60 ]; do
+      if docker exec pishkan-webmail-db sh -c 'exec mariadb-admin -uroot -p"$MARIADB_ROOT_PASSWORD" ping' >/dev/null 2>&1; then
+        break
+      fi
+      i=$((i + 1)); sleep 2
+    done
+    if docker exec -i pishkan-webmail-db sh -c 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD"' \
+         <"${src}/roundcube.sql" 2>/dev/null; then
+      record mailRestore "webmailDbImported" "ok"
+    else
+      fail_closed "importing the webmail database failed"
+    fi
+  fi
+  return 0
+}
+
 machine_fingerprint() {
   # A stable, non-identifying fingerprint of the machine: it proves that the two
   # SSH endpoints are different hosts without printing machine-id, IPs or UUIDs.
@@ -720,6 +795,18 @@ cmd_backup() {
   #    encrypted with AES-256-GCM by the project's own CLI. Reusing `pishkan
   #    backup --recovery-file` means the destination restores with the project's
   #    own `pishkan restore`, not a parallel implementation.
+  # A final snapshot is taken while the site is frozen; the mail stack is
+  # stopped for the same window so its last state is exact, then started again
+  # (the source keeps working for rollback until the destination takes over).
+  local mail_was_running=0
+  if [ "$tag" = "final" ] && command -v docker >/dev/null 2>&1 \
+     && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'pishkan-mail'; then
+    mail_was_running=1
+    step "quiescing the mail stack for an exact snapshot"
+    ( cd "${MAIL_ROOT_DEFAULT}" && docker compose stop ) >/dev/null 2>&1 || true
+  fi
+  record backup "mailQuiesced" "$mail_was_running"
+
   step "creating the application bundle (database + uploads)"
   local before_list after_list bundle
   before_list="$(find /var/backups/pishkan -maxdepth 1 -name 'pishkan-backup-*.pishkan.enc' -printf '%f\n' 2>/dev/null | sort | tr '\n' ' ')"
@@ -739,7 +826,7 @@ cmd_backup() {
   step "collecting configuration and extra file trees"
   local extra_dir="${MIGRATION_DIR}/${tag}-extra"
   rm -rf "$extra_dir"
-  mkdir -p "$extra_dir/config" "$extra_dir/nginx" "$extra_dir/systemd" "$extra_dir/mail"
+  mkdir -p "$extra_dir/config" "$extra_dir/nginx" "$extra_dir/systemd"
 
   local copied=0
   local item
@@ -756,16 +843,29 @@ cmd_backup() {
     [ -f "$item" ] || continue
     cp -a "$item" "$extra_dir/systemd/" 2>/dev/null && copied=$((copied + 1)) || true
   done
-  if [ -d /opt/pishkan/mail ]; then
-    # mail.env + compose file + account database; mailbox contents are docker
-    # volumes and are handled (or deliberately left) separately.
-    cp -a /opt/pishkan/mail/mail.env /opt/pishkan/mail/docker-compose.yml "$extra_dir/mail/" 2>/dev/null || true
-    if [ -d /opt/pishkan/mail/config ]; then
-      cp -a /opt/pishkan/mail/config "$extra_dir/mail/" 2>/dev/null || true
-    fi
-    copied=$((copied + 1))
-  fi
+  # The mail stack is part of the installation: mailboxes, accounts, DKIM keys
+  # and the webmail database all travel with the bundle.
+  mail_snapshot "${extra_dir}/mail" || fail_closed "the mail stack could not be snapshotted"
   record backup "configFilesCollected" "$copied"
+
+  # Everything else under the state directory: the APK drop-box, the Android
+  # release state, the domain-migration ledger. `pishkan backup` covers the
+  # database and the upload tree only, so without this they would be lost.
+  local state_extra=()
+  local sibling
+  while IFS= read -r sibling; do
+    [ -n "$sibling" ] || continue
+    case "$(basename "$sibling")" in
+      uploads|quarantine) continue ;;
+    esac
+    state_extra+=("$(basename "$sibling")")
+  done < <(find "$STATE_DIR" -mindepth 1 -maxdepth 1 2>/dev/null | sort)
+  if [ "${#state_extra[@]}" -gt 0 ]; then
+    tar -C "$STATE_DIR" -czf "$extra_dir/state-extras.tar.gz" "${state_extra[@]}" \
+      || fail_closed "archiving the state directory extras failed"
+    record backup "stateExtras" "${state_extra[*]}"
+    record backup "stateExtrasSha256" "$(sha256sum "$extra_dir/state-extras.tar.gz" | awk '{print $1}')"
+  fi
 
   # Quarantine lives next to uploads, not inside it, so pishkan backup skips it.
   local quarantine
@@ -789,6 +889,12 @@ cmd_backup() {
   # A recorded inventory is what the destination is compared against, so it is
   # taken at the same moment as the bundle.
   cmd_inventory_record_only "${extra_dir}/inventory.tsv"
+
+  if [ "$mail_was_running" = "1" ]; then
+    ( cd "${MAIL_ROOT_DEFAULT}" && docker compose start ) >/dev/null 2>&1 \
+      || warn "the mail containers did not restart automatically; check them"
+    record backup "mailRestarted" "true"
+  fi
 
   local extra_name
   extra_name="pishkan-migration-${tag}-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
@@ -1016,6 +1122,17 @@ cmd_restore_extra() {
       record restoreExtra "deployConfFromSource" "${MIGRATION_DIR}/deploy.conf.from-source"
     fi
   fi
+  if [ -f "${work}/state-extras.tar.gz" ]; then
+    # Restored in place: these are drop-boxes and small state files, and the
+    # destination has nothing to protect in them (it was verified empty).
+    tar -C "$STATE_DIR" -xzf "${work}/state-extras.tar.gz" || fail_closed "restoring the state directory extras failed"
+    record restoreExtra "stateExtrasRestored" "true"
+  fi
+
+  if [ -d "${work}/mail" ]; then
+    mail_restore "${work}/mail" || fail_closed "the mail stack could not be restored"
+  fi
+
   if [ -f "${work}/uploads.sha256" ]; then
     cp -a "${work}/uploads.sha256" "${MIGRATION_DIR}/uploads.from-source.sha256"
     record restoreExtra "manifestLines" "$(wc -l <"${MIGRATION_DIR}/uploads.from-source.sha256" | tr -d ' ')"

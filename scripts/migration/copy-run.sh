@@ -622,8 +622,8 @@ phase_dns_check() {
   # origin IP behind Cloudflare.
   local resolved dest_live source_live
   resolved="$(getent ahostsv4 "$domain" 2>/dev/null | awk 'NR==1 {print $1}' || true)"
-  dest_live="$(mig_ssh dest "curl -fsS -m 8 https://api.ipify.org" 2>/dev/null | tr -d '\r')"
-  source_live="$(mig_ssh source "curl -fsS -m 8 https://api.ipify.org" 2>/dev/null | tr -d '\r')"
+  dest_live="$(mig_public_ip dest)"
+  source_live="$(mig_public_ip source)"
   mig_state_set dns.resolved "$(printf '%s' "$resolved" | mig_mask_ip)"
   mig_state_set dns.destinationPublicIp "$(printf '%s' "$dest_live" | mig_mask_ip)"
   mig_state_set dns.sourcePublicIp "$(printf '%s' "$source_live" | mig_mask_ip)"
@@ -636,6 +636,18 @@ phase_dns_check() {
   # Compare against the live destination address (fetched now, not remembered).
   if [ -n "$dest_live" ] && [ "$resolved" = "$dest_live" ]; then
     mig_state_set dns.pointsToDestination "true"
+    # Mail has its own hostname and its own MX target; if only the site moved,
+    # mail keeps arriving on the old server.
+    local mail_host mail_resolved
+    mail_host="$(mig_json_value "${MIG_WORKDIR}/state-inventory.json" mail.hostname 2>/dev/null || true)"
+    if [ -z "$mail_host" ]; then mail_host="mail.${domain}"; fi
+    mail_resolved="$(getent ahostsv4 "$mail_host" 2>/dev/null | awk 'NR==1 {print $1}' || true)"
+    mig_state_set dns.mailHost "$mail_host"
+    mig_state_set dns.mailResolved "$(printf '%s' "$mail_resolved" | mig_mask_ip)"
+    mig_state_set dns.mailPointsToDestination "$([ -n "$mail_resolved" ] && [ "$mail_resolved" = "$dest_live" ] && echo true || echo false)"
+    if [ -n "$mail_resolved" ] && [ "$mail_resolved" != "$dest_live" ]; then
+      mig_warn "${mail_host} still resolves to $(printf '%s' "$mail_resolved" | mig_mask_ip) — change that record too, or mail keeps arriving on the old server"
+    fi
     mig_phase dns-check ok "resolved=$(printf '%s' "$resolved" | mig_mask_ip)"
     mig_notice "dns-check: ${domain} resolves to the destination server"
   elif [ -n "$source_live" ] && [ "$resolved" = "$source_live" ]; then
@@ -665,7 +677,7 @@ phase_activate() {
   # certificate request would fail and the copy would stay on HTTP.
   local resolved dest_public
   resolved="$(getent ahostsv4 "$domain" 2>/dev/null | awk 'NR==1 {print $1}' || true)"
-  dest_public="$(mig_ssh dest "curl -fsS -m 8 https://api.ipify.org" 2>/dev/null | tr -d '\r')"
+  dest_public="$(mig_public_ip dest)"
   if [ -n "$dest_public" ] && [ "$resolved" != "$dest_public" ] && [ "$(fact_bool dns.pointsToDestination)" != "true" ]; then
     mig_fail "the domain does not resolve to the destination yet; finish the DNS change, run dns-check, then activate" 7
   fi

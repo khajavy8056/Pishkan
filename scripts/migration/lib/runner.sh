@@ -78,6 +78,28 @@ mig_phase() {
 
 mig_phase_status() { mig_state status "$MIG_STATE_FILE" "$1" 2>/dev/null || true; }
 
+# The public address of a host, asked from the host itself. Several providers,
+# because one of them is routinely unreachable from Iran — a single hard-coded
+# endpoint silently produced "unknown" and would have made the DNS check compare
+# an address against an empty string.
+mig_public_ip() {
+  local role="$1"
+  mig_ssh "$role" '
+    for u in https://www.cloudflare.com/cdn-cgi/trace https://icanhazip.com \
+             https://api.ipify.org https://ifconfig.me/ip; do
+      out="$(curl -fsS -m 6 "$u" 2>/dev/null | tr -d "\r" || true)"
+      case "$u" in */cdn-cgi/trace) out="$(printf "%s\n" "$out" | awk -F= "/^ip=/{print \$2; exit}")" ;; esac
+      case "$out" in
+        [0-9]*.[0-9]*.[0-9]*.*|[0-9a-fA-F:]*:*) printf "%s" "$out"; exit 0 ;;
+      esac
+    done
+    if command -v dig >/dev/null 2>&1; then
+      dig +short +time=4 +tries=1 myip.opendns.com @resolver1.opendns.com 2>/dev/null | head -1 | grep -E "^[0-9]" && exit 0
+    fi
+    echo unknown
+  ' 2>/dev/null | tr -d '\r' | tail -1
+}
+
 # ---------------------------------------------------------------------------
 # Confirmation gate
 #
