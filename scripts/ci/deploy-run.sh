@@ -34,6 +34,19 @@ DRY_RUN="${PISHKAN_CI_DRY_RUN:-0}"
 err() { printf '✖ %s\n' "$*" >&2; }
 die() { err "$*"; exit 1; }
 
+case "${DEPLOY_TARGET:-primary}" in
+  primary) ;;
+  server2)
+    echo "::notice::Target server2 — SSH uses only secrets with suffix 2; no primary fallback."
+    [ -n "$VPS_HOST_KEY" ] || die "server2 requires VPS_HOST_KEY2 (trusted known_hosts entry)"
+    ;;
+  *) die "Unknown deployment target" ;;
+esac
+
+if [ "$ACTION" = os-upgrade ] && [ "${DEPLOY_TARGET:-primary}" != server2 ]; then
+  die "os-upgrade is only available on server2"
+fi
+
 # Resolve the target commit: an explicit input wins, otherwise the commit this
 # workflow run was dispatched on. The installer/update both require a full SHA.
 REF="${REF_INPUT:-$GITHUB_SHA}"
@@ -150,6 +163,38 @@ SSH_BASE=(-i "$KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
 echo "── Preflight ──"
 ssh "${SSH_BASE[@]}" -p "$VPS_PORT" "$TARGET" \
   'hostname; grep PRETTY_NAME /etc/os-release; df -h /var | tail -1; if [ -f /var/lib/pishkan/.install-complete ]; then echo "pishkan: INSTALLED"; else echo "pishkan: NOT_INSTALLED"; fi'
+
+if [ "$ACTION" = ssh-check ]; then
+  echo "::notice::SSH authentication and remote command execution succeeded."
+  exit 0
+fi
+
+if [ "$ACTION" = migration-audit ]; then
+  ssh "${SSH_BASE[@]}" -p "$VPS_PORT" "$TARGET" 'bash -s' < "$SCRIPT_DIR/migration-audit.sh"
+  exit 0
+fi
+
+if [ "$ACTION" = os-upgrade ]; then
+  ssh "${SSH_BASE[@]}" -p "$VPS_PORT" "$TARGET" 'bash -s' <<'REMOTE'
+set -euo pipefail
+. /etc/os-release
+case "$ID" in ubuntu|debian) ;; *) echo "::error::OS upgrade requires Debian or Ubuntu."; exit 1;; esac
+if [ "$(id -u)" -eq 0 ]; then
+  as_root=()
+else
+  sudo -n true || { echo "::error::OS upgrade requires root or non-interactive sudo."; exit 1; }
+  as_root=(sudo -n)
+fi
+"${as_root[@]}" apt-get -o APT::Update::Error-Mode=any update
+"${as_root[@]}" env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get -y --no-remove -o Dpkg::Options::=--force-confold upgrade
+if [ -f /run/reboot-required ]; then
+  echo "::notice::Package upgrade completed; OS reports that a reboot is required. No reboot performed."
+else
+  echo "::notice::Package upgrade completed. No reboot performed."
+fi
+REMOTE
+  exit 0
+fi
 
 echo "── Uploading deployment script ──"
 scp "${SSH_BASE[@]}" -P "$VPS_PORT" "$REMOTE_SRC" "$TARGET:$REMOTE_PATH"

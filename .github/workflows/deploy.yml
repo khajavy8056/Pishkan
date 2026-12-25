@@ -23,6 +23,11 @@ name: Deploy to VPS
 on:
   workflow_dispatch:
     inputs:
+      target:
+        description: "Choose server1 (France) or server2 (Iran; secrets ending in 2)"
+        type: choice
+        options: [server1, server2]
+        default: server1
       action:
         description: 'Operation to run on the server'
         type: choice
@@ -32,6 +37,9 @@ on:
           - install
           - update
           - doctor
+          - ssh-check
+          - migration-audit
+          - os-upgrade
           - status
           - provision-tls
           - backup
@@ -72,7 +80,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: pishkan-vps-deploy
+  group: ${{ inputs.action == 'migration-audit' && format('pishkan-migration-audit-{0}', inputs.target || 'primary') || 'pishkan-vps-deploy' }}
   cancel-in-progress: false
 
 jobs:
@@ -85,12 +93,13 @@ jobs:
 
       - name: Deploy over SSH
         env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
-          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          AGENT_SSH_KEY: ${{ secrets.AGENT_SSH_KEY }}
-          VPS_HOST_KEY: ${{ secrets.VPS_HOST_KEY }}
+          VPS_HOST: ${{ secrets[inputs.target == 'server2' && 'VPS_HOST2' || 'VPS_HOST'] }}
+          VPS_USER: ${{ secrets[inputs.target == 'server2' && 'VPS_USER2' || 'VPS_USER'] }}
+          VPS_PORT: ${{ secrets[inputs.target == 'server2' && 'VPS_PORT2' || 'VPS_PORT'] }}
+          VPS_SSH_KEY: ${{ secrets[inputs.target == 'server2' && 'VPS_SSH_KEY2' || 'VPS_SSH_KEY'] }}
+          AGENT_SSH_KEY: ${{ secrets[inputs.target == 'server2' && 'AGENT_SSH_KEY2' || 'AGENT_SSH_KEY'] }}
+          VPS_HOST_KEY: ${{ secrets[inputs.target == 'server2' && 'VPS_HOST_KEY2' || 'VPS_HOST_KEY'] }}
+          DEPLOY_TARGET: ${{ inputs.target == 'server2' && 'server2' || 'primary' }}
           ACTION: ${{ inputs.action || github.event.client_payload.action || 'doctor' }}
           REQUEST_ID: ${{ inputs.request_id || github.event.client_payload.request_id || '' }}
           DOMAIN: ${{ inputs.domain || github.event.client_payload.domain || '' }}
@@ -104,8 +113,22 @@ jobs:
           set -o pipefail
           bash scripts/ci/deploy-run.sh 2>&1 | tee "$RUNNER_TEMP/deploy-output.log"
 
+      - name: Report server2 connection failure category
+        if: ${{ failure() && inputs.target == 'server2' }}
+        run: |
+          log="$RUNNER_TEMP/deploy-output.log"
+          message='Deployment failed; no recognized SSH error category.'
+          if grep -Eqi 'host key verification failed|remote host identification has changed|requires VPS_HOST_KEY2' "$log"; then
+            message='SSH host identity is unverified. Check the trusted VPS_HOST_KEY2 entry.'
+          elif grep -Eqi 'permission denied|error in libcrypto|invalid format' "$log"; then
+            message='SSH authentication or permission failed. Check the deployment user and key.'
+          elif grep -Eqi 'connection timed out|connection refused|no route to host|could not resolve hostname|network is unreachable' "$log"; then
+            message='SSH endpoint unreachable from the GitHub runner. Check host, port, routing and firewall.'
+          fi
+          printf '::error::%s\n' "$message"
+
       - name: Publish deploy report (readable by the agent)
-        if: always()
+        if: ${{ always() && inputs.target != 'server2' && inputs.action != 'migration-audit'  }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
