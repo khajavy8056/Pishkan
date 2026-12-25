@@ -1027,7 +1027,7 @@
  "lastStatus": "failed",
  "lastSuccessAt": "2026-12-25T20:28:32Z",
  "lastSuccessPhase": "transfer",
- "notes": "",
+ "notes": "destination holds only the installer's own seed admin; replacing it with production's users",
  "operationId": "mig-20261225T130650Z-69c2a5",
  "phase": "restore",
  "phases": [
@@ -1345,6 +1345,12 @@
   },
   {
    "at": "2026-12-25T20:31:25Z",
+   "detail": "restoring the bundle on the destination failed: the destination already contains 1 users that predate its own installation; refusing to replace them without explicit approval",
+   "phase": "restore",
+   "status": "failed"
+  },
+  {
+   "at": "2026-12-25T20:34:10Z",
    "detail": "restoring the bundle on the destination failed: the destination already contains 1 users that predate its own installation; refusing to replace them without explicit approval",
    "phase": "restore",
    "status": "failed"
@@ -2058,11 +2064,11 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T20:31:07Z",
+ "startedAt": "2026-12-25T20:33:47Z",
  "transfer": {
   "appBundle": "pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc",
   "extraBundle": "pishkan-migration-initial-20261225T183808Z.tar.gz.pishkan.enc",
   "verified": true
  },
- "updatedAt": "2026-12-25T20:31:25Z"
+ "updatedAt": "2026-12-25T20:34:10Z"
 }
