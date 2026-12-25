@@ -23,6 +23,11 @@ name: Deploy to VPS
 on:
   workflow_dispatch:
     inputs:
+      target:
+        description: "SSH destination (server2 uses only secrets ending in 2)"
+        type: choice
+        options: [primary, server2]
+        default: primary
       action:
         description: 'Operation to run on the server'
         type: choice
@@ -85,12 +90,13 @@ jobs:
 
       - name: Deploy over SSH
         env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
-          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          AGENT_SSH_KEY: ${{ secrets.AGENT_SSH_KEY }}
-          VPS_HOST_KEY: ${{ secrets.VPS_HOST_KEY }}
+          VPS_HOST: ${{ secrets[inputs.target == 'server2' && 'VPS_HOST2' || 'VPS_HOST'] }}
+          VPS_USER: ${{ secrets[inputs.target == 'server2' && 'VPS_USER2' || 'VPS_USER'] }}
+          VPS_PORT: ${{ secrets[inputs.target == 'server2' && 'VPS_PORT2' || 'VPS_PORT'] }}
+          VPS_SSH_KEY: ${{ secrets[inputs.target == 'server2' && 'VPS_SSH_KEY2' || 'VPS_SSH_KEY'] }}
+          AGENT_SSH_KEY: ${{ secrets[inputs.target == 'server2' && 'AGENT_SSH_KEY2' || 'AGENT_SSH_KEY'] }}
+          VPS_HOST_KEY: ${{ secrets[inputs.target == 'server2' && 'VPS_HOST_KEY2' || 'VPS_HOST_KEY'] }}
+          DEPLOY_TARGET: ${{ inputs.target || 'primary' }}
           ACTION: ${{ inputs.action || github.event.client_payload.action || 'doctor' }}
           REQUEST_ID: ${{ inputs.request_id || github.event.client_payload.request_id || '' }}
           DOMAIN: ${{ inputs.domain || github.event.client_payload.domain || '' }}
@@ -105,7 +111,7 @@ jobs:
           bash scripts/ci/deploy-run.sh 2>&1 | tee "$RUNNER_TEMP/deploy-output.log"
 
       - name: Publish deploy report (readable by the agent)
-        if: always()
+        if: ${{ always() && inputs.target != 'server2' }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}

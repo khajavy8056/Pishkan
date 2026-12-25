@@ -34,6 +34,14 @@ DRY_RUN="${PISHKAN_CI_DRY_RUN:-0}"
 err() { printf '✖ %s\n' "$*" >&2; }
 die() { err "$*"; exit 1; }
 
+case "${DEPLOY_TARGET:-primary}" in
+  primary) ;;
+  server2)
+    [ -n "$VPS_HOST_KEY" ] || die "server2 requires VPS_HOST_KEY2 (trusted known_hosts entry)"
+    ;;
+  *) die "Unknown deployment target" ;;
+esac
+
 # Resolve the target commit: an explicit input wins, otherwise the commit this
 # workflow run was dispatched on. The installer/update both require a full SHA.
 REF="${REF_INPUT:-$GITHUB_SHA}"

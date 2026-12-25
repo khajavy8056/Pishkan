@@ -1,4 +1,4 @@
 {
   "mode": "online",
-  "reason": "Online-safe. Migration 100 only advances app.latest_version from the shipped default 1.0.1266 to 1.0.1269; office-selected values are preserved, with no schema or customer-data rewrite. The remaining changes align release metadata only; the verified APK is already installed at the unchanged URL. Remote validation adds read-only HEAD and four-byte Range GET probes. No breaking API/config change or maintenance gate is required."
+  "reason": "This release only adds CI destination selection and migration documentation; no schema, data conversion, or live server configuration changes. Final server migration is a separate maintenance operation requiring writers to stop."
 }
