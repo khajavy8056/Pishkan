@@ -1002,7 +1002,8 @@ phase_diagnose() {
 
   # The API's own journal: when a service does not come back after a
   # configuration change, this is where the reason is.
-  mig_run_agent dest journal --unit pishkan-api --lines 120 >/dev/null 2>&1 || true
+  mig_run_agent dest journal --unit pishkan-api --lines 600 \
+    --grep 'error|fatal|exception|cannot|EADDR|refused|missing|invalid|ENOENT|not found|unhandled' >/dev/null 2>&1 || true
   if [ -s "$MIG_LAST_JSON" ]; then
     mig_state_merge_agent_json "diagnostics.dest.journal" "$MIG_LAST_JSON"
   fi

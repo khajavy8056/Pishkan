@@ -24,7 +24,7 @@
 #   logs --path FILE [--lines N] | logs --tmux SESSION
 #   snapshot-logs [--lines N]
 #   conf-value --key KEY
-#   journal --unit UNIT [--lines N]
+#   journal --unit UNIT [--lines N] [--grep PATTERN]
 #                             apply deploy.conf (nginx/TLS/API settings)
 #   freeze on|off [--minutes N]
 #                             hold/restore the public site behind the holding page
@@ -1691,11 +1691,12 @@ cmd_conf_value() {
 # in its journal, not in a log file under /var/log/pishkan.
 # ---------------------------------------------------------------------------
 cmd_journal() {
-  local unit="" lines=120
+  local unit="" lines=120 pattern=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --unit) shift; unit="${1:-}" ;;
       --lines) shift; lines="${1:-120}" ;;
+      --grep) shift; pattern="${1:-}" ;;
       *) fail_closed "unknown argument for journal: $1" ;;
     esac
     shift
@@ -1710,11 +1711,18 @@ cmd_journal() {
   record_reset
   record journal "unit" "$unit"
   record journal "state" "$(service_state "$unit")"
+  record journal "filter" "${pattern:-none}"
   local line
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     record journalLine "$(printf '%s' "$line" | cut -c1-260)" "x"
-  done < <(journalctl -u "$unit" -n "$lines" --no-pager -o cat 2>/dev/null || true)
+  done < <(
+    if [ -n "$pattern" ]; then
+      journalctl -u "$unit" -n "$lines" --no-pager -o cat 2>/dev/null | grep -iE -- "$pattern" | tail -n 25 || true
+    else
+      journalctl -u "$unit" -n "$lines" --no-pager -o cat 2>/dev/null || true
+    fi
+  )
   emit_json ok
 }
 
