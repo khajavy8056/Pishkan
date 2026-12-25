@@ -570,11 +570,11 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "diagnose",
- "lastStatus": "ok",
+ "lastPhase": "prepare",
+ "lastStatus": "failed",
  "lastSuccessAt": "2026-12-25T14:55:13Z",
  "lastSuccessPhase": "diagnose",
- "notes": "retry after fixing the interactive prompt",
+ "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
  "phase": "prepare",
  "phases": [
@@ -733,6 +733,24 @@
    "detail": "logs collected",
    "phase": "diagnose",
    "status": "ok"
+  },
+  {
+   "at": "2026-12-25T14:58:43Z",
+   "detail": "aborted at line 201 (exit 1)",
+   "phase": "prepare",
+   "status": "failed"
+  },
+  {
+   "at": "2026-12-25T14:58:43Z",
+   "detail": "aborted at line 393 (exit 1)",
+   "phase": "prepare",
+   "status": "failed"
+  },
+  {
+   "at": "2026-12-25T14:58:43Z",
+   "detail": "aborted at line 393 (exit 1)",
+   "phase": "prepare",
+   "status": "failed"
   }
  ],
  "schemaVersion": 1,
@@ -1431,6 +1449,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T14:56:41Z",
- "updatedAt": "2026-12-25T14:56:41Z"
+ "startedAt": "2026-12-25T14:58:21Z",
+ "updatedAt": "2026-12-25T14:58:43Z"
 }
