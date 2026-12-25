@@ -145,6 +145,18 @@ require_confirm() {
   fi
 }
 
+# A phase that is also run from inside a bigger one accepts either approval:
+# sync passes its own gate, then runs backup, transfer, restore and validate,
+# which each ask for the copy approval they would need on their own.
+require_confirm_any() {
+  local why="$1" wanted
+  shift
+  for wanted in "$@"; do
+    [ "${CONFIRM:-}" = "$wanted" ] && return 0
+  done
+  mig_fail "phase '${PHASE:-unknown}' changes a server (${why}); re-run with confirm=COPY or confirm=SYNC" 4
+}
+
 # ---------------------------------------------------------------------------
 # SSH
 #

@@ -155,8 +155,12 @@ expect_ok "the exact confirmation is accepted" gate_with SYNC SYNC
 expect_code "a failure is recorded in the state" 0 bash -c "python3 '$STATE_PY' status '$MIG_STATE_FILE' sync | grep -qx failed"
 
 # Every phase that writes needs its own phrase; the mapping must not drift.
-expect_ok "prepare/backup/transfer/restore/test-mode use COPY" bash -c \
-  "grep -c 'require_confirm COPY' '$COPY_RUN' | grep -qx 5"
+expect_ok "prepare uses COPY" bash -c \
+  "grep -c 'require_confirm COPY' '$COPY_RUN' | grep -qx 1"
+# The phases that sync runs itself accept its approval as well, or sync could
+# never get past its own steps.
+expect_ok "backup/transfer/restore/test-mode accept COPY or SYNC" bash -c \
+  "grep -c 'require_confirm_any .* COPY SYNC' '$COPY_RUN' | grep -qx 4"
 expect_ok "sync uses SYNC" grep -q 'require_confirm SYNC' "$COPY_RUN"
 expect_ok "activate uses ACTIVATE" grep -q 'require_confirm ACTIVATE' "$COPY_RUN"
 expect_ok "rollback needs a mode-specific phrase" grep -q 'require_confirm "ROLLBACK-' "$COPY_RUN"

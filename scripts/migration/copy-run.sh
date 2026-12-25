@@ -528,7 +528,7 @@ RECOVERY_KEY_PATH="/etc/pishkan/migration-recovery.key"
 phase_backup() {
   CURRENT_PHASE="backup"
   require_phase_ok prepare "prepare the destination first, so the bundle has somewhere to go"
-  require_confirm COPY "creates a backup bundle on the production server"
+  require_confirm_any "creates a backup bundle on the production server" COPY SYNC
 
   local tag="${BACKUP_TAG:-initial}"
   mig_log "── backup (${tag}): consistent database snapshot + files + configuration, encrypted"
@@ -673,7 +673,7 @@ phase_transfer_bench() {
 phase_transfer() {
   CURRENT_PHASE="transfer"
   require_phase_ok backup "create the bundle first"
-  require_confirm COPY "writes the migration bundle onto the destination server"
+  require_confirm_any "writes the migration bundle onto the destination server" COPY SYNC
 
   local tag="${BACKUP_TAG:-$(fact backup.tag)}"
   local app_bundle extra_bundle app_sha extra_sha
@@ -714,7 +714,7 @@ phase_transfer() {
 phase_restore() {
   CURRENT_PHASE="restore"
   require_phase_ok transfer "transfer the bundle first"
-  require_confirm COPY "replaces the destination database and files"
+  require_confirm_any "replaces the destination database and files" COPY SYNC
 
   local app_bundle extra_bundle
   app_bundle="$(fact backup.appBundle)"
@@ -833,7 +833,7 @@ phase_validate() {
 phase_test_mode() {
   CURRENT_PHASE="test-mode"
   require_phase_ok restore "restore first"
-  require_confirm COPY "silences outbound SMS, email, payments and chat on the destination"
+  require_confirm_any "silences outbound SMS, email, payments and chat on the destination" COPY SYNC
 
   mig_log "── test-mode: muting outbound integrations on the destination copy"
   mig_run_agent dest test-mode on --operation-id "$OPERATION_ID" || mig_fail "could not enable test mode on the destination"
