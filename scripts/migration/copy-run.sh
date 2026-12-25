@@ -1029,7 +1029,8 @@ phase_diagnose() {
     [ -n "$line" ] || continue
     i=$((i + 1))
     rc=0
-    out="$(mig_ssh source "$line" 2>&1)" || rc=$?
+    # stdin must not come from the heredoc: ssh would swallow the remaining probes.
+    out="$(mig_ssh source "$line" </dev/null 2>&1)" || rc=$?
     mig_state_set "diagnostics.source.probe$i" "rc=$rc cmd=$line out=$(printf '%s' "$out" | tr '\n' '~' | cut -c1-200)"
   done <<'PROBES'
 id -u
