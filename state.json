@@ -1,0 +1,271 @@
+{
+ "createdAt": "2026-12-25T13:06:50Z",
+ "destination": {
+  "access": {
+   "escalation": "already root",
+   "root": "true",
+   "sshUser": "root"
+  },
+  "adminAccess": true,
+  "arch": "x86_64",
+  "cpuCores": 3,
+  "disk": {
+   "/": "totalKB=49677140 freeKB=41088220",
+   "/Human": "free=39.2GB of 47.4GB",
+   "/opt": "totalKB=49677140 freeKB=41088220",
+   "/optHuman": "free=39.2GB of 47.4GB",
+   "/var": "totalKB=49677140 freeKB=41088220",
+   "/var/backups": "totalKB=49677140 freeKB=41088220",
+   "/var/backupsHuman": "free=39.2GB of 47.4GB",
+   "/varHuman": "free=39.2GB of 47.4GB"
+  },
+  "domain": "",
+  "host": {
+   "architecture": "x86_64",
+   "cpuCores": "3",
+   "fqdn": "19451771242670163029",
+   "hostname": "19451771242670163029",
+   "kernel": "Linux 6.8.0-163-generic x86_64",
+   "loadAvg1m": "0.65",
+   "machineFingerprint": "ceec24610636e6f26be7b54159db94da57c3fe0c16da99b4b56417e10536d54d",
+   "memoryMB": "5877",
+   "osId": "ubuntu",
+   "osPretty": "Ubuntu 24.04.5 LTS",
+   "osVersion": "24.04",
+   "role": "unknown",
+   "swapMB": "1377",
+   "uptimeDays": "0",
+   "utcNow": "2026-12-25T13:07:21Z",
+   "virtualization": "vmware"
+  },
+  "hostname": 19451771242670163029,
+  "install": {
+   "deployConf": "missing",
+   "envFile": "missing",
+   "present": "false"
+  },
+  "installCommit": "none",
+  "installVersion": "none",
+  "installed": false,
+  "machineFingerprint": "ceec24610636e6f26be7b54159db94da57c3fe0c16da99b4b56417e10536d54d",
+  "memoryMB": 5877,
+  "network": {
+   "egressApt": "403unreachable",
+   "egressGithub": "200",
+   "egressNpm": "200",
+   "publicIp": "unknown"
+  },
+  "osPretty": "Ubuntu 24.04.5 LTS",
+  "publicIp": "unknown",
+  "result": "ok",
+  "runtime": {
+   "ntpSynchronized": "yes",
+   "timezone": "Europe/London"
+  },
+  "services": {
+   "certbot.timer": "inactive",
+   "docker": "inactive",
+   "nginx": "inactive",
+   "pishkan-api": "inactive",
+   "pishkan-backup.timer": "inactive",
+   "pishkan-log-maintenance.timer": "inactive",
+   "postgresql": "inactive",
+   "ssh": "active"
+  },
+  "tools": {
+   "certbot": "missing",
+   "curl": "present",
+   "docker": "missing",
+   "git": "present",
+   "jq": "present",
+   "nginx": "missing",
+   "node": "missing",
+   "npm": "missing",
+   "openssl": "present",
+   "pg_dump": "missing",
+   "pg_restore": "missing",
+   "psql": "missing",
+   "python3": "present",
+   "rsync": "present",
+   "ss": "present",
+   "systemctl": "present",
+   "tar": "present",
+   "ufw": "present"
+  }
+ },
+ "lastPhase": "preflight",
+ "lastStatus": "failed",
+ "notes": "phase1 read-only reconnaissance",
+ "operationId": "mig-20261225T130650Z-69c2a5",
+ "phase": "auto",
+ "phases": [
+  {
+   "at": "2026-12-25T13:07:33Z",
+   "detail": "both SSH endpoints report the SAME machine — the two secret sets point at one host",
+   "phase": "preflight",
+   "status": "failed"
+  }
+ ],
+ "schemaVersion": 1,
+ "source": {
+  "access": {
+   "escalation": "already root",
+   "root": "true",
+   "sshUser": "pishkan-deploy"
+  },
+  "adminAccess": true,
+  "arch": "x86_64",
+  "db": {
+   "appDatabase": "pishkan",
+   "clusterVersion": "16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)",
+   "databases": "pishkan postgres "
+  },
+  "disk": {
+   "/": "totalKB=49677140 freeKB=25663108",
+   "/Human": "free=24.5GB of 47.4GB",
+   "/opt": "totalKB=49677140 freeKB=25663108",
+   "/optHuman": "free=24.5GB of 47.4GB",
+   "/var": "totalKB=49677140 freeKB=25663108",
+   "/var/backups": "totalKB=49677140 freeKB=25663108",
+   "/var/backupsHuman": "free=24.5GB of 47.4GB",
+   "/varHuman": "free=24.5GB of 47.4GB"
+  },
+  "domain": "takpishkhan.com",
+  "envKeys": {
+   "API_URL": "set",
+   "APP_ENCRYPTION_KEY": "set",
+   "APP_URL": "set",
+   "APP_VERSION": "set",
+   "BACKUP_DIR": "set",
+   "BOOTSTRAP_ADMIN_NAME": "set",
+   "BOOTSTRAP_ADMIN_PASSWORD": "set",
+   "BOOTSTRAP_ADMIN_USERNAME": "set",
+   "COOKIE_SECURE": "set",
+   "CORS_ORIGIN": "set",
+   "CORS_ORIGINS": "set",
+   "DATABASE_URL": "set",
+   "DB_DRIVER": "set",
+   "DB_PASSWORD": "set",
+   "DEMO_MODE": "set",
+   "HOST": "set",
+   "LOG_FILE": "set",
+   "LOG_LEVEL": "set",
+   "NODE_ENV": "set",
+   "PISHKAN_DOMAIN_MIGRATION_STATE_FILE": "set",
+   "PISHKAN_RELEASE_REF": "set",
+   "PORT": "set",
+   "PUBLIC_BASE_URL": "set",
+   "SESSION_COOKIE": "set",
+   "SESSION_TTL_HOURS": "set",
+   "TRUST_PROXY": "set",
+   "TZ": "set",
+   "UPLOAD_DIR": "set",
+   "filePermissions": "640 root:pishkan"
+  },
+  "host": {
+   "architecture": "x86_64",
+   "cpuCores": "4",
+   "fqdn": "79137125492670162907",
+   "hostname": "79137125492670162907",
+   "kernel": "Linux 6.8.0-151-generic x86_64",
+   "loadAvg1m": "0.43",
+   "machineFingerprint": "ceec24610636e6f26be7b54159db94da57c3fe0c16da99b4b56417e10536d54d",
+   "memoryMB": "5878",
+   "osId": "ubuntu",
+   "osPretty": "Ubuntu 24.04.5 LTS",
+   "osVersion": "24.04",
+   "role": "unknown",
+   "swapMB": "1377",
+   "uptimeDays": "26",
+   "utcNow": "2026-12-25T13:07:12Z",
+   "virtualization": "vmware"
+  },
+  "hostname": 79137125492670162907,
+  "install": {
+   "blogMode": "inline",
+   "cloudflareSslMode": "full_strict",
+   "commit": "27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b",
+   "deployConf": "present",
+   "domain": "takpishkhan.com",
+   "domainAliases": "omorino.ir www.omorino.ir",
+   "domainWww": "www.takpishkhan.com",
+   "envFile": "present",
+   "installMarker": "2026-11-30T13:36:31Z version=1.0.1218",
+   "present": "true",
+   "releaseId": "20261225024312",
+   "releasePath": "/opt/pishkan/releases/20261225024312",
+   "tlsMode": "auto",
+   "version": "1.0.1269"
+  },
+  "installCommit": "27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b",
+  "installVersion": "1.0.1269",
+  "installed": true,
+  "machineFingerprint": "ceec24610636e6f26be7b54159db94da57c3fe0c16da99b4b56417e10536d54d",
+  "network": {
+   "egressApt": "403unreachable",
+   "egressGithub": "200",
+   "egressNpm": "200",
+   "publicIp": "79.137.125.49"
+  },
+  "nginx": {
+   "configTest": "ok",
+   "enabled": [
+    "pishkan-shared.conf -> /etc/nginx/sites-available/pishkan-shared.conf",
+    "pishkan-tls.conf -> /etc/nginx/sites-available/pishkan-tls.conf",
+    "pishkan-webmail.conf -> /etc/nginx/sites-available/pishkan-webmail.conf",
+    "pishkan.conf -> /etc/nginx/sites-available/pishkan.conf"
+   ]
+  },
+  "osPretty": "Ubuntu 24.04.5 LTS",
+  "publicIp": "79.137.125.x",
+  "result": "ok",
+  "runtime": {
+   "ntpSynchronized": "yes",
+   "timezone": "Asia/Tehran"
+  },
+  "services": {
+   "certbot.timer": "active",
+   "docker": "active",
+   "nginx": "active",
+   "pishkan-api": "active",
+   "pishkan-backup.timer": "active",
+   "pishkan-log-maintenance.timer": "active",
+   "postgresql": "active",
+   "ssh": "active"
+  },
+  "tls": {
+   "mail.omorino.ir": "daysLeft=65 names=X509v3SubjectAlternativeName:mail.omorino.ir",
+   "mail.takpishkhan.com": "daysLeft=77 names=X509v3SubjectAlternativeName:mail.takpishkhan.com",
+   "omorino.ir": "daysLeft=65 names=X509v3SubjectAlternativeName:omorino.ir,www.omorino.ir",
+   "takpishkhan.com": "daysLeft=77 names=X509v3SubjectAlternativeName:omorino.ir,takpishkhan.com,www.omorino.ir,www.takpishkhan.com"
+  },
+  "tools": {
+   "certbot": "present",
+   "curl": "present",
+   "docker": "present",
+   "dockerVersion": "Docker version 29.10.2, build 57d3ebd",
+   "git": "present",
+   "jq": "present",
+   "nginx": "present",
+   "nginxVersion": "nginx/1.24.0 (Ubuntu)",
+   "node": "present",
+   "nodeVersion": "v22.24.0",
+   "npm": "present",
+   "npmVersion": "10.9.9",
+   "openssl": "present",
+   "pgDumpVersion": "16.16",
+   "pg_dump": "present",
+   "pg_restore": "present",
+   "psql": "present",
+   "psqlVersion": "16.16",
+   "python3": "present",
+   "rsync": "present",
+   "ss": "present",
+   "systemctl": "present",
+   "tar": "present",
+   "ufw": "present"
+  }
+ },
+ "startedAt": "2026-12-25T13:06:50Z",
+ "updatedAt": "2026-12-25T13:07:33Z"
+}
