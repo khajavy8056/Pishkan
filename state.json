@@ -21,7 +21,7 @@
    "/var/backupsHuman": "free=39.2GB of 47.4GB",
    "/varHuman": "free=39.2GB of 47.4GB"
   },
-  "domain": "",
+  "domain": "takpishkhan.com",
   "host": {
    "architecture": "x86_64",
    "cpuCores": "3",
@@ -46,13 +46,13 @@
    "envFile": "missing",
    "present": "false"
   },
-  "installCommit": "none",
-  "installExitCode": "none",
-  "installRunning": true,
+  "installCommit": "27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b",
+  "installExitCode": 0,
+  "installRunning": false,
   "installSessionAlive": "yes",
   "installStalledOnPrompt": "(e.g. pishkan.example.ir — without https:// and without a path): ",
-  "installVersion": "none",
-  "installed": false,
+  "installVersion": "1.0.1269",
+  "installed": true,
   "machineFingerprint": "9d1102344027c2bea36e1e0228e1fdc336e8369f35043d6d41d6a3109284f951",
   "memoryMB": 5877,
   "network": {
@@ -777,8 +777,26 @@
    "detail": "the installer is waiting for input on its terminal ('(e.g. pishkan.example.ir — without https:// and without a path): '), which no detached run can give it. Nothing was changed; re-run prepare (it now passes the domain explicitly).",
    "phase": "prepare",
    "status": "failed"
+  },
+  {
+   "at": "2026-12-25T17:50:45Z",
+   "detail": "provisioning the destination nginx/domain configuration failed",
+   "phase": "prepare",
+   "status": "failed"
   }
  ],
+ "prepareProgress": {
+  "at": "2026-12-25T17:45:59Z",
+  "elapsedMin": 5,
+  "journalStep": {
+   "at": "2026-12-25T17:41:52Z",
+   "detail": "PostgreSQL db=pishkan user=pishkan (data preserved)",
+   "status": "ok",
+   "step": "database"
+  },
+  "load1m": 3.16,
+  "tools": "node=yes npm=yes psql=yes nginx=yes /opt/pishkan/releases/20261225174152"
+ },
  "schemaVersion": 1,
  "source": {
   "access": {
@@ -1475,6 +1493,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T17:34:13Z",
- "updatedAt": "2026-12-25T17:36:43Z"
+ "startedAt": "2026-12-25T17:39:43Z",
+ "updatedAt": "2026-12-25T17:50:45Z"
 }
