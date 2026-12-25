@@ -369,8 +369,19 @@ phase_prepare() {
   if printf '%s' "$running" | grep -q marker; then
     mig_log "the destination already holds a finished deploy session; reading its result"
   elif printf '%s' "$running" | grep -q yes; then
-    mig_notice "an install session is already running on the destination; following it"
-  else
+    # "Alive" is not enough: a session whose child has died stays alive as an
+    # empty shell. Look for actual work before deciding to wait.
+    local busy
+    busy="$(mig_ssh_retry dest "pgrep -af 'install.sh|remote-deploy|apt-get|dpkg|npm|node .*build|git clone' | head -n 3" | tr -d '\r' || true)"
+    if [ -z "$busy" ]; then
+      mig_warn "a deploy session exists on the destination but nothing is running inside it; discarding it and starting the installer fresh"
+      mig_ssh dest "sudo -n tmux kill-session -t pishkan-deploy 2>/dev/null || true" >/dev/null 2>&1 || true
+      running=""
+    else
+      mig_notice "an install session is already running on the destination; following it"
+    fi
+  fi
+  if ! printf '%s' "$running" | grep -qE 'marker|yes'; then
     mig_log "starting the installer on the destination (detached; this builds the app)"
     mig_ssh dest "sudo -n rm -f '${session_exit}'" >/dev/null 2>&1 || true
     mig_ssh dest "sudo -n env PISHKAN_CONFIG_DIR=/etc/pishkan PISHKAN_STATE_DIR=/var/lib/pishkan PISHKAN_LOG_DIR=/var/log/pishkan setsid bash '$path' install '' '' 0 '$commit' main >/var/log/pishkan/prepare.out 2>&1 < /dev/null & sleep 1; echo started" >/dev/null 2>&1 \
@@ -896,20 +907,16 @@ phase_diagnose() {
   CURRENT_PHASE="diagnose"
   mig_log "── diagnose: collecting the servers' own logs (read-only)"
 
-  local role path
+  local role
   for role in source dest; do
-    for path in /var/log/pishkan/deploy-session.log /var/log/pishkan/prepare.out \
-                /var/log/pishkan/install.log /var/log/pishkan/install-journal.jsonl; do
-      mig_run_agent "$role" logs --path "$path" --lines 120 >/dev/null 2>&1 || true
-      if [ -s "$MIG_LAST_JSON" ]; then
-        mig_state_merge_agent_json "diagnostics.${role}.$(basename "$path")" "$MIG_LAST_JSON"
-        local exists
-        exists="$(mig_json_value "$MIG_LAST_JSON" log.exists false)"
-        if [ "$exists" = "true" ]; then
-          mig_notice "${role}: $(basename "$path") — $(mig_json_value "$MIG_LAST_JSON" log.bytes 0) bytes, last line $(mig_json_value "$MIG_LAST_JSON" log.modified unknown)"
-        fi
-      fi
-    done
+    mig_run_agent "$role" snapshot-logs --lines 80 >/dev/null 2>&1 || true
+    if [ -s "$MIG_LAST_JSON" ]; then
+      mig_state_merge_agent_json "diagnostics.${role}" "$MIG_LAST_JSON"
+      local f
+      for f in install.log install-journal.jsonl deploy-session.log; do
+        mig_log "${role} ${f}: $(mig_json_value "$MIG_LAST_JSON" "logFile.${f}" 'not found')"
+      done
+    fi
   done
   # Whether the destination is working or idle (an install step can be silent
   # for a long time without being stuck).

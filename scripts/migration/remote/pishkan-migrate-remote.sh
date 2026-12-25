@@ -22,6 +22,7 @@
 #   provision [--domain D --email E] [--tls]
 #   set-dns-target --ip A.B.C.D --operation-id ID
 #   logs --path FILE [--lines N] | logs --tmux SESSION
+#   snapshot-logs [--lines N]
 #                             apply deploy.conf (nginx/TLS/API settings)
 #   freeze on|off [--minutes N]
 #                             hold/restore the public site behind the holding page
@@ -1607,6 +1608,38 @@ cmd_logs() {
 }
 
 # ---------------------------------------------------------------------------
+# snapshot-logs — the installation's own logs, in one predictable document
+#
+# Repeated record keys become an array in the emitted JSON, so every line is
+# kept in order instead of fighting with nested merge shapes.
+# ---------------------------------------------------------------------------
+cmd_snapshot_logs() {
+  local lines=60
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --lines) shift; lines="${1:-60}" ;;
+      *) fail_closed "unknown argument for snapshot-logs: $1" ;;
+    esac
+    shift
+  done
+  printf '%s' "$lines" | grep -qE '^[0-9]+$' || fail_closed "--lines must be a number"
+  [ "$lines" -le 400 ] || fail_closed "--lines is capped at 400"
+
+  record_reset
+  local f
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    record logFile "$(basename "$f")" "bytes=$(stat -c '%s' "$f" 2>/dev/null || echo 0) modified=$(date -u -r "$f" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown)"
+    local line
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      record "$(basename "$f")" "$(printf '%s' "$line" | cut -c1-300)" "x"
+    done < <(tail -n "$lines" "$f" 2>/dev/null)
+  done < <(find /var/log/pishkan -maxdepth 1 -type f \( -name 'install.log' -o -name 'install-journal.jsonl' -o -name 'deploy-session.log' -o -name 'prepare.out' \) 2>/dev/null | sort)
+  emit_json ok
+}
+
+# ---------------------------------------------------------------------------
 # dispatch
 # ---------------------------------------------------------------------------
 SUBCOMMAND="${1:-help}"
@@ -1626,6 +1659,7 @@ case "$SUBCOMMAND" in
   freeze)         cmd_freeze "$@" ;;
   set-dns-target) cmd_set_dns_target "$@" ;;
   logs)           cmd_logs "$@" ;;
+  snapshot-logs)  cmd_snapshot_logs "$@" ;;
   health)         cmd_health ;;
   help|-h|--help)
     sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'
