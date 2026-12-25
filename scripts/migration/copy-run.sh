@@ -917,6 +917,14 @@ phase_activate() {
     mig_state_merge_agent_json activation.dnsTarget "$MIG_LAST_JSON"
   fi
 
+  # The mail server starts only now: with DNS still on France it could answer for
+  # the same domain and split delivery. DKIM keys and mailboxes came with the
+  # bundle, so this is a start, not a re-provision.
+  mig_run_agent dest mail-up --operation-id "$OPERATION_ID" \
+    || mig_fail "the mail stack could not be started on the destination"
+  mig_state_merge_agent_json activation.mail "$MIG_LAST_JSON"
+  mig_log "mail on the destination: $(mig_json_value "$MIG_LAST_JSON" running 0) containers, dkim keys=$(mig_json_value "$MIG_LAST_JSON" dkimPrivateKeys 0)"
+
   # Real integrations are enabled only now, on the live destination.
   mig_run_agent dest test-mode off --operation-id "$OPERATION_ID" || mig_fail "could not re-enable integrations on the destination"
   mig_state_set activation.integrationsEnabledAt "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"

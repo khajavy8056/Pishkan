@@ -1152,6 +1152,43 @@ cmd_restore() {
 # download.docker.com is not reliably reachable from Iran.
 # Read-only picture of the mail stack. After any phase that stops the containers
 # for a consistent snapshot, this is how we prove they came back.
+# Bring the mail stack up on the destination. Called only at activate time: while
+# DNS still points at France, a running mail server on the copy could answer for
+# the same domain and split delivery.
+cmd_mail_up() {
+  require_root
+  record_reset
+  local root="${MAIL_ROOT_DEFAULT}"
+  [ -f "${root}/docker-compose.yml" ] || fail_closed "the mail stack is not present on this host"
+  command -v docker >/dev/null 2>&1 || fail_closed "docker is not installed on this host"
+  local out
+  if ! out="$( cd "$root" && docker compose up -d 2>&1 )"; then
+    record mailUp "composeError" "$(printf '%s' "$out" | tail -n 5 | tr '\n' '~')"
+    fail_closed "starting the mail stack failed: $(printf '%s' "$out" | tail -n 1)"
+  fi
+  local i=0 names running total
+  while [ "$i" -lt 60 ]; do
+    names="$(docker ps --format '{{.Names}}|{{.Status}}' 2>/dev/null | grep -E 'mail|webmail|roundcube' || true)"
+    total="$(printf '%s\n' "$names" | grep -c '|' || true)"
+    running="$(printf '%s\n' "$names" | grep -c '|Up' || true)"
+    [ "${running:-0}" -ge 2 ] && [ "${running:-0}" = "${total:-0}" ] && break
+    i=$((i + 1)); sleep 3
+  done
+  record mailUp "containers" "${names:-none}"
+  record mailUp "running" "${running:-0}"
+  record mailUp "total" "${total:-0}"
+  record mailUp "maildirFiles" "$(count_files "${root}/data" 2>/dev/null || echo 0)"
+  # DKIM keys travel inside the config tree; without them every outgoing message
+  # fails verification at the receivers.
+  local dkim
+  dkim="$(find "${root}" -path '*opendkim*' -name '*.private' 2>/dev/null | wc -l | tr -d ' ')"
+  record mailUp "dkimPrivateKeys" "${dkim:-0}"
+  [ "${running:-0}" -ge 2 ] || fail_closed "the mail containers are not running after start (${running:-0}/${total:-0})"
+  [ "${dkim:-0}" -ge 1 ] || fail_closed "no DKIM private key found under ${root}; outgoing mail would fail verification"
+  record mailUp "result" "ok"
+  emit_json ok
+}
+
 cmd_mail_status() {
   record_reset
   if ! command -v docker >/dev/null 2>&1; then
@@ -1977,6 +2014,7 @@ case "$SUBCOMMAND" in
   restore-extra)  cmd_restore_extra "$@" ;;
   ensure-mail-prereqs) cmd_ensure_mail_prereqs "$@" ;;
   mail-status)    cmd_mail_status ;;
+  mail-up)        cmd_mail_up ;;
   verify-data)    cmd_verify_data "$@" ;;
   test-mode)      cmd_test_mode "$@" ;;
   provision)      cmd_provision "$@" ;;
