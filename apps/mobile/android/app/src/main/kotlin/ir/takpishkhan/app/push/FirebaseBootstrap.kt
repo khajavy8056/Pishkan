@@ -1,70 +1,83 @@
 package ir.takpishkhan.app.push
 
 import android.content.Context
+import android.util.Log
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 
 /**
  * Initialises Firebase from string resources instead of `google-services.json`.
  *
- * ## Why not the Google Services Gradle plugin
+ * The normal Google Services Gradle plugin fails builds where that JSON is
+ * absent. This project also supports builds without push credentials, so the
+ * small client configuration is loaded from resources and can be overridden
+ * at build time. A service-account private key is never shipped in the app;
+ * sending is server-side only.
  *
- * That plugin is the normal path, and it has two problems here:
- *
- *  1. It fails the build when the JSON is missing, which would break CI and
- *     every developer who does not have the office's Firebase project. This
- *     repo builds an APK on every push; a binary blob that must be committed to
- *     a repository is also the wrong place for a project id that differs per
- *     deployment.
- *  2. The values belong to *the customer's* Firebase project, and the office may
- *     swap projects (or start without one) without a code change.
- *
- * So the three non-secret values (`project_id`, `application_id`,
- * `api_key`, sender id) live in `res/values/firebase.xml`, overridable at build
- * time with `-PfirebaseAppId=…` etc. A service-account private key is NOT here:
- * sending is server-side only, so the app never holds a credential that could
- * be used to push to every device.
- *
- * ## What happens when the values are blank
- *
- * `FirebaseApp` is not initialised. `FirebaseMessaging.getInstance()` would
- * then throw, so callers check [isConfigured] first. The app keeps working with
- * its polling notifications; the admin panel shows push as "not configured"
- * instead of the customer silently getting nothing.
+ * A failed Firebase initialisation is deliberately NOT cached as final. The
+ * customer can retry from the notifications screen after restoring Google
+ * Play services/network access; the previous implementation latched the first
+ * failure for the entire process and every retry returned a null token without
+ * trying to initialise Firebase again.
  */
 object FirebaseBootstrap {
     @Volatile private var initialised = false
     @Volatile private var configured = false
+    @Volatile private var lastFailure: String? = null
 
     fun isConfigured(context: Context): Boolean {
         ensure(context)
         return configured
     }
 
+    /** A safe, customer-facing reason; never includes any Firebase key value. */
+    fun failureMessage(): String = lastFailure
+        ?: "Firebase آماده نیست؛ اتصال Google Play services به اینترنت را بررسی و دوباره تلاش کنید."
+
     @Synchronized
     fun ensure(context: Context) {
-        if (initialised) return
-        initialised = true
-        if (FirebaseApp.getApps(context).isNotEmpty()) {
+        if (configured || initialised) return
+
+        val appContext = context.applicationContext
+        val defaultApp = try {
+            FirebaseApp.getInstance()
+        } catch (_: IllegalStateException) {
+            null
+        }
+        if (defaultApp != null) {
             configured = true
+            initialised = true
+            lastFailure = null
             return
         }
-        val res = context.resources
-        val pkg = context.packageName
+
+        val res = appContext.resources
+        val pkg = appContext.packageName
         fun text(name: String): String {
             val id = res.getIdentifier(name, "string", pkg)
             return if (id == 0) "" else res.getString(id).trim()
         }
+
         val projectId = text("firebase_project_id")
         val appId = text("firebase_application_id")
         val apiKey = text("firebase_api_key")
         val senderId = text("firebase_sender_id")
-        // All four are required by FirebaseApp; a partial set is worse than none
-        // because the failure surfaces later as an opaque "API key not valid".
-        if (projectId.isBlank() || appId.isBlank() || apiKey.isBlank() || senderId.isBlank()) {
+        val missing = buildList {
+            if (projectId.isBlank()) add("project id")
+            if (appId.isBlank()) add("app id")
+            if (apiKey.isBlank()) add("API key")
+            if (senderId.isBlank()) add("sender id")
+        }
+        if (missing.isNotEmpty()) {
             configured = false
+            // Missing build-time resources cannot be fixed during this process;
+            // remember the state, but surface it instead of pretending that
+            // Google Play services merely needs an update.
+            initialised = true
+            lastFailure = "تنظیمات Firebase در این نسخه کامل نیست؛ نسخهٔ رسمی تازه را نصب کنید."
             return
         }
+
         try {
             val options = FirebaseOptions.Builder()
                 .setProjectId(projectId)
@@ -72,10 +85,26 @@ object FirebaseBootstrap {
                 .setApiKey(apiKey)
                 .setGcmSenderId(senderId)
                 .build()
-            FirebaseApp.initializeApp(context, options)
-            configured = true
-        } catch (_: Exception) {
+            val app = FirebaseApp.initializeApp(appContext, options)
+            if (app == null) {
+                configured = false
+                // Do not latch a failed attempt. A later explicit retry can
+                // initialise the default app after the Android process settles.
+                initialised = false
+                lastFailure = "راه‌اندازی Firebase انجام نشد؛ Google Play services و اینترنت/VPN را بررسی کنید."
+                Log.w("FirebaseBootstrap", "Firebase initializeApp returned null")
+            } else {
+                configured = true
+                initialised = true
+                lastFailure = null
+            }
+        } catch (error: Exception) {
             configured = false
+            // Keep this retryable: the «ثبت دوباره» action calls ensure again.
+            initialised = false
+            lastFailure = "راه‌اندازی Firebase با خطای ${error.javaClass.simpleName} ناموفق شد؛ اتصال Google Play services به اینترنت را بررسی کنید."
+            // Do not print Firebase options or key material in logcat.
+            Log.w("FirebaseBootstrap", "Firebase initialization failed (${error.javaClass.simpleName})")
         }
     }
 }
