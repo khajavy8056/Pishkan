@@ -890,7 +890,10 @@ cmd_backup() {
   while IFS= read -r sibling; do
     [ -n "$sibling" ] || continue
     case "$(basename "$sibling")" in
-      uploads|quarantine) continue ;;
+      # uploads and quarantine travel with the app bundle; `migration` is this
+      # tool's own scratch space and contains the archive being written (tar
+      # reported 'file changed as we read it' because it was archiving itself).
+      uploads|quarantine|migration) continue ;;
     esac
     state_extra+=("$(basename "$sibling")")
   done < <(find "$STATE_DIR" -mindepth 1 -maxdepth 1 2>/dev/null | sort)
