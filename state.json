@@ -186,6 +186,38 @@
   },
   "result": "ok"
  },
+ "destinationHealth": {
+  "health": {
+   "apiBody": "{\"ok\":true,\"status\":\"ok\",\"service\":\"pishkan\"}",
+   "apiHttp": "200",
+   "apiViaOrigin": "000000",
+   "busyProcesses": "1549 sshd: /usr/sbin/sshd -D [listener] 1 of 10-100 startups;541749 /snap/microk8s/9072/kubelite --scheduler-args-file=/var/snap/microk8s/9072/args/kube-scheduler --controller-manager-args-file=/var/snap/microk8s/9072/args/kube-controller-manager --proxy-args-file=/var/snap/microk8s/9072/args/kube-proxy --kubelet-args-file=/var/snap/microk8s/9072/args/kubelet --apiserver-args-file=/var/snap/microk8s/9072/args/kube-apiserver --kubeconfig-file=/var/snap/microk8s/9072/credentials/client.config --start-control-plane=true;556254 /usr/bin/node dist/index.js;",
+   "dbConnections": "10",
+   "diskFreeKB": "37146744",
+   "domain": "takpishkhan.com",
+   "dpkgLocked": "no",
+   "homeViaIp": "200",
+   "homeViaOrigin": "000000",
+   "installedTools": "node=yes npm=yes psql=yes pg_restore=yes nginx=yes certbot=yes docker=yes ",
+   "loadAvg1m": "1.11",
+   "restoreGuard": "absent",
+   "serviceState": "active"
+  },
+  "healthLog": {
+   "log": [
+    "api-2026-12-25.jsonl bytes=24127 modified=20:53:29Z",
+    "deploy-session-runner.sh bytes=461 modified=17:34:55Z",
+    "deploy-session.exit bytes=2 modified=17:49:36Z",
+    "deploy-session.log bytes=19553 modified=17:49:36Z",
+    "install-journal.jsonl bytes=1672 modified=17:49:36Z",
+    "install-journal.prev.jsonl bytes=200 modified=13:44:01Z",
+    "install-report.md bytes=1841 modified=17:49:36Z",
+    "install.log bytes=17668 modified=17:49:36Z",
+    "prepare.out bytes=20431 modified=17:49:39Z"
+   ]
+  },
+  "result": "ok"
+ },
  "destinationProvision": {
   "provision": {
    "appUrl": "http://takpishkhan.com",
@@ -1023,13 +1055,13 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "validate",
+ "lastPhase": "test-mode",
  "lastStatus": "ok",
- "lastSuccessAt": "2026-12-25T20:52:12Z",
- "lastSuccessPhase": "validate",
+ "lastSuccessAt": "2026-12-25T20:53:34Z",
+ "lastSuccessPhase": "test-mode",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "validate",
+ "phase": "test-mode",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1389,6 +1421,12 @@
    "at": "2026-12-25T20:52:12Z",
    "detail": "tables=135 mismatches=0",
    "phase": "validate",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-25T20:53:34Z",
+   "detail": "outbound integrations off on the destination",
+   "phase": "test-mode",
    "status": "ok"
   }
  ],
@@ -2139,13 +2177,41 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T20:51:24Z",
+ "startedAt": "2026-12-25T20:52:55Z",
+ "testMode": {
+  "result": "ok",
+  "testMode": {
+   "apiHealthy": "true",
+   "changed": [
+    "sms.enabled=false",
+    "sms.notify_enabled=false",
+    "email.enabled=false",
+    "email.notify_new_request=false",
+    "email.notify_payment=false",
+    "email.notify_status_change=false",
+    "email.notify_security=false",
+    "email.notify_tickets=false",
+    "email.staff_welcome=false",
+    "payments.enabled=false",
+    "payments.zibal.enabled=false",
+    "messaging.bale_enabled=false",
+    "messaging.rubika_enabled=false",
+    "push.live_enabled=false",
+    "push.fcm_enabled=false",
+    "push.sms_fallback_enabled=false",
+    "backup.enabled=false"
+   ],
+   "operationId": "mig-20261225T130650Z-69c2a5",
+   "state": "on",
+   "timers": "inactive inactive"
+  }
+ },
  "transfer": {
   "appBundle": "pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc",
   "extraBundle": "pishkan-migration-initial-20261225T183808Z.tar.gz.pishkan.enc",
   "verified": true
  },
- "updatedAt": "2026-12-25T20:52:12Z",
+ "updatedAt": "2026-12-25T20:53:34Z",
  "verification": {
   "at": "2026-12-25T20:52:12Z",
   "driftAccepted": {
