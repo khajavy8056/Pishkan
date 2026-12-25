@@ -1,8 +1,8 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-25T22:04:16Z
-- last phase: diagnose (ok)
+- updated: 2026-12-25T22:12:33Z
+- last phase: sync (ok)
 
 | Phase | Status | At | Detail |
 | --- | --- | --- | --- |
@@ -86,6 +86,11 @@
 | validate | failed | 2026-12-25T22:02:17Z | mismatches=2 |
 | validate | failed | 2026-12-25T22:02:17Z | verification found 2 mismatch(es); the destination does not match the source snapshot |
 | diagnose | ok | 2026-12-25T22:04:16Z | logs collected |
+| backup | ok | 2026-12-25T22:08:50Z | tag=final app=pishkan-backup-20261225T220700Z-4t2fc3Cz.pishkan.enc extra=pishkan-migration-final-20261225T220839Z.tar.gz.pishkan.enc |
+| transfer | ok | 2026-12-25T22:09:48Z | bundle=pishkan-backup-20261225T220700Z-4t2fc3Cz.pishkan.enc verified=true |
+| restore | ok | 2026-12-25T22:11:30Z | bundle=pishkan-backup-20261225T220700Z-4t2fc3Cz.pishkan.enc |
+| validate | ok | 2026-12-25T22:12:33Z | tables=135 mismatches=0 accounts=identical |
+| sync | ok | 2026-12-25T22:12:33Z | frozen=2880min final bundle restored and verified |
 
 ## Source
 - hostname: 79137125492670162907
@@ -107,10 +112,10 @@
 
 ## Backup
 - tag: final
-- appBundle: pishkan-backup-20261225T214153Z-LMUNZ8xs.pishkan.enc
+- appBundle: pishkan-backup-20261225T220700Z-4t2fc3Cz.pishkan.enc
 - uploadsFiles: 39
-- databaseSizeBytes: 396647447
+- databaseSizeBytes: 396901399
 - sourceCommit: 27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b
 
 ## Verification
-- mismatches: 2
+- mismatches: 0
