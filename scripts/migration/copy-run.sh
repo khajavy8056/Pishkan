@@ -536,7 +536,9 @@ phase_backup() {
   # One recovery key, generated once, stored on both hosts at 0600 root-only.
   # It is never printed and never leaves the servers.
   local key_exists
-  key_exists="$(mig_ssh source "[ -f '$RECOVERY_KEY_PATH' ] && echo yes || echo no" 2>/dev/null | tr -d '\r')" || true
+  # Checked through sudo: /etc/pishkan is root:pishkan 0750, so the deploy
+  # login cannot see into it and would report "missing" for a file that exists.
+  key_exists="$(mig_ssh source "sudo -n test -f '$RECOVERY_KEY_PATH' && echo yes || echo no" </dev/null 2>/dev/null | tr -d '\r')" || true
   if [ "$key_exists" != "yes" ]; then
     mig_log "generating the migration recovery key on the source (root-only, never logged)"
     # The script travels on stdin to `sudo -n sh -s`, so nothing has to survive
@@ -557,12 +559,12 @@ phase_backup() {
         | mig_ssh source "sudo -n sh -s" 2>&1
       } 2>&1 | tail -n 3
     )" || true
-    key_exists="$(mig_ssh source "[ -f '$RECOVERY_KEY_PATH' ] && echo yes || echo no" </dev/null 2>/dev/null | tr -d '\r')" || true
+    key_exists="$(mig_ssh source "sudo -n test -f '$RECOVERY_KEY_PATH' && echo yes || echo no" </dev/null 2>/dev/null | tr -d '\r')" || true
     [ "$key_exists" = "yes" ] \
       || mig_fail "could not create the recovery key on the source: ${key_err:-no output from the remote command}"
   fi
   local dest_key
-  dest_key="$(mig_ssh dest "[ -f '$RECOVERY_KEY_PATH' ] && echo yes || echo no" 2>/dev/null | tr -d '\r')" || true
+  dest_key="$(mig_ssh dest "sudo -n test -f '$RECOVERY_KEY_PATH' && echo yes || echo no" </dev/null 2>/dev/null | tr -d '\r')" || true
   if [ "$dest_key" != "yes" ]; then
     mig_log "copying the recovery key to the destination (root-only, streamed, never displayed)"
     mig_ssh source "sudo -n cat '$RECOVERY_KEY_PATH'" 2>/dev/null \
