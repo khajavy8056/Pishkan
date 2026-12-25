@@ -1,8 +1,8 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-25T21:27:42Z
-- last phase: transfer-bench (ok)
+- updated: 2026-12-25T21:57:39Z
+- last phase: restore (ok)
 
 | Phase | Status | At | Detail |
 | --- | --- | --- | --- |
@@ -72,6 +72,15 @@
 | validate | ok | 2026-12-25T21:19:39Z | tables=135 mismatches=0 accounts=identical |
 | transfer-bench | ok | 2026-12-25T21:26:15Z | mode=parallel-4 bytes=23436061 seconds=292 rate=78KB/s |
 | transfer-bench | ok | 2026-12-25T21:27:42Z | mode=parallel-4 bytes=23436061 seconds=26 rate=880KB/s |
+| backup | failed | 2026-12-25T21:37:23Z | phase 'sync' changes a server (creates a backup bundle on the production server); re-run with confirm=COPY |
+| backup | ok | 2026-12-25T21:43:33Z | tag=final app=pishkan-backup-20261225T214153Z-LMUNZ8xs.pishkan.enc extra=pishkan-migration-final-20261225T214323Z.tar.gz.pishkan.enc |
+| transfer | ok | 2026-12-25T21:49:44Z | bundle=pishkan-backup-20261225T214153Z-LMUNZ8xs.pishkan.enc verified=true |
+| restore | ok | 2026-12-25T21:51:20Z | bundle=pishkan-backup-20261225T214153Z-LMUNZ8xs.pishkan.enc |
+| validate | failed | 2026-12-25T21:51:47Z | mismatches=2 |
+| validate | failed | 2026-12-25T21:51:47Z | verification found 2 mismatch(es); the destination does not match the source snapshot |
+| validate | failed | 2026-12-25T21:54:29Z | mismatches=3 |
+| validate | failed | 2026-12-25T21:54:29Z | verification found 3 mismatch(es); the destination does not match the source snapshot |
+| restore | ok | 2026-12-25T21:57:39Z | bundle=pishkan-backup-20261225T214153Z-LMUNZ8xs.pishkan.enc |
 
 ## Source
 - hostname: 79137125492670162907
@@ -92,11 +101,11 @@
 - publicIp: 194.5.177.x
 
 ## Backup
-- tag: initial
-- appBundle: pishkan-backup-20261225T183630Z-SL7GtadY.pishkan.enc
+- tag: final
+- appBundle: pishkan-backup-20261225T214153Z-LMUNZ8xs.pishkan.enc
 - uploadsFiles: 39
-- databaseSizeBytes: 394599447
+- databaseSizeBytes: 396647447
 - sourceCommit: 27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b
 
 ## Verification
-- mismatches: 0
+- mismatches: 3
