@@ -12,12 +12,12 @@
   "cpuCores": 3,
   "databases": "",
   "disk": {
-   "/": "totalKB=49677140 freeKB=41087352",
+   "/": "totalKB=49677140 freeKB=41087208",
    "/Human": "free=39.2GB of 47.4GB",
-   "/opt": "totalKB=49677140 freeKB=41087352",
+   "/opt": "totalKB=49677140 freeKB=41087208",
    "/optHuman": "free=39.2GB of 47.4GB",
-   "/var": "totalKB=49677140 freeKB=41087352",
-   "/var/backups": "totalKB=49677140 freeKB=41087352",
+   "/var": "totalKB=49677140 freeKB=41087208",
+   "/var/backups": "totalKB=49677140 freeKB=41087208",
    "/var/backupsHuman": "free=39.2GB of 47.4GB",
    "/varHuman": "free=39.2GB of 47.4GB"
   },
@@ -28,7 +28,7 @@
    "fqdn": "19451771242670163029",
    "hostname": "19451771242670163029",
    "kernel": "Linux 6.8.0-163-generic x86_64",
-   "loadAvg1m": "0.44",
+   "loadAvg1m": "0.41",
    "machineFingerprint": "9d1102344027c2bea36e1e0228e1fdc336e8369f35043d6d41d6a3109284f951",
    "memoryMB": "5877",
    "osId": "ubuntu",
@@ -37,7 +37,7 @@
    "role": "unknown",
    "swapMB": "1377",
    "uptimeDays": "0",
-   "utcNow": "2026-12-25T13:18:47Z",
+   "utcNow": "2026-12-25T13:23:56Z",
    "virtualization": "vmware"
   },
   "hostname": 19451771242670163029,
@@ -72,7 +72,7 @@
    "egresscloudflare": "200",
    "egresscodeload": "301",
    "egressdocker": "200",
-   "egressdockerRegistry": "000unreachable",
+   "egressdockerRegistry": "401unreachable",
    "egressgithub": "200",
    "egressgithubRaw": "301",
    "egressnodesource": "200",
@@ -85,7 +85,7 @@
   },
   "osPretty": "Ubuntu 24.04.5 LTS",
   "publicIp": "194.5.177.x",
-  "requiredKB": 7644009,
+  "requiredKB": 7644225,
   "result": "ok",
   "runtime": {
    "ntpSynchronized": "yes",
@@ -121,28 +121,28 @@
    "tar": "present",
    "ufw": "present"
   },
-  "varFreeKB": 41087244
+  "varFreeKB": 41087104
  },
  "inventory": {
   "commit": "27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b",
   "database": "pishkan",
-  "databaseBytes": 391003159,
+  "databaseBytes": 391076887,
   "migrationCount": 101,
   "migrationLatest": "100_android_release_1269.sql",
   "migrationsSha256": "e77d27caa65ab66d84dbdc72ba789e60",
   "quarantineFiles": 0,
   "stateDirBytes": 70668288,
   "stateDirFiles": 52,
-  "totalBytes": 461671447,
+  "totalBytes": 461745175,
   "uploadDir": "/var/lib/pishkan/uploads",
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
  "lastPhase": "assess",
  "lastStatus": "ok",
- "lastSuccessAt": "2026-12-25T13:20:39Z",
+ "lastSuccessAt": "2026-12-25T13:25:43Z",
  "lastSuccessPhase": "assess",
- "notes": "phase1 verification of inventory facts",
+ "notes": "phase1 after mail and commit checks",
  "operationId": "mig-20261225T130650Z-69c2a5",
  "phase": "auto",
  "phases": [
@@ -211,6 +211,24 @@
    "detail": "freeKB=41087244 requiredKB=7644009",
    "phase": "assess",
    "status": "ok"
+  },
+  {
+   "at": "2026-12-25T13:24:15Z",
+   "detail": "src=79137125492670162907 dst=19451771242670163029 commit=27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b",
+   "phase": "preflight",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-25T13:25:14Z",
+   "detail": "db=391076887B state=52 files/70668288B migrations=101",
+   "phase": "inventory",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-25T13:25:43Z",
+   "detail": "freeKB=41087104 requiredKB=7644225",
+   "phase": "assess",
+   "status": "ok"
   }
  ],
  "schemaVersion": 1,
@@ -228,12 +246,12 @@
    "databases": "pishkan postgres "
   },
   "disk": {
-   "/": "totalKB=49677140 freeKB=25661632",
+   "/": "totalKB=49677140 freeKB=25660780",
    "/Human": "free=24.5GB of 47.4GB",
-   "/opt": "totalKB=49677140 freeKB=25661636",
+   "/opt": "totalKB=49677140 freeKB=25660780",
    "/optHuman": "free=24.5GB of 47.4GB",
-   "/var": "totalKB=49677140 freeKB=25661636",
-   "/var/backups": "totalKB=49677140 freeKB=25661636",
+   "/var": "totalKB=49677140 freeKB=25660780",
+   "/var/backups": "totalKB=49677140 freeKB=25660780",
    "/var/backupsHuman": "free=24.5GB of 47.4GB",
    "/varHuman": "free=24.5GB of 47.4GB"
   },
@@ -275,7 +293,7 @@
    "fqdn": "79137125492670162907",
    "hostname": "79137125492670162907",
    "kernel": "Linux 6.8.0-151-generic x86_64",
-   "loadAvg1m": "1.81",
+   "loadAvg1m": "0.87",
    "machineFingerprint": "6a2e7ad5bec5b236f6a13473251a3dbdd48fcb4ae2663bef26e26c1342f751a0",
    "memoryMB": "5878",
    "osId": "ubuntu",
@@ -284,7 +302,7 @@
    "role": "unknown",
    "swapMB": "1377",
    "uptimeDays": "26",
-   "utcNow": "2026-12-25T13:18:32Z",
+   "utcNow": "2026-12-25T13:23:45Z",
    "virtualization": "vmware"
   },
   "hostname": 79137125492670162907,
@@ -436,19 +454,19 @@
    "migrationsSha256": "e77d27caa65ab66d84dbdc72ba789e60",
    "requestCount": "13",
    "sequenceCount": "0",
-   "sizeBytes": "391003159",
+   "sizeBytes": "391076887",
    "superuserBypass": "160016",
    "tableCount": "131",
    "triggerCount": "0",
    "userCount": "15"
   },
   "disk": {
-   "/": "totalKB=49677140 freeKB=25661600",
+   "/": "totalKB=49677140 freeKB=25660740",
    "/Human": "free=24.5GB of 47.4GB",
-   "/opt": "totalKB=49677140 freeKB=25661600",
+   "/opt": "totalKB=49677140 freeKB=25660740",
    "/optHuman": "free=24.5GB of 47.4GB",
-   "/var": "totalKB=49677140 freeKB=25661600",
-   "/var/backups": "totalKB=49677140 freeKB=25661600",
+   "/var": "totalKB=49677140 freeKB=25660740",
+   "/var/backups": "totalKB=49677140 freeKB=25660740",
    "/var/backupsHuman": "free=24.5GB of 47.4GB",
    "/varHuman": "free=24.5GB of 47.4GB"
   },
@@ -511,7 +529,7 @@
    "fqdn": "79137125492670162907",
    "hostname": "79137125492670162907",
    "kernel": "Linux 6.8.0-151-generic x86_64",
-   "loadAvg1m": "1.97",
+   "loadAvg1m": "0.98",
    "machineFingerprint": "6a2e7ad5bec5b236f6a13473251a3dbdd48fcb4ae2663bef26e26c1342f751a0",
    "memoryMB": "5878",
    "osId": "ubuntu",
@@ -520,7 +538,7 @@
    "role": "source",
    "swapMB": "1377",
    "uptimeDays": "26",
-   "utcNow": "2026-12-25T13:19:16Z",
+   "utcNow": "2026-12-25T13:24:18Z",
    "virtualization": "vmware"
   },
   "install": {
@@ -544,7 +562,7 @@
    "uploadDir": "/var/lib/pishkan/uploads"
   },
   "mail": {
-   "configDir": "/opt/pishkan/mail (files=151 bytes=11145216)",
+   "configDir": "/opt/pishkan/mail (files=151 bytes=11149312)",
    "dockerPresent": "true",
    "mailEnvKeys": "MAIL_DOMAIN MAIL_HOSTNAME MAIL_IMAGE MAIL_WEB_DB_PASSWORD "
   },
@@ -796,6 +814,7 @@
    "public.metric_samples\\t1255338": "estimate=public.metric_samples\\t1255338",
    "public.metric_samples\\t1255464": "estimate=public.metric_samples\\t1255464",
    "public.metric_samples\\t1255608": "estimate=public.metric_samples\\t1255608",
+   "public.metric_samples\\t1255788": "estimate=public.metric_samples\\t1255788",
    "public.mfa_recoveries\\t0": "estimate=public.mfa_recoveries\\t0",
    "public.mfa_sms_challenges\\t0": "estimate=public.mfa_sms_challenges\\t0",
    "public.notification_acks\\t154": "estimate=public.notification_acks\\t154",
@@ -853,6 +872,7 @@
    "public.system_logs\\t14060": "estimate=public.system_logs\\t14060",
    "public.system_logs\\t14063": "estimate=public.system_logs\\t14063",
    "public.system_logs\\t14068": "estimate=public.system_logs\\t14068",
+   "public.system_logs\\t14073": "estimate=public.system_logs\\t14073",
    "public.threads\\t3": "estimate=public.threads\\t3",
    "public.timed_service_watchers\\t0": "estimate=public.timed_service_watchers\\t0",
    "public.timed_services\\t5": "estimate=public.timed_services\\t5",
@@ -900,6 +920,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T13:18:06Z",
- "updatedAt": "2026-12-25T13:20:39Z"
+ "startedAt": "2026-12-25T13:23:25Z",
+ "updatedAt": "2026-12-25T13:25:43Z"
 }
