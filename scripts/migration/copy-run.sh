@@ -709,6 +709,17 @@ phase_activate() {
   [ -n "$cert_days" ] || mig_warn "no certificate found for ${domain} after provisioning — HTTPS is not active yet"
   mig_state_set activation.certificateValidUntil "$cert_days"
 
+  # The application's own record of "where this domain should point" still holds
+  # the old server's address (and it holds a Cloudflare token that can act on
+  # it): leaving it stale is how a later self-check quietly moves the domain
+  # back to France.
+  dest_public="$(mig_public_ip dest)"
+  if [ -n "$dest_public" ] && [ "$dest_public" != "unknown" ]; then
+    mig_run_agent dest set-dns-target --ip "$dest_public" --operation-id "$OPERATION_ID" \
+      || mig_warn "the stored DNS target could not be updated; set domain.dns_target_ip by hand in the panel"
+    mig_state_merge_agent_json activation.dnsTarget "$MIG_LAST_JSON"
+  fi
+
   # Real integrations are enabled only now, on the live destination.
   mig_run_agent dest test-mode off --operation-id "$OPERATION_ID" || mig_fail "could not re-enable integrations on the destination"
   mig_state_set activation.integrationsEnabledAt "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"

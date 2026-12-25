@@ -20,6 +20,7 @@
 #   verify-data --expect FILE compare this host against a recorded inventory
 #   test-mode on|off          mute outbound SMS/email/payments/chat/push
 #   provision [--domain D --email E] [--tls]
+#   set-dns-target --ip A.B.C.D --operation-id ID
 #                             apply deploy.conf (nginx/TLS/API settings)
 #   freeze on|off [--minutes N]
 #                             hold/restore the public site behind the holding page
@@ -1489,6 +1490,44 @@ cmd_health() {
 }
 
 # ---------------------------------------------------------------------------
+# set-dns-target — point the application's own DNS record at this server
+#
+# The application stores the address its domain should resolve to
+# (settings.domain.dns_target_ip) and holds a Cloudflare token, so that
+# `domain-migrate` can drive DNS itself. After the move, that stored address is
+# the *old* server's: leaving it there means any later self-check or DNS action
+# tries to move the domain back. Only this one key is writable here — a generic
+# settings writer on a production database is not a risk worth taking.
+# ---------------------------------------------------------------------------
+cmd_set_dns_target() {
+  require_root
+  local ip="" operation_id=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --ip) shift; ip="${1:-}" ;;
+      --operation-id) shift; operation_id="${1:-}" ;;
+      *) fail_closed "unknown argument for set-dns-target: $1" ;;
+    esac
+    shift
+  done
+  [ -n "$operation_id" ] || fail_closed "set-dns-target requires --operation-id"
+  printf '%s' "$ip" | grep -qE '^([0-9]{1,3}\.){3}[0-9]{1,3}$' || fail_closed "a plain IPv4 address is required"
+
+  local db
+  db="$(resolve_db_name)"
+  record_reset
+  record dnsTarget "operationId" "$operation_id"
+  record dnsTarget "requested" "$ip"
+  record dnsTarget "previous" "$(psql_ro "$db" -c "SELECT value FROM settings WHERE key='domain.dns_target_ip'" 2>/dev/null || echo unknown)"
+  psql_ro "$db" -c "UPDATE settings SET value='${ip}', updated_at=now() WHERE key='domain.dns_target_ip'" >/dev/null 2>&1 \
+    || fail_closed "updating settings.domain.dns_target_ip failed"
+  record dnsTarget "now" "$(psql_ro "$db" -c "SELECT value FROM settings WHERE key='domain.dns_target_ip'" 2>/dev/null || echo unknown)"
+  # The API caches settings; without a restart the old address stays in memory.
+  systemctl restart pishkan-api 2>/dev/null || true
+  emit_json ok
+}
+
+# ---------------------------------------------------------------------------
 # dispatch
 # ---------------------------------------------------------------------------
 SUBCOMMAND="${1:-help}"
@@ -1506,6 +1545,7 @@ case "$SUBCOMMAND" in
   test-mode)      cmd_test_mode "$@" ;;
   provision)      cmd_provision "$@" ;;
   freeze)         cmd_freeze "$@" ;;
+  set-dns-target) cmd_set_dns_target "$@" ;;
   health)         cmd_health ;;
   help|-h|--help)
     sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'
