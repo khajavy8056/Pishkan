@@ -535,17 +535,34 @@ phase_backup() {
 
   # One recovery key, generated once, stored on both hosts at 0600 root-only.
   # It is never printed and never leaves the servers.
-  local key_exists
-  # Checked through sudo: /etc/pishkan is root:pishkan 0750, so the deploy
-  # login cannot see into it and would report "missing" for a file that exists.
-  key_exists="$(mig_ssh source "sudo -n test -f '$RECOVERY_KEY_PATH' && echo yes || echo no" </dev/null 2>/dev/null | tr -d '\r')" || true
-  if [ "$key_exists" != "yes" ]; then
+  # Helpers kept local to this phase: the key is compared on both hosts, and a
+  # busy host can answer a hash question late, so every read is retried.
+  key_sha() {
+    local role="$1" attempt out
+    MIG_KEY_SHA_ERR=""
+    for attempt in 1 2 3 4; do
+      out="$(mig_ssh "$role" "sudo -n sha256sum '$RECOVERY_KEY_PATH' 2>&1" </dev/null 2>&1 | tr -d '\r')"
+      case "$out" in
+        [0-9a-f]*) printf '%s' "${out%% *}"; return 0 ;;
+      esac
+      MIG_KEY_SHA_ERR="$out"
+      sleep 3
+    done
+    return 1
+  }
+  key_exists_on() {
+    local role="$1" out
+    out="$(mig_ssh "$role" "sudo -n test -f '$RECOVERY_KEY_PATH' && sudo -n stat -c %s '$RECOVERY_KEY_PATH' || echo no" </dev/null 2>/dev/null | tr -d '\r')"
+    printf '%s' "${out:-unknown}"
+  }
+
+  local src_size src_key_sha dst_key_sha copy_err=""
+  src_size="$(key_exists_on source)"
+  if [ "$src_size" = "no" ]; then
     mig_log "generating the migration recovery key on the source (root-only, never logged)"
     # The script travels on stdin to `sudo -n sh -s`, so nothing has to survive
-    # two layers of quoting. Temporary file plus rename: no partial key, and no
-    # clobber semantics to trip over.
-    local key_err=""
-    key_err="$(
+    # two layers of quoting. Temporary file plus rename: no partial key.
+    copy_err="$(
       {
         printf '%s\n' \
           'set -eu' \
@@ -555,37 +572,30 @@ phase_backup() {
           'openssl rand -hex 32 > "$tmp"' \
           "mv \"\$tmp\" \"$RECOVERY_KEY_PATH\"" \
           'trap - EXIT' \
-          'echo created' \
         | mig_ssh source "sudo -n sh -s" 2>&1
       } 2>&1 | tail -n 3
     )" || true
-    key_exists="$(mig_ssh source "sudo -n test -f '$RECOVERY_KEY_PATH' && echo yes || echo no" </dev/null 2>/dev/null | tr -d '\r')" || true
-    [ "$key_exists" = "yes" ] \
-      || mig_fail "could not create the recovery key on the source: ${key_err:-no output from the remote command}"
+    src_size="$(key_exists_on source)"
+    [ "$src_size" != "no" ] \
+      || mig_fail "could not create the recovery key on the source: ${copy_err:-no output from the remote command}"
   fi
-  local dest_key
-  dest_key="$(mig_ssh dest "sudo -n test -f '$RECOVERY_KEY_PATH' && echo yes || echo no" </dev/null 2>/dev/null | tr -d '\r')" || true
-  local src_key_sha dst_key_sha attempt
-  src_key_sha="$(mig_remote_sha source "$RECOVERY_KEY_PATH")"
+
+  src_key_sha="$(key_sha source)" || mig_fail "the recovery key on the source cannot be read: ${MIG_KEY_SHA_ERR:-no output}"
+  local attempt
   # shellcheck disable=SC2034  # the counter only bounds the attempts
-  for attempt in 1 2; do
-    if [ "$dest_key" != "yes" ] || [ "$src_key_sha" != "$(mig_remote_sha dest "$RECOVERY_KEY_PATH")" ]; then
-      mig_log "copying the recovery key to the destination (root-only, streamed, never displayed)"
-      # Streamed through this runner; the key arrives on stdin and never appears
-      # in an argument list or a log. `install -m` (not a stdin script) because a
-      # shell fed its script on stdin has already consumed the stream that the
-      # key would travel on — that mistake produced an empty key file once.
-      mig_ssh source "sudo -n cat '$RECOVERY_KEY_PATH'" </dev/null 2>/dev/null \
-        | mig_ssh dest "sudo -n install -m 0600 /dev/stdin '$RECOVERY_KEY_PATH'" >/dev/null 2>&1 || true
-      dest_key="$(mig_ssh dest "sudo -n test -f '$RECOVERY_KEY_PATH' && echo yes || echo no" </dev/null 2>/dev/null | tr -d '\r')" || true
-      dst_key_sha="$(mig_remote_sha dest "$RECOVERY_KEY_PATH")"
-      [ -n "$src_key_sha" ] && [ "$src_key_sha" = "$dst_key_sha" ] && break
-    else
-      break
-    fi
+  for attempt in 1 2 3; do
+    dst_key_sha="$(key_sha dest 2>/dev/null)" || dst_key_sha=""
+    [ "$src_key_sha" = "$dst_key_sha" ] && break
+    mig_log "copying the recovery key to the destination (root-only, streamed, never displayed)"
+    # The key arrives on stdin and never appears in an argument list or a log.
+    # `install -m` rather than a stdin script: a shell fed its script on stdin has
+    # already consumed the stream the key would travel on.
+    copy_err="$(mig_ssh source "sudo -n cat '$RECOVERY_KEY_PATH'" </dev/null 2>/dev/null \
+      | mig_ssh dest "sudo -n install -m 0600 /dev/stdin '$RECOVERY_KEY_PATH'" 2>&1 | tail -n 2)"
   done
-  [ -n "$src_key_sha" ] && [ "$src_key_sha" = "${dst_key_sha:-}" ] \
-    || mig_fail "the recovery key on the two hosts differs; refusing to continue (source ${src_key_sha:-unreadable}, destination ${dst_key_sha:-unreadable}, exists=${dest_key:-unknown})"
+  dst_key_sha="$(key_sha dest 2>/dev/null)" || dst_key_sha=""
+  [ "$src_key_sha" = "${dst_key_sha:-}" ] \
+    || mig_fail "the recovery key on the two hosts differs; refusing to continue (source $src_key_sha, destination ${dst_key_sha:-unreadable}, ${copy_err:-no copy error})"
   mig_state_set backup.recoveryKeyMatches "true"
 
   PISHKAN_ROLE=source mig_run_agent source backup --key "$RECOVERY_KEY_PATH" --tag "$tag" --operation-id "$OPERATION_ID" \
