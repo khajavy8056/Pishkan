@@ -631,6 +631,45 @@ phase_backup() {
 # ---------------------------------------------------------------------------
 # transfer — stream both bundles to the destination
 # ---------------------------------------------------------------------------
+
+# Measures the transfer path on real bytes without touching any recorded bundle:
+# copies the existing app bundle to a scratch name, checks the sha, reports the
+# rate, deletes it. Run before a sync window so its length is a measurement, not
+# an estimate.
+phase_transfer_bench() {
+  CURRENT_PHASE="transfer-bench"
+  require_phase_ok prepare "the destination has to exist first"
+  local app_bundle app_sha
+  app_bundle="$(fact backup.appBundle)"
+  app_sha="$(fact backup.appBundleSha256)"
+  [ -n "$app_bundle" ] && [ -n "$app_sha" ] || mig_fail "no bundle recorded yet; run backup first"
+
+  local scratch
+  scratch=".bench-$(date -u +%H%M%S).enc"
+  local streams="${MIG_TRANSFER_STREAMS:-4}"
+  mig_log "── transfer-bench: ${app_bundle} to a scratch name over ${streams} streams"
+  local started finished
+  started="$(date +%s)"
+  mig_transfer_file_parallel "/var/backups/pishkan/${app_bundle}" "/var/lib/pishkan/migration/${scratch}" "$app_sha"
+  finished="$(date +%s)"
+  local seconds=$(( finished - started ))
+  local bytes
+  bytes="$(mig_ssh source "sudo -n stat -c %s '/var/backups/pishkan/${app_bundle}'" </dev/null 2>/dev/null | tr -d '\r')"
+  mig_ssh dest "sudo -n rm -f '/var/lib/pishkan/migration/${scratch}'" >/dev/null 2>&1 || true
+
+  local rate=0 mbps=0
+  [ "$seconds" -gt 0 ] || seconds=1
+  rate=$(( ${bytes:-0} / seconds / 1024 ))
+  mbps=$(( rate * 8 / 1024 ))
+  mig_state_set transferBench.mode "$(fact transfer.lastMode)"
+  mig_state_set transferBench.bytes "${bytes:-0}"
+  mig_state_set transferBench.seconds "$seconds"
+  mig_state_set transferBench.kbPerSecond "$rate"
+  mig_state_set transferBench.megabits "$mbps"
+  mig_phase transfer-bench ok "mode=$(fact transfer.lastMode) bytes=${bytes:-0} seconds=${seconds} rate=${rate}KB/s"
+  mig_notice "bench OK — ${rate} KB/s (~${mbps} Mbit/s); a 95 MiB bundle would take ~$(( 97412 / rate / 60 )) minutes"
+}
+
 phase_transfer() {
   CURRENT_PHASE="transfer"
   require_phase_ok backup "create the bundle first"
@@ -648,11 +687,11 @@ phase_transfer() {
   mig_log "── transfer: streaming ${tag} bundles to the destination (nothing is stored on the runner)"
   mig_ssh dest "sudo -n install -d -m 0700 /var/lib/pishkan/migration" || mig_fail "could not prepare the migration directory on the destination"
 
-  mig_transfer_file "/var/backups/pishkan/${app_bundle}" "/var/lib/pishkan/migration/${app_bundle}" "$app_sha"
+  mig_transfer_file_parallel "/var/backups/pishkan/${app_bundle}" "/var/lib/pishkan/migration/${app_bundle}" "$app_sha"
   mig_state_set transfer.appBundle "$app_bundle"
 
   if [ -n "$extra_bundle" ] && [ -n "$extra_sha" ]; then
-    mig_transfer_file "/var/lib/pishkan/migration/${extra_bundle}" "/var/lib/pishkan/migration/${extra_bundle}" "$extra_sha"
+    mig_transfer_file_parallel "/var/lib/pishkan/migration/${extra_bundle}" "/var/lib/pishkan/migration/${extra_bundle}" "$extra_sha"
     mig_state_set transfer.extraBundle "$extra_bundle"
   fi
 
@@ -1171,7 +1210,8 @@ run_phase() {
     assess)     phase_assess ;;
     prepare)    phase_prepare ;;
     backup)     phase_backup ;;
-    transfer)   phase_transfer ;;
+    transfer-bench) phase_transfer_bench ;;
+  transfer)   phase_transfer ;;
     restore)    phase_restore ;;
     validate)   phase_validate ;;
     test-mode)  phase_test_mode ;;

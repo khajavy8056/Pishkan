@@ -37,6 +37,7 @@ on:
           - prepare
           - backup
           - transfer
+          - transfer-bench
           - restore
           - validate
           - test-mode
@@ -160,7 +161,7 @@ jobs:
           # would change the source underneath a snapshot. Read-only phases are
           # always safe, so only write phases wait.
           case "$PHASE" in
-            prepare|backup|transfer|restore|test-mode|sync|activate|rollback) ;;
+            prepare|backup|transfer|transfer-bench|restore|test-mode|sync|activate|rollback) ;;
             *) echo "read-only phase; no deploy check needed"; exit 0 ;;
           esac
           runs="$(gh run list --workflow deploy.yml --limit 20 --json status,conclusion,createdAt \
