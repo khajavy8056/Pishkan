@@ -10,12 +10,12 @@
   "arch": "x86_64",
   "cpuCores": 3,
   "disk": {
-   "/": "totalKB=49677140 freeKB=41088220",
+   "/": "totalKB=49677140 freeKB=41088096",
    "/Human": "free=39.2GB of 47.4GB",
-   "/opt": "totalKB=49677140 freeKB=41088220",
+   "/opt": "totalKB=49677140 freeKB=41088096",
    "/optHuman": "free=39.2GB of 47.4GB",
-   "/var": "totalKB=49677140 freeKB=41088220",
-   "/var/backups": "totalKB=49677140 freeKB=41088220",
+   "/var": "totalKB=49677140 freeKB=41088096",
+   "/var/backups": "totalKB=49677140 freeKB=41088096",
    "/var/backupsHuman": "free=39.2GB of 47.4GB",
    "/varHuman": "free=39.2GB of 47.4GB"
   },
@@ -26,8 +26,8 @@
    "fqdn": "19451771242670163029",
    "hostname": "19451771242670163029",
    "kernel": "Linux 6.8.0-163-generic x86_64",
-   "loadAvg1m": "0.65",
-   "machineFingerprint": "ceec24610636e6f26be7b54159db94da57c3fe0c16da99b4b56417e10536d54d",
+   "loadAvg1m": "1.02",
+   "machineFingerprint": "9d1102344027c2bea36e1e0228e1fdc336e8369f35043d6d41d6a3109284f951",
    "memoryMB": "5877",
    "osId": "ubuntu",
    "osPretty": "Ubuntu 24.04.5 LTS",
@@ -35,7 +35,7 @@
    "role": "unknown",
    "swapMB": "1377",
    "uptimeDays": "0",
-   "utcNow": "2026-12-25T13:07:21Z",
+   "utcNow": "2026-12-25T13:09:37Z",
    "virtualization": "vmware"
   },
   "hostname": 19451771242670163029,
@@ -47,16 +47,29 @@
   "installCommit": "none",
   "installVersion": "none",
   "installed": false,
-  "machineFingerprint": "ceec24610636e6f26be7b54159db94da57c3fe0c16da99b4b56417e10536d54d",
+  "machineFingerprint": "9d1102344027c2bea36e1e0228e1fdc336e8369f35043d6d41d6a3109284f951",
   "memoryMB": 5877,
   "network": {
+   "dnsArchive": "resolves",
+   "egress.cloudflare": "200",
+   "egress.codeload": "301",
+   "egress.docker": "200",
+   "egress.github": "200",
+   "egress.githubRaw": "301",
+   "egress.launchpad": "404unreachable",
+   "egress.nodesource": "404unreachable",
+   "egress.npm": "200",
+   "egress.pypi": "200",
+   "egress.securityUbuntu": "200",
+   "egress.ubuntuHttp": "200",
+   "egress.ubuntuHttps": "200",
    "egressApt": "403unreachable",
    "egressGithub": "200",
    "egressNpm": "200",
-   "publicIp": "unknown"
+   "publicIp": "194.5.177.124"
   },
   "osPretty": "Ubuntu 24.04.5 LTS",
-  "publicIp": "unknown",
+  "publicIp": "194.5.177.x",
   "result": "ok",
   "runtime": {
    "ntpSynchronized": "yes",
@@ -95,13 +108,19 @@
  },
  "lastPhase": "preflight",
  "lastStatus": "failed",
- "notes": "phase1 read-only reconnaissance",
+ "notes": "phase1 rerun after identity fix",
  "operationId": "mig-20261225T130650Z-69c2a5",
  "phase": "auto",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
    "detail": "both SSH endpoints report the SAME machine — the two secret sets point at one host",
+   "phase": "preflight",
+   "status": "failed"
+  },
+  {
+   "at": "2026-12-25T13:09:59Z",
+   "detail": "no Pishkan installation was found on the source server",
    "phase": "preflight",
    "status": "failed"
   }
@@ -121,12 +140,12 @@
    "databases": "pishkan postgres "
   },
   "disk": {
-   "/": "totalKB=49677140 freeKB=25663108",
+   "/": "totalKB=49677140 freeKB=25662612",
    "/Human": "free=24.5GB of 47.4GB",
-   "/opt": "totalKB=49677140 freeKB=25663108",
+   "/opt": "totalKB=49677140 freeKB=25662612",
    "/optHuman": "free=24.5GB of 47.4GB",
-   "/var": "totalKB=49677140 freeKB=25663108",
-   "/var/backups": "totalKB=49677140 freeKB=25663108",
+   "/var": "totalKB=49677140 freeKB=25662612",
+   "/var/backups": "totalKB=49677140 freeKB=25662612",
    "/var/backupsHuman": "free=24.5GB of 47.4GB",
    "/varHuman": "free=24.5GB of 47.4GB"
   },
@@ -168,8 +187,8 @@
    "fqdn": "79137125492670162907",
    "hostname": "79137125492670162907",
    "kernel": "Linux 6.8.0-151-generic x86_64",
-   "loadAvg1m": "0.43",
-   "machineFingerprint": "ceec24610636e6f26be7b54159db94da57c3fe0c16da99b4b56417e10536d54d",
+   "loadAvg1m": "1.10",
+   "machineFingerprint": "6a2e7ad5bec5b236f6a13473251a3dbdd48fcb4ae2663bef26e26c1342f751a0",
    "memoryMB": "5878",
    "osId": "ubuntu",
    "osPretty": "Ubuntu 24.04.5 LTS",
@@ -177,7 +196,7 @@
    "role": "unknown",
    "swapMB": "1377",
    "uptimeDays": "26",
-   "utcNow": "2026-12-25T13:07:12Z",
+   "utcNow": "2026-12-25T13:09:25Z",
    "virtualization": "vmware"
   },
   "hostname": 79137125492670162907,
@@ -200,8 +219,21 @@
   "installCommit": "27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b",
   "installVersion": "1.0.1269",
   "installed": true,
-  "machineFingerprint": "ceec24610636e6f26be7b54159db94da57c3fe0c16da99b4b56417e10536d54d",
+  "machineFingerprint": "6a2e7ad5bec5b236f6a13473251a3dbdd48fcb4ae2663bef26e26c1342f751a0",
   "network": {
+   "dnsArchive": "resolves",
+   "egress.cloudflare": "200",
+   "egress.codeload": "301",
+   "egress.docker": "200",
+   "egress.github": "200",
+   "egress.githubRaw": "301",
+   "egress.launchpad": "404unreachable",
+   "egress.nodesource": "404unreachable",
+   "egress.npm": "200",
+   "egress.pypi": "200",
+   "egress.securityUbuntu": "200",
+   "egress.ubuntuHttp": "200",
+   "egress.ubuntuHttps": "200",
    "egressApt": "403unreachable",
    "egressGithub": "200",
    "egressNpm": "200",
@@ -266,6 +298,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T13:06:50Z",
- "updatedAt": "2026-12-25T13:07:33Z"
+ "startedAt": "2026-12-25T13:09:04Z",
+ "updatedAt": "2026-12-25T13:09:59Z"
 }
