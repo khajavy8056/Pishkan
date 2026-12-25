@@ -721,6 +721,19 @@ phase_restore() {
   extra_bundle="$(fact backup.extraBundle)"
   mig_log "── restore: replacing the destination data with the verified bundle"
 
+  # The copy's own API writes telemetry into the database every minute. If it is
+  # running while the database is replaced, and again while it is compared, the
+  # copy reports its own noise as a difference. It stays down until validate has
+  # finished with a still database.
+  local api_running=no
+  if mig_ssh dest "systemctl is-active --quiet pishkan-api" </dev/null 2>/dev/null; then
+    api_running=yes
+    mig_ssh dest "sudo -n systemctl stop pishkan-api" >/dev/null 2>&1 || true
+    sleep 2
+    mig_log "destination API stopped so the database stays still from restore to validate"
+  fi
+  mig_state_set restore.apiStopped "$api_running"
+
   # Replacing a destination that already holds users needs an explicit approval
   # flag; a first restore into an empty database does not. The agent fails closed
   # on its own when users exist and the flag is absent.
@@ -792,6 +805,7 @@ phase_validate() {
   local api_was_running=no
   if mig_ssh dest "systemctl is-active --quiet pishkan-api" </dev/null 2>/dev/null; then
     api_was_running=yes
+    mig_state_set verification.apiStoppedByRestore "false"
     mig_ssh dest "sudo -n systemctl stop pishkan-api" >/dev/null 2>&1 || true
     sleep 2
   fi
@@ -807,12 +821,7 @@ phase_validate() {
   mig_state_set verification.mismatches "$mismatches"
   mig_state_set verification.at "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 
-  if [ "$rc" != "0" ]; then
-    mig_phase validate failed "mismatches=${mismatches}"
-    mig_fail "verification found ${mismatches} mismatch(es); the destination does not match the source snapshot" 6
-  fi
-
-  if [ "$api_was_running" = "yes" ]; then
+  if [ "$api_was_running" = "yes" ] || [ "$(fact_bool restore.apiStopped)" = "true" ]; then
     mig_ssh dest "sudo -n systemctl start pishkan-api" >/dev/null 2>&1 || true
     sleep 3
     for _ in 1 2 3 4 5 6; do
@@ -845,6 +854,11 @@ phase_validate() {
   [ "$match" = "true" ] \
     || mig_fail "the accounts on the destination do not match the source (source ${src_fp:0:12}, destination ${dst_fp:0:12}); passwords or MFA secrets would differ" 6
   mig_log "accounts on both hosts: $(mig_json_value "$djson" identity.usersCount '?') users, $(mig_json_value "$djson" identity.staffCount '?') staff, $(mig_json_value "$djson" identity.adminCount '?') admin, fingerprint ${dst_fp:0:12}… equal"
+
+  if [ "$rc" != "0" ]; then
+    mig_phase validate failed "mismatches=${mismatches}"
+    mig_fail "verification found ${mismatches} mismatch(es); the destination does not match the source snapshot" 6
+  fi
 
   mig_state_set verification.passed "true"
   mig_phase validate ok "tables=$(mig_json_value "$vjson" verify.tablesCompared 0) mismatches=0 accounts=identical"
