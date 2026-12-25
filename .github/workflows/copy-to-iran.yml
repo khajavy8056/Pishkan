@@ -46,6 +46,7 @@ on:
           - verify
           - rollback
           - status
+          - diagnose
       operation_id:
         description: 'Operation id (blank = continue the recorded operation, or a new one)'
         type: string

@@ -241,7 +241,7 @@ expect_ok "restore refuses an unapproved replacement in code" grep -q 'PISHKAN_A
 section "phase surface"
 
 for phase in preflight inventory assess prepare backup transfer restore validate \
-             test-mode sync dns-check activate verify rollback status; do
+             test-mode sync dns-check activate verify rollback status diagnose; do
   expect_ok "copy-run knows the phase ${phase}" grep -q "    ${phase})" "$COPY_RUN"
   expect_ok "workflow offers the phase ${phase}" grep -qE "^          - ${phase}$" "$WORKFLOW"
 done

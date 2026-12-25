@@ -355,12 +355,52 @@ phase_prepare() {
   mig_ssh_stdin dest "$remote_deploy" "sudo -n install -m 0700 /dev/stdin '$path'" >/dev/null 2>&1 \
     || mig_fail "could not upload the deployment entry point to the destination"
 
-  local rc=0
-  mig_log "running the installer on the destination — this builds the app and can take several minutes"
-  mig_ssh dest "sudo -n env PISHKAN_CONFIG_DIR=/etc/pishkan PISHKAN_STATE_DIR=/var/lib/pishkan PISHKAN_LOG_DIR=/var/log/pishkan bash '$path' install '' '' 0 '$commit' main" 2>&1 \
-    | mig_redact | tail -n 120 || rc=$?
-  mig_ssh dest "sudo -n rm -f '$path'" >/dev/null 2>&1 || true
-  [ "$rc" = "0" ] || mig_fail "the installer failed on the destination (exit ${rc}); see the job log for the redacted installer output"
+  # The project's own entry point follows its tmux session for at most one hour
+  # and then gives up — which is correct for an interactive deploy and wrong for
+  # a first build on a slow link. So we start it detached and poll the session's
+  # own exit marker ourselves, with a budget the operator can see. Re-running
+  # this phase after an interrupted run resumes the wait instead of restarting it.
+  local session_exit="/var/log/pishkan/deploy-session.exit"
+  local budget_min="${PREPARE_TIMEOUT_MIN:-150}"
+  local deadline=$(( $(date +%s) + budget_min * 60 ))
+  local running rc_file waited=0
+
+  running="$(mig_ssh dest "tmux has-session -t pishkan-deploy 2>/dev/null && echo yes || echo no; [ -f '${session_exit}' ] && echo marker" 2>/dev/null | tr -d '\r')"
+  if printf '%s' "$running" | grep -q marker; then
+    mig_log "the destination already holds a finished deploy session; reading its result"
+  elif printf '%s' "$running" | grep -q yes; then
+    mig_notice "an install session is already running on the destination; following it"
+  else
+    mig_log "starting the installer on the destination (detached; this builds the app)"
+    mig_ssh dest "sudo -n rm -f '${session_exit}'" >/dev/null 2>&1 || true
+    mig_ssh dest "sudo -n env PISHKAN_CONFIG_DIR=/etc/pishkan PISHKAN_STATE_DIR=/var/lib/pishkan PISHKAN_LOG_DIR=/var/log/pishkan setsid bash '$path' install '' '' 0 '$commit' main >/var/log/pishkan/prepare.out 2>&1 < /dev/null & sleep 1; echo started" >/dev/null 2>&1 \
+      || mig_fail "could not start the installer on the destination"
+    mig_ssh dest "sudo -n rm -f '$path'" >/dev/null 2>&1 || true
+  fi
+
+  # Poll the marker. Each iteration is a cheap read-only SSH round trip; nothing
+  # is guessed from silence.
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    rc_file="$(mig_ssh dest "[ -f '${session_exit}' ] && cat '${session_exit}' || echo pending" 2>/dev/null | tr -d '\r')"
+    if [ -n "$rc_file" ] && [ "$rc_file" != "pending" ]; then
+      break
+    fi
+    waited=$((waited + 1))
+    if [ $((waited % 10)) -eq 0 ]; then
+      mig_log "installer still running on the destination ($((waited * 30 / 60)) min elapsed)"
+    fi
+    sleep 30
+  done
+
+  if [ -z "${rc_file:-}" ] || [ "$rc_file" = "pending" ]; then
+    # Not a silent failure: the work may still be running on the server.
+    mig_state_set destination.installRunning "true"
+    mig_fail "the installer did not finish within ${budget_min} minutes; it may still be running on the destination (tmux: pishkan-deploy). Re-run prepare to continue waiting." 9
+  fi
+  mig_state_set destination.installExitCode "$rc_file"
+  mig_state_set destination.installRunning "false"
+  [ "$rc_file" = "0" ] \
+    || mig_fail "the installer failed on the destination (exit ${rc_file}); run the diagnose phase to read its log" 9
 
   # Prove the destination now runs the same commit as the source.
   mig_run_agent dest preflight >/dev/null || mig_fail "destination preflight after install failed"
@@ -839,6 +879,40 @@ phase_rollback() {
   mig_notice "rollback (mode b) — destination data was restored onto the source and the source serves again; point DNS back"
 }
 
+
+# ---------------------------------------------------------------------------
+# diagnose — read the servers' own logs into the operation record (read-only)
+#
+# The Actions log is not reachable from every environment (it was not reachable
+# from the one that built this), and the failure of a long install is written to
+# the destination's own log. This phase publishes bounded, redacted tails so a
+# failure can be understood and fixed without asking anyone to copy a console.
+# ---------------------------------------------------------------------------
+phase_diagnose() {
+  CURRENT_PHASE="diagnose"
+  mig_log "── diagnose: collecting the servers' own logs (read-only)"
+
+  local role path
+  for role in source dest; do
+    for path in /var/log/pishkan/deploy-session.log /var/log/pishkan/prepare.out; do
+      mig_run_agent "$role" logs --path "$path" --lines 150 >/dev/null 2>&1 || true
+      if [ -s "$MIG_LAST_JSON" ]; then
+        mig_state_merge_agent_json "diagnostics.${role}.$(basename "$path")" "$MIG_LAST_JSON"
+        local exists
+        exists="$(mig_json_value "$MIG_LAST_JSON" log.exists false)"
+        if [ "$exists" = "true" ]; then
+          mig_notice "${role}: $(basename "$path") — $(mig_json_value "$MIG_LAST_JSON" log.bytes 0) bytes, last line $(mig_json_value "$MIG_LAST_JSON" log.modified unknown)"
+        fi
+      fi
+    done
+  done
+  local exit_code
+  exit_code="$(mig_ssh dest "cat /var/log/pishkan/deploy-session.exit 2>/dev/null || echo none" 2>/dev/null | tr -d '\r')"
+  mig_state_set destination.installExitCode "${exit_code:-none}"
+  mig_phase diagnose ok "logs collected"
+  mig_notice "diagnose OK — log tails are in the operation record"
+}
+
 # ---------------------------------------------------------------------------
 # status
 # ---------------------------------------------------------------------------
@@ -869,6 +943,7 @@ run_phase() {
     verify)     phase_verify ;;
     rollback)   phase_rollback ;;
     status)     phase_status ;;
+    diagnose)   phase_diagnose ;;
     *) mig_fail "unknown phase '${1}'" 2 ;;
   esac
 }

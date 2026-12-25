@@ -1439,7 +1439,7 @@ migration_gates_every_write() {
   awk '/^phase_activate\(\)/,/^}/' "$MIG_PHASES" | grep -q 'require_confirm ACTIVATE' || return 1
   awk '/^phase_rollback\(\)/,/^}/' "$MIG_PHASES" | grep -q 'require_confirm "ROLLBACK-' || return 1
   # Read-only phases must not carry a gate at all (so `auto` never blocks).
-  for phase in preflight inventory assess validate dns-check verify status; do
+  for phase in preflight inventory assess validate dns-check verify status diagnose; do
     awk "/^phase_${phase//-/_}\\(\\)/,/^}/" "$MIG_PHASES" | grep -q 'require_confirm' && return 1
   done
   return 0

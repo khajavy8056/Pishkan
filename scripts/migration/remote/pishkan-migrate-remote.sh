@@ -21,6 +21,7 @@
 #   test-mode on|off          mute outbound SMS/email/payments/chat/push
 #   provision [--domain D --email E] [--tls]
 #   set-dns-target --ip A.B.C.D --operation-id ID
+#   logs --path FILE [--lines N]
 #                             apply deploy.conf (nginx/TLS/API settings)
 #   freeze on|off [--minutes N]
 #                             hold/restore the public site behind the holding page
@@ -1528,6 +1529,48 @@ cmd_set_dns_target() {
 }
 
 # ---------------------------------------------------------------------------
+# logs — a bounded, redacted look at a log file (read-only)
+#
+# The Actions log is not reachable from every environment, and the interesting
+# failure of a long install lives in /var/log/pishkan/deploy-session.log. This
+# publishes the tail through the same state document as everything else.
+# ---------------------------------------------------------------------------
+cmd_logs() {
+  local path="" lines=200
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --path) shift; path="${1:-}" ;;
+      --lines) shift; lines="${1:-200}" ;;
+      *) fail_closed "unknown argument for logs: $1" ;;
+    esac
+    shift
+  done
+  case "$path" in
+    /var/log/pishkan/*|/var/lib/pishkan/*|/opt/pishkan/*) ;;
+    *) fail_closed "logs only reads the installation's own directories" ;;
+  esac
+  printf '%s' "$lines" | grep -qE '^[0-9]+$' || fail_closed "--lines must be a number"
+  [ "$lines" -le 800 ] || fail_closed "--lines is capped at 800"
+
+  record_reset
+  record log "path" "$path"
+  if [ ! -f "$path" ]; then
+    record log "exists" "false"
+    emit_json ok
+    return 0
+  fi
+  record log "exists" "true"
+  record log "bytes" "$(stat -c '%s' "$path" 2>/dev/null || echo 0)"
+  record log "modified" "$(date -u -r "$path" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown)"
+  local line
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    record logLine "$(printf '%s' "$line" | cut -c1-400)" "x"
+  done < <(tail -n "$lines" "$path" 2>/dev/null)
+  emit_json ok
+}
+
+# ---------------------------------------------------------------------------
 # dispatch
 # ---------------------------------------------------------------------------
 SUBCOMMAND="${1:-help}"
@@ -1546,6 +1589,7 @@ case "$SUBCOMMAND" in
   provision)      cmd_provision "$@" ;;
   freeze)         cmd_freeze "$@" ;;
   set-dns-target) cmd_set_dns_target "$@" ;;
+  logs)           cmd_logs "$@" ;;
   health)         cmd_health ;;
   help|-h|--help)
     sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'
