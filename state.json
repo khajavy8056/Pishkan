@@ -977,13 +977,13 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "diagnose",
- "lastStatus": "ok",
+ "lastPhase": "backup",
+ "lastStatus": "failed",
  "lastSuccessAt": "2026-12-25T18:27:30Z",
  "lastSuccessPhase": "diagnose",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "diagnose",
+ "phase": "backup",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1248,6 +1248,12 @@
    "detail": "logs collected",
    "phase": "diagnose",
    "status": "ok"
+  },
+  {
+   "at": "2026-12-25T18:28:28Z",
+   "detail": "could not create the recovery key on the source: created",
+   "phase": "backup",
+   "status": "failed"
   }
  ],
  "prepareProgress": {
@@ -1958,6 +1964,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T18:26:30Z",
- "updatedAt": "2026-12-25T18:27:30Z"
+ "startedAt": "2026-12-25T18:28:10Z",
+ "updatedAt": "2026-12-25T18:28:28Z"
 }
