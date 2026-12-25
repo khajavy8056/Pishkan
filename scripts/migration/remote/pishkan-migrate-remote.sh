@@ -1158,6 +1158,30 @@ cmd_restore() {
 # Proof that the people on the copy are the same people: the same accounts, the
 # same password hashes, the same MFA secrets, and the same application key that
 # decrypts their stored secrets. Only fingerprints leave this host.
+# Read-only single-value query, for questions the fixed subcommands cannot
+# answer. Refuses anything that is not a SELECT.
+cmd_sql() {
+  local query=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --query) shift; query="${1:-}" ;;
+      *) fail_closed "unknown argument for sql: $1" ;;
+    esac
+    shift
+  done
+  [ -n "$query" ] || fail_closed "sql requires --query"
+  case "$(printf '%s' "$query" | tr '[:lower:]' '[:upper:]' | tr -d ' ')" in
+    SELECT*|WITHSELECT*) ;;
+    *) fail_closed "sql only runs SELECT statements" ;;
+  esac
+  record_reset
+  local out
+  out="$(psql_ro "$(resolve_db_name)" -c "$query" 2>&1 || true)"
+  record sql "value" "$(printf '%s' "$out" | tr '\n' '~' | cut -c1-400)"
+  record sql "result" "ok"
+  emit_json ok
+}
+
 cmd_identity() {
   record_reset
   local db
@@ -2050,6 +2074,7 @@ case "$SUBCOMMAND" in
   mail-status)    cmd_mail_status ;;
   mail-up)        cmd_mail_up ;;
   identity)       cmd_identity ;;
+  sql)            cmd_sql "$@" ;;
   verify-data)    cmd_verify_data "$@" ;;
   test-mode)      cmd_test_mode "$@" ;;
   provision)      cmd_provision "$@" ;;

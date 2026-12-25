@@ -1239,6 +1239,13 @@ PROBES
     fi
   done
 
+  # Log tables are the one place a copy can silently differ; their bounds say
+  # whether rows were pruned or simply never copied.
+  for role in source dest; do
+    mig_run_agent "$role" sql --query "SELECT count(*) || '|' || COALESCE(min(created_at),'-') || '|' || COALESCE(max(created_at),'-') FROM system_logs" >/dev/null 2>&1 || true
+    [ -s "$MIG_LAST_JSON" ] && mig_state_set "diagnostics.${role}.systemLogs" "$(mig_json_value "$MIG_LAST_JSON" sql.value 'unknown')"
+  done
+
   local exit_code
   exit_code="$(mig_ssh_retry dest "cat /var/log/pishkan/deploy-session.exit 2>/dev/null || echo none" | tr -d '\r')" || true
   mig_state_set destination.installSessionAlive "$(mig_ssh_retry dest "tmux has-session -t pishkan-deploy 2>/dev/null && echo yes || echo no" | tr -d '\r')" || true
