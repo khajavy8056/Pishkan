@@ -1,7 +1,7 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-25T17:33:23Z
+- updated: 2026-12-25T18:09:46Z
 - last phase: diagnose (ok)
 
 | Phase | Status | At | Detail |
@@ -38,6 +38,11 @@
 | prepare | failed | 2026-12-25T17:31:32Z | the installer did not finish within 150 minutes; it may still be running on the destination (tmux: pishkan-deploy). Re-run prepare to continue waiting. |
 | prepare | failed | 2026-12-25T17:31:39Z | aborted at line 1 (exit 9) |
 | diagnose | ok | 2026-12-25T17:33:23Z | logs collected |
+| prepare | failed | 2026-12-25T17:36:43Z | the installer is waiting for input on its terminal ('(e.g. pishkan.example.ir — without https:// and without a path): '), which no detached run can give it. Nothing was changed; re-run prepare (it now passes the domain explicitly). |
+| prepare | failed | 2026-12-25T17:50:45Z | provisioning the destination nginx/domain configuration failed |
+| prepare | failed | 2026-12-25T18:04:42Z | provisioning the destination nginx/domain configuration failed: no detail recorded |
+| prepare | failed | 2026-12-25T18:07:31Z | provisioning the destination nginx/domain configuration failed:  [1mApplying deployment configuration[0m [0;32m✔[0m File: /etc/pishkan/deploy.conf [0;33m![0m deploy.conf: DOMAIN_WWW is still the sample value (www.pishkan.example.ir) and was ignored. Set it to match the real domain. [0;32m✔[0m Domain |
+| diagnose | ok | 2026-12-25T18:09:46Z | logs collected |
 
 ## Source
 - hostname: 79137125492670162907
@@ -52,7 +57,7 @@
 - hostname: 19451771242670163029
 - machineFingerprint: 9d1102344027c2bea36e1e0228e1fdc336e8369f35043d6d41d6a3109284f951
 - osPretty: Ubuntu 24.04.5 LTS
-- installVersion: none
-- installCommit: none
-- domain: 
+- installVersion: 1.0.1269
+- installCommit: 27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b
+- domain: takpishkhan.com
 - publicIp: 194.5.177.x
