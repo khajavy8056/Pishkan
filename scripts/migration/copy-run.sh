@@ -686,7 +686,12 @@ phase_restore() {
   # flag; a first restore into an empty database does not. The agent fails closed
   # on its own when users exist and the flag is absent.
   local previous_env="${MIG_REMOTE_ENV:-}"
-  if [ "$(fact_bool restore.completed)" = "true" ] || [ "${ALLOW_EXISTING_DATA:-0}" = "1" ]; then
+  # The workflow passes 'true'; accept the spellings a human might type.
+  local allow_existing="0"
+  case "$(printf '%s' "${ALLOW_EXISTING_DATA:-0}" | tr '[:upper:]' '[:lower:]')" in
+    1|true|yes|y) allow_existing="1" ;;
+  esac
+  if [ "$(fact_bool restore.completed)" = "true" ] || [ "$allow_existing" = "1" ]; then
     MIG_REMOTE_ENV="PISHKAN_ALLOW_EXISTING_DATA=1"
   else
     MIG_REMOTE_ENV=""
@@ -694,6 +699,7 @@ phase_restore() {
   mig_run_agent dest restore --bundle "/var/lib/pishkan/migration/${app_bundle}" --key "$RECOVERY_KEY_PATH" --operation-id "$OPERATION_ID" \
     || { MIG_REMOTE_ENV="$previous_env"; mig_fail "restoring the bundle on the destination failed"; }
   MIG_REMOTE_ENV="$previous_env"
+  mig_state_set restore.existingDataApproved "$allow_existing"
   mig_state_merge_agent_json restore "$MIG_LAST_JSON"
   mig_state_set restore.completed "true"
   mig_state_set restore.finishedAt "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
