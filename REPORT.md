@@ -1,7 +1,7 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-25T18:25:39Z
+- updated: 2026-12-25T18:27:30Z
 - last phase: diagnose (ok)
 
 | Phase | Status | At | Detail |
@@ -49,6 +49,7 @@
 | backup | failed | 2026-12-25T18:22:06Z | could not create the recovery key on the source |
 | backup | failed | 2026-12-25T18:23:30Z | could not create the recovery key on the source: no output from the remote command |
 | diagnose | ok | 2026-12-25T18:25:39Z | logs collected |
+| diagnose | ok | 2026-12-25T18:27:30Z | logs collected |
 
 ## Source
 - hostname: 79137125492670162907
