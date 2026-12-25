@@ -1081,7 +1081,7 @@
  },
  "lastPhase": "validate",
  "lastStatus": "ok",
- "lastSuccessAt": "2026-12-25T21:18:00Z",
+ "lastSuccessAt": "2026-12-25T21:19:39Z",
  "lastSuccessPhase": "validate",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
@@ -1462,6 +1462,12 @@
   {
    "at": "2026-12-25T21:18:00Z",
    "detail": "tables=0 mismatches=0",
+   "phase": "validate",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-25T21:19:39Z",
+   "detail": "tables=135 mismatches=0 accounts=identical",
    "phase": "validate",
    "status": "ok"
   }
@@ -2213,7 +2219,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T21:17:04Z",
+ "startedAt": "2026-12-25T21:18:49Z",
  "testMode": {
   "result": "ok",
   "testMode": {
@@ -2247,9 +2253,9 @@
   "extraBundle": "pishkan-migration-initial-20261225T183808Z.tar.gz.pishkan.enc",
   "verified": true
  },
- "updatedAt": "2026-12-25T21:18:00Z",
+ "updatedAt": "2026-12-25T21:19:39Z",
  "verification": {
-  "at": "2026-12-25T21:17:52Z",
+  "at": "2026-12-25T21:19:32Z",
   "destinationIdentity": {
    "identity": {
     "adminCount": "1",
@@ -2269,7 +2275,7 @@
    "public.alerts": "snapshot=230 restored=231",
    "public.guard_events": "snapshot=4282 restored=4284",
    "public.guard_scans": "snapshot=3110 restored=3112",
-   "public.metric_samples": "snapshot=1290616 restored=1291660",
+   "public.metric_samples": "snapshot=1290616 restored=1291714",
    "public.notifications": "snapshot=161 restored=163",
    "public.push_delivery_log": "snapshot=286 restored=288",
    "public.system_logs": "snapshot=13831 restored=13447"
