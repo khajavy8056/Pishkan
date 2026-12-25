@@ -159,6 +159,11 @@ echo "── Preflight ──"
 ssh "${SSH_BASE[@]}" -p "$VPS_PORT" "$TARGET" \
   'hostname; grep PRETTY_NAME /etc/os-release; df -h /var | tail -1; if [ -f /var/lib/pishkan/.install-complete ]; then echo "pishkan: INSTALLED"; else echo "pishkan: NOT_INSTALLED"; fi'
 
+if [ "$ACTION" = ssh-check ]; then
+  echo "::notice::SSH authentication and remote command execution succeeded."
+  exit 0
+fi
+
 echo "── Uploading deployment script ──"
 scp "${SSH_BASE[@]}" -P "$VPS_PORT" "$REMOTE_SRC" "$TARGET:$REMOTE_PATH"
 

@@ -37,6 +37,7 @@ on:
           - install
           - update
           - doctor
+          - ssh-check
           - status
           - provision-tls
           - backup
