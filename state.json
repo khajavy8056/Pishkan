@@ -261,24 +261,24 @@
    },
    "health": {
     "health": {
-     "apiBody": "",
-     "apiHttp": "000000",
+     "apiBody": "{\"ok\":true,\"status\":\"ok\",\"service\":\"pishkan\"}",
+     "apiHttp": "200",
      "apiViaOrigin": "000000",
-     "busyProcesses": "1549 sshd: /usr/sbin/sshd -D [listener] 1 of 10-100 startups;1952 /snap/microk8s/9072/kubelite --scheduler-args-file=/var/snap/microk8s/9072/args/kube-scheduler --controller-manager-args-file=/var/snap/microk8s/9072/args/kube-controller-manager --proxy-args-file=/var/snap/microk8s/9072/args/kube-proxy --kubelet-args-file=/var/snap/microk8s/9072/args/kubelet --apiserver-args-file=/var/snap/microk8s/9072/args/kube-apiserver --kubeconfig-file=/var/snap/microk8s/9072/credentials/client.config --start-control-plane=true;",
-     "dbConnections": "6",
-     "diskFreeKB": "39223940",
+     "busyProcesses": "1549 sshd: /usr/sbin/sshd -D [listener] 2 of 10-100 startups;1952 /snap/microk8s/9072/kubelite --scheduler-args-file=/var/snap/microk8s/9072/args/kube-scheduler --controller-manager-args-file=/var/snap/microk8s/9072/args/kube-controller-manager --proxy-args-file=/var/snap/microk8s/9072/args/kube-proxy --kubelet-args-file=/var/snap/microk8s/9072/args/kubelet --apiserver-args-file=/var/snap/microk8s/9072/args/kube-apiserver --kubeconfig-file=/var/snap/microk8s/9072/credentials/client.config --start-control-plane=true;402672 /usr/bin/node dist/index.js;",
+     "dbConnections": "13",
+     "diskFreeKB": "39225672",
      "domain": "takpishkhan.com",
      "dpkgLocked": "no",
-     "homeViaIp": "502",
+     "homeViaIp": "200",
      "homeViaOrigin": "000000",
      "installedTools": "node=yes npm=yes psql=yes pg_restore=yes nginx=yes certbot=yes docker=no ",
-     "loadAvg1m": "1.58",
+     "loadAvg1m": "1.25",
      "restoreGuard": "absent",
-     "serviceState": "activating"
+     "serviceState": "active"
     },
     "healthLog": {
      "log": [
-      "api-2026-12-25.jsonl bytes=2931 modified=17:49:39Z",
+      "api-2026-12-25.jsonl bytes=4076 modified=18:18:10Z",
       "deploy-session-runner.sh bytes=461 modified=17:34:55Z",
       "deploy-session.exit bytes=2 modified=17:49:36Z",
       "deploy-session.log bytes=19553 modified=17:49:36Z",
@@ -424,6 +424,7 @@
     "[seed] done. demo=false admin=exists/not requested": "x"
    },
    "journal": {
+    "error": "--lines is capped at 400",
     "journal": {
      "state": "active",
      "unit": "pishkan-api"
@@ -560,7 +561,7 @@
      "pishkan-api.service: Scheduled restart job, restart counter is at 8.": "x",
      "pishkan-api.service: Scheduled restart job, restart counter is at 9.": "x"
     },
-    "result": "ok"
+    "result": "failed"
    },
    "logFile": {
     "deploy-session.log": "bytes=19553 modified=2026-12-25T17:49:36Z",
@@ -951,6 +952,7 @@
      "result": "ok"
     }
    },
+   "probe1": "rc=0 cmd=id -u out=1001",
    "result": "ok"
   }
  },
@@ -969,13 +971,13 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "backup",
- "lastStatus": "failed",
- "lastSuccessAt": "2026-12-25T18:18:12Z",
- "lastSuccessPhase": "prepare",
+ "lastPhase": "diagnose",
+ "lastStatus": "ok",
+ "lastSuccessAt": "2026-12-25T18:25:39Z",
+ "lastSuccessPhase": "diagnose",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "backup",
+ "phase": "diagnose",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1228,6 +1230,12 @@
    "detail": "could not create the recovery key on the source: no output from the remote command",
    "phase": "backup",
    "status": "failed"
+  },
+  {
+   "at": "2026-12-25T18:25:39Z",
+   "detail": "logs collected",
+   "phase": "diagnose",
+   "status": "ok"
   }
  ],
  "prepareProgress": {
@@ -1938,6 +1946,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T18:23:06Z",
- "updatedAt": "2026-12-25T18:23:30Z"
+ "startedAt": "2026-12-25T18:24:47Z",
+ "updatedAt": "2026-12-25T18:25:39Z"
 }
