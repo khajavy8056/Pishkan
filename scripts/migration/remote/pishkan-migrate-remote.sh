@@ -21,7 +21,7 @@
 #   test-mode on|off          mute outbound SMS/email/payments/chat/push
 #   provision [--domain D --email E] [--tls]
 #   set-dns-target --ip A.B.C.D --operation-id ID
-#   logs --path FILE [--lines N]
+#   logs --path FILE [--lines N] | logs --tmux SESSION
 #                             apply deploy.conf (nginx/TLS/API settings)
 #   freeze on|off [--minutes N]
 #                             hold/restore the public site behind the holding page
@@ -1536,21 +1536,46 @@ cmd_set_dns_target() {
 # publishes the tail through the same state document as everything else.
 # ---------------------------------------------------------------------------
 cmd_logs() {
-  local path="" lines=200
+  local path="" lines=200 session=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --path) shift; path="${1:-}" ;;
       --lines) shift; lines="${1:-200}" ;;
+      --tmux) shift; session="${1:-}" ;;
       *) fail_closed "unknown argument for logs: $1" ;;
     esac
     shift
   done
+  printf '%s' "$lines" | grep -qE '^[0-9]+$' || fail_closed "--lines must be a number"
+  [ "$lines" -le 800 ] || fail_closed "--lines is capped at 800"
+
+  # The live screen of the deploy session: more honest than a log file that may
+  # not exist yet, and it is where the installer's own output appears first.
+  if [ -n "$session" ]; then
+    case "$session" in
+      pishkan-deploy|pishkan-install) ;;
+      *) fail_closed "unknown session name" ;;
+    esac
+    record_reset
+    record log "session" "$session"
+    if command -v tmux >/dev/null 2>&1 && tmux has-session -t "$session" 2>/dev/null; then
+      record log "alive" "true"
+      local pane
+      while IFS= read -r pane; do
+        [ -n "$pane" ] || continue
+        record logLine "$(printf '%s' "$pane" | cut -c1-400)" "x"
+      done < <(tmux capture-pane -p -t "$session" 2>/dev/null | tail -n "$lines")
+    else
+      record log "alive" "false"
+    fi
+    emit_json ok
+    return 0
+  fi
+
   case "$path" in
     /var/log/pishkan/*|/var/lib/pishkan/*|/opt/pishkan/*) ;;
     *) fail_closed "logs only reads the installation's own directories" ;;
   esac
-  printf '%s' "$lines" | grep -qE '^[0-9]+$' || fail_closed "--lines must be a number"
-  [ "$lines" -le 800 ] || fail_closed "--lines is capped at 800"
 
   record_reset
   record log "path" "$path"

@@ -911,6 +911,12 @@ phase_diagnose() {
       fi
     done
   done
+  # What the destination's install session is showing right now.
+  mig_run_agent dest logs --tmux pishkan-deploy --lines 120 >/dev/null 2>&1 || true
+  if [ -s "$MIG_LAST_JSON" ]; then
+    mig_state_merge_agent_json "diagnostics.dest.sessionScreen" "$MIG_LAST_JSON"
+  fi
+
   local exit_code
   exit_code="$(mig_ssh_retry dest "cat /var/log/pishkan/deploy-session.exit 2>/dev/null || echo none" | tr -d '\r' || true)"
   mig_state_set destination.installSessionAlive "$(mig_ssh_retry dest "tmux has-session -t pishkan-deploy 2>/dev/null && echo yes || echo no" | tr -d '\r' || true)"
