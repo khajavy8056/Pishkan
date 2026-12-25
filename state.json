@@ -12,12 +12,12 @@
   "cpuCores": 3,
   "databases": "",
   "disk": {
-   "/": "totalKB=49677140 freeKB=41086712",
+   "/": "totalKB=49677140 freeKB=41078076",
    "/Human": "free=39.2GB of 47.4GB",
-   "/opt": "totalKB=49677140 freeKB=41086712",
+   "/opt": "totalKB=49677140 freeKB=41078076",
    "/optHuman": "free=39.2GB of 47.4GB",
-   "/var": "totalKB=49677140 freeKB=41086712",
-   "/var/backups": "totalKB=49677140 freeKB=41086712",
+   "/var": "totalKB=49677140 freeKB=41078076",
+   "/var/backups": "totalKB=49677140 freeKB=41078076",
    "/var/backupsHuman": "free=39.2GB of 47.4GB",
    "/varHuman": "free=39.2GB of 47.4GB"
   },
@@ -28,7 +28,7 @@
    "fqdn": "19451771242670163029",
    "hostname": "19451771242670163029",
    "kernel": "Linux 6.8.0-163-generic x86_64",
-   "loadAvg1m": "0.44",
+   "loadAvg1m": "0.75",
    "machineFingerprint": "9d1102344027c2bea36e1e0228e1fdc336e8369f35043d6d41d6a3109284f951",
    "memoryMB": "5877",
    "osId": "ubuntu",
@@ -37,7 +37,7 @@
    "role": "unknown",
    "swapMB": "1377",
    "uptimeDays": "0",
-   "utcNow": "2026-12-25T13:32:25Z",
+   "utcNow": "2026-12-25T13:41:52Z",
    "virtualization": "vmware"
   },
   "hostname": 19451771242670163029,
@@ -138,13 +138,13 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "assess",
+ "lastPhase": "preflight",
  "lastStatus": "ok",
- "lastSuccessAt": "2026-12-25T13:34:14Z",
- "lastSuccessPhase": "assess",
- "notes": "phase1 final run on committed code",
+ "lastSuccessAt": "2026-12-25T13:42:15Z",
+ "lastSuccessPhase": "preflight",
+ "notes": "reconfirm access before the copy",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "auto",
+ "phase": "preflight",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -265,6 +265,12 @@
    "detail": "freeKB=41086604 requiredKB=7644465",
    "phase": "assess",
    "status": "ok"
+  },
+  {
+   "at": "2026-12-25T13:42:15Z",
+   "detail": "src=79137125492670162907 dst=19451771242670163029 commit=27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b",
+   "phase": "preflight",
+   "status": "ok"
   }
  ],
  "schemaVersion": 1,
@@ -283,12 +289,12 @@
    "databases": "pishkan postgres "
   },
   "disk": {
-   "/": "totalKB=49677140 freeKB=25660544",
+   "/": "totalKB=49677140 freeKB=25660288",
    "/Human": "free=24.5GB of 47.4GB",
-   "/opt": "totalKB=49677140 freeKB=25660544",
+   "/opt": "totalKB=49677140 freeKB=25660288",
    "/optHuman": "free=24.5GB of 47.4GB",
-   "/var": "totalKB=49677140 freeKB=25660544",
-   "/var/backups": "totalKB=49677140 freeKB=25660544",
+   "/var": "totalKB=49677140 freeKB=25660288",
+   "/var/backups": "totalKB=49677140 freeKB=25660288",
    "/var/backupsHuman": "free=24.5GB of 47.4GB",
    "/varHuman": "free=24.5GB of 47.4GB"
   },
@@ -330,7 +336,7 @@
    "fqdn": "79137125492670162907",
    "hostname": "79137125492670162907",
    "kernel": "Linux 6.8.0-151-generic x86_64",
-   "loadAvg1m": "1.05",
+   "loadAvg1m": "0.72",
    "machineFingerprint": "6a2e7ad5bec5b236f6a13473251a3dbdd48fcb4ae2663bef26e26c1342f751a0",
    "memoryMB": "5878",
    "osId": "ubuntu",
@@ -339,7 +345,7 @@
    "role": "unknown",
    "swapMB": "1377",
    "uptimeDays": "26",
-   "utcNow": "2026-12-25T13:32:06Z",
+   "utcNow": "2026-12-25T13:41:40Z",
    "virtualization": "vmware"
   },
   "hostname": 79137125492670162907,
@@ -963,6 +969,6 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T13:31:40Z",
- "updatedAt": "2026-12-25T13:34:14Z"
+ "startedAt": "2026-12-25T13:41:18Z",
+ "updatedAt": "2026-12-25T13:42:15Z"
 }

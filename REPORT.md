@@ -1,8 +1,8 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-25T13:34:14Z
-- last phase: assess (ok)
+- updated: 2026-12-25T13:42:15Z
+- last phase: preflight (ok)
 
 | Phase | Status | At | Detail |
 | --- | --- | --- | --- |
@@ -26,6 +26,7 @@
 | preflight | ok | 2026-12-25T13:32:45Z | src=79137125492670162907 dst=19451771242670163029 commit=27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b |
 | inventory | ok | 2026-12-25T13:33:48Z | db=391158807B state=52 files/70668288B migrations=101 |
 | assess | ok | 2026-12-25T13:34:14Z | freeKB=41086604 requiredKB=7644465 |
+| preflight | ok | 2026-12-25T13:42:15Z | src=79137125492670162907 dst=19451771242670163029 commit=27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b |
 
 ## Source
 - hostname: 79137125492670162907
