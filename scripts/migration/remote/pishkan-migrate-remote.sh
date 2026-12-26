@@ -1333,7 +1333,9 @@ cmd_purge_test() {
   fi
   record purge "mode" "$mode"
   record purge "rc" "$rc"
-  record purge "out" "$(printf '%s' "$out" | grep -v '^[[:space:]]*$' | tail -n 40 | tr '\n' '~' | cut -c1-3500)"
+  local flat; flat="$(printf '%s' "$out" | grep -v '^[[:space:]]*$' | tr '\n' '~')"
+  record purge "head" "$(printf '%s' "$flat" | cut -c1-2600)"
+  record purge "out" "$(printf '%s' "$flat" | rev | cut -c1-2600 | rev)"
   # A refusal (exit 5 = a table outside the allowlist) is a result worth
   # reporting, not a transport failure: keep the payload so the operator can
   # see what stopped it.
