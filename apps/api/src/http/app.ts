@@ -24,6 +24,7 @@ import { shiftsRouter } from '../routes/shifts.js';
 import { accountingRouter } from '../routes/accounting.js';
 import { messagesRouter } from '../routes/messages.js';
 import { settingsRouter } from '../routes/settings.js';
+import { maintenanceRouter } from '../routes/maintenance.js';
 import { filesRouter } from '../routes/files.js';
 import { documentsRouter } from '../routes/documents.js';
 import { assistantRouter } from '../routes/assistant.js';
@@ -345,6 +346,7 @@ export async function createApp(): Promise<Express> {
   app.use(['/api/tours','/api/v1/tours'], captureRouteMount(['/api/tours','/api/v1/tours']), toursRouter);
   app.use(['/api/dashboard','/api/v1/dashboard'], captureRouteMount(['/api/dashboard','/api/v1/dashboard']), dashboardRouter);
   app.use(['/api/system','/api/v1/system'], captureRouteMount(['/api/system','/api/v1/system']), systemRouter);
+  app.use(['/api/maintenance','/api/v1/maintenance'], captureRouteMount(['/api/maintenance','/api/v1/maintenance']), maintenanceRouter);
   app.use(['/api/payments','/api/v1/payments'], captureRouteMount(['/api/payments','/api/v1/payments']), paymentsRouter);
   app.use(['/api/captcha','/api/v1/captcha'], captureRouteMount(['/api/captcha','/api/v1/captcha']), captchaRouter);
   app.use(['/api/wallet','/api/v1/wallet'], captureRouteMount(['/api/wallet','/api/v1/wallet']), walletRouter);

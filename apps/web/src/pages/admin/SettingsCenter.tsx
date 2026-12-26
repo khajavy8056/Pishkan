@@ -15,6 +15,7 @@ import { parseHeroSlides } from '../../lib/hero-slider';
 import { useSite } from '../../lib/site';
 import { HeroSlidesEditor } from '../../components/HeroSlidesEditor';
 import { MailboxesCard } from '../../components/MailboxesCard';
+import { TestDataCleanup } from '../../components/TestDataCleanup';
 import { SmsCampaigns } from '../../components/SmsCampaigns';
 import { BroadcastPush } from '../../components/BroadcastPush';
 import { BroadcastQueue } from '../../components/BroadcastQueue';
@@ -380,6 +381,8 @@ export function SettingsCenter() {
         <span>•</span>
         <span>کلید رمزنگاری: {data?.meta?.encryptionConfigured ? <CheckCircle2 className="inline size-3 text-emerald-700" /> : <XCircle className="inline size-3 text-rose-700" />}</span>
       </div>
+
+      <TestDataCleanup />
 
       <div className="grid gap-6 lg:grid-cols-[260px_1fr]">
         <div>
