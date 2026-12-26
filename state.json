@@ -131,7 +131,7 @@
   "cors": {
    "after": "https://takpishkhan.com,https://www.takpishkhan.com",
    "aliases": "cleared",
-   "before": "https://takpishkhan.com,https://www.takpishkhan.com,https://omorino.ir,https://www.omorino.ir",
+   "before": "https://takpishkhan.com,https://www.takpishkhan.com",
    "localApi": "000",
    "restart": "ok",
    "result": "ok"
@@ -1274,10 +1274,10 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "diagnose",
+ "lastPhase": "cors",
  "lastStatus": "ok",
- "lastSuccessAt": "2026-12-26T18:58:52Z",
- "lastSuccessPhase": "diagnose",
+ "lastSuccessAt": "2026-12-26T19:00:19Z",
+ "lastSuccessPhase": "cors",
  "mailDkim": {
   "dkim": {
    "archived": "/opt/pishkan/mail/dkim-archive/20261226T173102Z",
@@ -1316,7 +1316,7 @@
  },
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "diagnose",
+ "phase": "cors",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1916,6 +1916,12 @@
    "at": "2026-12-26T18:58:52Z",
    "detail": "logs collected",
    "phase": "diagnose",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-26T19:00:19Z",
+   "detail": "origins=",
+   "phase": "cors",
    "status": "ok"
   }
  ],
@@ -2667,7 +2673,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-26T18:57:27Z",
+ "startedAt": "2026-12-26T18:59:52Z",
  "sync": {
   "completedAt": "2026-12-25T22:12:33Z",
   "freezeMinutes": 2880,
@@ -2725,7 +2731,7 @@
    "version": " Version: 1.0.1269 | Release: 20261225174152 | Commit: 27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b"
   }
  },
- "updatedAt": "2026-12-26T18:58:52Z",
+ "updatedAt": "2026-12-26T19:00:19Z",
  "verification": {
   "apiStoppedByRestore": false,
   "apiStoppedForComparison": "yes",
