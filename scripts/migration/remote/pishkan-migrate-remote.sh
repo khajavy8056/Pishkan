@@ -1317,6 +1317,28 @@ cmd_web_status() {
 # The cutover pinned the release to the sha verified on France, and the updater
 # deliberately refuses anything else. Releasing the pin lets `pishkan update`
 # follow the branch again. The env file is backed up first.
+# Clear the test requests and their financial trail before the launch. Dry run
+# unless the caller explicitly asks to apply, because this deletes data.
+cmd_purge_test() {
+  require_root
+  local mode="${1:-dry-run}" rc=0 out dir
+  record_reset
+  dir="$(readlink -f /opt/pishkan/current 2>/dev/null || echo /opt/pishkan/current)"
+  [ -d "$dir/apps/api" ] || fail_closed "no api directory under ${dir}"
+  [ -f "$dir/apps/api/dist/cli/purge-test-data.js" ] || fail_closed "the release predates the purge command; deploy first"
+  if [ "$mode" = apply ]; then
+    out="$(cd "$dir/apps/api" && PISHKAN_ENV_FILE="$ENV_FILE" node dist/cli/purge-test-data.js --json --apply --confirm PURGE-TEST 2>&1)" || rc=$?
+  else
+    out="$(cd "$dir/apps/api" && PISHKAN_ENV_FILE="$ENV_FILE" node dist/cli/purge-test-data.js --json 2>&1)" || rc=$?
+  fi
+  record purge "mode" "$mode"
+  record purge "rc" "$rc"
+  record purge "out" "$(printf '%s' "$out" | grep -v '^[[:space:]]*$' | tail -n 40 | tr '\n' '~' | cut -c1-3500)"
+  [ "$rc" -eq 0 ] || fail_closed "the purge command exited ${rc}"
+  record purge "result" "ok"
+  emit_json ok
+}
+
 cmd_unpin() {
   require_root
   record_reset
@@ -2359,6 +2381,7 @@ case "$SUBCOMMAND" in
   update-try)     shift; cmd_update_try "$@" ;;
   cors-fix)       shift; cmd_cors_fix "$@" ;;
   unpin)          cmd_unpin ;;
+  purge-test)     shift; cmd_purge_test "$@" ;;
   web-status)     cmd_web_status ;;
   tls-issue)      cmd_tls_issue "$@" ;;
   identity)       cmd_identity ;;

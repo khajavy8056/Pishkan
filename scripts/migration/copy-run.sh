@@ -674,6 +674,24 @@ phase_tls() {
 
 # Create the DKIM key on the destination and put its record into the operation
 # file, so the DNS change is a copy-paste of one exact value.
+# Two modes behind one gate: confirm=ACTIVATE reports what a purge would remove,
+# confirm=PURGE-TEST performs it after taking a backup.
+phase_purge() {
+  CURRENT_PHASE="purge"
+  local mode="dry-run"
+  if [ "${CONFIRM:-}" = "PURGE-TEST" ]; then
+    mode="apply"
+    mig_run_agent dest backup || mig_fail "a backup is required before a purge"
+    mig_state_merge_agent_json "purgeBackup" "$MIG_LAST_JSON"
+    mig_run_agent dest purge-test apply || mig_fail "the purge reported a problem"
+  else
+    require_confirm_any "reports what a purge would delete" ACTIVATE
+    mig_run_agent dest purge-test dry-run || mig_fail "the purge report failed"
+  fi
+  mig_state_merge_agent_json "purge" "$MIG_LAST_JSON"
+  mig_phase purge ok "mode=$mode"
+}
+
 phase_unpin() {
   CURRENT_PHASE="unpin"
   require_confirm_any "releases the version pin so the server follows the branch" ACTIVATE
@@ -1450,6 +1468,7 @@ run_phase() {
     update)     phase_update ;;
     cors)       phase_cors ;;
     unpin)      phase_unpin ;;
+    purge)      phase_purge ;;
     sync)       phase_sync ;;
     dns-check)  phase_dns_check ;;
     activate)   phase_activate ;;

@@ -13,7 +13,8 @@
     "create-admin": "tsx --experimental-sqlite src/cli/create-admin.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "media:benchmark": "tsx --experimental-sqlite scripts/media-benchmark.ts"
+    "media:benchmark": "tsx --experimental-sqlite scripts/media-benchmark.ts",
+    "purge-test": "tsx --experimental-sqlite src/cli/purge-test-data.ts"
   },
   "dependencies": {
     "adm-zip": "^0.6.1",
