@@ -1,8 +1,8 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-26T16:20:53Z
-- last phase: mail-images (ok)
+- updated: 2026-12-26T17:41:17Z
+- last phase: activate (ok)
 
 | Phase | Status | At | Detail |
 | --- | --- | --- | --- |
@@ -100,6 +100,8 @@
 | tls | ok | 2026-12-26T15:46:43Z | domain=takpishkhan.com validUntil=unknown https=503 |
 | mail-images | failed | 2026-12-26T15:55:10Z | the mail stack did not start on the destination: no DKIM private key found under /opt/pishkan/mail; outgoing mail would fail verification |
 | mail-images | ok | 2026-12-26T16:20:53Z | containers=0 dkimKeys=0 |
+| dkim | failed | 2026-12-26T17:31:08Z | no public DKIM record was returned |
+| activate | ok | 2026-12-26T17:41:17Z | domain=takpishkhan.com tls=auto integrations=on source=held |
 
 ## Source
 - hostname: 79137125492670162907

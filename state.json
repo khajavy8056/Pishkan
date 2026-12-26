@@ -1,7 +1,7 @@
 {
  "activation": {
   "certificateNote": "  File \"/usr/lib/python3/dist-packages/certbot/_internal/client.py\", line 427, in obtain_certificate~    orderr = self._get_order_and_authorizations(csr.data, self.config.allow_subset_of_names)~             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^~  File \"/usr/lib/python3/dist-packages/certbot/_internal/client.py\", line 495, in _get_order_and_authorizations~    authzr = self.auth_handler.handle_authorizations(orderr, self.config, best_effort)~             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^~  File \"/usr/lib/python3/dist-packages/certbot/_internal/auth_handler.py\", line 108, in handle_authorizations~    self._poll_au",
-  "certificateValidUntil": "unknown",
+  "certificateValidUntil": "Mar 26 14:47:50 2027 GMT",
   "dnsTarget": {
    "dnsTarget": {
     "now": "194.5.177.124",
@@ -11,7 +11,30 @@
    },
    "result": "ok"
   },
+  "holdUntil": {
+   "freeze": {
+    "bypassCodeFile": "/var/lib/pishkan/migration/freeze-code.txt (root only)",
+    "maintenance": "[0;32m✔[0m Maintenance mode: ON   Since: (since 2026-12-26T17:41:14Z)   Countdown ends:  2026-12-27T03:30:14Z (UTC) — as shown on the holding page.   Auto reopen:      pending — the gate disarms itself at 2026-12-27T03:30:14Z (UTC).   Public: holding page.  Owner: open the site and tap the k",
+    "operationId": "mig-20261225T130650Z-69c2a5",
+    "state": "on"
+   },
+   "result": "ok"
+  },
   "httpsFromRunner": 503,
+  "integrationsEnabledAt": "2026-12-26T17:41:12Z",
+  "mail": {
+   "mailUp": {
+    "containers": "pishkan-webmail|Up 2 hours pishkan-mail|Up 2 hours (healthy) pishkan-webmail-db|Up 21 hours (healthy)",
+    "dkimPaths": "/opt/pishkan/mail/config/rspamd/dkim/omorino.ir-mail.public.txt /opt/pishkan/mail/config/rspamd/dkim/takpishkhan.com-mail.private /opt/pishkan/mail/config/rspamd/dkim/omorino.ir-mail.public.dns.txt /opt/pishkan/mail/config/rspamd/dkim/takpishkhan.com-mail.public.txt /opt/pishkan/mail/config/rspamd/dkim/takpishkhan.com-mail.public.dns.txt ",
+    "dkimPrivateKeys": "5",
+    "maildirFiles": "33",
+    "result": "ok",
+    "running": "3",
+    "total": "3"
+   },
+   "result": "ok"
+  },
+  "openAt": "2026-12-27T07:00:00+03:30",
   "provision": {
    "provision": {
     "appUrl": "https://takpishkhan.com",
@@ -1160,10 +1183,10 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "dkim",
- "lastStatus": "failed",
- "lastSuccessAt": "2026-12-26T16:20:53Z",
- "lastSuccessPhase": "mail-images",
+ "lastPhase": "activate",
+ "lastStatus": "ok",
+ "lastSuccessAt": "2026-12-26T17:41:17Z",
+ "lastSuccessPhase": "activate",
  "mailDkim": {
   "dkim": {
    "archived": "/opt/pishkan/mail/dkim-archive/20261226T173102Z",
@@ -1202,7 +1225,7 @@
  },
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "dkim",
+ "phase": "activate",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1773,6 +1796,12 @@
    "detail": "no public DKIM record was returned",
    "phase": "dkim",
    "status": "failed"
+  },
+  {
+   "at": "2026-12-26T17:41:17Z",
+   "detail": "domain=takpishkhan.com tls=auto integrations=on source=held",
+   "phase": "activate",
+   "status": "ok"
   }
  ],
  "prepareProgress": {
@@ -2523,7 +2552,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-26T17:30:40Z",
+ "startedAt": "2026-12-26T17:39:35Z",
  "sync": {
   "completedAt": "2026-12-25T22:12:33Z",
   "freezeMinutes": 2880,
@@ -2571,7 +2600,7 @@
   "mode": "parallel-4",
   "seconds": 26
  },
- "updatedAt": "2026-12-26T17:31:08Z",
+ "updatedAt": "2026-12-26T17:41:17Z",
  "verification": {
   "apiStoppedByRestore": false,
   "apiStoppedForComparison": "yes",
