@@ -691,7 +691,9 @@ phase_purge() {
   # The report is the whole point of a refusal, so keep it even when the command
   # exits non-zero because it found a table it is not allowed to empty.
   [ -n "${MIG_LAST_JSON:-}" ] && mig_state_merge_agent_json "purge" "$MIG_LAST_JSON"
-  [ "$rc" -eq 0 ] || mig_fail "the purge reported a problem (rc=${rc}) — see purge.purge.out"
+  local agent_rc
+  agent_rc="$(mig_json_value "$MIG_LAST_JSON" rc "$rc")"
+  [ "${agent_rc:-$rc}" = "0" ] && [ "$rc" -eq 0 ] || mig_fail "the purge reported a problem (rc=${agent_rc:-$rc}) — see purge.purge.out"
   mig_phase purge ok "mode=$mode"
 }
 

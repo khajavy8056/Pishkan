@@ -1334,8 +1334,10 @@ cmd_purge_test() {
   record purge "mode" "$mode"
   record purge "rc" "$rc"
   record purge "out" "$(printf '%s' "$out" | grep -v '^[[:space:]]*$' | tail -n 40 | tr '\n' '~' | cut -c1-3500)"
-  [ "$rc" -eq 0 ] || fail_closed "the purge command exited ${rc}"
-  record purge "result" "ok"
+  # A refusal (exit 5 = a table outside the allowlist) is a result worth
+  # reporting, not a transport failure: keep the payload so the operator can
+  # see what stopped it.
+  record purge "result" "$([ "$rc" -eq 0 ] && echo ok || echo refused)"
   emit_json ok
 }
 
