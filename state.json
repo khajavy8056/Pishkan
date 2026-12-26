@@ -1068,6 +1068,17 @@
    "systemLogs": "13991|2026-12-18T16:30:18.961Z|2026-12-25T21:27:15.095Z"
   }
  },
+ "hold": {
+  "freeze": {
+   "bypassCodeFile": "/var/lib/pishkan/migration/freeze-code.txt (root only)",
+   "maintenance": "[0;32m✔[0m Maintenance mode: ON   Since: (since 2026-12-26T14:23:12Z)   Countdown ends:  2026-12-27T03:30:12Z (UTC) — as shown on the holding page.   Auto reopen:      pending — the gate disarms itself at 2026-12-27T03:30:12Z (UTC).   Public: holding page.  Owner: open the site and tap the k",
+   "operationId": "mig-20261225T130650Z-69c2a5",
+   "state": "on"
+  },
+  "minutes": 787,
+  "openAt": "2026-12-27T07:00:00+03:30",
+  "result": "ok"
+ },
  "inventory": {
   "commit": "27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b",
   "database": "pishkan",
@@ -1083,13 +1094,13 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "sync",
+ "lastPhase": "hold",
  "lastStatus": "ok",
- "lastSuccessAt": "2026-12-25T22:12:33Z",
- "lastSuccessPhase": "sync",
- "notes": "final: 7-day log retention prune on restore is expected; everything else exact",
+ "lastSuccessAt": "2026-12-26T14:23:13Z",
+ "lastSuccessPhase": "hold",
+ "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "sync",
+ "phase": "hold",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1599,6 +1610,12 @@
    "at": "2026-12-25T22:12:33Z",
    "detail": "frozen=2880min final bundle restored and verified",
    "phase": "sync",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-26T14:23:13Z",
+   "detail": "destination closed for 787 minutes; opens at 2026-12-27T07:00:00+03:30",
+   "phase": "hold",
    "status": "ok"
   }
  ],
@@ -2350,7 +2367,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-25T22:05:15Z",
+ "startedAt": "2026-12-26T14:22:51Z",
  "sync": {
   "completedAt": "2026-12-25T22:12:33Z",
   "freezeMinutes": 2880,
@@ -2398,7 +2415,7 @@
   "mode": "parallel-4",
   "seconds": 26
  },
- "updatedAt": "2026-12-25T22:12:33Z",
+ "updatedAt": "2026-12-26T14:23:13Z",
  "verification": {
   "apiStoppedByRestore": false,
   "apiStoppedForComparison": "yes",

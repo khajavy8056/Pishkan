@@ -1,8 +1,8 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-25T22:12:33Z
-- last phase: sync (ok)
+- updated: 2026-12-26T14:23:13Z
+- last phase: hold (ok)
 
 | Phase | Status | At | Detail |
 | --- | --- | --- | --- |
@@ -91,6 +91,7 @@
 | restore | ok | 2026-12-25T22:11:30Z | bundle=pishkan-backup-20261225T220700Z-4t2fc3Cz.pishkan.enc |
 | validate | ok | 2026-12-25T22:12:33Z | tables=135 mismatches=0 accounts=identical |
 | sync | ok | 2026-12-25T22:12:33Z | frozen=2880min final bundle restored and verified |
+| hold | ok | 2026-12-26T14:23:13Z | destination closed for 787 minutes; opens at 2026-12-27T07:00:00+03:30 |
 
 ## Source
 - hostname: 79137125492670162907
