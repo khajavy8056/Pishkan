@@ -453,7 +453,17 @@ export async function createApp(): Promise<Express> {
       extra.push('<meta property="og:locale" content="fa_IR" />');
       if (meta.siteName) extra.push(`<meta property="og:site_name" content="${escHtml(meta.siteName)}" />`);
       if (meta.image) {
-        const safe = escHtml(meta.image);
+        // Social crawlers insist on an absolute image URL; a relative
+        // /images/og-cover.jpg renders no preview card at all. Resolve against
+        // the canonical origin, which is already absolute by this point.
+        let imageUrl = meta.image.trim();
+        if (!/^https?:\/\//i.test(imageUrl)) {
+          try {
+            const origin = new URL(meta.canonical ?? '').origin;
+            imageUrl = `${origin}${imageUrl.startsWith('/') ? '' : '/'}${imageUrl}`;
+          } catch { /* no canonical to resolve against; leave as published */ }
+        }
+        const safe = escHtml(imageUrl);
         extra.push(`<meta property="og:image" content="${safe}" />`);
         extra.push(`<meta name="twitter:image" content="${safe}" />`);
       }

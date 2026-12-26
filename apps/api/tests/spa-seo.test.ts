@@ -44,6 +44,15 @@ describe('SPA SEO shell (ZERO-01…08)', () => {
     expect(sitemap.text).not.toContain('?category=');
   });
 
+  it('publishes og:image as an absolute URL so social crawlers render a card', async () => {
+    const server = await app();
+    const res = await request(server).get('/').expect(200);
+    const og = /<meta property="og:image" content="([^"]+)"/.exec(res.text)?.[1];
+    expect(og).toBeTruthy();
+    expect(og).toMatch(/^https?:\/\/[^\s]+$/);
+    expect(og).not.toContain('//images/');
+  });
+
   it('serves the homepage with absolute canonical, Organization alternateName and the semantic body', async () => {
     const res = await request(server).get('/').expect(200);
     const html = res.text;
