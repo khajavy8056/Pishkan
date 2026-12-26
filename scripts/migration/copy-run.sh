@@ -689,8 +689,6 @@ phase_purge() {
   fi
   if [ "${CONFIRM:-}" = "PURGE-TEST" ]; then
     mode="apply"
-    mig_run_agent dest backup || mig_fail "a backup is required before a purge"
-    mig_state_merge_agent_json "purgeBackup" "$MIG_LAST_JSON"
   else
     require_confirm_any "reports what a purge would delete" ACTIVATE
   fi

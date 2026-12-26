@@ -1364,6 +1364,18 @@ cmd_purge_test() {
     return 0
   fi
 
+  # A plain database dump lands next to the nightly ones, so an apply can always
+  # be walked back without depending on the migration bundle key.
+  if [ "$mode" = apply ]; then
+    local dump="/var/backups/pishkan/purge-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+    mkdir -p /var/backups/pishkan
+    if sudo -u postgres pg_dump "$(resolve_db_name)" 2>/dev/null | gzip -c >"$dump"; then
+      record purge "dump" "$dump"
+    else
+      fail_closed "a database dump is required before a purge"
+    fi
+  fi
+
   : >"$log"
   local flags="--json"
   [ "$mode" = apply ] && flags="$flags --apply --confirm PURGE-TEST"
