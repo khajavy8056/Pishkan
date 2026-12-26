@@ -1404,8 +1404,14 @@ cmd_mail_up() {
   record mailUp "maildirFiles" "$(count_files "${root}/data" 2>/dev/null || echo 0)"
   # DKIM keys travel inside the config tree; without them every outgoing message
   # fails verification at the receivers.
+  # docker-mailserver signs with rspamd here, not opendkim: the keys live under
+  # config/rspamd/dkim. Looking only for opendkim reported "no key" on a host
+  # that had one all along.
   local dkim
-  dkim="$(find "${root}" -path '*opendkim*' -name '*.private' 2>/dev/null | wc -l | tr -d ' ')"
+  dkim="$( { find "${root}/config/rspamd/dkim" -type f 2>/dev/null;
+             find "${root}/config/opendkim" -type f -name '*.private' 2>/dev/null; } \
+           | grep -cE '\.(private|key|pem|txt)$' || true)"
+  record mailUp "dkimPaths" "$( { find "${root}/config/rspamd/dkim" -maxdepth 2 -type f 2>/dev/null | head -n 6; } | tr '\n' ' ' )"
   record mailUp "dkimPrivateKeys" "${dkim:-0}"
   [ "${running:-0}" -ge 2 ] || fail_closed "the mail containers are not running after start (${running:-0}/${total:-0})"
   [ "${dkim:-0}" -ge 1 ] || fail_closed "no DKIM private key found under ${root}; outgoing mail would fail verification"
