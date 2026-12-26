@@ -2419,7 +2419,7 @@ case "$SUBCOMMAND" in
   update-try)     shift; cmd_update_try "$@" ;;
   cors-fix)       shift; cmd_cors_fix "$@" ;;
   unpin)          cmd_unpin ;;
-  purge-test)     shift; cmd_purge_test "$@" ;;
+  purge-test)     cmd_purge_test "$@" ;;
   web-status)     cmd_web_status ;;
   tls-issue)      cmd_tls_issue "$@" ;;
   identity)       cmd_identity ;;
