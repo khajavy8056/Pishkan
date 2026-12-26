@@ -1,8 +1,8 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-26T15:33:01Z
-- last phase: diagnose (ok)
+- updated: 2026-12-26T15:46:43Z
+- last phase: tls (ok)
 
 | Phase | Status | At | Detail |
 | --- | --- | --- | --- |
@@ -97,6 +97,7 @@
 | activate | failed | 2026-12-26T15:17:49Z | the mail stack could not be started on the destination: starting the mail stack failed: Error response from daemon: failed to resolve reference "docker.io/roundcube/roundcubemail:1.6.x-apache": failed to do request: Head "https://registry-1.docker.io/v2/roundcube/roundcubemail/manifests/1.6.x-apache |
 | diagnose | ok | 2026-12-26T15:20:39Z | logs collected |
 | diagnose | ok | 2026-12-26T15:33:01Z | logs collected |
+| tls | ok | 2026-12-26T15:46:43Z | domain=takpishkhan.com validUntil=unknown https=503 |
 
 ## Source
 - hostname: 79137125492670162907

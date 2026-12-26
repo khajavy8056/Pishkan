@@ -1,7 +1,7 @@
 {
  "activation": {
   "certificateNote": "  File \"/usr/lib/python3/dist-packages/certbot/_internal/client.py\", line 427, in obtain_certificate~    orderr = self._get_order_and_authorizations(csr.data, self.config.allow_subset_of_names)~             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^~  File \"/usr/lib/python3/dist-packages/certbot/_internal/client.py\", line 495, in _get_order_and_authorizations~    authzr = self.auth_handler.handle_authorizations(orderr, self.config, best_effort)~             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^~  File \"/usr/lib/python3/dist-packages/certbot/_internal/auth_handler.py\", line 108, in handle_authorizations~    self._poll_au",
-  "certificateValidUntil": "",
+  "certificateValidUntil": "unknown",
   "dnsTarget": {
    "dnsTarget": {
     "now": "194.5.177.124",
@@ -11,6 +11,7 @@
    },
    "result": "ok"
   },
+  "httpsFromRunner": 503,
   "provision": {
    "provision": {
     "appUrl": "https://takpishkhan.com",
@@ -36,6 +37,20 @@
     "tlsRequested": "true"
    },
    "result": "ok"
+  },
+  "tls": {
+   "result": "ok",
+   "tls": {
+    "aliasesCleared": "true",
+    "certificate": "/etc/letsencrypt/live/takpishkhan.com/fullchain.pem",
+    "domain": "takpishkhan.com",
+    "localHttps": "503",
+    "provisionTail": "~[0;32m✔[0m Deployment configuration applied.~[0;32m✔[0m System URL: https://takpishkhan.com",
+    "result": "ok",
+    "sans": " DNS:takpishkhan.com, DNS:www.takpishkhan.com",
+    "validUntil": "Mar 26 14:47:50 2027 GMT",
+    "www": "www.takpishkhan.com"
+   }
   }
  },
  "backup": {
@@ -1145,13 +1160,13 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "diagnose",
+ "lastPhase": "tls",
  "lastStatus": "ok",
- "lastSuccessAt": "2026-12-26T15:33:01Z",
- "lastSuccessPhase": "diagnose",
+ "lastSuccessAt": "2026-12-26T15:46:43Z",
+ "lastSuccessPhase": "tls",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "diagnose",
+ "phase": "tls",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1697,6 +1712,12 @@
    "at": "2026-12-26T15:33:01Z",
    "detail": "logs collected",
    "phase": "diagnose",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-26T15:46:43Z",
+   "detail": "domain=takpishkhan.com validUntil=unknown https=503",
+   "phase": "tls",
    "status": "ok"
   }
  ],
@@ -2448,7 +2469,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-26T15:31:44Z",
+ "startedAt": "2026-12-26T15:45:56Z",
  "sync": {
   "completedAt": "2026-12-25T22:12:33Z",
   "freezeMinutes": 2880,
@@ -2496,7 +2517,7 @@
   "mode": "parallel-4",
   "seconds": 26
  },
- "updatedAt": "2026-12-26T15:33:01Z",
+ "updatedAt": "2026-12-26T15:46:43Z",
  "verification": {
   "apiStoppedByRestore": false,
   "apiStoppedForComparison": "yes",
