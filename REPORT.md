@@ -1,8 +1,8 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-26T19:01:36Z
-- last phase: cors (ok)
+- updated: 2026-12-26T19:39:25Z
+- last phase: unpin (ok)
 
 | Phase | Status | At | Detail |
 | --- | --- | --- | --- |
@@ -108,6 +108,7 @@
 | diagnose | ok | 2026-12-26T18:58:52Z | logs collected |
 | cors | ok | 2026-12-26T19:00:19Z | origins= |
 | cors | ok | 2026-12-26T19:01:36Z | origins= |
+| unpin | ok | 2026-12-26T19:39:25Z | before=none |
 
 ## Source
 - hostname: 79137125492670162907
