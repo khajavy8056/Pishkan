@@ -1275,10 +1275,10 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "unpin",
+ "lastPhase": "update",
  "lastStatus": "ok",
- "lastSuccessAt": "2026-12-26T19:39:25Z",
- "lastSuccessPhase": "unpin",
+ "lastSuccessAt": "2026-12-26T19:46:53Z",
+ "lastSuccessPhase": "update",
  "mailDkim": {
   "dkim": {
    "archived": "/opt/pishkan/mail/dkim-archive/20261226T173102Z",
@@ -1317,7 +1317,7 @@
  },
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "unpin",
+ "phase": "update",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1935,6 +1935,12 @@
    "at": "2026-12-26T19:39:25Z",
    "detail": "before=none",
    "phase": "unpin",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-26T19:46:53Z",
+   "detail": "see updateTry",
+   "phase": "update",
    "status": "ok"
   }
  ],
@@ -2686,7 +2692,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-26T19:39:07Z",
+ "startedAt": "2026-12-26T19:46:30Z",
  "sync": {
   "completedAt": "2026-12-25T22:12:33Z",
   "freezeMinutes": 2880,
@@ -2748,11 +2754,11 @@
    "rc": "0",
    "ref": "",
    "result": "ok",
-   "tail": "[1mChecking the official Android APK[0m~Latest official APK 1.0.1269 is not newer than installed 1.0.1269; no download needed.~[0;32m✔[0m The installed version is already 27cdd1c91e7c; the Android APK check has also completed.~",
-   "version": " Version: 1.0.1269 | Release: 20261225174152 | Commit: 27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b"
+   "tail": "[1mChecking the official Android APK[0m~Latest official APK 1.0.1269 is not newer than installed 1.0.1269; no download needed.~[0;34m•[0m Checking the repository for a newer version…~[0;32m✔[0m The installed version is already 4d4dafc29cca; the Android APK check has also completed.~",
+   "version": " Version: 1.0.1269 | Release: 20261226194030 | Commit: 4d4dafc29cca2d6a5f58e9bef41870d5fdd26bbb"
   }
  },
- "updatedAt": "2026-12-26T19:39:25Z",
+ "updatedAt": "2026-12-26T19:46:53Z",
  "verification": {
   "apiStoppedByRestore": false,
   "apiStoppedForComparison": "yes",
