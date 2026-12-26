@@ -678,17 +678,20 @@ phase_tls() {
 # confirm=PURGE-TEST performs it after taking a backup.
 phase_purge() {
   CURRENT_PHASE="purge"
-  local mode="dry-run"
+  local mode="dry-run" rc=0
   if [ "${CONFIRM:-}" = "PURGE-TEST" ]; then
     mode="apply"
     mig_run_agent dest backup || mig_fail "a backup is required before a purge"
     mig_state_merge_agent_json "purgeBackup" "$MIG_LAST_JSON"
-    mig_run_agent dest purge-test apply || mig_fail "the purge reported a problem"
+    mig_run_agent dest purge-test apply || rc=$?
   else
     require_confirm_any "reports what a purge would delete" ACTIVATE
-    mig_run_agent dest purge-test dry-run || mig_fail "the purge report failed"
+    mig_run_agent dest purge-test dry-run || rc=$?
   fi
-  mig_state_merge_agent_json "purge" "$MIG_LAST_JSON"
+  # The report is the whole point of a refusal, so keep it even when the command
+  # exits non-zero because it found a table it is not allowed to empty.
+  [ -n "${MIG_LAST_JSON:-}" ] && mig_state_merge_agent_json "purge" "$MIG_LAST_JSON"
+  [ "$rc" -eq 0 ] || mig_fail "the purge reported a problem (rc=${rc}) — see purge.purge.out"
   mig_phase purge ok "mode=$mode"
 }
 
