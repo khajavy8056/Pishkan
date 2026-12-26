@@ -636,6 +636,35 @@ phase_backup() {
 # copies the existing app bundle to a scratch name, checks the sha, reports the
 # rate, deletes it. Run before a sync window so its length is a measurement, not
 # an estimate.
+
+# Put the destination behind the holding page ahead of the DNS change, so the
+# first visitor who arrives on the new server sees the same closed page they saw
+# on the old one. `activate` reapplies the same window with the real open time.
+phase_hold() {
+  CURRENT_PHASE="hold"
+  require_phase_ok sync "the destination has to hold the final snapshot first"
+  require_confirm_any "closes the destination to visitors" COPY SYNC
+
+  local minutes="${FREEZE_MINUTES:-180}" open_at="${OPEN_AT:-}"
+  if [ -n "$open_at" ]; then
+    local open_epoch now_epoch
+    open_epoch="$(date -d "$open_at" +%s 2>/dev/null)" || open_epoch=""
+    now_epoch="$(date +%s)"
+    if [ -n "$open_epoch" ] && [ "$open_epoch" -gt "$now_epoch" ]; then
+      minutes=$(( (open_epoch - now_epoch + 59) / 60 ))
+    else
+      mig_warn "open_at '${open_at}' is not in the future; closing for ${minutes} minutes instead"
+    fi
+  fi
+  mig_run_agent dest freeze on --minutes "$minutes" --operation-id "$OPERATION_ID" \
+    || mig_fail "the destination could not be put behind the holding page"
+  mig_state_merge_agent_json hold "$MIG_LAST_JSON"
+  mig_state_set hold.minutes "$minutes"
+  mig_state_set hold.openAt "$open_at"
+  mig_phase hold ok "destination closed for ${minutes} minutes; opens at ${open_at:-manual}"
+  mig_notice "destination is holding: visitors see the maintenance page until ${open_at:-it is opened by hand}"
+}
+
 phase_transfer_bench() {
   CURRENT_PHASE="transfer-bench"
   require_phase_ok prepare "the destination has to exist first"
@@ -1279,6 +1308,7 @@ run_phase() {
     restore)    phase_restore ;;
     validate)   phase_validate ;;
     test-mode)  phase_test_mode ;;
+    hold)       phase_hold ;;
     sync)       phase_sync ;;
     dns-check)  phase_dns_check ;;
     activate)   phase_activate ;;

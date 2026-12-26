@@ -159,8 +159,8 @@ expect_ok "prepare uses COPY" bash -c \
   "grep -c 'require_confirm COPY' '$COPY_RUN' | grep -qx 1"
 # The phases that sync runs itself accept its approval as well, or sync could
 # never get past its own steps.
-expect_ok "backup/transfer/restore/test-mode accept COPY or SYNC" bash -c \
-  "grep -c 'require_confirm_any .* COPY SYNC' '$COPY_RUN' | grep -qx 4"
+expect_ok "backup/transfer/restore/test-mode/hold accept COPY or SYNC" bash -c \
+  "grep -c 'require_confirm_any .* COPY SYNC' '$COPY_RUN' | grep -qx 5"
 expect_ok "sync uses SYNC" grep -q 'require_confirm SYNC' "$COPY_RUN"
 expect_ok "activate uses ACTIVATE" grep -q 'require_confirm ACTIVATE' "$COPY_RUN"
 expect_ok "rollback needs a mode-specific phrase" grep -q 'require_confirm "ROLLBACK-' "$COPY_RUN"
