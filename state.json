@@ -1160,13 +1160,24 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "tls",
- "lastStatus": "ok",
+ "lastPhase": "mail-images",
+ "lastStatus": "failed",
  "lastSuccessAt": "2026-12-26T15:46:43Z",
  "lastSuccessPhase": "tls",
+ "mailImages": {
+  "destination": {
+   "mailImages": {
+    "allPresent": "no",
+    "composeImages": "ghcr.io/docker-mailserver/docker-mailserver:latest mariadb:11.4 roundcube/roundcubemail:1.6.x-apache ",
+    "missing": "ghcr.io/docker-mailserver/docker-mailserver:latest roundcube/roundcubemail:1.6.x-apache",
+    "result": "ok"
+   },
+   "result": "ok"
+  }
+ },
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "tls",
+ "phase": "mail-images",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1719,6 +1730,12 @@
    "detail": "domain=takpishkhan.com validUntil=unknown https=503",
    "phase": "tls",
    "status": "ok"
+  },
+  {
+   "at": "2026-12-26T15:55:10Z",
+   "detail": "the mail stack did not start on the destination: no DKIM private key found under /opt/pishkan/mail; outgoing mail would fail verification",
+   "phase": "mail-images",
+   "status": "failed"
   }
  ],
  "prepareProgress": {
@@ -2469,7 +2486,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-26T15:45:56Z",
+ "startedAt": "2026-12-26T15:52:37Z",
  "sync": {
   "completedAt": "2026-12-25T22:12:33Z",
   "freezeMinutes": 2880,
@@ -2517,7 +2534,7 @@
   "mode": "parallel-4",
   "seconds": 26
  },
- "updatedAt": "2026-12-26T15:46:43Z",
+ "updatedAt": "2026-12-26T15:55:10Z",
  "verification": {
   "apiStoppedByRestore": false,
   "apiStoppedForComparison": "yes",
