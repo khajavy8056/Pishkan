@@ -1326,11 +1326,14 @@ cmd_purge_test() {
   dir="$(readlink -f /opt/pishkan/current 2>/dev/null || echo /opt/pishkan/current)"
   [ -d "$dir/apps/api" ] || fail_closed "no api directory under ${dir}"
   [ -f "$dir/apps/api/dist/cli/purge-test-data.js" ] || fail_closed "the release predates the purge command; deploy first"
+  # The CLI opens a database pool; without a hard timeout a stuck pool would
+  # hang the whole workflow instead of reporting why.
   if [ "$mode" = apply ]; then
-    out="$(cd "$dir/apps/api" && PISHKAN_ENV_FILE="$ENV_FILE" node dist/cli/purge-test-data.js --json --apply --confirm PURGE-TEST 2>&1)" || rc=$?
+    out="$(cd "$dir/apps/api" && PISHKAN_ENV_FILE="$ENV_FILE" timeout 240 node dist/cli/purge-test-data.js --json --apply --confirm PURGE-TEST 2>&1)" || rc=$?
   else
-    out="$(cd "$dir/apps/api" && PISHKAN_ENV_FILE="$ENV_FILE" node dist/cli/purge-test-data.js --json 2>&1)" || rc=$?
+    out="$(cd "$dir/apps/api" && PISHKAN_ENV_FILE="$ENV_FILE" timeout 240 node dist/cli/purge-test-data.js --json 2>&1)" || rc=$?
   fi
+  [ "$rc" -eq 124 ] && record purge "timeout" "yes"
   record purge "mode" "$mode"
   record purge "rc" "$rc"
   local flat; flat="$(printf '%s' "$out" | grep -v '^[[:space:]]*$' | tr '\n' '~')"
