@@ -1161,16 +1161,29 @@
   "uploadsFiles": 39
  },
  "lastPhase": "mail-images",
- "lastStatus": "failed",
- "lastSuccessAt": "2026-12-26T15:46:43Z",
- "lastSuccessPhase": "tls",
+ "lastStatus": "ok",
+ "lastSuccessAt": "2026-12-26T16:20:53Z",
+ "lastSuccessPhase": "mail-images",
  "mailImages": {
   "destination": {
    "mailImages": {
-    "allPresent": "no",
+    "allPresent": "yes",
     "composeImages": "ghcr.io/docker-mailserver/docker-mailserver:latest mariadb:11.4 roundcube/roundcubemail:1.6.x-apache ",
-    "missing": "ghcr.io/docker-mailserver/docker-mailserver:latest roundcube/roundcubemail:1.6.x-apache",
+    "missing": "",
     "result": "ok"
+   },
+   "result": "ok"
+  },
+  "dkimPrivateKeys": 0,
+  "up": {
+   "mailUp": {
+    "containers": "pishkan-webmail|Up 25 minutes pishkan-mail|Up 25 minutes (healthy) pishkan-webmail-db|Up 20 hours (healthy)",
+    "dkimPaths": "/opt/pishkan/mail/config/rspamd/dkim/omorino.ir-mail.public.txt /opt/pishkan/mail/config/rspamd/dkim/omorino.ir-mail.public.dns.txt /opt/pishkan/mail/config/rspamd/dkim/takpishkhan.com-mail.public.txt /opt/pishkan/mail/config/rspamd/dkim/takpishkhan.com-mail.public.dns.txt ",
+    "dkimPrivateKeys": "4",
+    "maildirFiles": "33",
+    "result": "ok",
+    "running": "3",
+    "total": "3"
    },
    "result": "ok"
   }
@@ -1736,6 +1749,12 @@
    "detail": "the mail stack did not start on the destination: no DKIM private key found under /opt/pishkan/mail; outgoing mail would fail verification",
    "phase": "mail-images",
    "status": "failed"
+  },
+  {
+   "at": "2026-12-26T16:20:53Z",
+   "detail": "containers=0 dkimKeys=0",
+   "phase": "mail-images",
+   "status": "ok"
   }
  ],
  "prepareProgress": {
@@ -2486,7 +2505,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-26T15:52:37Z",
+ "startedAt": "2026-12-26T16:20:09Z",
  "sync": {
   "completedAt": "2026-12-25T22:12:33Z",
   "freezeMinutes": 2880,
@@ -2534,7 +2553,7 @@
   "mode": "parallel-4",
   "seconds": 26
  },
- "updatedAt": "2026-12-26T15:55:10Z",
+ "updatedAt": "2026-12-26T16:20:53Z",
  "verification": {
   "apiStoppedByRestore": false,
   "apiStoppedForComparison": "yes",
