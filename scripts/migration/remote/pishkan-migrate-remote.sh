@@ -1209,6 +1209,33 @@ cmd_identity() {
   emit_json ok
 }
 
+# What the outside world sees, from the host's own point of view: listening
+# sockets, nginx's own test, its certificate paths, the firewall, and a request
+# to the public address that does not depend on anyone's laptop.
+mig_public_or_route() {
+  ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}'
+}
+
+cmd_web_status() {
+  record_reset
+  local domain public_ip
+  domain="$(grep -E '^DOMAIN=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\r')"
+  public_ip="$(mig_public_or_route)"
+  record web "listen" "$(ss -lntp 2>/dev/null | awk 'NR==1 || /:80 |:443 |:25 |:587 |:993 /' | tr '\n' '~' | cut -c1-500)"
+  record web "nginxActive" "$(systemctl is-active nginx 2>/dev/null || echo unknown)"
+  record web "nginxTest" "$(nginx -t 2>&1 | tail -n 2 | tr '\n' ' ' | cut -c1-300)"
+  record web "sitesEnabled" "$(ls /etc/nginx/sites-enabled/ 2>/dev/null | tr '\n' ' ' || echo none)"
+  record web "sslCertificates" "$(grep -ho 'ssl_certificate[^;]*' /etc/nginx/sites-enabled/* 2>/dev/null | head -n 4 | tr '\n' ' ' || echo none)"
+  record web "certFiles" "$(ls /etc/letsencrypt/live/*/fullchain.pem 2>/dev/null | tr '\n' ' ' || echo none)"
+  record web "ufw" "$(ufw status 2>/dev/null | head -n 8 | tr '\n' '~')"
+  record web "domain" "${domain:-unknown}"
+  record web "localHttp" "$(curl -sS -m 6 -o /dev/null -w '%{http_code}' -H "Host: ${domain:-localhost}" http://127.0.0.1/ 2>&1 | tail -n 1)"
+  record web "localHttps" "$(curl -sS -m 6 -k -o /dev/null -w '%{http_code}' -H "Host: ${domain:-localhost}" https://127.0.0.1/ 2>&1 | tail -n 1)"
+  record web "publicHttp" "$(curl -sS -m 8 -o /dev/null -w '%{http_code}' -H "Host: ${domain:-localhost}" "http://${public_ip:-127.0.0.1}/" 2>&1 | tail -n 1)"
+  record web "result" "ok"
+  emit_json ok
+}
+
 cmd_mail_up() {
   require_root
   record_reset
@@ -2083,6 +2110,7 @@ case "$SUBCOMMAND" in
   ensure-mail-prereqs) cmd_ensure_mail_prereqs "$@" ;;
   mail-status)    cmd_mail_status ;;
   mail-up)        cmd_mail_up ;;
+  web-status)     cmd_web_status ;;
   identity)       cmd_identity ;;
   sql)            cmd_sql "$@" ;;
   verify-data)    cmd_verify_data "$@" ;;

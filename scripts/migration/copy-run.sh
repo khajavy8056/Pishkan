@@ -1275,6 +1275,14 @@ PROBES
     fi
   done
 
+  # What the world sees on the destination: the certificate that is missing and
+  # the request that comes back empty both live in this record.
+  mig_run_agent dest web-status >/dev/null 2>&1 || true
+  if [ -s "$MIG_LAST_JSON" ]; then
+    mig_state_merge_agent_json "diagnostics.dest.web" "$MIG_LAST_JSON"
+    mig_log "destination web: nginx=$(mig_json_value "$MIG_LAST_JSON" nginxActive '?') local=$(mig_json_value "$MIG_LAST_JSON" localHttp '?') public=$(mig_json_value "$MIG_LAST_JSON" publicHttp '?')"
+  fi
+
   # Log tables are the one place a copy can silently differ; their bounds say
   # whether rows were pruned or simply never copied.
   for role in source dest; do
