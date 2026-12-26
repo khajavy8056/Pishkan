@@ -1369,7 +1369,11 @@ cmd_purge_test() {
   [ "$mode" = apply ] && flags="$flags --apply --confirm PURGE-TEST"
   # Detached on purpose: the report can outlive an SSH hiccup, and the caller
   # reads it with mode=log instead of holding the workflow open.
-  ( cd "$dir/apps/api" && PISHKAN_ENV_FILE="$ENV_FILE" nice -n 10 timeout 900 node dist/cli/purge-test-data.js $flags >>"$log" 2>&1; echo "exit=$?" >>"$log" ) >/dev/null 2>&1 &
+  # setsid keeps the child alive when sudo closes the session; the marker line
+  # means an empty report can never be mistaken for a silent success.
+  printf 'start=%s mode=%s\n' "$(date -u +%FT%TZ)" "$mode" >>"$log"
+  setsid nohup bash -c "cd '$dir/apps/api' && PISHKAN_ENV_FILE='$ENV_FILE' exec nice -n 10 timeout 900 node dist/cli/purge-test-data.js $flags; echo exit=\$?" >>"$log" 2>&1 </dev/null &
+  sleep 2
   record purge "log" "$log"
   record purge "started" "yes"
   record purge "mode" "$mode"
