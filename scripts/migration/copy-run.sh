@@ -640,6 +640,34 @@ phase_backup() {
 # Put the destination behind the holding page ahead of the DNS change, so the
 # first visitor who arrives on the new server sees the same closed page they saw
 # on the old one. `activate` reapplies the same window with the real open time.
+
+# Get HTTPS onto the destination without waiting for every alias to move: the
+# certificate covers only the names that already resolve here.
+phase_tls() {
+  CURRENT_PHASE="tls"
+  require_phase_ok sync "the destination has to hold the final snapshot first"
+  require_confirm_any "requests a certificate and reloads nginx" COPY ACTIVATE
+
+  local domain www
+  domain="${DOMAIN:-$(source_domain)}"
+  [ -n "$domain" ] || mig_fail "no domain recorded; pass domain=..."
+  www="www.${domain}"
+  mig_log "── tls: requesting a certificate for ${domain} and ${www} only"
+  mig_run_agent dest tls-issue --domain "$domain" --www "$www" --email "${ACME_EMAIL:-}" \
+    || mig_fail "the certificate could not be issued; see the record for certbot's own words"
+  mig_state_merge_agent_json "activation.tls" "$MIG_LAST_JSON"
+  mig_state_set activation.certificateValidUntil "$(mig_json_value "$MIG_LAST_JSON" validUntil unknown)"
+
+  local code
+  code="$(curl -sS -o /dev/null -m 20 -w '%{http_code}' "https://${domain}/" 2>/dev/null || true)"
+  mig_state_set activation.httpsFromRunner "${code:-none}"
+  [ "$code" = "000" ] || [ -z "$code" ] \
+    && mig_warn "HTTPS did not answer from the runner (code ${code:-none}); check from a browser"
+  mig_state_merge_agent_json "activation.tls" "$MIG_LAST_JSON" || true
+  mig_phase tls ok "domain=${domain} validUntil=$(mig_json_value "$MIG_LAST_JSON" validUntil unknown) https=${code:-none}"
+  mig_notice "HTTPS is on for ${domain} — certificate recorded in the operation file"
+}
+
 phase_hold() {
   CURRENT_PHASE="hold"
   require_phase_ok sync "the destination has to hold the final snapshot first"
@@ -1324,6 +1352,7 @@ run_phase() {
     validate)   phase_validate ;;
     test-mode)  phase_test_mode ;;
     hold)       phase_hold ;;
+    tls)        phase_tls ;;
     sync)       phase_sync ;;
     dns-check)  phase_dns_check ;;
     activate)   phase_activate ;;

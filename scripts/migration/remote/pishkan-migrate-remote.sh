@@ -1216,6 +1216,68 @@ mig_public_or_route() {
   ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}'
 }
 
+# Issue a certificate for the names that already resolve here — and only those.
+# Certbot validates every name in one order: a single alias still pointing at the
+# old server fails the whole certificate, which is exactly what happened when the
+# imported configuration carried omorino.ir along with the domain.
+conf_set() {
+  local file="$1" key="$2" value="$3"
+  if grep -qE "^${key}=" "$file" 2>/dev/null; then
+    sed -i "s|^${key}=.*|${key}=${value}|" "$file"
+  else
+    printf '%s=%s\n' "$key" "$value" >>"$file"
+  fi
+}
+
+cmd_tls_issue() {
+  require_root
+  local domain="" email="" www=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --domain) shift; domain="${1:-}" ;;
+      --email) shift; email="${1:-}" ;;
+      --www) shift; www="${1:-}" ;;
+      *) fail_closed "unknown argument for tls-issue: $1" ;;
+    esac
+    shift
+  done
+  local conf="${CONFIG_DIR}/deploy.conf"
+  [ -f "$conf" ] || fail_closed "deploy.conf is missing on this host"
+  [ -n "$domain" ] || domain="$(grep -E '^DOMAIN=' "$conf" | tail -1 | cut -d= -f2-)"
+  [ -n "$domain" ] || fail_closed "no domain configured"
+  [ -n "$email" ] || email="$(grep -E '^ACME_EMAIL=' "$conf" | tail -1 | cut -d= -f2-)"
+
+  record_reset
+  local backup; backup="$(mktemp)"
+  cp -a "$conf" "$backup"
+  conf_set "$conf" DOMAIN "$domain"
+  [ -n "$email" ] && conf_set "$conf" ACME_EMAIL "$email"
+  [ -n "$www" ] && conf_set "$conf" DOMAIN_WWW "$www"
+  conf_set "$conf" DOMAIN_ALIASES ""
+  conf_set "$conf" TLS_MODE auto
+  record tls "domain" "$domain"
+  record tls "www" "${www:-none}"
+  record tls "aliasesCleared" "true"
+
+  local out
+  if ! out="$(pishkan provision --tls 2>&1)"; then
+    record tls "logTail" "$(printf '%s' "$out" | tail -n 8 | tr '\n' '~' | cut -c1-900)"
+    cp -a "$backup" "$conf"
+    rm -f "$backup"
+    fail_closed "issuing the certificate failed: $(printf '%s' "$out" | grep -iE 'error|failed|detail' | tail -n 1)"
+  fi
+  rm -f "$backup"
+  record tls "provisionTail" "$(printf '%s' "$out" | tail -n 3 | tr '\n' '~' | cut -c1-300)"
+  local cert="/etc/letsencrypt/live/${domain}/fullchain.pem"
+  [ -f "$cert" ] || fail_closed "provision reported success but ${cert} does not exist"
+  record tls "certificate" "$cert"
+  record tls "validUntil" "$(openssl x509 -enddate -noout -in "$cert" 2>/dev/null | cut -d= -f2)"
+  record tls "sans" "$(openssl x509 -noout -text -in "$cert" 2>/dev/null | grep -A1 'Subject Alternative Name' | tail -n 1 | tr -s ' ' | cut -c1-300)"
+  record tls "localHttps" "$(curl -sS -k -o /dev/null -m 8 -w '%{http_code}' -H "Host: ${domain}" https://127.0.0.1/ 2>/dev/null || true)"
+  record tls "result" "ok"
+  emit_json ok
+}
+
 cmd_web_status() {
   record_reset
   local domain public_ip code
@@ -2115,6 +2177,7 @@ case "$SUBCOMMAND" in
   mail-status)    cmd_mail_status ;;
   mail-up)        cmd_mail_up ;;
   web-status)     cmd_web_status ;;
+  tls-issue)      cmd_tls_issue "$@" ;;
   identity)       cmd_identity ;;
   sql)            cmd_sql "$@" ;;
   verify-data)    cmd_verify_data "$@" ;;
