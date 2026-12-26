@@ -1160,10 +1160,22 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "mail-images",
- "lastStatus": "ok",
+ "lastPhase": "dkim",
+ "lastStatus": "failed",
  "lastSuccessAt": "2026-12-26T16:20:53Z",
  "lastSuccessPhase": "mail-images",
+ "mailDkim": {
+  "dkim": {
+   "archived": "/opt/pishkan/mail/dkim-archive/20261226T173102Z",
+   "helperTail": "MX     @              → mail.takpishkhan.com   (priority 10)~A      mail           → server IP   (in Cloudflare: DNS only / grey cloud)~TXT    @              → \"v=spf1 mx ~all\"~TXT    _dmarc         → \"v=DMARC1; p=quarantine; rua=mailto:postmaster@takpishkhan.com\"~TXT    mail._domainkey  → v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmqeQkNBCaWZnSdFR7lbqXyrCsh7/eSB7e+3Lz",
+   "privateKey": "/opt/pishkan/mail/config/rspamd/dkim/takpishkhan.com-mail.private/tmp/docker-mailserver/rspamd/dkim/takpishkhan.com-mail.private",
+   "record": "v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAytqO7ZA23bXycporDnyBBpgwNnB/dIQgwAxbIZbQcJz4Ju/vdu1MF5dID4RyAzWL3f7PNMSX99dDC64aRjzENWn9y4PFTQ5ZQuM7LYUm06w5gA3eYl1c1U7bbfuA3dfsr/NlBvilLRJHOhFumzlqiaV1s/wM0+hDZVeJvwqlkToHZ7fzfBWDbVHipwrrTIB4zrzBwZXRMOaQPzOgt9MUHjWnQUW//P/gwchuJV1O/wRXitSHnHzMmh1EuwsoD4RlGPNMxOHM81V2lIxFBVmKvprxaX+Esab5Yqnv8CGL+NKNCTY5Lg/ZyNJL2R+JYmMbCXpHto3TaRaefReW3kKyRQIDAQAB",
+   "recordFile": "/opt/pishkan/mail/config/rspamd/dkim/takpishkhan.com-mail.public.dns.txt",
+   "result": "ok"
+  },
+  "hasPrivateKey": false,
+  "result": "ok"
+ },
  "mailImages": {
   "destination": {
    "mailImages": {
@@ -1190,7 +1202,7 @@
  },
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "mail-images",
+ "phase": "dkim",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1755,6 +1767,12 @@
    "detail": "containers=0 dkimKeys=0",
    "phase": "mail-images",
    "status": "ok"
+  },
+  {
+   "at": "2026-12-26T17:31:08Z",
+   "detail": "no public DKIM record was returned",
+   "phase": "dkim",
+   "status": "failed"
   }
  ],
  "prepareProgress": {
@@ -2505,7 +2523,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-26T16:20:09Z",
+ "startedAt": "2026-12-26T17:30:40Z",
  "sync": {
   "completedAt": "2026-12-25T22:12:33Z",
   "freezeMinutes": 2880,
@@ -2553,7 +2571,7 @@
   "mode": "parallel-4",
   "seconds": 26
  },
- "updatedAt": "2026-12-26T16:20:53Z",
+ "updatedAt": "2026-12-26T17:31:08Z",
  "verification": {
   "apiStoppedByRestore": false,
   "apiStoppedForComparison": "yes",
