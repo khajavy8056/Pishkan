@@ -1276,7 +1276,7 @@
   "uploadsFiles": 39
  },
  "lastPhase": "purge",
- "lastStatus": "ok",
+ "lastStatus": "failed",
  "lastSuccessAt": "2026-12-26T21:24:50Z",
  "lastSuccessPhase": "purge",
  "mailDkim": {
@@ -1978,6 +1978,12 @@
    "detail": "probe — see purgeProbe.log",
    "phase": "purge",
    "status": "ok"
+  },
+  {
+   "at": "2026-12-26T21:38:05Z",
+   "detail": "the purge did not finish in ten minutes — see purgeLog",
+   "phase": "purge",
+   "status": "failed"
   }
  ],
  "prepareProgress": {
@@ -1995,10 +2001,19 @@
  "purge": {
   "error": "the purge command exited 5",
   "purge": {
+   "log": "/var/log/pishkan/purge-test-dry-run.log",
    "mode": "dry-run",
    "out": "    \"messenger_thread_targets\"~  ],~  \"blockedButProtected\": [],~  \"cyclicTables\": [],~  \"deleteOrder\": [~    \"custom_requests\",~    \"ledger_entries\",~    \"financial_operations\",~    \"compensation_entries\",~    \"discount_code_usages\",~    \"document_reviews\",~    \"organization_disbursement_claims\",~    \"organization_disbursements\",~    \"payment_callbacks\",~    \"referral_rewards\",~    \"request_claim_attempts\",~    \"request_commission_shares\",~    \"request_declines\",~    \"request_documents\",~    \"request_events\",~    \"request_handoffs\",~    \"request_submission_keys\",~    \"request_verification_codes\",~    \"guest_chat_sessions\",~    \"messenger_outbox\",~    \"messenger_thread_targets\",~    \"office_ticket_events\",~    \"office_ticket_members\",~    \"support_ticket_messages\",~    \"wallet_transactions\",~    \"customer_documents\",~    \"office_tickets\",~    \"support_tickets\",~    \"messages\",~    \"payments\",~    \"invoices\",~    \"threads\",~    \"requests\"~  ]~}~",
    "rc": "5",
-   "result": "refused"
+   "result": "ok",
+   "started": "yes"
+  },
+  "result": "ok"
+ },
+ "purgeLog": {
+  "purge": {
+   "log": "",
+   "result": "ok"
   },
   "result": "ok"
  },
@@ -2747,7 +2762,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-26T21:24:31Z",
+ "startedAt": "2026-12-26T21:25:26Z",
  "sync": {
   "completedAt": "2026-12-25T22:12:33Z",
   "freezeMinutes": 2880,
@@ -2813,7 +2828,7 @@
    "version": " Version: 1.0.1269 | Release: 20261226194030 | Commit: 4d4dafc29cca2d6a5f58e9bef41870d5fdd26bbb"
   }
  },
- "updatedAt": "2026-12-26T21:24:50Z",
+ "updatedAt": "2026-12-26T21:38:05Z",
  "verification": {
   "apiStoppedByRestore": false,
   "apiStoppedForComparison": "yes",
