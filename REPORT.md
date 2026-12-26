@@ -1,7 +1,7 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-26T21:21:54Z
+- updated: 2026-12-26T21:24:50Z
 - last phase: purge (ok)
 
 | Phase | Status | At | Detail |
@@ -114,6 +114,8 @@
 | purge | failed | 2026-12-26T20:39:48Z | the purge reported a problem (rc=3) — see purge.purge.out: the purge command exited 5 |
 | purge | ok | 2026-12-26T20:41:21Z | mode=dry-run |
 | purge | ok | 2026-12-26T21:21:54Z | probe — see purgeProbe.log |
+| purge | failed | 2026-12-26T21:23:19Z | the purge probe failed |
+| purge | ok | 2026-12-26T21:24:50Z | probe — see purgeProbe.log |
 
 ## Source
 - hostname: 79137125492670162907

@@ -1276,8 +1276,8 @@
   "uploadsFiles": 39
  },
  "lastPhase": "purge",
- "lastStatus": "failed",
- "lastSuccessAt": "2026-12-26T21:21:54Z",
+ "lastStatus": "ok",
+ "lastSuccessAt": "2026-12-26T21:24:50Z",
  "lastSuccessPhase": "purge",
  "mailDkim": {
   "dkim": {
@@ -1972,6 +1972,12 @@
    "detail": "the purge probe failed",
    "phase": "purge",
    "status": "failed"
+  },
+  {
+   "at": "2026-12-26T21:24:50Z",
+   "detail": "probe — see purgeProbe.log",
+   "phase": "purge",
+   "status": "ok"
   }
  ],
  "prepareProgress": {
@@ -1998,7 +2004,7 @@
  },
  "purgeProbe": {
   "purge": {
-   "log": "/var/log/pishkan/purge-test-dry-run.log",
+   "log": "node=v22.24.0~dist=-rw-r--r-- 1 pishkan pishkan 12317 Dec 27 00:15 dist/cli/purge-test-data.js~ERR SASL: SCRAM-SERVER-FIRST-MESSAGE: client password must be a string~nodeRc=1",
    "mode": "dry-run",
    "result": "ok",
    "started": "yes"
@@ -2741,7 +2747,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-26T21:22:57Z",
+ "startedAt": "2026-12-26T21:24:31Z",
  "sync": {
   "completedAt": "2026-12-25T22:12:33Z",
   "freezeMinutes": 2880,
@@ -2807,7 +2813,7 @@
    "version": " Version: 1.0.1269 | Release: 20261226194030 | Commit: 4d4dafc29cca2d6a5f58e9bef41870d5fdd26bbb"
   }
  },
- "updatedAt": "2026-12-26T21:23:19Z",
+ "updatedAt": "2026-12-26T21:24:50Z",
  "verification": {
   "apiStoppedByRestore": false,
   "apiStoppedForComparison": "yes",
