@@ -1275,8 +1275,8 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "update",
- "lastStatus": "ok",
+ "lastPhase": "purge",
+ "lastStatus": "failed",
  "lastSuccessAt": "2026-12-26T19:46:53Z",
  "lastSuccessPhase": "update",
  "mailDkim": {
@@ -1317,7 +1317,7 @@
  },
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "update",
+ "phase": "purge",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1942,6 +1942,12 @@
    "detail": "see updateTry",
    "phase": "update",
    "status": "ok"
+  },
+  {
+   "at": "2026-12-26T20:38:17Z",
+   "detail": "the purge report failed: the purge command exited 5",
+   "phase": "purge",
+   "status": "failed"
   }
  ],
  "prepareProgress": {
@@ -2692,7 +2698,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-26T19:46:30Z",
+ "startedAt": "2026-12-26T20:37:54Z",
  "sync": {
   "completedAt": "2026-12-25T22:12:33Z",
   "freezeMinutes": 2880,
@@ -2758,7 +2764,7 @@
    "version": " Version: 1.0.1269 | Release: 20261226194030 | Commit: 4d4dafc29cca2d6a5f58e9bef41870d5fdd26bbb"
   }
  },
- "updatedAt": "2026-12-26T19:46:53Z",
+ "updatedAt": "2026-12-26T20:38:17Z",
  "verification": {
   "apiStoppedByRestore": false,
   "apiStoppedForComparison": "yes",
