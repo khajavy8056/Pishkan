@@ -1309,6 +1309,21 @@ cmd_web_status() {
 # Create a DKIM key on the destination and report its public record. The old
 # public files are moved aside first (not deleted), because the helper reuses an
 # existing public file instead of generating a key when it finds one.
+# Run the updater the same way the deploy workflow does, but keep the output so
+# the reason for a failure survives (the deploy log is not always retrievable).
+cmd_update_try() {
+  require_root
+  local ref="${1:-}" rc=0 out
+  record_reset
+  record update "ref" "$ref"
+  out="$(pishkan update ${ref:+--ref "$ref"} 2>&1)" || rc=$?
+  record update "rc" "$rc"
+  record update "tail" "$(printf '%s' "$out" | grep -v '^[[:space:]]*$' | tail -n 12 | tr '\n' '~' | cut -c1-1200)"
+  if [ "$rc" -ne 0 ]; then record update "result" "failed"; emit_json error "$rc"; return "$rc"; fi
+  record update "version" "$(pishkan status 2>/dev/null | grep -iE 'Version:' | head -1 | tr -s ' ')"
+  record update "result" "ok"; emit_json ok
+}
+
 cmd_mail_dkim() {
   require_root
   local domain="${MAIL_DOMAIN:-}"
@@ -2289,6 +2304,7 @@ case "$SUBCOMMAND" in
   mail-up)        cmd_mail_up ;;
   mail-images)    cmd_mail_images "$@" ;;
   mail-dkim)      cmd_mail_dkim ;;
+  update-try)     shift; cmd_update_try "$@" ;;
   web-status)     cmd_web_status ;;
   tls-issue)      cmd_tls_issue "$@" ;;
   identity)       cmd_identity ;;
