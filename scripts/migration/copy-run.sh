@@ -682,7 +682,7 @@ phase_purge() {
   CURRENT_PHASE="purge"
   local mode="dry-run" rc=0 deadline=0 view
   if [ "${CONFIRM:-}" = "PROBE" ]; then
-    mig_run_agent dest purge-test probe || mig_fail "the purge probe failed"
+    MIG_REMOTE_ENV="PURGE_MODE=probe" mig_run_agent dest purge-test || mig_fail "the purge probe failed"
     mig_state_merge_agent_json "purgeProbe" "$MIG_LAST_JSON"
     mig_phase purge ok "probe — see purgeProbe.log"
     return 0
@@ -695,20 +695,20 @@ phase_purge() {
     require_confirm_any "reports what a purge would delete" ACTIVATE
   fi
 
-  mig_run_agent dest purge-test "$mode" || mig_fail "the purge command could not be started"
+  MIG_REMOTE_ENV="PURGE_MODE=${mode}" mig_run_agent dest purge-test || mig_fail "the purge command could not be started"
   mig_state_merge_agent_json "purge" "$MIG_LAST_JSON"
 
   while [ "$deadline" -lt 40 ]; do
     sleep 15
     deadline=$((deadline + 1))
-    mig_run_agent dest purge-test log || mig_fail "the purge log could not be read"
+    MIG_REMOTE_ENV="PURGE_MODE=log" mig_run_agent dest purge-test || mig_fail "the purge log could not be read"
     view="$(mig_json_value "$MIG_LAST_JSON" log '')"
     case "$view" in
       *"exit=0"*) mig_state_merge_agent_json "purgeLog" "$MIG_LAST_JSON"; mig_phase purge ok "mode=$mode"; return 0 ;;
       *"exit="*) mig_state_merge_agent_json "purgeLog" "$MIG_LAST_JSON"; mig_fail "the purge command failed — see purgeLog in the operation file" ;;
     esac
   done
-  mig_run_agent dest purge-test log || true
+  MIG_REMOTE_ENV="PURGE_MODE=log" mig_run_agent dest purge-test || true
   mig_state_merge_agent_json "purgeLog" "$MIG_LAST_JSON"
   mig_fail "the purge did not finish in ten minutes — see purgeLog"
 }

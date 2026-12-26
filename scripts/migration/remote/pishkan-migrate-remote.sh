@@ -1321,7 +1321,9 @@ cmd_web_status() {
 # unless the caller explicitly asks to apply, because this deletes data.
 cmd_purge_test() {
   require_root
-  local mode="${1:-dry-run}" log dir
+  # The mode arrives in the environment: positional arguments after the
+  # subcommand are not guaranteed to survive the agent's entry point.
+  local mode="${PURGE_MODE:-${1:-dry-run}}" log dir
   record_reset
   dir="$(readlink -f /opt/pishkan/current 2>/dev/null || echo /opt/pishkan/current)"
   log="/var/log/pishkan/purge-test-${mode}.log"
