@@ -674,6 +674,14 @@ phase_tls() {
 
 # Create the DKIM key on the destination and put its record into the operation
 # file, so the DNS change is a copy-paste of one exact value.
+phase_unpin() {
+  CURRENT_PHASE="unpin"
+  require_confirm_any "releases the version pin so the server follows the branch" ACTIVATE
+  mig_run_agent dest unpin || mig_fail "the version pin could not be released"
+  mig_state_merge_agent_json "unpin" "$MIG_LAST_JSON"
+  mig_phase unpin ok "before=$(mig_json_value "$MIG_LAST_JSON" before 'none')"
+}
+
 phase_cors() {
   CURRENT_PHASE="cors"
   require_confirm_any "narrows the copied CORS origins and restarts the API" ACTIVATE
@@ -1441,6 +1449,7 @@ run_phase() {
     dkim)       phase_dkim ;;
     update)     phase_update ;;
     cors)       phase_cors ;;
+    unpin)      phase_unpin ;;
     sync)       phase_sync ;;
     dns-check)  phase_dns_check ;;
     activate)   phase_activate ;;
