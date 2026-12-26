@@ -668,6 +668,55 @@ phase_tls() {
   mig_notice "HTTPS is on for ${domain} — certificate recorded in the operation file"
 }
 
+
+# Move the mail images from the source to the destination when the registry is
+# not reachable from Iran, then start the stack and confirm the DKIM key.
+phase_mail_images() {
+  CURRENT_PHASE="mail-images"
+  require_phase_ok sync "the destination has to hold the final snapshot first"
+  require_confirm_any "loads images and starts the mail stack on the destination" COPY ACTIVATE
+
+  mig_log "── mail-images: checking which images the destination is missing"
+  mig_run_agent dest mail-images --mode have \
+    || mig_fail "could not ask the destination which mail images it has"
+  local missing all_present
+  missing="$(mig_json_value "$MIG_LAST_JSON" missing '')"
+  all_present="$(mig_json_value "$MIG_LAST_JSON" allPresent 'no')"
+  mig_state_merge_agent_json "mailImages.destination" "$MIG_LAST_JSON"
+  mig_log "destination missing: ${missing:-none}"
+
+  if [ "$all_present" != "yes" ] && [ -n "$missing" ]; then
+    local only archive sha bytes
+    only="$(printf '%s' "$missing" | tr ' ' ',' | sed 's/,$//')"
+    archive="/var/lib/pishkan/migration/mail-images.tar.gz"
+    mig_log "saving ${missing} on the source"
+    PISHKAN_ROLE=source mig_run_agent source mail-images --mode save --file "$archive" --only "$only" \
+      || mig_fail "the source could not write the image archive"
+    mig_state_merge_agent_json "mailImages.source" "$MIG_LAST_JSON"
+    sha="$(mig_json_value "$MIG_LAST_JSON" sha256 '')"
+    bytes="$(mig_json_value "$MIG_LAST_JSON" bytes '0')"
+    [ -n "$sha" ] || mig_fail "the source did not report a checksum for the image archive"
+    mig_log "image archive: ${bytes} bytes, transferring"
+
+    mig_transfer_file_parallel "$archive" "$archive" "$sha"
+    mig_run_agent dest mail-images --mode load --file "$archive" \
+      || mig_fail "the destination could not load the image archive"
+    mig_state_merge_agent_json "mailImages.load" "$MIG_LAST_JSON"
+    mig_ssh source "sudo -n rm -f '$archive'" >/dev/null 2>&1 || true
+    mig_ssh dest "sudo -n rm -f '$archive'" >/dev/null 2>&1 || true
+  fi
+
+  mig_run_agent dest mail-up --operation-id "$OPERATION_ID" \
+    || mig_fail "the mail stack did not start on the destination"
+  mig_state_merge_agent_json "mailImages.up" "$MIG_LAST_JSON"
+  local running dkim
+  running="$(mig_json_value "$MIG_LAST_JSON" running 0)"
+  dkim="$(mig_json_value "$MIG_LAST_JSON" dkimPrivateKeys 0)"
+  mig_state_set mailImages.dkimPrivateKeys "$dkim"
+  mig_phase mail-images ok "containers=${running} dkimKeys=${dkim}"
+  mig_notice "mail stack is up on the destination (${running} containers, ${dkim} DKIM key(s))"
+}
+
 phase_hold() {
   CURRENT_PHASE="hold"
   require_phase_ok sync "the destination has to hold the final snapshot first"
@@ -1353,6 +1402,7 @@ run_phase() {
     test-mode)  phase_test_mode ;;
     hold)       phase_hold ;;
     tls)        phase_tls ;;
+    mail-images) phase_mail_images ;;
     sync)       phase_sync ;;
     dns-check)  phase_dns_check ;;
     activate)   phase_activate ;;

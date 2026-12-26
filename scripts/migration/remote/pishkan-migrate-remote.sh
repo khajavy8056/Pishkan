@@ -1302,6 +1302,73 @@ cmd_web_status() {
   emit_json ok
 }
 
+# Images for the mail stack, moved between hosts when the registry is not
+# reachable from the destination (Docker Hub answers with a TLS timeout there).
+# The same images that are running today travel, so nothing is re-tagged,
+# re-downloaded or replaced by a look-alike.
+cmd_mail_images() {
+  require_root
+  local mode="" file="" only=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --mode) shift; mode="${1:-}" ;;
+      --file) shift; file="${1:-}" ;;
+      --only) shift; only="${1:-}" ;;
+      *) fail_closed "unknown argument for mail-images: $1" ;;
+    esac
+    shift
+  done
+  local root="${MAIL_ROOT_DEFAULT}"
+  [ -f "${root}/docker-compose.yml" ] || fail_closed "the mail compose file is missing on this host"
+  record_reset
+  local images
+  images="$( cd "$root" && docker compose config --images 2>/dev/null | sort -u | tr '\n' ' ' )"
+  [ -n "$images" ] || fail_closed "could not read the image list from the mail compose file"
+  record mailImages "composeImages" "$images"
+
+  case "$mode" in
+    list)
+      record mailImages "result" "ok"
+      emit_json ok
+      return 0
+      ;;
+    have)
+      local missing="" img
+      for img in $images; do
+        docker image inspect "$img" >/dev/null 2>&1 || missing="$missing $img"
+      done
+      record mailImages "missing" "${missing# }"
+      record mailImages "allPresent" "$([ -z "${missing# }" ] && echo yes || echo no)"
+      record mailImages "result" "ok"
+      emit_json ok
+      return 0
+      ;;
+    save)
+      [ -n "$file" ] || fail_closed "save requires --file"
+      local wanted="$images" list="" img
+      [ -n "$only" ] && wanted="$(printf '%s' "$only" | tr ',' ' ')"
+      for img in $wanted; do
+        docker image inspect "$img" >/dev/null 2>&1 && list="$list $img"
+      done
+      [ -n "${list# }" ] || fail_closed "none of the requested images exist on this host"
+      # shellcheck disable=SC2086
+      docker save $list | gzip -1 >"$file" || fail_closed "writing the image archive failed"
+      record mailImages "saved" "${list# }"
+      record mailImages "bytes" "$(stat -c %s "$file")"
+      record mailImages "sha256" "$(sha256sum "$file" | awk '{print $1}')"
+      ;;
+    load)
+      [ -n "$file" ] || fail_closed "load requires --file"
+      [ -f "$file" ] || fail_closed "image archive not found: $file"
+      gzip -dc "$file" | docker load >/dev/null 2>&1 || fail_closed "loading the image archive failed"
+      record mailImages "loaded" "true"
+      ;;
+    *) fail_closed "mail-images requires --mode list|have|save|load" ;;
+  esac
+  record mailImages "result" "ok"
+  emit_json ok
+}
+
 cmd_mail_up() {
   require_root
   record_reset
@@ -2176,6 +2243,7 @@ case "$SUBCOMMAND" in
   ensure-mail-prereqs) cmd_ensure_mail_prereqs "$@" ;;
   mail-status)    cmd_mail_status ;;
   mail-up)        cmd_mail_up ;;
+  mail-images)    cmd_mail_images "$@" ;;
   web-status)     cmd_web_status ;;
   tls-issue)      cmd_tls_issue "$@" ;;
   identity)       cmd_identity ;;
