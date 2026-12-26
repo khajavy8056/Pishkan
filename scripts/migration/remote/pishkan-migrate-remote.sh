@@ -21,6 +21,11 @@
 #   test-mode on|off          mute outbound SMS/email/payments/chat/push
 #   provision [--domain D --email E] [--tls]
 #   set-dns-target --ip A.B.C.D --operation-id ID
+#   logs --path FILE [--lines N] | logs --tmux SESSION
+#   snapshot-logs [--lines N]
+#   conf-value --key KEY
+#   journal --unit UNIT [--lines N] [--grep PATTERN]
+#   set-env-key --key COOKIE_SECURE --value true --operation-id ID
 #                             apply deploy.conf (nginx/TLS/API settings)
 #   freeze on|off [--minutes N]
 #                             hold/restore the public site behind the holding page
@@ -65,7 +70,17 @@ say()  { printf '%s\n' "$*"; }
 step() { printf '── %s\n' "$*"; }
 warn() { printf '! %s\n' "$*" >&2; }
 die()  { printf '✖ %s\n' "$*" >&2; exit 1; }
-fail_closed() { printf '✖ %s\n' "$*" >&2; exit "$EXIT_FAIL_CLOSED"; }
+fail_closed() {
+  # The reason must survive a detached run whose console nobody can read: emit it
+  # as a JSON document (the runner picks it up) as well as on stderr.
+  local message="$*"
+  printf '✖ %s\n' "$message" >&2
+  printf '%s\n' "$JSON_BEGIN"
+  printf '%s' "$message" | python3 -c 'import json,sys; print(json.dumps({"result": "failed", "error": sys.stdin.read().strip()}, ensure_ascii=False))' 2>/dev/null \
+    || printf '{"result": "failed"}\n'
+  printf '%s\n' "$JSON_END"
+  exit "$EXIT_FAIL_CLOSED"
+}
 
 require_root() {
   [ "$(id -u)" -eq 0 ] || fail_closed "this subcommand must run as root"
@@ -225,20 +240,29 @@ mail_restore() {
   record mailRestore "mailboxFiles" "$(count_files "${root}/data" 2>/dev/null || echo 0)"
 
   if [ -f "${src}/roundcube.sql" ] && [ -s "${src}/roundcube.sql" ]; then
-    ( cd "$root" && docker compose up -d webmail-db ) >/dev/null 2>&1 \
-      || fail_closed "could not start the webmail database container"
+    local compose_err="${src}/webmail-compose.log" ping_out="" imp_err=""
+    if ! ( cd "$root" && docker compose up -d webmail-db ) >"$compose_err" 2>&1; then
+      record mailRestore "composeError" "$(tail -n 5 "$compose_err" | tr '\n' '~')"
+      fail_closed "could not start the webmail database container: $(tail -n 3 "$compose_err" | tr '\n' ' ')"
+    fi
     i=0
-    while [ "$i" -lt 60 ]; do
-      if docker exec pishkan-webmail-db sh -c 'exec mariadb-admin -uroot -p"$MARIADB_ROOT_PASSWORD" ping' >/dev/null 2>&1; then
-        break
-      fi
+    while [ "$i" -lt 90 ]; do
+      ping_out="$(docker exec pishkan-webmail-db sh -c 'exec mariadb-admin -uroot -p"$MARIADB_ROOT_PASSWORD" ping' 2>&1)" && break
       i=$((i + 1)); sleep 2
     done
-    if docker exec -i pishkan-webmail-db sh -c 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD"' \
-         <"${src}/roundcube.sql" 2>/dev/null; then
+    record mailRestore "webmailPing" "$(printf '%s' "$ping_out" | tr '\n' '~' | cut -c1-160)"
+    record mailRestore "webmailPingAttempts" "$i"
+    if ! printf '%s' "$ping_out" | grep -qi alive; then
+      record mailRestore "webmailContainer" "$(docker ps -a --filter name=pishkan-webmail-db --format '{{.Status}}' 2>&1 | tr '\n' '~' | cut -c1-160)"
+      record mailRestore "webmailLog" "$(docker logs --tail 15 pishkan-webmail-db 2>&1 | tr '\n' '~' | cut -c1-1200)"
+      fail_closed "the webmail database container did not become ready: $(printf '%s' "$ping_out" | tail -n 1)"
+    fi
+    if imp_err="$(docker exec -i pishkan-webmail-db sh -c 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD"' \
+         <"${src}/roundcube.sql" 2>&1)"; then
       record mailRestore "webmailDbImported" "ok"
     else
-      fail_closed "importing the webmail database failed"
+      record mailRestore "webmailImportError" "$(printf '%s' "$imp_err" | tail -n 5 | tr '\n' '~' | cut -c1-500)"
+      fail_closed "importing the webmail database failed: $(printf '%s' "$imp_err" | tail -n 1)"
     fi
   fi
   return 0
@@ -332,6 +356,17 @@ record_migration_facts() {
   record db "migrationLatest" "$(psql_ro "$db" -c "SELECT COALESCE(max(name),'none') FROM schema_migrations" 2>/dev/null || echo unknown)"
   record db "migrationLastAppliedAt" "$(psql_ro "$db" -c "SELECT COALESCE(max(applied_at),'none') FROM schema_migrations" 2>/dev/null || echo unknown)"
   record db "migrationsSha256" "$(psql_ro "$db" -c "SELECT md5(string_agg(name, ',' ORDER BY name)) FROM schema_migrations" 2>/dev/null || echo unknown)"
+}
+
+# Anything that writes into the migration directory has to create it first: on
+# a freshly installed destination it does not exist yet, and a redirect into a
+# missing directory fails before the command even starts (that is how a
+# provision failure once reported an empty log).
+ensure_migration_dir() {
+  if [ ! -d "$MIGRATION_DIR" ]; then
+    mkdir -p "$MIGRATION_DIR"
+    chmod 0700 "$MIGRATION_DIR"
+  fi
 }
 
 psql_ro() {
@@ -799,6 +834,13 @@ cmd_backup() {
   record backup "sourceVersion" "$version"
   record backup "uploadDir" "$upload_dir"
 
+  # Counts taken before the dump starts. Together with the counts taken after it
+  # they bracket any table that is being written while the snapshot is made, so
+  # the destination can be checked against a window instead of a stale number.
+  mkdir -p "${MIGRATION_DIR}/backup-staging"
+  local before_inventory="${MIGRATION_DIR}/backup-staging/inventory.before.tsv"
+  cmd_inventory_record_only "$before_inventory" 2>/dev/null || true
+
   # 1) Application bundle: pg_dump + uploads + manifest + application key,
   #    encrypted with AES-256-GCM by the project's own CLI. Reusing `pishkan
   #    backup --recovery-file` means the destination restores with the project's
@@ -864,13 +906,25 @@ cmd_backup() {
   while IFS= read -r sibling; do
     [ -n "$sibling" ] || continue
     case "$(basename "$sibling")" in
-      uploads|quarantine) continue ;;
+      # uploads and quarantine travel with the app bundle; `migration` is this
+      # tool's own scratch space and contains the archive being written (tar
+      # reported 'file changed as we read it' because it was archiving itself).
+      uploads|quarantine|migration) continue ;;
     esac
     state_extra+=("$(basename "$sibling")")
   done < <(find "$STATE_DIR" -mindepth 1 -maxdepth 1 2>/dev/null | sort)
   if [ "${#state_extra[@]}" -gt 0 ]; then
-    tar -C "$STATE_DIR" -czf "$extra_dir/state-extras.tar.gz" "${state_extra[@]}" \
-      || fail_closed "archiving the state directory extras failed"
+    record backup "stateExtras" "${state_extra[*]}"
+    # A live ledger or a log that grows while tar reads it makes tar exit 1 even
+    # though the archive is usable, so: keep the first result if it worked, and
+    # otherwise retry while tolerating exactly that, recording what was ignored.
+    local tar_err="${extra_dir}/state-extras.log"
+    if ! tar -C "$STATE_DIR" -czf "$extra_dir/state-extras.tar.gz" "${state_extra[@]}" 2>"$tar_err"; then
+      tar -C "$STATE_DIR" -czf "$extra_dir/state-extras.tar.gz" \
+          --ignore-failed-read --warning=no-file-changed "${state_extra[@]}" 2>>"$tar_err" \
+        || fail_closed "archiving the state directory extras failed: $(tail -n 3 "$tar_err" | tr '\n' ' ')"
+      record backup "stateExtrasTolerated" "$(tail -n 5 "$tar_err" | tr '\n' '~')"
+    fi
     record backup "stateExtras" "${state_extra[*]}"
     record backup "stateExtrasSha256" "$(sha256sum "$extra_dir/state-extras.tar.gz" | awk '{print $1}')"
   fi
@@ -894,9 +948,16 @@ cmd_backup() {
   record backup "uploadsManifestSha256" "$(sha256sum "$extra_dir/uploads.sha256" | awk '{print $1}')"
   record backup "uploadsBytes" "$(bytes_of "$upload_dir")"
 
-  # A recorded inventory is what the destination is compared against, so it is
-  # taken at the same moment as the bundle.
+  # A recorded inventory is what the destination is compared against. Two are
+  # kept: the one below, taken after the dump, and the one taken before the dump
+  # started (further up). Tables whose counts differ between the two were being
+  # written during the snapshot, and the destination is checked against that
+  # window instead of against a single number it can never match.
   cmd_inventory_record_only "${extra_dir}/inventory.tsv"
+  if [ -f "${before_inventory}" ]; then
+    cp -a "$before_inventory" "${extra_dir}/inventory.before.tsv"
+    record backup "inventoryBeforeAt" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+  fi
 
   if [ "$mail_was_running" = "1" ]; then
     ( cd "${MAIL_ROOT_DEFAULT}" && docker compose start ) >/dev/null 2>&1 \
@@ -1052,8 +1113,25 @@ cmd_restore() {
   users_count="$(psql_ro "$db" -c "SELECT count(*) FROM users" 2>/dev/null || echo 0)"
   record restore "destinationTablesBefore" "${tables_count:-0}"
   record restore "destinationUsersBefore" "${users_count:-0}"
-  if [ "${users_count:-0}" != "0" ] && [ "${PISHKAN_ALLOW_EXISTING_DATA:-0}" != "1" ]; then
-    fail_closed "the destination already contains users; refusing to replace them without explicit approval"
+  # A fresh install seeds its own admin account, so "users exist" alone is not
+  # evidence of customer data. The install marker dates the installation: users
+  # created before it existed are real data and must never be replaced silently.
+  local install_marker="${STATE_DIR}/.install-complete" marker_epoch=0 users_predating=-1
+  [ -f "$install_marker" ] && marker_epoch="$(stat -c %Y "$install_marker" 2>/dev/null || echo 0)"
+  if [ "${users_count:-0}" != "0" ]; then
+    # Whatever this restore is about to replace is written down first: the record
+    # must be able to say whose accounts were overwritten, not just how many.
+    local replaced
+    replaced="$(psql_ro "$db" -c "SELECT id || '|' || coalesce(email, username, '') || '|' || created_at FROM users ORDER BY created_at LIMIT 25" 2>/dev/null | tr '\n' '~' || true)"
+    record restore "replacedUsers" "${replaced:-unreadable}"
+    if [ "${marker_epoch:-0}" -gt 0 ]; then
+      users_predating="$(psql_ro "$db" -c "SELECT count(*) FROM users WHERE created_at::timestamptz < to_timestamp($marker_epoch)" 2>/dev/null || echo -1)"
+    fi
+    record restore "destinationUsersPredatingInstall" "$users_predating"
+  fi
+  if [ "${users_count:-0}" != "0" ] && [ "${users_predating:-1}" != "0" ] \
+     && [ "${PISHKAN_ALLOW_EXISTING_DATA:-0}" != "1" ]; then
+    fail_closed "the destination already contains ${users_count} users that predate its own installation; refusing to replace them without explicit approval"
   fi
 
   # `pishkan restore` already stops the service, takes a safety backup, restores
@@ -1066,6 +1144,382 @@ cmd_restore() {
   record restore "restoredAt" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 
   emit_json ok
+}
+
+# The mail stack is docker-mailserver + a webmail database, installed outside
+# install.sh ("provisioned separately"). A destination therefore needs docker
+# before the mail bundle can be restored; Ubuntu's own package is used because
+# download.docker.com is not reliably reachable from Iran.
+# Read-only picture of the mail stack. After any phase that stops the containers
+# for a consistent snapshot, this is how we prove they came back.
+# Bring the mail stack up on the destination. Called only at activate time: while
+# DNS still points at France, a running mail server on the copy could answer for
+# the same domain and split delivery.
+# Proof that the people on the copy are the same people: the same accounts, the
+# same password hashes, the same MFA secrets, and the same application key that
+# decrypts their stored secrets. Only fingerprints leave this host.
+# Read-only single-value query, for questions the fixed subcommands cannot
+# answer. Refuses anything that is not a SELECT.
+cmd_sql() {
+  local query=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --query) shift; query="${1:-}" ;;
+      *) fail_closed "unknown argument for sql: $1" ;;
+    esac
+    shift
+  done
+  [ -n "$query" ] || fail_closed "sql requires --query"
+  case "$(printf '%s' "$query" | tr '[:lower:]' '[:upper:]' | tr -d ' ')" in
+    SELECT*|WITHSELECT*) ;;
+    *) fail_closed "sql only runs SELECT statements" ;;
+  esac
+  record_reset
+  local out
+  out="$(psql_ro "$(resolve_db_name)" -c "$query" 2>&1 || true)"
+  record sql "value" "$(printf '%s' "$out" | tr '\n' '~' | cut -c1-400)"
+  record sql "result" "ok"
+  emit_json ok
+}
+
+cmd_identity() {
+  record_reset
+  local db
+  db="$(resolve_db_name)"
+  local users_fp
+  users_fp="$(psql_ro "$db" -c "SELECT coalesce(md5(string_agg(id||':'||coalesce(password_hash,'')||':'||coalesce(mfa_secret,'')||':'||coalesce(status,'')||':'||coalesce(role_id,''), '|' ORDER BY id)), 'empty') FROM users" 2>/dev/null || echo unreadable)"
+  record identity "usersFingerprint" "${users_fp:-unreadable}"
+  record identity "usersCount" "$(psql_ro "$db" -c 'SELECT count(*) FROM users' 2>/dev/null || echo missing)"
+  record identity "staffCount" "$(psql_ro "$db" -c "SELECT count(*) FROM users WHERE kind='staff'" 2>/dev/null || echo missing)"
+  record identity "adminCount" "$(psql_ro "$db" -c "SELECT count(*) FROM users WHERE kind='admin'" 2>/dev/null || echo missing)"
+  record identity "customerCount" "$(psql_ro "$db" -c "SELECT count(*) FROM users WHERE kind='customer'" 2>/dev/null || echo missing)"
+  record identity "mfaEnabledCount" "$(psql_ro "$db" -c 'SELECT count(*) FROM users WHERE mfa_enabled=1' 2>/dev/null || echo missing)"
+  record identity "rolesFingerprint" "$(psql_ro "$db" -c "SELECT coalesce(md5(string_agg(id||':'||coalesce(name,''), '|' ORDER BY id)), 'empty') FROM roles" 2>/dev/null || echo unreadable)"
+  # The key itself never leaves the host: only a hash of it is compared.
+  if [ -f "$ENV_FILE" ]; then
+    local key_sha
+    key_sha="$(grep -E '^APP_ENCRYPTION_KEY=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r' | sha256sum | awk '{print $1}')"
+    record identity "appKeyFingerprint" "${key_sha:0:32}"
+    record identity "appKeyPresent" "$([ -n "$(grep -E '^APP_ENCRYPTION_KEY=' "$ENV_FILE" || true)" ] && echo yes || echo no)"
+  else
+    record identity "appKeyPresent" "no"
+    record identity "appKeyFingerprint" "missing"
+  fi
+  record identity "result" "ok"
+  emit_json ok
+}
+
+# What the outside world sees, from the host's own point of view: listening
+# sockets, nginx's own test, its certificate paths, the firewall, and a request
+# to the public address that does not depend on anyone's laptop.
+mig_public_or_route() {
+  ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}'
+}
+
+# Issue a certificate for the names that already resolve here — and only those.
+# Certbot validates every name in one order: a single alias still pointing at the
+# old server fails the whole certificate, which is exactly what happened when the
+# imported configuration carried omorino.ir along with the domain.
+conf_set() {
+  local file="$1" key="$2" value="$3"
+  if grep -qE "^${key}=" "$file" 2>/dev/null; then
+    sed -i "s|^${key}=.*|${key}=${value}|" "$file"
+  else
+    printf '%s=%s\n' "$key" "$value" >>"$file"
+  fi
+}
+
+cmd_tls_issue() {
+  require_root
+  local domain="" email="" www=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --domain) shift; domain="${1:-}" ;;
+      --email) shift; email="${1:-}" ;;
+      --www) shift; www="${1:-}" ;;
+      *) fail_closed "unknown argument for tls-issue: $1" ;;
+    esac
+    shift
+  done
+  local conf="${CONFIG_DIR}/deploy.conf"
+  [ -f "$conf" ] || fail_closed "deploy.conf is missing on this host"
+  [ -n "$domain" ] || domain="$(grep -E '^DOMAIN=' "$conf" | tail -1 | cut -d= -f2-)"
+  [ -n "$domain" ] || fail_closed "no domain configured"
+  [ -n "$email" ] || email="$(grep -E '^ACME_EMAIL=' "$conf" | tail -1 | cut -d= -f2-)"
+
+  record_reset
+  local backup; backup="$(mktemp)"
+  cp -a "$conf" "$backup"
+  conf_set "$conf" DOMAIN "$domain"
+  [ -n "$email" ] && conf_set "$conf" ACME_EMAIL "$email"
+  [ -n "$www" ] && conf_set "$conf" DOMAIN_WWW "$www"
+  conf_set "$conf" DOMAIN_ALIASES ""
+  conf_set "$conf" TLS_MODE auto
+  record tls "domain" "$domain"
+  record tls "www" "${www:-none}"
+  record tls "aliasesCleared" "true"
+
+  local out
+  if ! out="$(pishkan provision --tls 2>&1)"; then
+    record tls "logTail" "$(printf '%s' "$out" | tail -n 8 | tr '\n' '~' | cut -c1-900)"
+    cp -a "$backup" "$conf"
+    rm -f "$backup"
+    fail_closed "issuing the certificate failed: $(printf '%s' "$out" | grep -iE 'error|failed|detail' | tail -n 1)"
+  fi
+  rm -f "$backup"
+  record tls "provisionTail" "$(printf '%s' "$out" | tail -n 3 | tr '\n' '~' | cut -c1-300)"
+  local cert="/etc/letsencrypt/live/${domain}/fullchain.pem"
+  [ -f "$cert" ] || fail_closed "provision reported success but ${cert} does not exist"
+  record tls "certificate" "$cert"
+  record tls "validUntil" "$(openssl x509 -enddate -noout -in "$cert" 2>/dev/null | cut -d= -f2)"
+  record tls "sans" "$(openssl x509 -noout -text -in "$cert" 2>/dev/null | grep -A1 'Subject Alternative Name' | tail -n 1 | tr -s ' ' | cut -c1-300)"
+  record tls "localHttps" "$(curl -sS -k -o /dev/null -m 8 -w '%{http_code}' -H "Host: ${domain}" https://127.0.0.1/ 2>/dev/null || true)"
+  record tls "result" "ok"
+  emit_json ok
+}
+
+cmd_web_status() {
+  record_reset
+  local domain public_ip code
+  domain="$(grep -E '^DOMAIN=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\r')"
+  public_ip="$(mig_public_or_route)"
+  code() { curl -sS -o /dev/null -m 6 -w '%{http_code}' "$@" 2>/dev/null || true; }
+  record web "domain" "${domain:-unknown}"
+  record web "listen" "$(ss -lntp 2>/dev/null | grep -E ':(80|443|25|587|993) ' | tr '\n' '~' | cut -c1-400)"
+  record web "nginxActive" "$(systemctl is-active nginx 2>/dev/null || true)"
+  record web "nginxTest" "$(nginx -t 2>&1 | tail -n 2 | tr '\n' ' ' | cut -c1-300)"
+  record web "sitesEnabled" "$(ls /etc/nginx/sites-enabled/ 2>/dev/null | tr '\n' ' ' || true)"
+  record web "serverNames" "$(grep -h 'server_name' /etc/nginx/sites-enabled/* 2>/dev/null | tr '\n' ' ' | cut -c1-300)"
+  record web "sslCertLines" "$(grep -h 'ssl_certificate' /etc/nginx/sites-enabled/* 2>/dev/null | tr -s ' ' | tr '\n' ' ' | cut -c1-300)"
+  record web "liveDirs" "$(ls /etc/letsencrypt/live 2>/dev/null | tr '\n' ' ' || true)"
+  record web "certFiles" "$(find /etc/letsencrypt/live -name fullchain.pem 2>/dev/null | tr '\n' ' ' || true)"
+  record web "errorLog" "$(tail -n 8 /var/log/nginx/error.log 2>/dev/null | tr '\n' '~' | cut -c1-500)"
+  record web "acmeLog" "$(grep -iE 'error|failed|timeout|urn:ietf' /var/log/letsencrypt/letsencrypt.log 2>/dev/null | tail -n 4 | tr '\n' '~' | cut -c1-500)"
+  record web "localHttp" "$(code -H "Host: ${domain:-localhost}" http://127.0.0.1/)"
+  record web "localHttps" "$(code -k -H "Host: ${domain:-localhost}" https://127.0.0.1/)"
+  record web "publicHttp" "$(code -H "Host: ${domain:-localhost}" "http://${public_ip:-127.0.0.1}/")"
+  record web "result" "ok"
+  emit_json ok
+}
+
+# Images for the mail stack, moved between hosts when the registry is not
+# reachable from the destination (Docker Hub answers with a TLS timeout there).
+# The same images that are running today travel, so nothing is re-tagged,
+# re-downloaded or replaced by a look-alike.
+# Create a DKIM key on the destination and report its public record. The old
+# public files are moved aside first (not deleted), because the helper reuses an
+# existing public file instead of generating a key when it finds one.
+cmd_mail_dkim() {
+  require_root
+  local domain="${MAIL_DOMAIN:-}"
+  record_reset
+  local root="${MAIL_ROOT_DEFAULT}" dkimdir="${MAIL_ROOT_DEFAULT}/config/rspamd/dkim"
+  [ -n "$domain" ] || domain="$(grep -E '^MAIL_DOMAIN=' "${root}/mail.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\r')"
+  [ -n "$domain" ] || fail_closed "could not determine the mail domain"
+
+  mkdir -p "${root}/dkim-archive"
+  local stamp; stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+  if [ -d "$dkimdir" ]; then
+    mkdir -p "${root}/dkim-archive/${stamp}"
+    find "$dkimdir" -maxdepth 1 -type f -name "${domain}-*" -exec mv {} "${root}/dkim-archive/${stamp}/" \; 2>/dev/null || true
+    record dkim "archived" "${root}/dkim-archive/${stamp}"
+  fi
+
+  local out
+  out="$(PISHKAN_NONINTERACTIVE=1 pishkan-mail dns 2>&1 || true)"
+  record dkim "helperTail" "$(printf '%s' "$out" | tail -n 6 | tr '\n' '~' | cut -c1-400)"
+
+  local pub="${dkimdir}/${domain}-mail.public.dns.txt"
+  if [ ! -s "$pub" ]; then
+    # The helper may write into the container's own tree; ask it directly.
+    docker exec pishkan-mail sh -c "setup config dkim domain ${domain}" >/dev/null 2>&1 || true
+    sleep 2
+    PISHKAN_NONINTERACTIVE=1 pishkan-mail dns >/dev/null 2>&1 || true
+  fi
+  [ -s "$pub" ] || fail_closed "no public DKIM record file was produced at ${pub}"
+  record dkim "record" "$(tr -d '\r\n' < "$pub")"
+  record dkim "recordFile" "$pub"
+  record dkim "privateKey" "$( { find "$dkimdir" -name '*.private' -o -name '*.key' 2>/dev/null | head -n 1; } | tr -d '\n'; docker exec pishkan-mail sh -c 'ls /tmp/docker-mailserver/rspamd/dkim/*.private 2>/dev/null | head -n 1' 2>/dev/null | tr -d '\r\n' )"
+  record dkim "result" "ok"
+  emit_json ok
+}
+
+cmd_mail_images() {
+  require_root
+  local mode="" file="" only=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --mode) shift; mode="${1:-}" ;;
+      --file) shift; file="${1:-}" ;;
+      --only) shift; only="${1:-}" ;;
+      *) fail_closed "unknown argument for mail-images: $1" ;;
+    esac
+    shift
+  done
+  local root="${MAIL_ROOT_DEFAULT}"
+  [ -f "${root}/docker-compose.yml" ] || fail_closed "the mail compose file is missing on this host"
+  record_reset
+  local images
+  images="$( cd "$root" && docker compose config --images 2>/dev/null | sort -u | tr '\n' ' ' )"
+  [ -n "$images" ] || fail_closed "could not read the image list from the mail compose file"
+  record mailImages "composeImages" "$images"
+
+  case "$mode" in
+    list)
+      record mailImages "result" "ok"
+      emit_json ok
+      return 0
+      ;;
+    have)
+      local missing="" img
+      for img in $images; do
+        docker image inspect "$img" >/dev/null 2>&1 || missing="$missing $img"
+      done
+      record mailImages "missing" "${missing# }"
+      record mailImages "allPresent" "$([ -z "${missing# }" ] && echo yes || echo no)"
+      record mailImages "result" "ok"
+      emit_json ok
+      return 0
+      ;;
+    save)
+      [ -n "$file" ] || fail_closed "save requires --file"
+      local wanted="$images" list="" img
+      [ -n "$only" ] && wanted="$(printf '%s' "$only" | tr ',' ' ')"
+      for img in $wanted; do
+        docker image inspect "$img" >/dev/null 2>&1 && list="$list $img"
+      done
+      [ -n "${list# }" ] || fail_closed "none of the requested images exist on this host"
+      # shellcheck disable=SC2086
+      docker save $list | gzip -1 >"$file" || fail_closed "writing the image archive failed"
+      record mailImages "saved" "${list# }"
+      record mailImages "bytes" "$(stat -c %s "$file")"
+      record mailImages "sha256" "$(sha256sum "$file" | awk '{print $1}')"
+      ;;
+    load)
+      [ -n "$file" ] || fail_closed "load requires --file"
+      [ -f "$file" ] || fail_closed "image archive not found: $file"
+      gzip -dc "$file" | docker load >/dev/null 2>&1 || fail_closed "loading the image archive failed"
+      record mailImages "loaded" "true"
+      ;;
+    *) fail_closed "mail-images requires --mode list|have|save|load" ;;
+  esac
+  record mailImages "result" "ok"
+  emit_json ok
+}
+
+cmd_mail_up() {
+  require_root
+  record_reset
+  local root="${MAIL_ROOT_DEFAULT}"
+  [ -f "${root}/docker-compose.yml" ] || fail_closed "the mail stack is not present on this host"
+  command -v docker >/dev/null 2>&1 || fail_closed "docker is not installed on this host"
+  # Registry pulls from inside Iran are intermittent: pull explicitly, retry, and
+  # only then start. The images are large and a single CloudFront error otherwise
+  # looks like a broken mail stack.
+  local out attempt
+  for attempt in 1 2 3 4; do
+    if out="$( cd "$root" && docker compose pull 2>&1 )"; then
+      break
+    fi
+    record mailUp "pullAttempt$attempt" "$(printf '%s' "$out" | tail -n 2 | tr '\n' '~' | cut -c1-300)"
+    sleep $(( attempt * 10 ))
+  done
+  if ! out="$( cd "$root" && docker compose up -d 2>&1 )"; then
+    record mailUp "composeError" "$(printf '%s' "$out" | tail -n 5 | tr '\n' '~')"
+    fail_closed "starting the mail stack failed: $(printf '%s' "$out" | tail -n 1)"
+  fi
+  local i=0 names running total
+  while [ "$i" -lt 60 ]; do
+    names="$(docker ps --format '{{.Names}}|{{.Status}}' 2>/dev/null | grep -E 'mail|webmail|roundcube' || true)"
+    total="$(printf '%s\n' "$names" | grep -c '|' || true)"
+    running="$(printf '%s\n' "$names" | grep -c '|Up' || true)"
+    [ "${running:-0}" -ge 2 ] && [ "${running:-0}" = "${total:-0}" ] && break
+    i=$((i + 1)); sleep 3
+  done
+  record mailUp "containers" "${names:-none}"
+  record mailUp "running" "${running:-0}"
+  record mailUp "total" "${total:-0}"
+  record mailUp "maildirFiles" "$(count_files "${root}/data" 2>/dev/null || echo 0)"
+  # DKIM keys travel inside the config tree; without them every outgoing message
+  # fails verification at the receivers.
+  # docker-mailserver signs with rspamd here, not opendkim: the keys live under
+  # config/rspamd/dkim. Looking only for opendkim reported "no key" on a host
+  # that had one all along.
+  local dkim
+  dkim="$( { find "${root}/config/rspamd/dkim" -type f 2>/dev/null;
+             find "${root}/config/opendkim" -type f -name '*.private' 2>/dev/null; } \
+           | grep -cE '\.(private|key|pem|txt)$' || true)"
+  record mailUp "dkimPaths" "$( { find "${root}/config/rspamd/dkim" -maxdepth 2 -type f 2>/dev/null | head -n 6; } | tr '\n' ' ' )"
+  record mailUp "dkimPrivateKeys" "${dkim:-0}"
+  [ "${running:-0}" -ge 2 ] || fail_closed "the mail containers are not running after start (${running:-0}/${total:-0})"
+  [ "${dkim:-0}" -ge 1 ] || fail_closed "no DKIM private key found under ${root}; outgoing mail would fail verification"
+  record mailUp "result" "ok"
+  emit_json ok
+}
+
+cmd_mail_status() {
+  record_reset
+  if ! command -v docker >/dev/null 2>&1; then
+    record mailStatus "docker" "absent"
+    record mailStatus "result" "ok"
+    emit_json ok
+    return 0
+  fi
+  local names
+  names="$(docker ps -a --format '{{.Names}}|{{.State}}|{{.Status}}' 2>/dev/null | grep -E 'mail|roundcube|webmail' || true)"
+  record mailStatus "docker" "present"
+  record mailStatus "containers" "${names:-none}"
+  local running total
+  running="$(printf '%s\n' "$names" | grep -c '|running|' || true)"
+  total="$(printf '%s\n' "$names" | grep -c '|' || true)"
+  record mailStatus "running" "${running:-0}"
+  record mailStatus "total" "${total:-0}"
+  record mailStatus "maildirFiles" "$(count_files "${MAIL_ROOT_DEFAULT}/data" 2>/dev/null || echo 0)"
+  if [ -f "${MAIL_ROOT_DEFAULT}/mail.env" ]; then
+    record mailStatus "mailEnv" "present"
+  else
+    record mailStatus "mailEnv" "missing"
+  fi
+  record mailStatus "result" "ok"
+  emit_json ok
+}
+
+cmd_ensure_mail_prereqs() {
+  require_root
+  record_reset
+  local have_docker=no have_compose=no
+  if command -v docker >/dev/null 2>&1; then
+    have_docker=yes
+    docker compose version >/dev/null 2>&1 && have_compose=yes
+  fi
+  record mailPrereqs "dockerBefore" "$have_docker"
+  record mailPrereqs "composeBefore" "$have_compose"
+
+  if [ "$have_docker" = "no" ] || [ "$have_compose" = "no" ]; then
+    export DEBIAN_FRONTEND=noninteractive
+    local log; log="$(mktemp)"
+    apt-get update -qq >"$log" 2>&1 || true
+    local packages=()
+    [ "$have_docker" = "no" ] && packages=(docker.io)
+    [ "$have_compose" = "no" ] && packages+=(docker-compose-v2)
+    apt-get install -y -qq "${packages[@]}" >>"$log" 2>&1 || {
+      # Older archives ship compose v1 as `docker-compose`.
+      apt-get install -y -qq docker-compose >>"$log" 2>&1 || true
+    }
+    record mailPrereqs "aptTail" "$(tail -n 3 "$log" | tr '\n' ' ')"
+    rm -f "$log"
+    systemctl enable --now docker >/dev/null 2>&1 || true
+    command -v docker >/dev/null 2>&1 && have_docker=yes
+    { docker compose version >/dev/null 2>&1 || command -v docker-compose >/dev/null 2>&1; } && have_compose=yes
+  fi
+
+  record mailPrereqs "docker" "$have_docker"
+  record mailPrereqs "compose" "$have_compose"
+  [ "$have_docker" = "yes" ] || fail_closed "docker could not be installed on the destination; the mail stack cannot be restored without it"
+  [ "$have_compose" = "yes" ] || fail_closed "docker compose is not available on the destination; the mail stack cannot be started without it"
+  record mailPrereqs "dockerVersion" "$(docker --version 2>/dev/null || echo unknown)"
+  record mailPrereqs "composeVersion" "$(docker compose version 2>/dev/null || docker-compose --version 2>/dev/null || echo unknown)"
+  record mailPrereqs "result" "ok"
 }
 
 cmd_restore_extra() {
@@ -1148,6 +1602,9 @@ cmd_restore_extra() {
   if [ -f "${work}/inventory.tsv" ]; then
     cp -a "${work}/inventory.tsv" "${MIGRATION_DIR}/inventory.from-source.tsv"
   fi
+  if [ -f "${work}/inventory.before.tsv" ]; then
+    cp -a "${work}/inventory.before.tsv" "${MIGRATION_DIR}/inventory.before-from-source.tsv"
+  fi
 
   emit_json ok
 }
@@ -1157,10 +1614,12 @@ cmd_restore_extra() {
 # ---------------------------------------------------------------------------
 cmd_verify_data() {
   require_root
-  local expect="" operation_id=""
+  local expect="" operation_id="" before="" accept_drift=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --expect) shift; expect="${1:-}" ;;
+      --before) shift; before="${1:-}" ;;
+      --accept-drift) shift; accept_drift="${1:-}" ;;
       --operation-id) shift; operation_id="${1:-}" ;;
       *) fail_closed "unknown argument for verify-data: $1" ;;
     esac
@@ -1172,6 +1631,8 @@ cmd_verify_data() {
   record_reset
   record verify "operationId" "$operation_id"
   record verify "expectFile" "$(basename "$expect")"
+  [ -n "$before" ] && [ -f "$before" ] && record verify "beforeFile" "$(basename "$before")"
+  [ -n "$accept_drift" ] && record verify "acceptedDriftAsked" "$accept_drift"
 
   local db upload_dir
   db="$(resolve_db_name)"
@@ -1189,8 +1650,36 @@ cmd_verify_data() {
         local actual
         actual="$(psql_ro "$db" -c "SELECT count(*) FROM ${key}" 2>/dev/null || echo missing)"
         if [ "$actual" != "$expected" ]; then
-          mismatches=$((mismatches + 1))
-          record mismatch "$key" "expected=${expected} actual=${actual}"
+          # A table written to while the bundle was being made cannot be compared
+          # for equality. When the counts taken immediately before and after the
+          # snapshot bracket the destination's count, the copy is consistent with
+          # a snapshot taken somewhere inside that window — which is what it is.
+          local before_count="" within="no"
+          if [ -n "$before" ] && [ -f "$before" ]; then
+            before_count="$(awk -F'\t' -v t="$key" '$1=="tableRows" && $2==t {sub(/^exact=/,"",$3); print $3}' "$before" | head -n 1)"
+          fi
+          if [ -n "$before_count" ] && [ "$before_count" != "$expected" ]; then
+            # The dump was taken somewhere between these two counts. What matters
+            # is that nothing which existed then is missing now: the destination
+            # must not hold fewer rows than the smallest count seen during the
+            # window. Rows added after the snapshot are not a loss.
+            local lo="$before_count"
+            [ "$expected" -lt "$lo" ] 2>/dev/null && lo="$expected"
+            if [ "$actual" -ge "$lo" ] 2>/dev/null; then
+              within="yes"
+            fi
+          fi
+          case ",${accept_drift}," in
+            *",${key},"*) within="accepted" ;;
+          esac
+          case "$within" in
+            yes) record driftWithinWindow "$key" "before=${before_count} snapshot=${expected} restored=${actual}" ;;
+            accepted) record driftAccepted "$key" "snapshot=${expected} restored=${actual}" ;;
+            *)
+              mismatches=$((mismatches + 1))
+              record mismatch "$key" "expected=${expected} actual=${actual} before=${before_count:-unknown}"
+              ;;
+          esac
         fi
         ;;
       files)
@@ -1283,6 +1772,7 @@ cmd_verify_data() {
 # ---------------------------------------------------------------------------
 cmd_test_mode() {
   require_root
+  ensure_migration_dir
   local state="${1:-}"
   case "$state" in on|off) ;; *) fail_closed "test-mode requires on|off" ;; esac
   local operation_id=""
@@ -1353,6 +1843,7 @@ cmd_test_mode() {
 # ---------------------------------------------------------------------------
 cmd_provision() {
   require_root
+  ensure_migration_dir
   local domain="" email="" tls=0 operation_id="" import_conf=""
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -1427,6 +1918,7 @@ cmd_provision() {
 # ---------------------------------------------------------------------------
 cmd_freeze() {
   require_root
+  ensure_migration_dir
   local state="${1:-}" minutes="120" operation_id="" code=""
   shift || true
   while [ $# -gt 0 ]; do
@@ -1486,6 +1978,17 @@ cmd_health() {
   record health "dbConnections" "$(psql_ro postgres -c 'SELECT count(*) FROM pg_stat_activity' 2>/dev/null || echo unknown)"
   record health "restoreGuard" "$([ -e "${CONFIG_DIR}/restore-in-progress" ] && echo present || echo absent)"
   record health "diskFreeKB" "$(disk_kb /var)"
+  # Is something actually working, or is the box idle? A quiet install and a
+  # hung install look identical from a log file that has not been written yet.
+  record health "loadAvg1m" "$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo unknown)"
+  record health "busyProcesses" "$(pgrep -af 'apt-get|apt |dpkg|npm|node|yarn|pnpm|git|tar|pg_restore|gzip' 2>/dev/null | head -n 12 | tr '\n' ';' | cut -c1-600)"
+  record health "dpkgLocked" "$([ -e /var/lib/dpkg/lock-frontend ] && fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 && echo yes || echo no)"
+  record health "installedTools" "$(for t in node npm psql pg_restore nginx certbot docker; do command -v "$t" >/dev/null 2>&1 && printf '%s=yes ' "$t" || printf '%s=no ' "$t"; done)"
+  local lf
+  while IFS= read -r lf; do
+    [ -n "$lf" ] || continue
+    record healthLog "log" "$(basename "$lf") bytes=$(stat -c '%s' "$lf" 2>/dev/null || echo 0) modified=$(date -u -r "$lf" '+%H:%M:%SZ' 2>/dev/null || echo unknown)"
+  done < <(find /var/log/pishkan -maxdepth 1 -type f 2>/dev/null | sort)
   emit_json ok
 }
 
@@ -1528,6 +2031,246 @@ cmd_set_dns_target() {
 }
 
 # ---------------------------------------------------------------------------
+# logs — a bounded, redacted look at a log file (read-only)
+#
+# The Actions log is not reachable from every environment, and the interesting
+# failure of a long install lives in /var/log/pishkan/deploy-session.log. This
+# publishes the tail through the same state document as everything else.
+# ---------------------------------------------------------------------------
+cmd_logs() {
+  local path="" lines=200 session=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --path) shift; path="${1:-}" ;;
+      --lines) shift; lines="${1:-200}" ;;
+      --tmux) shift; session="${1:-}" ;;
+      *) fail_closed "unknown argument for logs: $1" ;;
+    esac
+    shift
+  done
+  printf '%s' "$lines" | grep -qE '^[0-9]+$' || fail_closed "--lines must be a number"
+  [ "$lines" -le 800 ] || fail_closed "--lines is capped at 800"
+
+  # The live screen of the deploy session: more honest than a log file that may
+  # not exist yet, and it is where the installer's own output appears first.
+  if [ -n "$session" ]; then
+    case "$session" in
+      pishkan-deploy|pishkan-install) ;;
+      *) fail_closed "unknown session name" ;;
+    esac
+    record_reset
+    record log "session" "$session"
+    if command -v tmux >/dev/null 2>&1 && tmux has-session -t "$session" 2>/dev/null; then
+      record log "alive" "true"
+      local pane
+      while IFS= read -r pane; do
+        [ -n "$pane" ] || continue
+        record logLine "$(printf '%s' "$pane" | cut -c1-400)" "x"
+      done < <(tmux capture-pane -p -t "$session" 2>/dev/null | tail -n "$lines")
+    else
+      record log "alive" "false"
+    fi
+    emit_json ok
+    return 0
+  fi
+
+  case "$path" in
+    /var/log/pishkan/*|/var/lib/pishkan/*|/opt/pishkan/*) ;;
+    *) fail_closed "logs only reads the installation's own directories" ;;
+  esac
+
+  record_reset
+  record log "path" "$path"
+  if [ ! -f "$path" ]; then
+    record log "exists" "false"
+    emit_json ok
+    return 0
+  fi
+  record log "exists" "true"
+  record log "bytes" "$(stat -c '%s' "$path" 2>/dev/null || echo 0)"
+  record log "modified" "$(date -u -r "$path" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown)"
+  local line
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    record logLine "$(printf '%s' "$line" | cut -c1-400)" "x"
+  done < <(tail -n "$lines" "$path" 2>/dev/null)
+  emit_json ok
+}
+
+# ---------------------------------------------------------------------------
+# snapshot-logs — the installation's own logs, in one predictable document
+#
+# Repeated record keys become an array in the emitted JSON, so every line is
+# kept in order instead of fighting with nested merge shapes.
+# ---------------------------------------------------------------------------
+cmd_snapshot_logs() {
+  local lines=60
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --lines) shift; lines="${1:-60}" ;;
+      *) fail_closed "unknown argument for snapshot-logs: $1" ;;
+    esac
+    shift
+  done
+  printf '%s' "$lines" | grep -qE '^[0-9]+$' || fail_closed "--lines must be a number"
+  [ "$lines" -le 400 ] || fail_closed "--lines is capped at 400"
+
+  record_reset
+  local f
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    record logFile "$(basename "$f")" "bytes=$(stat -c '%s' "$f" 2>/dev/null || echo 0) modified=$(date -u -r "$f" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown)"
+    local line
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      record "$(basename "$f")" "$(printf '%s' "$line" | cut -c1-300)" "x"
+    done < <(tail -n "$lines" "$f" 2>/dev/null)
+  done < <(find /var/log/pishkan -maxdepth 1 -type f \( -name 'install.log' -o -name 'install-journal.jsonl' -o -name 'deploy-session.log' -o -name 'prepare.out' -o -name 'provision.log' \) 2>/dev/null | sort)
+  emit_json ok
+}
+
+# ---------------------------------------------------------------------------
+# conf-value — one installation-level value from deploy.conf (read-only)
+#
+# The destination is installed by the project's own entry point, which prompts
+# for the domain when it is not supplied — and a detached install has nobody to
+# answer. So the runner reads the two values it needs (domain, ACME address)
+# from the source and passes them in. Only non-secret keys are readable here.
+# ---------------------------------------------------------------------------
+cmd_conf_value() {
+  local key=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --key) shift; key="${1:-}" ;;
+      *) fail_closed "unknown argument for conf-value: $1" ;;
+    esac
+    shift
+  done
+  case "$key" in
+    DOMAIN|DOMAIN_WWW|DOMAIN_ALIASES|ACME_EMAIL|BLOG_MODE|BLOG_SUBDOMAIN|TIMEZONE|TLS_MODE|KEEP_RELEASES|CLOUDFLARE_SSL_MODE|TRUST_PROXY|BACKUP_ENABLED) ;;
+    *) fail_closed "only installation-level deploy.conf keys are readable" ;;
+  esac
+  record_reset
+  local value=""
+  [ -f "$DEPLOY_CONF" ] && value="$(grep -E "^${key}=" "$DEPLOY_CONF" | tail -1 | cut -d= -f2- || true)"
+  record conf "key" "$key"
+  record conf "value" "$value"
+  emit_json ok
+}
+
+# ---------------------------------------------------------------------------
+# journal — the last lines of a service's journal (read-only)
+#
+# When the API does not come back after a configuration change, the reason is
+# in its journal, not in a log file under /var/log/pishkan.
+# ---------------------------------------------------------------------------
+cmd_journal() {
+  local unit="" lines=120 pattern=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --unit) shift; unit="${1:-}" ;;
+      --lines) shift; lines="${1:-120}" ;;
+      --grep) shift; pattern="${1:-}" ;;
+      *) fail_closed "unknown argument for journal: $1" ;;
+    esac
+    shift
+  done
+  case "$unit" in
+    pishkan-api|nginx|postgresql|pishkan-backup|certbot|docker) ;;
+    *) fail_closed "journal only reads the installation's own units" ;;
+  esac
+  printf '%s' "$lines" | grep -qE '^[0-9]+$' || fail_closed "--lines must be a number"
+  [ "$lines" -le 400 ] || fail_closed "--lines is capped at 400"
+
+  record_reset
+  record journal "unit" "$unit"
+  record journal "state" "$(service_state "$unit")"
+  record journal "filter" "${pattern:-none}"
+  local line
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    record journalLine "$(printf '%s' "$line" | cut -c1-260)" "x"
+  done < <(
+    if [ -n "$pattern" ]; then
+      journalctl -u "$unit" -n "$lines" --no-pager -o cat 2>/dev/null | grep -iE -- "$pattern" | tail -n 25 || true
+    else
+      journalctl -u "$unit" -n "$lines" --no-pager -o cat 2>/dev/null || true
+    fi
+  )
+  emit_json ok
+}
+
+# ---------------------------------------------------------------------------
+# set-env-key — one allowlisted key in pishkan.env, atomically
+#
+# Needed because the installer writes COOKIE_SECURE=false for an HTTP-only
+# install, while the API refuses to boot in production unless it is true: the
+# destination would otherwise sit in a restart loop with a dead API and no
+# obvious reason. Only two keys may be changed here — this is not a general
+# environment writer on a production host.
+# ---------------------------------------------------------------------------
+cmd_set_env_key() {
+  require_root
+  ensure_migration_dir
+  local key="" value="" operation_id=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --key) shift; key="${1:-}" ;;
+      --value) shift; value="${1:-}" ;;
+      --operation-id) shift; operation_id="${1:-}" ;;
+      *) fail_closed "unknown argument for set-env-key: $1" ;;
+    esac
+    shift
+  done
+  case "$key" in
+    COOKIE_SECURE|TRUST_PROXY) ;;
+    *) fail_closed "only COOKIE_SECURE and TRUST_PROXY may be changed here" ;;
+  esac
+  case "$value" in
+    true|false) ;;
+    *) fail_closed "value must be true or false" ;;
+  esac
+  [ -n "$operation_id" ] || fail_closed "set-env-key requires --operation-id"
+  [ -f "$ENV_FILE" ] || fail_closed "pishkan.env is missing"
+
+  record_reset
+  record envKey "key" "$key"
+  record envKey "previous" "$(grep -E "^${key}=" "$ENV_FILE" | tail -1 | cut -d= -f2- || echo none)"
+  local tmp
+  tmp="$(mktemp "${CONFIG_DIR}/.env.XXXXXX")"
+  if grep -qE "^${key}=" "$ENV_FILE"; then
+    sed -E "s|^${key}=.*|${key}=${value}|" "$ENV_FILE" >"$tmp"
+  else
+    cp "$ENV_FILE" "$tmp"
+    printf '%s=%s\n' "$key" "$value" >>"$tmp"
+  fi
+  chown --reference="$ENV_FILE" "$tmp" 2>/dev/null || true
+  chmod --reference="$ENV_FILE" "$tmp" 2>/dev/null || true
+  mv "$tmp" "$ENV_FILE"
+  record envKey "now" "$(grep -E "^${key}=" "$ENV_FILE" | tail -1 | cut -d= -f2- || echo none)"
+
+  systemctl restart pishkan-api 2>/dev/null || true
+  local i health=failed
+  for i in $(seq 1 30); do
+    if curl -fsS --max-time 3 "http://127.0.0.1:$(api_port)/api/health" >/dev/null 2>&1; then
+      health=ok
+      break
+    fi
+    sleep 2
+  done
+  record envKey "apiHealth" "$health"
+  record envKey "serviceState" "$(service_state pishkan-api)"
+  [ "$health" = "ok" ] || { emit_json failed; exit 1; }
+  emit_json ok
+}
+
+api_port() {
+  local port=""
+  [ -f "$ENV_FILE" ] && port="$(grep -E '^PORT=' "$ENV_FILE" | tail -1 | cut -d= -f2- || true)"
+  printf '%s' "${port:-4000}"
+}
+
+# ---------------------------------------------------------------------------
 # dispatch
 # ---------------------------------------------------------------------------
 SUBCOMMAND="${1:-help}"
@@ -1541,11 +2284,25 @@ case "$SUBCOMMAND" in
   verify-bundle)  cmd_verify_bundle "$@" ;;
   restore)        cmd_restore "$@" ;;
   restore-extra)  cmd_restore_extra "$@" ;;
+  ensure-mail-prereqs) cmd_ensure_mail_prereqs "$@" ;;
+  mail-status)    cmd_mail_status ;;
+  mail-up)        cmd_mail_up ;;
+  mail-images)    cmd_mail_images "$@" ;;
+  mail-dkim)      cmd_mail_dkim ;;
+  web-status)     cmd_web_status ;;
+  tls-issue)      cmd_tls_issue "$@" ;;
+  identity)       cmd_identity ;;
+  sql)            cmd_sql "$@" ;;
   verify-data)    cmd_verify_data "$@" ;;
   test-mode)      cmd_test_mode "$@" ;;
   provision)      cmd_provision "$@" ;;
   freeze)         cmd_freeze "$@" ;;
   set-dns-target) cmd_set_dns_target "$@" ;;
+  logs)           cmd_logs "$@" ;;
+  snapshot-logs)  cmd_snapshot_logs "$@" ;;
+  conf-value)     cmd_conf_value "$@" ;;
+  journal)        cmd_journal "$@" ;;
+  set-env-key)    cmd_set_env_key "$@" ;;
   health)         cmd_health ;;
   help|-h|--help)
     sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'

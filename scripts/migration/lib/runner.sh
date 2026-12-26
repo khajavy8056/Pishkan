@@ -33,6 +33,18 @@ mig_warn() { printf '::warning::%s\n' "$*"; }
 mig_notice() { printf '::notice::%s\n' "$*"; }
 mig_fail() {
   local message="$1" code="${2:-1}"
+  MIG_FAILED=1
+  # If the server-side agent said why it refused, that reason belongs in the
+  # failure message: the Actions log is not always reachable, and a bare
+  # "failed" costs an hour of guessing.
+  if [ -n "${MIG_LAST_JSON:-}" ] && [ -s "${MIG_LAST_JSON:-}" ]; then
+    local detail
+    detail="$(python3 "$MIG_STATE_PY" get "$MIG_LAST_JSON" error 2>/dev/null || true)"
+    case "$message" in
+      *"$detail"*) ;;
+      *) [ -n "$detail" ] && message="${message}: ${detail}" ;;
+    esac
+  fi
   printf '::error::%s\n' "$message" >&2
   mig_phase "${CURRENT_PHASE:-unknown}" failed "$message"
   exit "$code"
@@ -78,6 +90,25 @@ mig_phase() {
 
 mig_phase_status() { mig_state status "$MIG_STATE_FILE" "$1" 2>/dev/null || true; }
 
+# SSH that survives a busy server. A first build pegs the CPU and sshd
+# occasionally drops a connection with its own exit code 255; under `set -e`
+# that would abort a phase that is perfectly healthy.
+mig_ssh_retry() {
+  local role="$1"; shift
+  local attempt=1 rc=0 out=""
+  while [ "$attempt" -le 3 ]; do
+    out="$(mig_ssh "$role" "$@" 2>/dev/null)"
+    rc=$?
+    [ "$rc" = "0" ] && { printf '%s' "$out"; return 0; }
+    # 255 is ssh's own transport failure; anything else is the remote command.
+    [ "$rc" = "255" ] || { printf '%s' "$out"; return "$rc"; }
+    attempt=$((attempt + 1))
+    sleep 10
+  done
+  printf '%s' "$out"
+  return "$rc"
+}
+
 # The public address of a host, asked from the host itself. Several providers,
 # because one of them is routinely unreachable from Iran — a single hard-coded
 # endpoint silently produced "unknown" and would have made the DNS check compare
@@ -112,6 +143,18 @@ require_confirm() {
   if [ "${CONFIRM:-}" != "$expected" ]; then
     mig_fail "phase '${PHASE:-unknown}' changes a server (${why}); re-run with confirm=${expected}" 4
   fi
+}
+
+# A phase that is also run from inside a bigger one accepts either approval:
+# sync passes its own gate, then runs backup, transfer, restore and validate,
+# which each ask for the copy approval they would need on their own.
+require_confirm_any() {
+  local why="$1" wanted
+  shift
+  for wanted in "$@"; do
+    [ "${CONFIRM:-}" = "$wanted" ] && return 0
+  done
+  mig_fail "phase '${PHASE:-unknown}' changes a server (${why}); re-run with confirm=COPY or confirm=SYNC" 4
 }
 
 # ---------------------------------------------------------------------------
@@ -241,6 +284,8 @@ mig_agent_cleanup() {
 # ---------------------------------------------------------------------------
 
 MIG_LAST_JSON=""
+# Set by mig_fail so the ERR trap does not report the same failure twice.
+export MIG_FAILED=""
 
 mig_run_agent() {
   local role="$1"; shift
@@ -339,12 +384,29 @@ mig_transfer_file() {
   local remote_path="$1" dest_path="$2" expected_sha="$3"
   mig_log "transferring $(basename "$remote_path") ($(mig_ssh source "sudo -n stat -c %s '$remote_path'" 2>/dev/null | tr -d '\r') bytes, streamed)"
 
+  # A long stream with no output is indistinguishable from a stalled one, so the
+  # destination's file size is reported while the bytes are still moving.
+  local expected_bytes reporter=""
+  expected_bytes="$(mig_ssh source "sudo -n stat -c %s '$remote_path'" </dev/null 2>/dev/null | tr -d '\r')"
+  (
+    local last=0 size
+    while sleep 45; do
+      size="$(mig_ssh dest "sudo -n stat -c %s '$dest_path' 2>/dev/null || echo 0" </dev/null 2>/dev/null | tr -d '\r')"
+      size="${size:-0}"
+      [ "$size" -gt "$last" ] 2>/dev/null || continue
+      last="$size"
+      mig_log "  … $(basename "$remote_path"): $((size / 1048576)) of $(( ${expected_bytes:-0} / 1048576 )) MiB"
+    done
+  ) &
+  reporter=$!
+
   local -a pipe_status=()
   set +e
   mig_ssh source "sudo -n cat '$remote_path'" 2>"${MIG_WORKDIR}/transfer-source.err" \
     | mig_ssh dest "sudo -n sh -c 'cat > \"\$1\" && chmod 0600 \"\$1\"' _ '$dest_path'" 2>"${MIG_WORKDIR}/transfer-dest.err"
   pipe_status=("${PIPESTATUS[@]}")
   set -e
+  [ -n "$reporter" ] && kill "$reporter" 2>/dev/null || true
 
   if [ "${pipe_status[0]}" != "0" ]; then
     mig_fail "reading $(basename "$remote_path") on the source host failed"
@@ -363,4 +425,70 @@ mig_transfer_file() {
 mig_remote_sha() {
   local role="$1" path="$2"
   mig_ssh "$role" "sudo -n sha256sum '$path' 2>/dev/null | awk '{print \$1}'" 2>/dev/null | tr -d '\r'
+}
+
+# A single stream to the destination ran at ~14 KB/s for 95 MB. Splitting the
+# file into byte ranges and sending them over several connections at once is the
+# same bytes over the same link, just not serialised; the sha256 comparison at the
+# end is what makes it safe, and any failure falls back to the single stream.
+mig_transfer_file_parallel() {
+  local remote_path="$1" dest_path="$2" expected_sha="$3"
+  local streams="${MIG_TRANSFER_STREAMS:-4}"
+  local size
+  size="$(mig_ssh source "sudo -n stat -c %s '$remote_path'" </dev/null 2>/dev/null | tr -d '\r')"
+  case "$size" in
+    ''|*[!0-9]*) mig_transfer_file "$remote_path" "$dest_path" "$expected_sha"; return 0 ;;
+  esac
+  # Small files are not worth four connections; below this the single stream wins.
+  if [ "$size" -lt 8388608 ] || [ "$streams" -lt 2 ]; then
+    mig_transfer_file "$remote_path" "$dest_path" "$expected_sha"
+    return 0
+  fi
+
+  local started elapsed rate chunk i
+  started="$(date +%s)"
+  mig_log "transferring $(basename "$remote_path") ($((size / 1048576)) MiB) over ${streams} parallel streams"
+  mig_ssh dest "sudo -n install -d -m 0700 '$(dirname "$dest_path")'" >/dev/null 2>&1 || true
+  mig_ssh dest "sudo -n sh -c 'rm -f \"$dest_path\"; truncate -s $size \"$dest_path\"; chmod 0600 \"$dest_path\"'" \
+    || { mig_warn "could not prepare the destination file; using a single stream"; mig_transfer_file "$remote_path" "$dest_path" "$expected_sha"; return 0; }
+
+  chunk=$(( (size + streams - 1) / streams ))
+  local -a pids=()
+  for i in $(seq 0 $((streams - 1))); do
+    local skip=$(( i * chunk ))
+    local count=$chunk
+    [ $(( skip + count )) -gt "$size" ] && count=$(( size - skip ))
+    [ "$count" -gt 0 ] || continue
+    (
+      set +e
+      mig_ssh source "sudo -n dd if='$remote_path' bs=64K iflag=skip_bytes,count_bytes skip=$skip count=$count 2>/dev/null" </dev/null 2>/dev/null \
+        | mig_ssh dest "sudo -n dd of='$dest_path' bs=64K oflag=seek_bytes seek=$skip conv=notrunc 2>/dev/null" >/dev/null 2>&1
+      echo "${PIPESTATUS[0]}:${PIPESTATUS[1]}" >"${MIG_WORKDIR}/stream-$i.status"
+    ) &
+    pids+=($!)
+  done
+  for i in "${!pids[@]}"; do wait "${pids[$i]}" 2>/dev/null || true; done
+
+  local failed=0 st
+  for i in $(seq 0 $((streams - 1))); do
+    st="$(cat "${MIG_WORKDIR}/stream-$i.status" 2>/dev/null || echo "")"
+    [ -n "$st" ] || continue
+    case "$st" in 0:0) ;; *) failed=1 ;; esac
+  done
+
+  local remote_sha
+  remote_sha="$(mig_ssh dest "sudo -n sha256sum '$dest_path' | awk '{print \$1}'" </dev/null 2>/dev/null | tr -d '\r')"
+  elapsed=$(( $(date +%s) - started ))
+  if [ "$failed" = "0" ] && [ "$remote_sha" = "$expected_sha" ]; then
+    [ "$elapsed" -gt 0 ] || elapsed=1
+    rate=$(( size / elapsed / 1024 ))
+    mig_log "transfer verified over ${streams} streams: sha256 match, ${elapsed}s, ~${rate} KB/s"
+    mig_state_set transfer.lastMode "parallel-${streams}"
+    mig_state_set transfer.lastSeconds "$elapsed"
+    return 0
+  fi
+
+  mig_warn "the parallel transfer did not verify (failed=${failed}, elapsed=${elapsed}s); falling back to a single stream"
+  mig_transfer_file "$remote_path" "$dest_path" "$expected_sha"
+  mig_state_set transfer.lastMode "single-fallback"
 }

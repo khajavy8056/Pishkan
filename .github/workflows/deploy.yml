@@ -24,10 +24,13 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "Choose server1 (France) or server2 (Iran; secrets ending in 2)"
+        description: "Choose server1 (France, rollback only) or server2 (Iran, primary since 2026-12-26)"
         type: choice
-        options: [server1, server2]
-        default: server1
+        options: [server2, server1]
+        # Iran is the primary server. It is the default so an ordinary deploy
+        # cannot land on the frozen French host by accident; server1 stays as a
+        # deliberate choice for the rollback window and can be listed second.
+        default: server2
       action:
         description: 'Operation to run on the server'
         type: choice

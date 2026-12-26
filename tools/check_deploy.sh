@@ -1432,14 +1432,16 @@ check "SSH pins host keys and never falls back to trust-on-first-use" migration_
 
 migration_gates_every_write() {
   local phase
-  for phase in prepare backup transfer restore test-mode; do
-    awk "/^phase_${phase//-/_}\\(\\)/,/^}/" "$MIG_PHASES" | grep -q 'require_confirm COPY' || return 1
+  awk '/^phase_prepare\(\)/,/^}/' "$MIG_PHASES" | grep -q 'require_confirm COPY' || return 1
+  # These four are also run from inside sync, so they accept either approval.
+  for phase in backup transfer restore test_mode; do
+    awk "/^phase_${phase}\\(\\)/,/^}/" "$MIG_PHASES" | grep -q 'require_confirm_any .* COPY SYNC' || return 1
   done
   awk '/^phase_sync\(\)/,/^}/' "$MIG_PHASES" | grep -q 'require_confirm SYNC' || return 1
   awk '/^phase_activate\(\)/,/^}/' "$MIG_PHASES" | grep -q 'require_confirm ACTIVATE' || return 1
   awk '/^phase_rollback\(\)/,/^}/' "$MIG_PHASES" | grep -q 'require_confirm "ROLLBACK-' || return 1
   # Read-only phases must not carry a gate at all (so `auto` never blocks).
-  for phase in preflight inventory assess validate dns-check verify status; do
+  for phase in preflight inventory assess validate dns-check verify status diagnose; do
     awk "/^phase_${phase//-/_}\\(\\)/,/^}/" "$MIG_PHASES" | grep -q 'require_confirm' && return 1
   done
   return 0
