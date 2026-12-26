@@ -1218,20 +1218,24 @@ mig_public_or_route() {
 
 cmd_web_status() {
   record_reset
-  local domain public_ip
+  local domain public_ip code
   domain="$(grep -E '^DOMAIN=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\r')"
   public_ip="$(mig_public_or_route)"
-  record web "listen" "$(ss -lntp 2>/dev/null | awk 'NR==1 || /:80 |:443 |:25 |:587 |:993 /' | tr '\n' '~' | cut -c1-500)"
-  record web "nginxActive" "$(systemctl is-active nginx 2>/dev/null || echo unknown)"
-  record web "nginxTest" "$(nginx -t 2>&1 | tail -n 2 | tr '\n' ' ' | cut -c1-300)"
-  record web "sitesEnabled" "$(ls /etc/nginx/sites-enabled/ 2>/dev/null | tr '\n' ' ' || echo none)"
-  record web "sslCertificates" "$(grep -ho 'ssl_certificate[^;]*' /etc/nginx/sites-enabled/* 2>/dev/null | head -n 4 | tr '\n' ' ' || echo none)"
-  record web "certFiles" "$(ls /etc/letsencrypt/live/*/fullchain.pem 2>/dev/null | tr '\n' ' ' || echo none)"
-  record web "ufw" "$(ufw status 2>/dev/null | head -n 8 | tr '\n' '~')"
+  code() { curl -sS -o /dev/null -m 6 -w '%{http_code}' "$@" 2>/dev/null || true; }
   record web "domain" "${domain:-unknown}"
-  record web "localHttp" "$(curl -sS -m 6 -o /dev/null -w '%{http_code}' -H "Host: ${domain:-localhost}" http://127.0.0.1/ 2>&1 | tail -n 1)"
-  record web "localHttps" "$(curl -sS -m 6 -k -o /dev/null -w '%{http_code}' -H "Host: ${domain:-localhost}" https://127.0.0.1/ 2>&1 | tail -n 1)"
-  record web "publicHttp" "$(curl -sS -m 8 -o /dev/null -w '%{http_code}' -H "Host: ${domain:-localhost}" "http://${public_ip:-127.0.0.1}/" 2>&1 | tail -n 1)"
+  record web "listen" "$(ss -lntp 2>/dev/null | grep -E ':(80|443|25|587|993) ' | tr '\n' '~' | cut -c1-400)"
+  record web "nginxActive" "$(systemctl is-active nginx 2>/dev/null || true)"
+  record web "nginxTest" "$(nginx -t 2>&1 | tail -n 2 | tr '\n' ' ' | cut -c1-300)"
+  record web "sitesEnabled" "$(ls /etc/nginx/sites-enabled/ 2>/dev/null | tr '\n' ' ' || true)"
+  record web "serverNames" "$(grep -h 'server_name' /etc/nginx/sites-enabled/* 2>/dev/null | tr '\n' ' ' | cut -c1-300)"
+  record web "sslCertLines" "$(grep -h 'ssl_certificate' /etc/nginx/sites-enabled/* 2>/dev/null | tr -s ' ' | tr '\n' ' ' | cut -c1-300)"
+  record web "liveDirs" "$(ls /etc/letsencrypt/live 2>/dev/null | tr '\n' ' ' || true)"
+  record web "certFiles" "$(find /etc/letsencrypt/live -name fullchain.pem 2>/dev/null | tr '\n' ' ' || true)"
+  record web "errorLog" "$(tail -n 8 /var/log/nginx/error.log 2>/dev/null | tr '\n' '~' | cut -c1-500)"
+  record web "acmeLog" "$(grep -iE 'error|failed|timeout|urn:ietf' /var/log/letsencrypt/letsencrypt.log 2>/dev/null | tail -n 4 | tr '\n' '~' | cut -c1-500)"
+  record web "localHttp" "$(code -H "Host: ${domain:-localhost}" http://127.0.0.1/)"
+  record web "localHttps" "$(code -k -H "Host: ${domain:-localhost}" https://127.0.0.1/)"
+  record web "publicHttp" "$(code -H "Host: ${domain:-localhost}" "http://${public_ip:-127.0.0.1}/")"
   record web "result" "ok"
   emit_json ok
 }
