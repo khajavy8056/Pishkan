@@ -674,6 +674,14 @@ phase_tls() {
 
 # Create the DKIM key on the destination and put its record into the operation
 # file, so the DNS change is a copy-paste of one exact value.
+phase_cors() {
+  CURRENT_PHASE="cors"
+  require_confirm_any "narrows the copied CORS origins and restarts the API" ACTIVATE
+  mig_run_agent dest cors-fix "${MIG_CORS_ORIGINS:-}" || mig_fail "CORS origins could not be narrowed"
+  mig_state_merge_agent_json "cors" "$MIG_LAST_JSON"
+  mig_phase cors ok "origins=$(mig_json_value "$MIG_LAST_JSON" after '')"
+}
+
 phase_update() {
   CURRENT_PHASE="update"
   require_confirm_any "runs the updater on the destination" ACTIVATE
@@ -1432,6 +1440,7 @@ run_phase() {
     mail-images) phase_mail_images ;;
     dkim)       phase_dkim ;;
     update)     phase_update ;;
+    cors)       phase_cors ;;
     sync)       phase_sync ;;
     dns-check)  phase_dns_check ;;
     activate)   phase_activate ;;

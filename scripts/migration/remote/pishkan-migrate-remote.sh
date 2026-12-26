@@ -1311,6 +1311,37 @@ cmd_web_status() {
 # existing public file instead of generating a key when it finds one.
 # Run the updater the same way the deploy workflow does, but keep the output so
 # the reason for a failure survives (the deploy log is not always retrievable).
+# The copied deploy config still lists the retired domain in its CORS origins.
+# Narrow them to the names that actually serve, and restart the API so the new
+# list takes effect. Both files are backed up first.
+cmd_cors_fix() {
+  require_root
+  local origins="${1:-https://takpishkhan.com,https://www.takpishkhan.com}"
+  local stamp; stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+  record_reset
+  record cors "before" "$(env_value CORS_ORIGINS)"
+  for f in "$DEPLOY_CONF" "$ENV_FILE"; do
+    [ -f "$f" ] && cp -a "$f" "${f}.bak.${stamp}" 2>/dev/null || true
+  done
+  conf_set "$DEPLOY_CONF" CONFIG_CORS "$origins" || true
+  conf_set "$ENV_FILE" CORS_ORIGINS "$origins" || true
+  if grep -qE '^DOMAIN_ALIASES=.*omorino' "$DEPLOY_CONF" 2>/dev/null; then
+    conf_set "$DEPLOY_CONF" DOMAIN_ALIASES "" || true
+    record cors "aliases" "cleared"
+  fi
+  record cors "after" "$(env_value CORS_ORIGINS)"
+  local restart=ok
+  systemctl restart pishkan-api >/dev/null 2>&1 || restart=failed
+  record cors "restart" "$restart"
+  sleep 4
+  local probe
+  probe="$(code() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:3000/api/health 2>/dev/null; } ; code || true)"
+  record cors "localApi" "$probe"
+  [ "$restart" = ok ] || fail_closed "the API did not restart"
+  record cors "result" "ok"
+  emit_json ok
+}
+
 cmd_update_try() {
   require_root
   local ref="${1:-}" rc=0 out
@@ -2305,6 +2336,7 @@ case "$SUBCOMMAND" in
   mail-images)    cmd_mail_images "$@" ;;
   mail-dkim)      cmd_mail_dkim ;;
   update-try)     shift; cmd_update_try "$@" ;;
+  cors-fix)       shift; cmd_cors_fix "$@" ;;
   web-status)     cmd_web_status ;;
   tls-issue)      cmd_tls_issue "$@" ;;
   identity)       cmd_identity ;;
