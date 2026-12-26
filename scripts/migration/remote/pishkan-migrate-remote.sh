@@ -1321,28 +1321,57 @@ cmd_web_status() {
 # unless the caller explicitly asks to apply, because this deletes data.
 cmd_purge_test() {
   require_root
-  local mode="${1:-dry-run}" rc=0 out dir
+  local mode="${1:-dry-run}" log dir
   record_reset
   dir="$(readlink -f /opt/pishkan/current 2>/dev/null || echo /opt/pishkan/current)"
+  log="/var/log/pishkan/purge-test-${mode}.log"
+
+  if [ "$mode" = log ]; then
+    record purge "log" "$(tail -c 6000 "$log" 2>/dev/null | tr '\n' '~' || true)"
+    record purge "result" "ok"
+    emit_json ok
+    return 0
+  fi
+
   [ -d "$dir/apps/api" ] || fail_closed "no api directory under ${dir}"
   [ -f "$dir/apps/api/dist/cli/purge-test-data.js" ] || fail_closed "the release predates the purge command; deploy first"
-  # The CLI opens a database pool; without a hard timeout a stuck pool would
-  # hang the whole workflow instead of reporting why.
-  if [ "$mode" = apply ]; then
-    out="$(cd "$dir/apps/api" && PISHKAN_ENV_FILE="$ENV_FILE" timeout 240 node dist/cli/purge-test-data.js --json --apply --confirm PURGE-TEST 2>&1)" || rc=$?
-  else
-    out="$(cd "$dir/apps/api" && PISHKAN_ENV_FILE="$ENV_FILE" timeout 240 node dist/cli/purge-test-data.js --json 2>&1)" || rc=$?
+  mkdir -p /var/log/pishkan
+
+  if [ "$mode" = probe ]; then
+    local probe
+    probe="$(cd "$dir/apps/api" && {
+      echo "node=$(node -v 2>&1)"
+      echo "dist=$(ls -la dist/cli/purge-test-data.js 2>&1 | tr -s ' ')"
+      PISHKAN_ENV_FILE="$ENV_FILE" timeout 45 node -e "
+        const { Client } = require('pg');
+        (async () => {
+          const c = new Client({ connectionString: process.env.DATABASE_URL });
+          await c.connect();
+          const r = await c.query('select count(*)::int as c from requests');
+          console.log('requests=' + r.rows[0].c);
+          const t = Date.now();
+          const big = await c.query(\"select relname, n_live_tup from pg_stat_user_tables order by n_live_tup desc limit 5\");
+          console.log('biggest=' + big.rows.map(r => r.relname + ':' + r.n_live_tup).join(',') + ' in ' + (Date.now() - t) + 'ms');
+          await c.end();
+        })().catch(e => { console.error('ERR ' + e.message); process.exit(1); });
+      " 2>&1 || echo "nodeRc=$?"
+    } 2>&1)"
+    record purge "log" "$(printf '%s' "$probe" | tr '\n' '~' | cut -c1-3000)"
+    record purge "result" "ok"
+    emit_json ok
+    return 0
   fi
-  [ "$rc" -eq 124 ] && record purge "timeout" "yes"
+
+  : >"$log"
+  local flags="--json"
+  [ "$mode" = apply ] && flags="$flags --apply --confirm PURGE-TEST"
+  # Detached on purpose: the report can outlive an SSH hiccup, and the caller
+  # reads it with mode=log instead of holding the workflow open.
+  ( cd "$dir/apps/api" && PISHKAN_ENV_FILE="$ENV_FILE" nice -n 10 timeout 900 node dist/cli/purge-test-data.js $flags >>"$log" 2>&1; echo "exit=$?" >>"$log" ) >/dev/null 2>&1 &
+  record purge "log" "$log"
+  record purge "started" "yes"
   record purge "mode" "$mode"
-  record purge "rc" "$rc"
-  local flat; flat="$(printf '%s' "$out" | grep -v '^[[:space:]]*$' | tr '\n' '~')"
-  record purge "head" "$(printf '%s' "$flat" | cut -c1-2600)"
-  record purge "out" "$(printf '%s' "$flat" | rev | cut -c1-2600 | rev)"
-  # A refusal (exit 5 = a table outside the allowlist) is a result worth
-  # reporting, not a transport failure: keep the payload so the operator can
-  # see what stopped it.
-  record purge "result" "$([ "$rc" -eq 0 ] && echo ok || echo refused)"
+  record purge "result" "ok"
   emit_json ok
 }
 
