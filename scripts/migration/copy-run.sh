@@ -1033,7 +1033,14 @@ phase_activate() {
 
   local cert_days
   cert_days="$(mig_ssh dest "openssl x509 -enddate -noout -in /etc/letsencrypt/live/${domain}/fullchain.pem 2>/dev/null | cut -d= -f2" 2>/dev/null | tr -d '\r')" || true
-  [ -n "$cert_days" ] || mig_warn "no certificate found for ${domain} after provisioning — HTTPS is not active yet"
+  if [ -z "$cert_days" ]; then
+    # A missing certificate is the difference between a working site and a browser
+    # warning; the reason is always in this log.
+    local cert_note
+    cert_note="$(mig_ssh dest "sudo -n tail -n 12 /var/log/letsencrypt/letsencrypt.log 2>/dev/null | tr '\n' '~'" </dev/null 2>/dev/null | cut -c1-700)"
+    mig_state_set activation.certificateNote "${cert_note:-no letsencrypt log}"
+    mig_warn "no certificate found for ${domain} after provisioning — HTTPS is not active yet"
+  fi
   mig_state_set activation.certificateValidUntil "$cert_days"
 
   # The application's own record of "where this domain should point" still holds

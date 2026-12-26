@@ -1215,7 +1215,17 @@ cmd_mail_up() {
   local root="${MAIL_ROOT_DEFAULT}"
   [ -f "${root}/docker-compose.yml" ] || fail_closed "the mail stack is not present on this host"
   command -v docker >/dev/null 2>&1 || fail_closed "docker is not installed on this host"
-  local out
+  # Registry pulls from inside Iran are intermittent: pull explicitly, retry, and
+  # only then start. The images are large and a single CloudFront error otherwise
+  # looks like a broken mail stack.
+  local out attempt
+  for attempt in 1 2 3 4; do
+    if out="$( cd "$root" && docker compose pull 2>&1 )"; then
+      break
+    fi
+    record mailUp "pullAttempt$attempt" "$(printf '%s' "$out" | tail -n 2 | tr '\n' '~' | cut -c1-300)"
+    sleep $(( attempt * 10 ))
+  done
   if ! out="$( cd "$root" && docker compose up -d 2>&1 )"; then
     record mailUp "composeError" "$(printf '%s' "$out" | tail -n 5 | tr '\n' '~')"
     fail_closed "starting the mail stack failed: $(printf '%s' "$out" | tail -n 1)"
