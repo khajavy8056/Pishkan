@@ -671,6 +671,25 @@ phase_tls() {
 
 # Move the mail images from the source to the destination when the registry is
 # not reachable from Iran, then start the stack and confirm the DKIM key.
+
+# Create the DKIM key on the destination and put its record into the operation
+# file, so the DNS change is a copy-paste of one exact value.
+phase_dkim() {
+  CURRENT_PHASE="dkim"
+  require_phase_ok sync "the destination has to hold the final snapshot first"
+  require_confirm_any "creates a DKIM key on the destination" COPY ACTIVATE
+
+  mig_run_agent dest mail-dkim || mig_fail "the DKIM key could not be created on the destination"
+  mig_state_merge_agent_json "mailDkim" "$MIG_LAST_JSON"
+  local rec priv
+  rec="$(mig_json_value "$MIG_LAST_JSON" record '')"
+  priv="$(mig_json_value "$MIG_LAST_JSON" privateKey 'none')"
+  mig_state_set mailDkim.hasPrivateKey "$([ -n "$priv" ] && [ "$priv" != "none" ] && echo true || echo false)"
+  [ -n "$rec" ] || mig_fail "no public DKIM record was returned"
+  mig_phase dkim ok "recordChars=${#rec} privateKey=$([ -n "$priv" ] && echo yes || echo no)"
+  mig_notice "DKIM record is in the operation file (mailDkim.record)"
+}
+
 phase_mail_images() {
   CURRENT_PHASE="mail-images"
   require_phase_ok sync "the destination has to hold the final snapshot first"
@@ -1403,6 +1422,7 @@ run_phase() {
     hold)       phase_hold ;;
     tls)        phase_tls ;;
     mail-images) phase_mail_images ;;
+    dkim)       phase_dkim ;;
     sync)       phase_sync ;;
     dns-check)  phase_dns_check ;;
     activate)   phase_activate ;;

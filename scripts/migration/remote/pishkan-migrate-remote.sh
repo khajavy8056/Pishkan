@@ -1306,6 +1306,44 @@ cmd_web_status() {
 # reachable from the destination (Docker Hub answers with a TLS timeout there).
 # The same images that are running today travel, so nothing is re-tagged,
 # re-downloaded or replaced by a look-alike.
+# Create a DKIM key on the destination and report its public record. The old
+# public files are moved aside first (not deleted), because the helper reuses an
+# existing public file instead of generating a key when it finds one.
+cmd_mail_dkim() {
+  require_root
+  local domain="${MAIL_DOMAIN:-}"
+  record_reset
+  local root="${MAIL_ROOT_DEFAULT}" dkimdir="${MAIL_ROOT_DEFAULT}/config/rspamd/dkim"
+  [ -n "$domain" ] || domain="$(grep -E '^MAIL_DOMAIN=' "${root}/mail.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\r')"
+  [ -n "$domain" ] || fail_closed "could not determine the mail domain"
+
+  mkdir -p "${root}/dkim-archive"
+  local stamp; stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+  if [ -d "$dkimdir" ]; then
+    mkdir -p "${root}/dkim-archive/${stamp}"
+    find "$dkimdir" -maxdepth 1 -type f -name "${domain}-*" -exec mv {} "${root}/dkim-archive/${stamp}/" \; 2>/dev/null || true
+    record dkim "archived" "${root}/dkim-archive/${stamp}"
+  fi
+
+  local out
+  out="$(PISHKAN_NONINTERACTIVE=1 pishkan-mail dns 2>&1 || true)"
+  record dkim "helperTail" "$(printf '%s' "$out" | tail -n 6 | tr '\n' '~' | cut -c1-400)"
+
+  local pub="${dkimdir}/${domain}-mail.public.dns.txt"
+  if [ ! -s "$pub" ]; then
+    # The helper may write into the container's own tree; ask it directly.
+    docker exec pishkan-mail sh -c "setup config dkim domain ${domain}" >/dev/null 2>&1 || true
+    sleep 2
+    PISHKAN_NONINTERACTIVE=1 pishkan-mail dns >/dev/null 2>&1 || true
+  fi
+  [ -s "$pub" ] || fail_closed "no public DKIM record file was produced at ${pub}"
+  record dkim "record" "$(tr -d '\r\n' < "$pub")"
+  record dkim "recordFile" "$pub"
+  record dkim "privateKey" "$( { find "$dkimdir" -name '*.private' -o -name '*.key' 2>/dev/null | head -n 1; } | tr -d '\n'; docker exec pishkan-mail sh -c 'ls /tmp/docker-mailserver/rspamd/dkim/*.private 2>/dev/null | head -n 1' 2>/dev/null | tr -d '\r\n' )"
+  record dkim "result" "ok"
+  emit_json ok
+}
+
 cmd_mail_images() {
   require_root
   local mode="" file="" only=""
@@ -2250,6 +2288,7 @@ case "$SUBCOMMAND" in
   mail-status)    cmd_mail_status ;;
   mail-up)        cmd_mail_up ;;
   mail-images)    cmd_mail_images "$@" ;;
+  mail-dkim)      cmd_mail_dkim ;;
   web-status)     cmd_web_status ;;
   tls-issue)      cmd_tls_issue "$@" ;;
   identity)       cmd_identity ;;
