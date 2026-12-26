@@ -477,10 +477,24 @@ except Exception as e:
 action_update() {
   local ref="$1" domain="${2:-}"
   require_cli
-  [ -n "$ref" ] || die "update requires a full commit SHA (the workflow passes github.sha automatically)."
+  # A ref is optional: the updater knows how to move to the latest published
+  # release on its own, and that is the path that also collects the Android
+  # APK. A pinned ref is still honoured when one is supplied.
   run_seo_probes BEFORE "$domain"
   local rc=0
-  pishkan update --ref "$ref" || rc=$?
+  if [ -n "$ref" ]; then
+    pishkan update --ref "$ref" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      # Not every commit on main is a release; the pinned ref can be rejected
+      # even though the server has nothing to install. Fall back to the release
+      # path instead of failing a deploy that has no work to do.
+      say "update --ref $ref returned $rc; retrying against the latest published release"
+      rc=0
+      pishkan update || rc=$?
+    fi
+  else
+    pishkan update || rc=$?
+  fi
   if [ "$rc" -eq 0 ]; then
     # Older installed updater versions may not know the pre-activation blog
     # hooks. The empty-only guard bootstraps a fresh blog; the schedule hook

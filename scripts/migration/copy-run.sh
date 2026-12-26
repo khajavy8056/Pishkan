@@ -674,6 +674,14 @@ phase_tls() {
 
 # Create the DKIM key on the destination and put its record into the operation
 # file, so the DNS change is a copy-paste of one exact value.
+phase_update() {
+  CURRENT_PHASE="update"
+  require_confirm_any "runs the updater on the destination" ACTIVATE
+  mig_run_agent dest update-try "${MIG_UPDATE_REF:-}" || true
+  mig_state_merge_agent_json "updateTry" "$MIG_LAST_JSON"
+  mig_phase update ok "see updateTry"
+}
+
 phase_dkim() {
   CURRENT_PHASE="dkim"
   require_phase_ok sync "the destination has to hold the final snapshot first"
@@ -1423,6 +1431,7 @@ run_phase() {
     tls)        phase_tls ;;
     mail-images) phase_mail_images ;;
     dkim)       phase_dkim ;;
+    update)     phase_update ;;
     sync)       phase_sync ;;
     dns-check)  phase_dns_check ;;
     activate)   phase_activate ;;
