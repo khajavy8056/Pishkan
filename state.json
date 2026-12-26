@@ -383,15 +383,15 @@
      "apiBody": "{\"ok\":true,\"status\":\"ok\",\"service\":\"pishkan\"}",
      "apiHttp": "200",
      "apiViaOrigin": "000000",
-     "busyProcesses": "1549 sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups;541749 /snap/microk8s/9072/kubelite --scheduler-args-file=/var/snap/microk8s/9072/args/kube-scheduler --controller-manager-args-file=/var/snap/microk8s/9072/args/kube-controller-manager --proxy-args-file=/var/snap/microk8s/9072/args/kube-proxy --kubelet-args-file=/var/snap/microk8s/9072/args/kubelet --apiserver-args-file=/var/snap/microk8s/9072/args/kube-apiserver --kubeconfig-file=/var/snap/microk8s/9072/credentials/client.config --start-control-plane=true;1741003 /usr/bin/node dist/index.js;",
-     "dbConnections": "12",
-     "diskFreeKB": "36972132",
+     "busyProcesses": "1549 sshd: /usr/sbin/sshd -D [listener] 1 of 10-100 startups;541749 /snap/microk8s/9072/kubelite --scheduler-args-file=/var/snap/microk8s/9072/args/kube-scheduler --controller-manager-args-file=/var/snap/microk8s/9072/args/kube-controller-manager --proxy-args-file=/var/snap/microk8s/9072/args/kube-proxy --kubelet-args-file=/var/snap/microk8s/9072/args/kubelet --apiserver-args-file=/var/snap/microk8s/9072/args/kube-apiserver --kubeconfig-file=/var/snap/microk8s/9072/credentials/client.config --start-control-plane=true;1741003 /usr/bin/node dist/index.js;",
+     "dbConnections": "9",
+     "diskFreeKB": "36971800",
      "domain": "takpishkhan.com",
      "dpkgLocked": "no",
      "homeViaIp": "503",
      "homeViaOrigin": "000000",
      "installedTools": "node=yes npm=yes psql=yes pg_restore=yes nginx=yes certbot=yes docker=yes ",
-     "loadAvg1m": "0.52",
+     "loadAvg1m": "0.60",
      "restoreGuard": "absent",
      "serviceState": "active"
     },
@@ -1101,9 +1101,9 @@
    "probe1": "rc=0 cmd=id -u out=1001",
    "probe2": "rc=0 cmd=sudo -n id -u out=0",
    "probe3": "rc=0 cmd=sudo -n sh -c 'echo outer-ok' out=outer-ok",
-   "probe4": "rc=0 cmd=sudo -n sh -c 'umask 077; openssl rand -hex 4' out=8613a5e0",
+   "probe4": "rc=0 cmd=sudo -n sh -c 'umask 077; openssl rand -hex 4' out=34a7b5c4",
    "probe5": "rc=0 cmd=sudo -n sh -c 't=$(mktemp /etc/pishkan/.probe.XXXXXX) && echo made:$(dirname $t) && rm -f $t' out=made:/etc/pishkan",
-   "probe6": "rc=0 cmd=ls -ld /etc/pishkan out=drwxr-x--- 4 root pishkan 4096 Dec 26 18:50 /etc/pishkan",
+   "probe6": "rc=0 cmd=ls -ld /etc/pishkan out=drwxr-x--- 4 root pishkan 4096 Dec 26 19:02 /etc/pishkan",
    "probe7": "rc=1 cmd=sudo -n test -x /usr/local/sbin/pishkan-migrate-remote && echo agent-exec-ok out=",
    "result": "ok",
    "systemLogs": "11502|2026-12-19T10:39:15.693Z|2026-12-26T10:30:14.342Z"
@@ -1147,7 +1147,7 @@
  },
  "lastPhase": "diagnose",
  "lastStatus": "ok",
- "lastSuccessAt": "2026-12-26T15:20:39Z",
+ "lastSuccessAt": "2026-12-26T15:33:01Z",
  "lastSuccessPhase": "diagnose",
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
@@ -1689,6 +1689,12 @@
   },
   {
    "at": "2026-12-26T15:20:39Z",
+   "detail": "logs collected",
+   "phase": "diagnose",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-26T15:33:01Z",
    "detail": "logs collected",
    "phase": "diagnose",
    "status": "ok"
@@ -2442,7 +2448,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-26T15:19:23Z",
+ "startedAt": "2026-12-26T15:31:44Z",
  "sync": {
   "completedAt": "2026-12-25T22:12:33Z",
   "freezeMinutes": 2880,
@@ -2490,7 +2496,7 @@
   "mode": "parallel-4",
   "seconds": 26
  },
- "updatedAt": "2026-12-26T15:20:39Z",
+ "updatedAt": "2026-12-26T15:33:01Z",
  "verification": {
   "apiStoppedByRestore": false,
   "apiStoppedForComparison": "yes",
