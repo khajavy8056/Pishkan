@@ -1,8 +1,8 @@
 # Operation mig-20261225T130650Z-69c2a5
 
 - created: 2026-12-25T13:06:50Z
-- updated: 2026-12-26T15:10:47Z
-- last phase: dns-check (ok)
+- updated: 2026-12-26T15:20:39Z
+- last phase: diagnose (ok)
 
 | Phase | Status | At | Detail |
 | --- | --- | --- | --- |
@@ -93,6 +93,9 @@
 | sync | ok | 2026-12-25T22:12:33Z | frozen=2880min final bundle restored and verified |
 | hold | ok | 2026-12-26T14:23:13Z | destination closed for 787 minutes; opens at 2026-12-27T07:00:00+03:30 |
 | dns-check | ok | 2026-12-26T15:10:47Z | resolved=194.5.177.x |
+| activate | failed | 2026-12-26T15:12:50Z | the mail stack could not be started on the destination: starting the mail stack failed: unknown: failed to copy: httpReadSeeker: failed open: unexpected status from GET request to https://production.cloudfront.docker.com/registry-v2/docker/registry/v2/blobs/sha256/06/062dd3c89a008c202193d9fc5f2ce709 |
+| activate | failed | 2026-12-26T15:17:49Z | the mail stack could not be started on the destination: starting the mail stack failed: Error response from daemon: failed to resolve reference "docker.io/roundcube/roundcubemail:1.6.x-apache": failed to do request: Head "https://registry-1.docker.io/v2/roundcube/roundcubemail/manifests/1.6.x-apache |
+| diagnose | ok | 2026-12-26T15:20:39Z | logs collected |
 
 ## Source
 - hostname: 79137125492670162907
