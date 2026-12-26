@@ -1333,10 +1333,17 @@ cmd_cors_fix() {
   local restart=ok
   systemctl restart pishkan-api >/dev/null 2>&1 || restart=failed
   record cors "restart" "$restart"
-  sleep 4
-  local probe
-  probe="$(code() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:3000/api/health 2>/dev/null; } ; code || true)"
+  # The API needs a moment to bind after a restart; probing once after four
+  # seconds reported 000 even on a healthy service.
+  local probe=000 tries=0
+  while [ "$tries" -lt 6 ]; do
+    tries=$((tries + 1))
+    sleep 5
+    probe="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:3000/api/health 2>/dev/null || true)"
+    [ "$probe" = "200" ] && break
+  done
   record cors "localApi" "$probe"
+  record cors "apiTries" "$tries"
   [ "$restart" = ok ] || fail_closed "the API did not restart"
   record cors "result" "ok"
   emit_json ok
