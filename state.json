@@ -1183,10 +1183,10 @@
   "uploadsBytes": 3080192,
   "uploadsFiles": 39
  },
- "lastPhase": "diagnose",
+ "lastPhase": "update",
  "lastStatus": "ok",
- "lastSuccessAt": "2026-12-26T17:59:32Z",
- "lastSuccessPhase": "diagnose",
+ "lastSuccessAt": "2026-12-26T18:26:06Z",
+ "lastSuccessPhase": "update",
  "mailDkim": {
   "dkim": {
    "archived": "/opt/pishkan/mail/dkim-archive/20261226T173102Z",
@@ -1225,7 +1225,7 @@
  },
  "notes": "",
  "operationId": "mig-20261225T130650Z-69c2a5",
- "phase": "diagnose",
+ "phase": "update",
  "phases": [
   {
    "at": "2026-12-25T13:07:33Z",
@@ -1807,6 +1807,12 @@
    "at": "2026-12-26T17:59:32Z",
    "detail": "logs collected",
    "phase": "diagnose",
+   "status": "ok"
+  },
+  {
+   "at": "2026-12-26T18:26:06Z",
+   "detail": "see updateTry",
+   "phase": "update",
    "status": "ok"
   }
  ],
@@ -2558,7 +2564,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-26T17:58:25Z",
+ "startedAt": "2026-12-26T18:25:35Z",
  "sync": {
   "completedAt": "2026-12-25T22:12:33Z",
   "freezeMinutes": 2880,
@@ -2606,7 +2612,17 @@
   "mode": "parallel-4",
   "seconds": 26
  },
- "updatedAt": "2026-12-26T17:59:32Z",
+ "updateTry": {
+  "result": "ok",
+  "update": {
+   "rc": "0",
+   "ref": "",
+   "result": "ok",
+   "tail": "[1mChecking the official Android APK[0m~Latest official APK 1.0.1269 is not newer than installed 1.0.1269; no download needed.~[0;32m✔[0m The installed version is already 27cdd1c91e7c; the Android APK check has also completed.~",
+   "version": " Version: 1.0.1269 | Release: 20261225174152 | Commit: 27cdd1c91e7cc8d3e94134244a9bbfc1dbd0b07b"
+  }
+ },
+ "updatedAt": "2026-12-26T18:26:06Z",
  "verification": {
   "apiStoppedByRestore": false,
   "apiStoppedForComparison": "yes",
