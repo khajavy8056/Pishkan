@@ -1,11 +1,12 @@
 {
  "activation": {
+  "certificateNote": "  File \"/usr/lib/python3/dist-packages/certbot/_internal/client.py\", line 427, in obtain_certificate~    orderr = self._get_order_and_authorizations(csr.data, self.config.allow_subset_of_names)~             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^~  File \"/usr/lib/python3/dist-packages/certbot/_internal/client.py\", line 495, in _get_order_and_authorizations~    authzr = self.auth_handler.handle_authorizations(orderr, self.config, best_effort)~             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^~  File \"/usr/lib/python3/dist-packages/certbot/_internal/auth_handler.py\", line 108, in handle_authorizations~    self._poll_au",
   "certificateValidUntil": "",
   "dnsTarget": {
    "dnsTarget": {
     "now": "194.5.177.124",
     "operationId": "mig-20261225T130650Z-69c2a5",
-    "previous": "",
+    "previous": "194.5.177.124",
     "requested": "194.5.177.124"
    },
    "result": "ok"
@@ -1677,6 +1678,12 @@
    "detail": "the mail stack could not be started on the destination: starting the mail stack failed: unknown: failed to copy: httpReadSeeker: failed open: unexpected status from GET request to https://production.cloudfront.docker.com/registry-v2/docker/registry/v2/blobs/sha256/06/062dd3c89a008c202193d9fc5f2ce70900e519e313bdd735c9df775f83e76715/data?Expires=1798300969&Signature=IbJRaekGW9cs1XSHbktEowBLDzGiPiJcs044frY~Q1Pg09JMA3BqCqnNgMUxwtK6HW~5Pu5w8JflaJWjK0HDsI3N9m6iV94dr31ZeSdim07hRMM9qf9uVw1XvRg8MjzwQPz2GMdo5IA4~hDwHG4khhJf0YbK854twsS~GdwRlePkx5tZrcEP0jx6ioQzVeNjPz~ZvM9VJQJCutDaDYgpnacxEPAKnd5TV6ZQbfHeqIXGQUBVlowqC1bnmWoyWtfulzqV5RYdCKG5uKPDgXoEQXtb1sH9zTiA5RZV3UozR0l0QHPc5fhiEyIrK-12ujTMgIMsLwXgljOrireROC7RdQ__&Key-Pair-Id=K31B9XRZB58O8Z: 403 Forbidden",
    "phase": "activate",
    "status": "failed"
+  },
+  {
+   "at": "2026-12-26T15:17:49Z",
+   "detail": "the mail stack could not be started on the destination: starting the mail stack failed: Error response from daemon: failed to resolve reference \"docker.io/roundcube/roundcubemail:1.6.x-apache\": failed to do request: Head \"https://registry-1.docker.io/v2/roundcube/roundcubemail/manifests/1.6.x-apache\": net/http: TLS handshake timeout",
+   "phase": "activate",
+   "status": "failed"
   }
  ],
  "prepareProgress": {
@@ -2427,7 +2434,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-26T15:11:36Z",
+ "startedAt": "2026-12-26T15:14:20Z",
  "sync": {
   "completedAt": "2026-12-25T22:12:33Z",
   "freezeMinutes": 2880,
@@ -2475,7 +2482,7 @@
   "mode": "parallel-4",
   "seconds": 26
  },
- "updatedAt": "2026-12-26T15:12:50Z",
+ "updatedAt": "2026-12-26T15:17:49Z",
  "verification": {
   "apiStoppedByRestore": false,
   "apiStoppedForComparison": "yes",
