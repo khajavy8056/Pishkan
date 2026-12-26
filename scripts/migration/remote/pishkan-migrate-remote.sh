@@ -1314,6 +1314,20 @@ cmd_web_status() {
 # The copied deploy config still lists the retired domain in its CORS origins.
 # Narrow them to the names that actually serve, and restart the API so the new
 # list takes effect. Both files are backed up first.
+# The cutover pinned the release to the sha verified on France, and the updater
+# deliberately refuses anything else. Releasing the pin lets `pishkan update`
+# follow the branch again. The env file is backed up first.
+cmd_unpin() {
+  require_root
+  record_reset
+  record unpin "before" "$(env_value PISHKAN_COMMIT)"
+  cp -a "$ENV_FILE" "${ENV_FILE}.bak.$(date -u +%Y%m%dT%H%M%SZ)" 2>/dev/null || true
+  sed -i '/^PISHKAN_COMMIT=/d' "$ENV_FILE" 2>/dev/null || true
+  record unpin "after" "$(env_value PISHKAN_COMMIT)"
+  record unpin "result" "ok"
+  emit_json ok
+}
+
 cmd_cors_fix() {
   require_root
   local origins="${1:-https://takpishkhan.com,https://www.takpishkhan.com}"
@@ -2344,6 +2358,7 @@ case "$SUBCOMMAND" in
   mail-dkim)      cmd_mail_dkim ;;
   update-try)     shift; cmd_update_try "$@" ;;
   cors-fix)       shift; cmd_cors_fix "$@" ;;
+  unpin)          cmd_unpin ;;
   web-status)     cmd_web_status ;;
   tls-issue)      cmd_tls_issue "$@" ;;
   identity)       cmd_identity ;;
