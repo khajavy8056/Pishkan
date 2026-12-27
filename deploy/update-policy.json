@@ -1,4 +1,4 @@
 {
   "mode": "online",
-  "reason": "Installing this code changes only manual CI commands including explicit server1 and server2 choices and a read-only migration audit with separate per-target concurrency and a destination log label and no schema, data, or live server configuration. The optional server2-only OS package upgrade is separate from application activation and should be run before the destination serves traffic because package scripts can restart services."
+  "reason": "This change only adds the new installable web app in apps/web-app (a browser build of the existing Flutter client), its own GitHub Actions workflow and documentation. It adds no SQL migration, no schema or data conversion, no change to apps/api, apps/web or apps/mobile, and no live server configuration or env switch: the server keeps serving the same code and the new app talks to the same API through its own static host. Online activation is therefore safe."
 }

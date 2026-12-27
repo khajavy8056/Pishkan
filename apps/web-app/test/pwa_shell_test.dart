@@ -1,0 +1,79 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+/// The PWA shell is not Dart, so nothing else in the suite covers it — and every
+/// mistake here is invisible until it is on a phone: a manifest that points at a
+/// missing icon, an iOS build with no touch icon, a service worker that forgets
+/// the push handler. These checks read the real files the build ships.
+void main() {
+  final manifestFile = File('web/manifest.webmanifest');
+  final indexFile = File('web/index.html');
+  final swFile = File('web/sw.js');
+  final bridgeFile = File('web/pishkan-bridge.js');
+
+  test('manifest declares a standalone, RTL, Persian app with real icons', () {
+    expect(manifestFile.existsSync(), isTrue, reason: 'web/manifest.webmanifest is missing');
+    final manifest = jsonDecode(manifestFile.readAsStringSync()) as Map<String, dynamic>;
+    expect(manifest['name'], contains('پیشخوان'));
+    expect(manifest['short_name'], isNotEmpty);
+    expect(manifest['display'], 'standalone');
+    expect(manifest['dir'], 'rtl');
+    expect(manifest['lang'], 'fa');
+    expect(manifest['start_url'], startsWith('/'));
+    expect(manifest['scope'], '/');
+    expect(manifest['theme_color'], isNotEmpty);
+    expect(manifest['background_color'], isNotEmpty);
+
+    final icons = (manifest['icons'] as List).cast<Map<String, dynamic>>();
+    final sizes = icons.map((icon) => icon['sizes']).toList();
+    expect(sizes, contains('192x192'));
+    expect(sizes, contains('512x512'));
+    expect(icons.any((icon) => '${icon['purpose']}'.contains('maskable')), isTrue,
+        reason: 'Android crops a non-maskable icon in the launcher');
+    for (final icon in icons) {
+      final src = '${icon['src']}';
+      final file = File('web$src');
+      expect(file.existsSync(), isTrue, reason: 'manifest icon $src does not exist in web/');
+    }
+  });
+
+  test('iOS gets the tags Safari actually reads', () {
+    final html = indexFile.readAsStringSync();
+    expect(html, contains('apple-mobile-web-app-capable'));
+    expect(html, contains('apple-mobile-web-app-status-bar-style'));
+    expect(html, contains('apple-mobile-web-app-title'));
+    expect(html, contains('rel="apple-touch-icon"'));
+    expect(html, contains('rel="manifest"'));
+    expect(html, contains('viewport-fit=cover'));
+    // A startup image that points at a file nobody generated is a white launch
+    // screen on that exact device, which is worse than no tag at all.
+    final startup = RegExp(r'href="(/splash/[^"]+)"').allMatches(html).map((m) => m.group(1)!).toSet();
+    expect(startup, isNotEmpty);
+    for (final path in startup) {
+      expect(File('web$path').existsSync(), isTrue, reason: 'launch image $path is missing');
+    }
+  });
+
+  test('the service worker is the only one registered and it handles push', () {
+    final sw = swFile.readAsStringSync();
+    expect(sw, contains("importScripts('./flutter_service_worker.js')"),
+        reason: "Flutter's asset cache must stay underneath ours");
+    expect(sw, contains("addEventListener('push'"));
+    expect(sw, contains("addEventListener('notificationclick'"));
+    expect(sw, contains('/api/notifications/ack'));
+    // Flutter's bootstrap would register its own worker and fight for the scope.
+    final html = indexFile.readAsStringSync();
+    expect(html, contains("register('/sw.js'"));
+    expect(html.contains('flutter_bootstrap.js'), isFalse,
+        reason: 'the default bootstrap registers a second worker for the same scope');
+    expect(bridgeFile.existsSync(), isTrue);
+  });
+
+  test('an installed launch never caches API responses', () {
+    final sw = swFile.readAsStringSync();
+    expect(sw, contains('/^\\/(api|downloads|uploads)\\//'),
+        reason: 'a navigation to /api or a download must not resolve to the app shell');
+  });
+}

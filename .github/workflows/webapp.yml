@@ -1,0 +1,135 @@
+name: Web App (PWA)
+
+# The customer app living in apps/web-app: the Flutter source of the Android app
+# compiled for the browser and shipped as an installable PWA (iOS-first).
+#
+# - every push/PR touching apps/web-app → analyze, tests, release build
+# - the build is uploaded as an artifact on every run
+# - when the Cloudflare secrets exist, the same build is deployed to Workers
+#   (static assets + a same-origin /api proxy) and the URL is written to the run
+#   summary. Without the secrets the workflow still succeeds: it just stops at
+#   the artifact, which is what makes it testable from a fork.
+#
+# The Android app (.github/workflows/android.yml) and the web panel
+# (.github/workflows/deploy.yml) are untouched by this workflow.
+
+on:
+  push:
+    branches:
+      - main
+      - 'arena/**'
+    paths:
+      - 'apps/web-app/**'
+      - '.github/workflows/webapp.yml'
+  pull_request:
+    paths:
+      - 'apps/web-app/**'
+      - '.github/workflows/webapp.yml'
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: 'Deploy to Cloudflare Workers when the secrets are configured'
+        type: boolean
+        default: true
+
+concurrency:
+  group: webapp-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Analyze, test and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web-app
+    env:
+      # `auto` pins the app to the origin it is served from: the Cloudflare
+      # Worker proxies /api to the office's API, so the PWA is same-origin and
+      # needs no CORS change on the production server.
+      API_BASE_URL: auto
+      APP_ENV: production
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Flutter version
+        run: flutter --version
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Unit tests
+        run: flutter test
+
+      - name: Build for the browser
+        run: |
+          set -euo pipefail
+          # --no-web-resources-cdn: CanvasKit is downloaded from gstatic by
+          # default, which is unreachable for the customers this app is for. The
+          # engine is bundled next to the app instead.
+          flutter build web --release \
+            --no-web-resources-cdn \
+            --dart-define=APP_ENV="$APP_ENV" \
+            --dart-define=API_BASE_URL="$API_BASE_URL"
+
+      - name: Verify the PWA shell survived the build
+        run: |
+          set -euo pipefail
+          test -f build/web/sw.js                     || { echo '::error::sw.js missing from build'; exit 1; }
+          test -f build/web/flutter_service_worker.js || { echo '::error::Flutter worker missing; sw.js importScripts would fail'; exit 1; }
+          test -f build/web/manifest.webmanifest      || { echo '::error::manifest missing from build'; exit 1; }
+          test -f build/web/pishkan-bridge.js         || { echo '::error::bridge script missing from build'; exit 1; }
+          test -f build/web/icons/icon-180.png        || { echo '::error::iOS touch icon missing from build'; exit 1; }
+          # A service worker that references a file the build did not produce
+          # fails at install time, which silently disables push on a phone.
+          grep -q "flutter_service_worker.js" build/web/sw.js
+          echo "PWA shell present: $(du -sh build/web | cut -f1)"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pishkan-webapp
+          path: apps/web-app/build/web
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Deploy to Cloudflare Workers
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' && (github.event_name != 'workflow_dispatch' || inputs.deploy) }}
+        id: deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ env.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ env.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: apps/web-app
+          command: deploy
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Say what happened
+        run: |
+          set -euo pipefail
+          {
+            echo "### PWA build"
+            echo ""
+            echo "- build: \`apps/web-app/build/web\` (artifact **pishkan-webapp**)"
+            echo "- API: same-origin through the Worker proxy (\`API_ORIGIN\`)"
+            if [ -n "${{ steps.deploy.outputs.deployment-url }}" ]; then
+              echo "- deployed: ${{ steps.deploy.outputs.deployment-url }}"
+            else
+              echo "- deploy: skipped — set the **CLOUDFLARE_API_TOKEN** and **CLOUDFLARE_ACCOUNT_ID** repository secrets to publish the test subdomain."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
