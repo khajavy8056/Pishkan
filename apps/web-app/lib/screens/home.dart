@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/format.dart';
 import '../core/motion.dart';
 import '../core/service_icons.dart';
+import '../core/session.dart';
 import '../core/sizes.dart';
 import '../core/stages.dart';
 import '../core/theme.dart';
@@ -64,6 +65,18 @@ class _HomeTabState extends State<HomeTab> {
     // after an admin change without requiring a restart or app-store release.
     _displaySettingsPoll = Timer.periodic(const Duration(minutes: 1), (_) => unawaited(_refreshDisplaySettings()));
     fetchMe().then((_) { if (mounted) setState(() {}); }).catchError((_) {});
+    // A browser that refused the encrypted store still gets a session, but only
+    // for this page. Saying so once beats a silent return to the login screen
+    // after the next reload.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!SessionStore.instance.takeStorageWarning()) return;
+      showSnack(
+        context,
+        'این مرورگر «ذخیرهٔ امن» را نمی‌پذیرد؛ تا وقتی این صفحه باز است وارد مانده‌اید. '
+        'برای ماندن نشست، اپ را در یک تب تازه و روی آدرس https باز کنید.',
+      );
+    });
   }
 
   @override

@@ -42,6 +42,18 @@ class SessionStore extends ChangeNotifier {
   }
   bool get hasServer => serverUrl.isNotEmpty;
   String? get deviceId => _deviceId;
+  /// False once this browser has refused the encrypted store — a sandboxed
+  /// iframe, an insecure origin, private mode. The session still works for as
+  /// long as the page is open; it just cannot survive a reload, and saying so is
+  /// better than throwing a fresh login at someone with no explanation.
+  bool get persistentStorage => _persistent;
+  bool _persistent = true;
+  bool _warnedAboutStorage = false;
+  bool takeStorageWarning() {
+    if (_persistent || _warnedAboutStorage || !isSignedIn) return false;
+    _warnedAboutStorage = true;
+    return true;
+  }
 
   /// Multiple callers (startup, splash, background isolate) share one load.
   /// A slow load is never allowed to overwrite a newer login or server change.
@@ -49,32 +61,42 @@ class SessionStore extends ChangeNotifier {
 
   Future<void> _load() async {
     final generation = _generation;
-    final prefs = await SharedPreferences.getInstance();
-    final server = (prefs.getString(_serverKey) ?? '').trim();
+    SharedPreferences? prefs;
+    try {
+      prefs = await SharedPreferences.getInstance();
+    } catch (_) {
+      // No preferences in this browser: the app still has to start.
+      _persistent = false;
+    }
+    final server = (prefs?.getString(_serverKey) ?? '').trim();
     String? token;
     try { token = await _secure.read(key: _tokenKey); } catch (_) { token = null; }
     String? userJson;
     try { userJson = await _secure.read(key: _userKey); } catch (_) {}
     // One-time migration from old versions which kept the profile in regular
     // preferences. Only delete the old copy after secure storage succeeds.
-    final legacy = prefs.getString(_userKey);
+    final legacy = prefs?.getString(_userKey);
     if (legacy != null && generation == _generation) {
       try {
         if (userJson == null) {
           await _secure.write(key: _userKey, value: legacy);
           userJson = legacy;
         }
-        if (generation == _generation) await prefs.remove(_userKey);
+        if (generation == _generation) await prefs?.remove(_userKey);
       } catch (_) {}
     }
     Map<String, dynamic>? user;
     if (token != null && token.isNotEmpty && userJson != null && userJson.isNotEmpty) {
       try { user = Map<String, dynamic>.from(jsonDecode(userJson) as Map); } catch (_) {}
     }
-    var deviceId = prefs.getString(_deviceKey);
+    var deviceId = prefs?.getString(_deviceKey);
     if (deviceId == null || deviceId.isEmpty) {
       deviceId = 'web-${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}';
-      await prefs.setString(_deviceKey, deviceId);
+      try {
+        await prefs?.setString(_deviceKey, deviceId);
+      } catch (_) {
+        _persistent = false;
+      }
     }
     if (generation != _generation) return;
     await loadMaintenanceBypass();
@@ -98,19 +120,26 @@ class SessionStore extends ChangeNotifier {
 
   Future<void> signIn({required String token, required Map<String, dynamic> user}) async {
     _generation++;
+    // The encrypted store is the only thing that can fail here — the API has
+    // already issued the token. A browser that refuses it (sandboxed iframe,
+    // insecure origin, private mode) still gets a working session for this page;
+    // `takeStorageWarning()` lets the UI explain that it will not survive a
+    // reload, instead of bouncing the customer back to the login screen.
     try {
       await _secure.write(key: _tokenKey, value: token);
       await _secure.write(key: _userKey, value: jsonEncode(user));
+      _persistent = true;
     } catch (_) {
-      _token = null;
-      _user = null;
+      _persistent = false;
       try { await _secure.delete(key: _tokenKey); } catch (_) {}
       try { await _secure.delete(key: _userKey); } catch (_) {}
-      notifyListeners();
-      rethrow;
     }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_userKey);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_userKey);
+    } catch (_) {
+      _persistent = false;
+    }
     _token = token;
     _user = user;
     notifyListeners();
@@ -119,7 +148,11 @@ class SessionStore extends ChangeNotifier {
   Future<void> updateUser(Map<String, dynamic> user) async {
     if (!isSignedIn) return;
     final generation = _generation;
-    await _secure.write(key: _userKey, value: jsonEncode(user));
+    try {
+      await _secure.write(key: _userKey, value: jsonEncode(user));
+    } catch (_) {
+      _persistent = false;
+    }
     if (generation != _generation || !isSignedIn) return;
     _user = user;
     notifyListeners();
@@ -130,10 +163,18 @@ class SessionStore extends ChangeNotifier {
     _token = null;
     _user = null;
     notifyListeners();
-    await _secure.delete(key: _tokenKey);
-    await _secure.delete(key: _userKey);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_userKey);
-    await prefs.remove('pishkan.pref.biometric');
+    try {
+      await _secure.delete(key: _tokenKey);
+      await _secure.delete(key: _userKey);
+    } catch (_) {
+      _persistent = false;
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_userKey);
+      await prefs.remove('pishkan.pref.biometric');
+    } catch (_) {
+      _persistent = false;
+    }
   }
 }

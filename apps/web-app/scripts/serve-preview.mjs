@@ -223,13 +223,92 @@ const autoLoginScript = (mobile) => `<script>
 })();
 </script>`;
 
-const injectAutoLogin = (html) =>
-  html.includes('</body>') ? html.replace('</body>', `${autoLoginScript(autoLoginMobile)}\n</body>`) : html + autoLoginScript(autoLoginMobile);
+/**
+ * Dev-only eyes on the app. A Flutter canvas says nothing in a browser console
+ * the customer can reach, so every error, rejection and failed request is
+ * forwarded to this server's log, where whoever runs the preview can read it.
+ */
+const diagnosticsScript = `<script>
+(function () {
+  var seen = 0;
+  function report(kind, message, extra) {
+    if (seen++ > 60) return;
+    try {
+      fetch('/__preview/log', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kind: kind, message: String(message).slice(0, 600), extra: extra || null, at: new Date().toISOString() }),
+      }).catch(function () {});
+    } catch (_) {}
+  }
+  window.addEventListener('error', function (event) {
+    report('error', (event && event.message) || 'unknown error', event && event.filename ? event.filename + ':' + event.lineno : null);
+  });
+  window.addEventListener('unhandledrejection', function (event) {
+    var reason = event && event.reason;
+    report('rejection', (reason && (reason.message || reason.stack)) || String(reason));
+  });
+  ['error', 'warn'].forEach(function (level) {
+    var original = console[level];
+    console[level] = function () {
+      var parts = Array.prototype.map.call(arguments, function (value) {
+        if (value instanceof Error) return value.message;
+        if (typeof value === 'object') { try { return JSON.stringify(value).slice(0, 300); } catch (_) { return '[object]'; } }
+        return String(value);
+      });
+      report('console.' + level, parts.join(' '));
+      return original.apply(console, arguments);
+    };
+  });
+  var originalFetch = window.fetch;
+  window.fetch = function (input, init) {
+    var url = typeof input === 'string' ? input : (input && input.url) || '';
+    var request = originalFetch.apply(this, arguments);
+    if (url.indexOf('/api/') === -1) return request;
+    return request.then(function (response) {
+      if (!response.ok) {
+        response.clone().text().then(function (body) { report('http', response.status + ' ' + url, body.slice(0, 400)); }).catch(function () {});
+      }
+      return response;
+    });
+  };
+})();
+</script>`;
+
+const injectPreviewScripts = (html, withAutoLogin) => {
+  const scripts = withAutoLogin ? diagnosticsScript + autoLoginScript(autoLoginMobile) : diagnosticsScript;
+  return html.includes('</body>') ? html.replace('</body>', `${scripts}\n</body>`) : html + scripts;
+};
 
 /* --------------------------------- server --------------------------------- */
 
+const reported = [];
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
+
+  if (url.pathname === '/__preview/log') {
+    if (req.method === 'POST') {
+      let body = '';
+      req.on('data', (chunk) => { body += chunk; if (body.length > 20000) req.destroy(); });
+      req.on('end', () => {
+        try {
+          const entry = JSON.parse(body);
+          reported.push(entry);
+          if (reported.length > 400) reported.shift();
+          console.log(`[app ${entry.kind}] ${entry.message}${entry.extra ? ' | ' + entry.extra : ''}`);
+        } catch (_) {
+          /* ignore malformed reports */
+        }
+        res.writeHead(204);
+        res.end();
+      });
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(reported.slice(-100)));
+    return;
+  }
 
   if (url.pathname === '/__preview/session' && req.method === 'POST') {
     if (!autoLoginMobile) {
@@ -285,14 +364,13 @@ const server = http.createServer((req, res) => {
   const headers = { 'content-type': types[ext] || 'application/octet-stream' };
   if (path.basename(file) === 'index.html') {
     headers['cache-control'] = 'no-cache';
-    // The preview hands the page a session so nobody has to own an Iranian
-    // mobile number to look at the app.
-    if (autoLoginMobile) {
-      const html = injectAutoLogin(fs.readFileSync(file, 'utf8'));
-      res.writeHead(200, { ...headers, 'content-length': Buffer.byteLength(html) });
-      res.end(html);
-      return;
-    }
+    // The diagnostics hook always goes in; the session hand-off only when
+    // auto-login is on, so nobody has to own an Iranian mobile number to look
+    // at the app.
+    const html = injectPreviewScripts(fs.readFileSync(file, 'utf8'), Boolean(autoLoginMobile));
+    res.writeHead(200, { ...headers, 'content-length': Buffer.byteLength(html) });
+    res.end(html);
+    return;
   } else if (path.basename(file).includes('service_worker') || path.basename(file) === 'sw.js') headers['cache-control'] = 'no-cache';
   else headers['cache-control'] = 'public, max-age=3600';
   res.writeHead(200, headers);

@@ -25,23 +25,32 @@ String? maintenanceBypassCookie() {
 }
 
 Future<void> loadMaintenanceBypass() async {
-  final prefs = await SharedPreferences.getInstance();
-  _cache = prefs.getString(_bypassKey);
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    _cache = prefs.getString(_bypassKey);
+  } catch (_) {
+    // No storage in this browser; a bypass simply cannot be remembered.
+    _cache = null;
+  }
 }
 
 Future<void> setMaintenanceBypass(String code) async {
   final trimmed = code.trim();
   _cache = trimmed.isEmpty ? null : trimmed;
-  final prefs = await SharedPreferences.getInstance();
-  if (trimmed.isEmpty) {
-    await prefs.remove(_bypassKey);
-  } else {
-    await prefs.setString(_bypassKey, trimmed);
-  }
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    if (trimmed.isEmpty) {
+      await prefs.remove(_bypassKey);
+    } else {
+      await prefs.setString(_bypassKey, trimmed);
+    }
+  } catch (_) {}
 }
 
 Future<void> clearMaintenanceBypass() async {
   _cache = null;
-  final prefs = await SharedPreferences.getInstance();
-  await prefs.remove(_bypassKey);
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_bypassKey);
+  } catch (_) {}
 }
