@@ -191,10 +191,15 @@
         };
 
         if (ios && webview) {
+          var inapp = document.getElementById('inapp');
+          var ios = document.getElementById('ios');
           show('inapp');
           document.getElementById('inapp-text').textContent =
             'این صفحه داخل «' + webview + '» باز شده و آن اپ اجازهٔ نصب روی صفحهٔ اصلی آیفون را نمی‌دهد.';
           show('ios');
+          // The four Safari steps are unreachable until the customer leaves this
+          // app, so the escape hatch is what they see first.
+          document.querySelector('.wrap').insertBefore(inapp, ios);
         } else if (ios) {
           show('ios');
         } else if (android) {
