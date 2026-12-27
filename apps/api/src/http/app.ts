@@ -398,6 +398,29 @@ export async function createApp(): Promise<Express> {
     next();
   });
 
+  // The installable web app, also published on its own subdomain. This mount is
+  // what makes it reachable from the main origin (/app), where no ISP DNS can
+  // get between the customer and the app.
+  const webappRoot = process.env.PISHKAN_WEBAPP_DIR || '/var/www/pishkan-app/current';
+  const webappDir = path.join(webappRoot, 'app');
+  if (fs.existsSync(path.join(webappDir, 'index.html'))) {
+    app.use('/app', express.static(webappDir, {
+      index: false,
+      redirect: false,
+      maxAge: '1h',
+      setHeaders: (res, filePath) => {
+        const normalized = filePath.split(path.sep).join('/');
+        if (normalized.endsWith('/index.html')) res.setHeader('Cache-Control', 'no-store');
+        else if (normalized.includes('/assets/')) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      },
+    }));
+    app.get(['/app', '/app/*'], (req: Request, res: Response, next: NextFunction) => {
+      if (req.path.includes('.')) return next();
+      res.setHeader('Cache-Control', 'no-store');
+      res.sendFile(path.join(webappDir, 'index.html'));
+    });
+  }
+
   if (dist) {
     app.use(express.static(dist, {
       index: false,
