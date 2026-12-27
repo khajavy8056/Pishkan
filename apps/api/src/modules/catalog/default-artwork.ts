@@ -5,6 +5,8 @@
 /// is only swapped for the artwork when the stored value is still the old
 /// default, so an administrator who uploaded their own banner keeps it.
 export const INDIVIDUAL_SERVICE_ARTWORK: Record<string, { image: string; previous: string }> = {
+  'brokerage-registration': { image: '/images/services/individual/kargozari-registration.webp', previous: '/images/services/subsidy.png' },
+  'kargozari-registration': { image: '/images/services/individual/kargozari-registration.webp', previous: '/images/services/subsidy.png' },
   'social-security-receipt': { image: '/images/services/individual/social-security-receipt.webp', previous: '/images/services/insurance.png' },
   'social-security-records-objection': { image: '/images/services/individual/social-security-records-objection.webp', previous: '/images/services/insurance.png' },
   'insurance-history': { image: '/images/services/individual/insurance-history.webp', previous: '/images/services/insurance.png' },
