@@ -10,6 +10,7 @@ import '../core/api.dart';
 import '../core/biometric.dart';
 import '../core/env.dart';
 import '../core/theme.dart';
+import '../core/version_gate.dart';
 import '../models/models.dart';
 import '../services/notifier.dart' show AppPrefs;
 import '../services/services.dart';
@@ -128,22 +129,26 @@ class _SplashScreenState extends State<SplashScreen> {
       });
     }
 
-    // Without a fresh, complete version policy the app cannot know whether its
-    // installed build is still permitted. Fail closed until the server answers.
-    if (cfg == null || !cfg.versionPolicyAvailable) {
-      _status('برای بررسی نسخه، اتصال به سامانه لازم است…');
-      await _showVersionCheckRequiredDialog();
-      return;
-    }
-
-    _status('بررسی نسخهٔ نصب‌شده…');
+    // A version check that could not complete is not a reason to lock the app.
+    // Offline, a slow server or a config hiccup used to leave the customer on a
+    // splash dialog whose only exit was uninstalling. The gate now only acts on
+    // what the server actually said, and asks again quietly afterwards.
+    _status(cfg == null || !cfg.versionPolicyAvailable
+        ? 'ادامهٔ ورود بدون بررسی نسخه…'
+        : 'بررسی نسخهٔ نصب‌شده…');
     final current = await currentAppVersion();
-    final outdated = compareAppVersions(current, cfg.minVersion) < 0;
-    final newerExists = isAppUpdateAvailable(current, cfg.latestVersion);
-    if (outdated || newerExists) {
-      final hardBlock = outdated && cfg.forceUpdate;
-      await _showUpdateDialog(cfg, forced: hardBlock);
-      if (hardBlock && mounted) return;
+    switch (decideVersionGate(config: cfg, currentVersion: current)) {
+      case VersionGateDecision.proceedUpToDate:
+        break;
+      case VersionGateDecision.proceedPolicyUnknown:
+        unawaited(_recheckVersionQuietly());
+        break;
+      case VersionGateDecision.noticeAvailable:
+        await _showUpdateDialog(cfg!, forced: false);
+        break;
+      case VersionGateDecision.blockForced:
+        await _showUpdateDialog(cfg!, forced: true);
+        if (mounted) return;
     }
 
     if (!session.isSignedIn) {
@@ -180,32 +185,29 @@ class _SplashScreenState extends State<SplashScreen> {
     _go(const HomeShell());
   }
 
-  Future<void> _showVersionCheckRequiredDialog() async {
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          icon: const Icon(Icons.cloud_off_rounded),
-          title: const Text('اتصال به سامانه لازم است'),
-          content: const Text(
-            'برای بررسی حداقل نسخه باید وضعیت تازه از سرور دریافت شود. تا وقتی سرور پاسخ ندهد، ورود و ادامهٔ کار ممکن نیست.',
-            style: TextStyle(height: 1.8, fontSize: 14),
-          ),
-          actions: [
-            FilledButton.icon(
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                unawaited(_boot());
-              },
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('تلاش دوباره'),
-            ),
-          ],
-        ),
-      ),
-    );
+  bool _quietRecheckStarted = false;
+
+  /// Re-asks for the version policy after the user is already inside the app:
+  /// three attempts, at most one dismissible notice, never a new lock.
+  Future<void> _recheckVersionQuietly() async {
+    if (_quietRecheckStarted) return;
+    _quietRecheckStarted = true;
+    for (var attempt = 0; attempt < 3; attempt += 1) {
+      await Future<void>.delayed(Duration(seconds: 8 + attempt * 15));
+      if (!mounted) return;
+      try {
+        final cfg = await fetchAppConfig(allowCache: true).timeout(const Duration(seconds: 8));
+        if (!mounted) return;
+        final current = await currentAppVersion();
+        if (cfg != null &&
+            decideVersionGate(config: cfg, currentVersion: current) == VersionGateDecision.noticeAvailable) {
+          await _showUpdateDialog(cfg, forced: false);
+        }
+        if (cfg != null && cfg.versionPolicyAvailable) return;
+      } catch (_) {
+        // Still nothing; keep trying, then give up silently.
+      }
+    }
   }
 
   Future<void> _showUpdateDialog(AppConfig config, {required bool forced}) async {

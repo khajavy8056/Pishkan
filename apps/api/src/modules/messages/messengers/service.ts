@@ -5,6 +5,7 @@ import { hasPermission } from '../../../lib/permissions.js';
 import { getBool, getSecret, getString } from '../../settings/service.js';
 import { TelegramLikeAdapter } from './telegram-like.js';
 import { RubikaAdapter } from './rubika.js';
+import { describeWebhookState, readWebhookState } from './webhook-state.js';
 import type { MessengerProvider, MessengerAdapter, InboundMessengerEvent } from './types.js';
 import { claimThread, senderIdentity, threadLink, messageRows, mapMessage } from '../support.js';
 import { notifyUser } from '../../notifications/service.js';
@@ -25,11 +26,57 @@ export async function getAdapter(provider: MessengerProvider): Promise<Messenger
   return new RubikaAdapter(token);
 }
 
+/// What each platform genuinely cannot do, stated in the panel instead of
+/// pretending the capability exists. Kept next to the adapter so the wording
+/// and the code cannot drift apart silently.
+const PROVIDER_LIMITATIONS: Record<MessengerProvider, string[]> = {
+  telegram: [],
+  bale: [
+    'قرارداد Bot API بله با تلگرام یکی نیست در همهٔ جزئیات؛ اگر دکمهٔ inline پذیرفته نشود، همان پیام به‌صورت متنی فرستاده می‌شود.',
+  ],
+  rubika: [
+    'کیبورد inline و callback_query روبیکا معادل تلگرام تضمین نشده است؛ در نبود آن، دستورهای متنی (پذیرش/پاسخ/بستن) پاسخ می‌دهند.',
+    'ثبت وب‌هوک فقط با updateBotEndpoints انجام می‌شود و تا وقتی status = Done برنگردد، «ثبت‌شده» گزارش نمی‌شود.',
+  ],
+};
+
+/// Enabled/configured is not the whole story: the panel needs evidence that
+/// messages actually arrived and actually left. Everything below is read from
+/// the tables the webhook and the outbox already write — no new state.
 export async function getProviderStatus(provider: MessengerProvider) {
   const enabled = await getBool(`messaging.${provider}_enabled`).catch(() => false);
   const token = await getSecret(`messaging.${provider}_bot_token`).catch(() => '');
   const username = await getString(`messaging.${provider}_bot_username`).catch(() => '');
-  return { provider, enabled, configured: Boolean(token), username: username || null };
+  const [inbound] = await q<any>(
+    `SELECT MAX(received_at) AS last_at, COUNT(*) AS total FROM messenger_inbound_events WHERE provider = ?`,
+    [provider],
+  ).catch(() => []) as any[];
+  const [outbound] = await q<any>(
+    `SELECT MAX(CASE WHEN status = 'sent' THEN sent_at END) AS last_sent,
+            SUM(CASE WHEN status IN ('pending', 'sending') THEN 1 ELSE 0 END) AS queued,
+            SUM(CASE WHEN status IN ('failed', 'dead') THEN 1 ELSE 0 END) AS failed
+       FROM messenger_outbox WHERE provider = ?`,
+    [provider],
+  ).catch(() => []) as any[];
+  const [lastError] = await q<any>(
+    `SELECT last_error, created_at FROM messenger_outbox
+      WHERE provider = ? AND last_error IS NOT NULL AND last_error <> ''
+      ORDER BY created_at DESC LIMIT 1`,
+    [provider],
+  ).catch(() => []) as any[];
+  return {
+    provider,
+    enabled,
+    configured: Boolean(token),
+    username: username || null,
+    lastInboundAt: inbound?.last_at ?? null,
+    inboundTotal: Number(inbound?.total ?? 0),
+    lastSentAt: outbound?.last_sent ?? null,
+    queued: Number(outbound?.queued ?? 0),
+    failed: Number(outbound?.failed ?? 0),
+    lastError: lastError?.last_error ? { message: String(lastError.last_error).slice(0, 200), at: lastError.created_at } : null,
+    limitations: PROVIDER_LIMITATIONS[provider],
+  };
 }
 
 export async function listProviderStatuses() {
@@ -66,7 +113,32 @@ export async function testProviderConnection(provider: MessengerProvider): Promi
     const anyAdapter: any = adapter as any;
     const me = await anyAdapter.call('getMe', {});
     const username = me?.result?.username || me?.result?.first_name || 'ok';
-    return { ok: true, message: `اتصال برقرار است (${username})`, bot: me?.result ?? null };
+
+    // A valid token is not a working bot. Ask the platform what it will call,
+    // point it at this deployment when it is wrong, and only then answer the
+    // panel — a silent missing webhook is the failure mode that used to look
+    // like success here.
+    const endpoint = new URL(`/api/webhooks/messenger/${provider}`, env.apiUrl);
+    if (endpoint.protocol !== 'https:' && !['localhost', '127.0.0.1', '::1'].includes(endpoint.hostname)) {
+      return { ok: false, message: `توکن معتبر است (${username})، اما برای دریافت پیام API_URL باید نشانی عمومی HTTPS باشد.`, bot: me?.result ?? null };
+    }
+    const desired = `${endpoint.origin}${endpoint.pathname}`;
+    const webhookSecret = await getSecret(`messaging.${provider}_webhook_secret`).catch(() => '');
+    let state = readWebhookState(desired, await anyAdapter.call('getWebhookInfo', {}));
+    let registeredNow = false;
+    if (!state.registered) {
+      const payload: any = { url: desired, allowed_updates: ['message', 'callback_query'] };
+      if (webhookSecret) payload.secret_token = webhookSecret;
+      await anyAdapter.call('setWebhook', payload);
+      registeredNow = true;
+      state = readWebhookState(desired, await anyAdapter.call('getWebhookInfo', {}));
+    }
+    return {
+      ok: state.registered,
+      message: describeWebhookState(state, { registeredNow }),
+      bot: me?.result ?? null,
+      webhookUrl: desired,
+    };
   } catch (e: any) {
     return { ok: false, message: e?.message || 'خطا در اتصال به API پیام‌رسان' };
   }
