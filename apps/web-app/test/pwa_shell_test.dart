@@ -75,8 +75,7 @@ void main() {
     final sw = swFile.readAsStringSync();
     // An installed launch must never answer an API call or a file download with the app shell.
     for (final prefix in const ['/api', '/uploads', '/downloads']) {
-      expect(sw, contains(prefix));
+      expect(sw, contains(prefix), reason: 'a navigation to $prefix must not resolve to the app shell');
     }
-        reason: 'a navigation to /api or a download must not resolve to the app shell');
   });
 }

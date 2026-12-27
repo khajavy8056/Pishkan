@@ -47,7 +47,7 @@ class NetImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (url.isEmpty) return errorWidget?.call(context) ?? const SizedBox.shrink();
-    final absolute = api.absolute(url);
+    final absolute = ApiClient.instance.absolute(url);
     final cached = _cache[absolute];
     if (cached != null) return _image(cached);
     return FutureBuilder<Uint8List?>(
@@ -81,9 +81,9 @@ class NetImage extends StatelessWidget {
       );
 
   Future<Uint8List?> _fetch(String absolute) async {
-    final headers = <String, String>{...api.authHeaders(url)};
+    final headers = <String, String>{...ApiClient.instance.authHeaders(url)};
     try {
-      final bytes = await api.getBytes(absolute, headers: headers);
+      final bytes = await ApiClient.instance.getBytes(absolute, headers: headers);
       if (bytes != null && bytes.isNotEmpty) {
         if (_cache.length >= _cacheLimit) _cache.remove(_cache.keys.first);
         _cache[absolute] = bytes;

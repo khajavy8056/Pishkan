@@ -6,7 +6,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/session.dart';
 import '../platform/web_bridge.dart';
-import 'notifier.dart';
 import 'services.dart';
 
 /// Web Push — the half of notifications that arrives while the app is closed.
