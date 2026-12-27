@@ -1,0 +1,29 @@
+{
+  "name": "pishkan-app",
+  "main": "worker/index.js",
+  "compatibility_date": "2025-11-01",
+  "assets": {
+    "directory": "./build/web",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/uploads/*", "/downloads/*"]
+  },
+  // A dedicated subdomain (e.g. app.takpishkhan.com). `custom_domain` lets
+  // Cloudflare create the DNS record and the certificate itself, which needs the
+  // zone to live in the same account as the Worker. Uncomment, put your own host
+  // in, and make sure that host is allowed in the API's CORS_ORIGINS (or set
+  // ALLOW_ORIGIN_REWRITE below). Without this the app is served from
+  // https://pishkan-app.<account>.workers.dev.
+  // "routes": [{ "pattern": "app.takpishkhan.com", "custom_domain": true }],
+  "vars": {
+    "API_ORIGIN": "https://takpishkhan.com",
+    // The API rejects an unknown Origin. Preferred: add this app's host to
+    // CORS_ORIGINS on the server. Only if the server cannot be touched, set this
+    // to "true" — the Worker is operated by the office, so it may present the
+    // request as coming from the API's own origin.
+    "ALLOW_ORIGIN_REWRITE": "false"
+  },
+  "observability": {
+    "enabled": true
+  }
+}
