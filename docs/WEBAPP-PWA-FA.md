@@ -180,6 +180,21 @@ same-origin پروکسی می‌کند. فقط اگر بخواهید اپ را �
 - ساخت واقعی `flutter build web` و بررسی محتوای خروجی
 - پیش‌نمایش محلی با `scripts/serve-preview.mjs` (همان قرارداد پروکسی)
 
+در همین دور، بستهٔ ساخته‌شده در یک مرورگر واقعی (Chromium هدلس، اندازهٔ iPhone،
+با همان UA سافاری) باز و اجرا شد: صفحهٔ ورود، ورود با OTP، صفحهٔ خانه، بازگشت
+نشست پس از reload سرد، فعال شدن Service Worker و باز شدن اپ در حالت **آفلاین**
+— همه با همین بک‌اند و همین حساب انجام شد. تصاویر:
+
+| حالت | تصویر |
+| --- | --- |
+| ورود | `docs/assets/webapp/login.png` |
+| خانه (بعد از ورود با OTP) | `docs/assets/webapp/home.png` |
+| آفلاین (از کش Worker) | `docs/assets/webapp/offline.png` |
+
+![ورود](assets/webapp/login.png)
+![خانه](assets/webapp/home.png)
+![آفلاین](assets/webapp/offline.png)
+
 **نیازمند دستگاه واقعی (هنوز انجام نشده):**
 
 1. نصب روی **iPhone واقعی** (Safari → Add to Home Screen) و باز شدن بدون نوار مرورگر.
