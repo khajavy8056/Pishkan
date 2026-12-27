@@ -84,6 +84,7 @@ export function SettingsCenter() {
   const [messengerStatus, setMessengerStatus] = useState<any[]>([]);
   const [messengerBusy, setMessengerBusy] = useState<string | null>(null);
   const [messengerResults, setMessengerResults] = useState<Record<string, any>>({});
+  const [profileSetup, setProfileSetup] = useState<Record<string, any>>({});
   const backupGuide = useRef<BackupStorageGuideHandle>(null);
 
   const load = () => {
@@ -230,6 +231,23 @@ export function SettingsCenter() {
     } catch {
       // The card is evidence, not a gate: failing to read it must not break settings.
     }
+  };
+
+  const setupMessengerProfile = async (provider: 'telegram' | 'bale' | 'rubika') => {
+    if (dirtyKeys.some((key) => key.startsWith('messaging.'))) {
+      notify('ابتدا تنظیمات پیام‌رسان را ذخیره کنید، سپس پروفایل ربات را تنظیم کنید.', 'error');
+      return;
+    }
+    setMessengerBusy(`profile:${provider}`);
+    try {
+      const res = await api.post<{ data: any }>(`/api/messages/messengers/${provider}/profile`, {});
+      setProfileSetup((prev) => ({ ...prev, [provider]: res.data }));
+      notify(res.data.message ?? (res.data.ok ? 'دستورها و پروفایل ثبت شد.' : 'تنظیم پروفایل کامل نشد.'), res.data.ok ? 'success' : 'error');
+    } catch (err) {
+      const message = err instanceof ApiFailure ? err.message : 'خطا در تنظیم پروفایل ربات';
+      setProfileSetup((prev) => ({ ...prev, [provider]: { ok: false, message, steps: [], manual: [] } }));
+      notify(message, 'error');
+    } finally { setMessengerBusy(null); }
   };
 
   const testMessengerConnection = async (provider: 'telegram' | 'bale' | 'rubika') => {
@@ -489,10 +507,18 @@ export function SettingsCenter() {
                       <p className="font-semibold">{result.message}</p>
                       {result.webhookUrl && <p className="mt-1 break-all font-mono text-[11px]">وب‌هوک: {result.webhookUrl}</p>}
                     </div>}
+                    {profileSetup[provider] && <div className="rounded-xl bg-surface-3 p-3 text-xs leading-6 text-navy-800">
+                      <p className="font-semibold">{profileSetup[provider].message}</p>
+                      {(profileSetup[provider].steps ?? []).map((step: any) => <p key={step.step} className={step.ok ? 'text-emerald-700' : 'text-rose-700'}>{step.ok ? '✓' : '✗'} {step.step}{step.error ? ` — ${step.error}` : ''}</p>)}
+                      {(profileSetup[provider].manual ?? []).map((line: string) => <p key={line} className="mt-1 text-amber-900">• {line}</p>)}
+                    </div>}
                   </div>
                   <div className="flex flex-col gap-2">
                     <Button size="sm" loading={messengerBusy === provider} disabled={blocked} onClick={() => void testMessengerConnection(provider)}>
                       <TestTube2 className="size-4" /> بررسی توکن و ثبت وب‌هوک
+                    </Button>
+                    <Button size="sm" variant="ghost" loading={messengerBusy === `profile:${provider}`} disabled={blocked} onClick={() => void setupMessengerProfile(provider)}>
+                      <Bot className="size-4" /> تنظیم پروفایل، دستورها و منو
                     </Button>
                     <Button size="sm" variant="ghost" onClick={() => void loadMessengerStatus()}>به‌روزرسانی وضعیت</Button>
                   </div>
