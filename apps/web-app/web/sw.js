@@ -161,7 +161,7 @@ self.addEventListener('fetch', (event) => {
   // delivered PDF or an `/api` JSON must fail as itself, not as HTML.
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (/^\/(api|downloads|uploads)\//.test(url.pathname)) return;
+  if (['/api', '/uploads', '/downloads'].some(function (prefix) { return url.pathname === prefix || url.pathname.indexOf(prefix + '/') === 0; })) return;
   event.respondWith(
     (async () => {
       try {
