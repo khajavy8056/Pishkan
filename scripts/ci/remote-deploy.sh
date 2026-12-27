@@ -53,8 +53,8 @@ die() { printf '✖ %s\n' "$*" >&2; exit 1; }
 validate_inputs() {
   local action="$1" domain="$2" email="$3" force="$4" ref="$5" branch="$6"
   case "$action" in
-    install|update|doctor|status|provision-tls|backup|report|logs|restart-api|reset|mail-install|mail-status) ;;
-    *) die "unknown action '$action' (allowed: install update doctor status provision-tls backup report logs restart-api reset mail-install mail-status)" ;;
+    install|update|doctor|status|provision-tls|backup|report|logs|restart-api|reset|mail-install|mail-status|mail-tls) ;;
+    *) die "unknown action '$action' (allowed: install update doctor status provision-tls backup report logs restart-api reset mail-install mail-status mail-tls)" ;;
   esac
   if [ -n "$domain" ] && ! [[ "$domain" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}$ ]]; then
     die "invalid domain '$domain' — expected e.g. office.example.ir, without scheme or path"
@@ -678,6 +678,15 @@ action_mail_install() {
   pishkan-mail install --domain "$domain"
 }
 
+# HTTPS for the webmail host (mail.<domain>). Separate from provisioning the
+# mail stack: this only (re)issues the certificate and installs the TLS vhost,
+# which is what a webmail login page needs before it can be opened at all.
+action_mail_tls() {
+  command -v pishkan-mail >/dev/null 2>&1 || die "pishkan-mail not installed — run a normal install/update first."
+  say "=== Enabling HTTPS for the webmail host ==="
+  pishkan-mail tls
+}
+
 action_mail_status() {
   command -v pishkan-mail >/dev/null 2>&1 || die "pishkan-mail not installed."
   pishkan-mail status
@@ -774,6 +783,7 @@ dispatch_action() {
     reset)         action_reset "$force" ;;
     mail-install)  action_mail_install "$domain" ;;
     mail-status)   action_mail_status ;;
+    mail-tls)      action_mail_tls ;;
   esac
 }
 
