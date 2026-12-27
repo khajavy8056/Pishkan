@@ -83,7 +83,15 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Unit tests
-        run: flutter test
+        # The JSON reporter is what makes a failure legible from outside the run:
+        # log text is not reachable from every network, annotations are.
+        run: |
+          set +e
+          flutter test --reporter json > /tmp/flutter-tests.json 2>/tmp/flutter-tests.err
+          status=$?
+          if [ $status -ne 0 ]; then tail -40 /tmp/flutter-tests.err; fi
+          python3 scripts/annotate-tests.py /tmp/flutter-tests.json
+          exit $?
 
       - name: Build for the browser
         run: |
