@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/theme.dart';
 import '../platform/web_bridge.dart';
@@ -48,6 +49,11 @@ class _InstallGuideSheet extends StatelessWidget {
                 'یا از منوی مرورگر «Install app» را انتخاب کنید.',
                 'پس از نصب، اپ در پنجرهٔ مستقل و بدون نوار مرورگر باز می‌شود.',
               ];
+    final link = Uri.base.origin;
+    // Inside Instagram/Telegram/… there is no share sheet, so the only truthful
+    // instruction is "open this in Safari". Leading with the four steps would be
+    // a dead end for the customer, who will look for a button that is not there.
+    final inApp = runtime.inAppBrowser;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 22),
@@ -60,15 +66,53 @@ class _InstallGuideSheet extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(color: PishkanColors.primary.withOpacity(0.1), borderRadius: BorderRadius.circular(14)),
-                  child: const Icon(Icons.add_to_home_screen_rounded, color: PishkanColors.primary),
+                  child: Icon(inApp ? Icons.open_in_browser_rounded : Icons.add_to_home_screen_rounded, color: PishkanColors.primary),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
-                  child: Text('نصب تک پیشخوان روی این دستگاه', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                Expanded(
+                  child: Text(
+                    inApp ? 'این صفحه را در Safari باز کنید' : 'نصب تک پیشخوان روی این دستگاه',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 12),
+            if (inApp) ...[
+              Text(
+                'این صفحه داخل «${runtime.webview}» باز شده و آن اپ اجازهٔ نصب روی صفحهٔ اصلی آیفون را نمی‌دهد. '
+                'دکمهٔ «کپی لینک» را بزنید، Safari را باز کنید و لینک را در نوار آدرس بچسبانید.',
+                style: const TextStyle(height: 1.9, fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: link));
+                        if (!context.mounted) return;
+                        showSnack(context, 'لینک کپی شد؛ آن را در Safari بچسبانید.');
+                      },
+                      icon: const Icon(Icons.copy_rounded, size: 18),
+                      label: const Text('کپی لینک'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('بستن'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'پس از باز شدن در Safari: دکمهٔ اشتراک‌گذاری ← «Add to Home Screen».',
+                style: TextStyle(height: 1.8, fontSize: 12, color: PishkanColors.mutedText),
+              ),
+            ],
             for (var i = 0; i < steps.length; i++)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
@@ -87,7 +131,7 @@ class _InstallGuideSheet extends StatelessWidget {
                   ],
                 ),
               ),
-            if (ios)
+            if (ios && !inApp)
               Container(
                 margin: const EdgeInsets.only(top: 4),
                 padding: const EdgeInsets.all(12),
@@ -97,11 +141,13 @@ class _InstallGuideSheet extends StatelessWidget {
                   style: TextStyle(height: 1.85, fontSize: 12, color: Color(0xFF1E3A5F)),
                 ),
               ),
-            const SizedBox(height: 14),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('متوجه شدم'),
-            ),
+            if (!inApp) ...[
+              const SizedBox(height: 14),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('متوجه شدم'),
+              ),
+            ],
           ],
         ),
       ),

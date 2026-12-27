@@ -8,6 +8,7 @@ import '../core/format.dart';
 import '../core/motion.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
+import '../platform/web_bridge.dart';
 import '../services/notifier.dart' show AppPrefs, NotifierService;
 import '../services/experts.dart';
 import '../services/push.dart';
@@ -15,6 +16,7 @@ import '../services/services.dart';
 import '../widgets/otp_code_formatter.dart';
 import '../widgets/widgets.dart';
 import 'home_shell.dart';
+import 'install_guide.dart';
 
 enum _Step { phone, code, approval }
 
@@ -73,7 +75,18 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted || !session.isSignedIn) return;
       _goHome();
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    // On an iPhone opened from a tab, the permission dialog does not exist yet:
+    // iOS only grants web push to an app on the home screen. Asking there is a
+    // silent no-op, so the honest first-run answer is the install guide — and it
+    // is also the only place where the four Safari steps can be shown while the
+    // customer is still deciding.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final runtime = await readRuntimeState();
+      if (!mounted) return;
+      if (runtime.isIos && !runtime.standalone) {
+        await showInstallGuide(context, runtime);
+        return;
+      }
       unawaited(NotifierService.requestPermission());
     });
   }

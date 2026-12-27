@@ -355,6 +355,12 @@ const server = http.createServer((req, res) => {
   const relative = decodeURIComponent(url.pathname).replace(/^\/+/, '');
   let file = path.join(root, relative);
   if (!file.startsWith(root)) file = path.join(root, 'index.html');
+  // A directory that holds its own page (/install/) is served as that page, the
+  // way the production asset server does; only then does SPA routing take over.
+  if (relative && fs.existsSync(file) && fs.statSync(file).isDirectory()) {
+    const index = path.join(file, 'index.html');
+    if (index.startsWith(root) && fs.existsSync(index)) file = index;
+  }
   if (!relative || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
     // Single-page application fallback: a deep link or a refresh must open the
     // app, not a directory listing.

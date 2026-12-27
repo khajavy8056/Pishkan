@@ -111,6 +111,7 @@ jobs:
           test -f build/web/manifest.webmanifest      || { echo '::error::manifest missing from build'; exit 1; }
           test -f build/web/pishkan-bridge.js         || { echo '::error::bridge script missing from build'; exit 1; }
           test -f build/web/icons/icon-180.png        || { echo '::error::iOS touch icon missing from build'; exit 1; }
+          test -f build/web/install/index.html        || { echo '::error::the install page the APK link points at is missing from build'; exit 1; }
           # A worker with a syntax error fails at install time, and the browser
           # then drops it silently: no push, no offline, no error on screen. The
           # worker is also self-contained on purpose — Flutter's generated

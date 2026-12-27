@@ -89,6 +89,30 @@ void main() {
     expect(sw, contains('entryResponse'));
   });
 
+  test('the link published next to the APK explains the iPhone install', () {
+    final page = File('web/install/index.html');
+    expect(page.existsSync(), isTrue, reason: 'web/install/index.html is missing');
+    final html = page.readAsStringSync();
+    // The four Safari steps, the iOS version floor for push, and the escape
+    // hatch for a link opened inside Instagram/Telegram — where no share sheet
+    // exists and «Add to Home Screen» is unreachable.
+    expect(html, contains('Add to Home Screen'));
+    expect(html, contains('16.4'));
+    expect(html, contains('Instagram'));
+    expect(html, contains('کپی لینک'));
+    expect(html, contains("id=\"android\""), reason: 'Android additionally gets the APK path');
+    expect(html, contains('apple-touch-icon'));
+  });
+
+  test('the bridge tells the app which in-app browser it is inside', () {
+    final bridge = bridgeFile.readAsStringSync();
+    expect(bridge, contains('inAppBrowser'));
+    expect(bridge, contains('webview: inAppBrowser()'));
+    // A browser that cannot be named must not be guessed at: SFSafariViewController
+    // is indistinguishable from Safari, so the step wording covers it instead.
+    expect(bridge, contains('اینستاگرام'));
+  });
+
   test('an installed launch never caches API responses', () {
     final sw = swFile.readAsStringSync();
     // An installed launch must never answer an API call or a file download with the app shell.

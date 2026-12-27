@@ -54,6 +54,31 @@
     return 'other';
   }
 
+  // Browsers embedded in other apps cannot install anything on iOS: the share
+  // sheet is not there, so «افزودن به صفحهٔ اصلی» is unreachable, and a link
+  // shared into Instagram or Telegram is exactly how a customer arrives.
+  // Naming the app is the whole help we can give — "open it in Safari" only
+  // lands when the customer knows where they currently are.
+  function inAppBrowser() {
+    var agent = ua();
+    if (/Instagram/i.test(agent)) return 'اینستاگرام';
+    if (/FBAN|FBAV|FB_IAB|FB4A/i.test(agent)) return 'فیسبوک';
+    if (/Messenger/i.test(agent)) return 'مسنجر';
+    if (/Telegram/i.test(agent)) return 'تلگرام';
+    if (/WhatsApp/i.test(agent)) return 'واتساپ';
+    if (/LinkedInApp/i.test(agent)) return 'لینکدین';
+    if (/musical_ly|BytedanceWebview|TikTok/i.test(agent)) return 'تیک‌تاک';
+    if (/Twitter/i.test(agent)) return 'ایکس (توییتر)';
+    if (/Snapchat/i.test(agent)) return 'اسنپ‌چت';
+    if (/MicroMessenger/i.test(agent)) return 'وی‌چت';
+    if (/Line\//i.test(agent)) return 'لاین';
+    if (/GSA\//i.test(agent)) return 'اپ گوگل';
+    // Android WebView has a dependable marker; iOS in-app browsers that wrap
+    // SFSafariViewController look like Safari and cannot be told apart.
+    if (/; wv\)/.test(agent)) return 'مرورگر درون‌برنامه‌ای';
+    return '';
+  }
+
   function permission() {
     try {
       if (typeof Notification === 'undefined') return 'unsupported';
@@ -81,6 +106,7 @@
       serviceWorker: 'serviceWorker' in navigator,
       notifications: permission(),
       push: pushSupported(),
+      webview: inAppBrowser(),
     });
   }
 

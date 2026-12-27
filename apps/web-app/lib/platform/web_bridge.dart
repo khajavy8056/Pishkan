@@ -23,6 +23,7 @@ class WebRuntime {
     this.serviceWorker = false,
     this.notifications = 'unsupported',
     this.push = false,
+    this.webview = '',
   });
 
   /// True when launched from the home-screen icon (`display-mode: standalone`
@@ -49,7 +50,13 @@ class WebRuntime {
   /// `PushManager` exists and the browser is not known to lack a push service.
   final bool push;
 
+  /// The app whose embedded browser opened this page (اینستاگرام، تلگرام, …),
+  /// or an empty string for a real browser. iOS in-app browsers have no share
+  /// sheet, so a home-screen install is impossible from inside them.
+  final String webview;
+
   bool get isIos => platform == 'ios';
+  bool get inAppBrowser => webview.isNotEmpty;
 
   /// iOS delivers Web Push only from 16.4, and only to an installed PWA.
   bool get iosPushCapable => !isIos || iosMajor >= 16 || iosMajor == 0;
@@ -63,5 +70,6 @@ class WebRuntime {
         serviceWorker: json['serviceWorker'] == true,
         notifications: (json['notifications'] ?? 'unsupported').toString(),
         push: json['push'] == true,
+        webview: (json['webview'] ?? '').toString(),
       );
 }
