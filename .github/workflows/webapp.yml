@@ -31,13 +31,19 @@ on:
         description: 'Deploy to Cloudflare Workers when the secrets are configured'
         type: boolean
         default: true
+      bake_preview:
+        description: 'Commit the built bundle to this branch so it can be downloaded for a local preview'
+        type: boolean
+        default: false
 
 concurrency:
   group: webapp-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  # write only because the optional `bake_preview` step commits the built bundle
+  # back to the branch it came from; every other step is read-only.
+  contents: write
 
 jobs:
   build:
@@ -69,6 +75,9 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Turn analyzer output into annotations
+        run: echo "::add-matcher::${GITHUB_WORKSPACE}/.github/dart-analyze-matcher.json"
 
       - name: Analyze
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
@@ -118,6 +127,24 @@ jobs:
           workingDirectory: apps/web-app
           command: deploy
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Hand the build back to the branch (preview)
+        if: ${{ inputs.bake_preview }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          rm -rf .preview-webapp
+          mkdir -p .preview-webapp
+          cp -r apps/web-app/build/web/. .preview-webapp/
+          git config user.name "webapp-builder"
+          git config user.email "actions@users.noreply.github.com"
+          git add -f .preview-webapp
+          if git diff --cached --quiet; then
+            echo '::notice::No change in the built bundle.'
+          else
+            git commit -m "chore(preview): built PWA bundle [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
 
       - name: Say what happened
         run: |
