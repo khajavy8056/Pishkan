@@ -20,7 +20,7 @@
  * here imports it, and `index.html` never loads Flutter's bootstrap for the same
  * reason.
  */
-const VERSION = 'v2';
+const VERSION = 'v3';
 const SHELL_CACHE = 'pishkan-webapp-shell-' + VERSION;
 const ASSET_CACHE = 'pishkan-webapp-assets-' + VERSION;
 // Session hand-off is not versioned: a new build must still be able to ack the
@@ -51,6 +51,14 @@ function bypassesCache(pathname) {
 function isStaticAsset(pathname) {
   if (ASSET_PREFIXES.some(function (prefix) { return pathname.indexOf(prefix) === 0; })) return true;
   return /\.(js|wasm|json|css|png|jpg|jpeg|svg|webp|woff2?|ttf)$/.test(pathname);
+}
+
+// The entry scripts keep their names between builds, so serving them from cache
+// first shows yesterday's app for one load after every deploy — and a preview
+// that is supposed to prove a fix would keep proving the old bug. They are
+// small: ask the network, fall back to the cache when offline.
+function isEntryScript(pathname) {
+  return pathname === '/main.dart.js' || pathname === '/flutter.js' || pathname === '/flutter_bootstrap.js';
 }
 
 self.addEventListener('install', (event) => {
@@ -206,6 +214,22 @@ async function navigationResponse(request) {
   }
 }
 
+/** Network-first for the entry scripts, with the cached copy for offline. */
+async function entryResponse(request) {
+  const cache = await caches.open(ASSET_CACHE);
+  try {
+    const fresh = await fetch(request);
+    if (fresh && fresh.status === 200 && fresh.type === 'basic') {
+      cache.put(request, fresh.clone()).catch(() => undefined);
+    }
+    return fresh;
+  } catch (_) {
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    return new Response('', { status: 504, statusText: 'offline' });
+  }
+}
+
 /** Cache-first with a background refresh: the bundles are content-hashed. */
 async function assetResponse(request, url) {
   const cache = await caches.open(ASSET_CACHE);
@@ -234,6 +258,10 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(navigationResponse(request));
+    return;
+  }
+  if (isEntryScript(url.pathname)) {
+    event.respondWith(entryResponse(request));
     return;
   }
   if (isStaticAsset(url.pathname)) {

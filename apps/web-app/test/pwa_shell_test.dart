@@ -84,6 +84,9 @@ void main() {
     expect(sw, contains('SHELL_CACHE'));
     expect(sw, contains('navigationResponse'));
     expect(sw, contains('assetResponse'));
+    // A cached main.dart.js is yesterday's app; the entry scripts go to the
+    // network first so a deploy is visible on the next load.
+    expect(sw, contains('entryResponse'));
   });
 
   test('an installed launch never caches API responses', () {
