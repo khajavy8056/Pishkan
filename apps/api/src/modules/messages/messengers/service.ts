@@ -26,11 +26,57 @@ export async function getAdapter(provider: MessengerProvider): Promise<Messenger
   return new RubikaAdapter(token);
 }
 
+/// What each platform genuinely cannot do, stated in the panel instead of
+/// pretending the capability exists. Kept next to the adapter so the wording
+/// and the code cannot drift apart silently.
+const PROVIDER_LIMITATIONS: Record<MessengerProvider, string[]> = {
+  telegram: [],
+  bale: [
+    'قرارداد Bot API بله با تلگرام یکی نیست در همهٔ جزئیات؛ اگر دکمهٔ inline پذیرفته نشود، همان پیام به‌صورت متنی فرستاده می‌شود.',
+  ],
+  rubika: [
+    'کیبورد inline و callback_query روبیکا معادل تلگرام تضمین نشده است؛ در نبود آن، دستورهای متنی (پذیرش/پاسخ/بستن) پاسخ می‌دهند.',
+    'ثبت وب‌هوک فقط با updateBotEndpoints انجام می‌شود و تا وقتی status = Done برنگردد، «ثبت‌شده» گزارش نمی‌شود.',
+  ],
+};
+
+/// Enabled/configured is not the whole story: the panel needs evidence that
+/// messages actually arrived and actually left. Everything below is read from
+/// the tables the webhook and the outbox already write — no new state.
 export async function getProviderStatus(provider: MessengerProvider) {
   const enabled = await getBool(`messaging.${provider}_enabled`).catch(() => false);
   const token = await getSecret(`messaging.${provider}_bot_token`).catch(() => '');
   const username = await getString(`messaging.${provider}_bot_username`).catch(() => '');
-  return { provider, enabled, configured: Boolean(token), username: username || null };
+  const [inbound] = await q<any>(
+    `SELECT MAX(received_at) AS last_at, COUNT(*) AS total FROM messenger_inbound_events WHERE provider = ?`,
+    [provider],
+  ).catch(() => []) as any[];
+  const [outbound] = await q<any>(
+    `SELECT MAX(CASE WHEN status = 'sent' THEN sent_at END) AS last_sent,
+            SUM(CASE WHEN status IN ('pending', 'sending') THEN 1 ELSE 0 END) AS queued,
+            SUM(CASE WHEN status IN ('failed', 'dead') THEN 1 ELSE 0 END) AS failed
+       FROM messenger_outbox WHERE provider = ?`,
+    [provider],
+  ).catch(() => []) as any[];
+  const [lastError] = await q<any>(
+    `SELECT last_error, created_at FROM messenger_outbox
+      WHERE provider = ? AND last_error IS NOT NULL AND last_error <> ''
+      ORDER BY created_at DESC LIMIT 1`,
+    [provider],
+  ).catch(() => []) as any[];
+  return {
+    provider,
+    enabled,
+    configured: Boolean(token),
+    username: username || null,
+    lastInboundAt: inbound?.last_at ?? null,
+    inboundTotal: Number(inbound?.total ?? 0),
+    lastSentAt: outbound?.last_sent ?? null,
+    queued: Number(outbound?.queued ?? 0),
+    failed: Number(outbound?.failed ?? 0),
+    lastError: lastError?.last_error ? { message: String(lastError.last_error).slice(0, 200), at: lastError.created_at } : null,
+    limitations: PROVIDER_LIMITATIONS[provider],
+  };
 }
 
 export async function listProviderStatuses() {
