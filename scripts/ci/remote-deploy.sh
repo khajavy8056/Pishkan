@@ -721,7 +721,8 @@ server { listen 443 ssl; server_name ${host};
   add_header X-Content-Type-Options nosniff always;
   add_header X-Frame-Options SAMEORIGIN always;
   root ${root}/current; index index.html;
-  types { application/manifest+json webmanifest; application/wasm wasm; }
+  include /etc/nginx/mime.types;
+  types { application/manifest+json webmanifest; application/wasm wasm; text/html html htm; }
   location /api/ { proxy_pass http://127.0.0.1:3000; proxy_set_header Host \$host; proxy_set_header X-Forwarded-Proto https; proxy_set_header X-Real-IP \$remote_addr; }
   location /uploads/ { proxy_pass http://127.0.0.1:3000; proxy_set_header Host \$host; }
   location /downloads/ { proxy_pass http://127.0.0.1:3000; proxy_set_header Host \$host; }
