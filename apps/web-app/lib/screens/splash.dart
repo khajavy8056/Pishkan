@@ -124,23 +124,13 @@ class _SplashScreenState extends State<SplashScreen> {
       });
     }
 
-    // Without a fresh, complete version policy the app cannot know whether its
-    // installed build is still permitted. Fail closed until the server answers.
-    if (cfg == null || !cfg.versionPolicyAvailable) {
-      _status('برای بررسی نسخه، اتصال به سامانه لازم است…');
-      await _showVersionCheckRequiredDialog();
-      return;
-    }
-
-    _status('بررسی نسخهٔ نصب‌شده…');
-    final current = await currentAppVersion();
-    final outdated = compareAppVersions(current, cfg.minVersion) < 0;
-    final newerExists = isAppUpdateAvailable(current, cfg.latestVersion);
-    if (outdated || newerExists) {
-      final hardBlock = outdated && cfg.forceUpdate;
-      await _showUpdateDialog(cfg, forced: hardBlock);
-      if (hardBlock && mounted) return;
-    }
+    // The minimum-version policy belongs to the Android APK: an installed APK
+    // can fall behind and must be replaced. This app is served by the office's
+    // own nginx and is *always* the build that was published last, so there is
+    // nothing to install and nothing to compare — the gate only ever produced a
+    // dead-end «به‌روزرسانی لازم است» dialog with a button that reloaded the same
+    // page. It is skipped here on purpose.
+    _status(cfg == null ? 'بدون بررسی نسخه (نسخهٔ وب همیشه به‌روز است)…' : 'آماده‌سازی…');
 
     if (!session.isSignedIn) {
       _go(const LoginScreen());
