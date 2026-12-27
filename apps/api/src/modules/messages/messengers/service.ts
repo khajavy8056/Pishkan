@@ -5,6 +5,7 @@ import { hasPermission } from '../../../lib/permissions.js';
 import { getBool, getSecret, getString } from '../../settings/service.js';
 import { TelegramLikeAdapter } from './telegram-like.js';
 import { RubikaAdapter } from './rubika.js';
+import { describeWebhookState, readWebhookState } from './webhook-state.js';
 import type { MessengerProvider, MessengerAdapter, InboundMessengerEvent } from './types.js';
 import { claimThread, senderIdentity, threadLink, messageRows, mapMessage } from '../support.js';
 import { notifyUser } from '../../notifications/service.js';
@@ -66,7 +67,32 @@ export async function testProviderConnection(provider: MessengerProvider): Promi
     const anyAdapter: any = adapter as any;
     const me = await anyAdapter.call('getMe', {});
     const username = me?.result?.username || me?.result?.first_name || 'ok';
-    return { ok: true, message: `اتصال برقرار است (${username})`, bot: me?.result ?? null };
+
+    // A valid token is not a working bot. Ask the platform what it will call,
+    // point it at this deployment when it is wrong, and only then answer the
+    // panel — a silent missing webhook is the failure mode that used to look
+    // like success here.
+    const endpoint = new URL(`/api/webhooks/messenger/${provider}`, env.apiUrl);
+    if (endpoint.protocol !== 'https:' && !['localhost', '127.0.0.1', '::1'].includes(endpoint.hostname)) {
+      return { ok: false, message: `توکن معتبر است (${username})، اما برای دریافت پیام API_URL باید نشانی عمومی HTTPS باشد.`, bot: me?.result ?? null };
+    }
+    const desired = `${endpoint.origin}${endpoint.pathname}`;
+    const webhookSecret = await getSecret(`messaging.${provider}_webhook_secret`).catch(() => '');
+    let state = readWebhookState(desired, await anyAdapter.call('getWebhookInfo', {}));
+    let registeredNow = false;
+    if (!state.registered) {
+      const payload: any = { url: desired, allowed_updates: ['message', 'callback_query'] };
+      if (webhookSecret) payload.secret_token = webhookSecret;
+      await anyAdapter.call('setWebhook', payload);
+      registeredNow = true;
+      state = readWebhookState(desired, await anyAdapter.call('getWebhookInfo', {}));
+    }
+    return {
+      ok: state.registered,
+      message: describeWebhookState(state, { registeredNow }),
+      bot: me?.result ?? null,
+      webhookUrl: desired,
+    };
   } catch (e: any) {
     return { ok: false, message: e?.message || 'خطا در اتصال به API پیام‌رسان' };
   }
