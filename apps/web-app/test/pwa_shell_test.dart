@@ -58,13 +58,17 @@ void main() {
 
   test('the service worker is the only one registered and it handles push', () {
     final sw = swFile.readAsStringSync();
+    // Comments explain the bug, so the assertions read the code with comments
+    // stripped — otherwise the explanation itself looks like the defect.
+    final code = sw
+        .replaceAll(RegExp(r'/\*[\s\S]*?\*/'), '')
+        .replaceAll(RegExp(r'^\s*//.*$', multiLine: true), '');
     // Flutter's generated worker is a tombstone in current releases: it calls
     // self.registration.unregister() on activate, so importing it silently threw
     // this app's worker (and push with it) away. The worker stays self-contained.
-    expect(sw.contains('flutter_service_worker.js') && sw.contains('importScripts'),
-        isFalse,
+    expect(code.contains('importScripts') && code.contains('flutter_service_worker.js'), isFalse,
         reason: "importing Flutter's tombstone worker unregisters this one");
-    expect(sw.contains('self.registration.unregister'), isFalse,
+    expect(code.contains('self.registration.unregister'), isFalse,
         reason: 'the worker must not unregister itself');
     expect(sw, contains("addEventListener('push'"));
     expect(sw, contains("addEventListener('notificationclick'"));
