@@ -50,6 +50,9 @@ on:
           - logs
           - restart-api
           - reset
+          - mail-install
+          - mail-status
+          - mail-tls
           - agent
       request_id:
         description: 'Agent access request id — REQUIRED for action=agent; approve it first in the server panel (menu 13)'
