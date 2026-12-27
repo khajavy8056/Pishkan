@@ -2002,6 +2002,12 @@
    "detail": "the purge did not finish in ten minutes — see purgeLog",
    "phase": "purge",
    "status": "failed"
+  },
+  {
+   "at": "2026-12-27T00:33:42Z",
+   "detail": "the purge did not finish in ten minutes — see purgeLog",
+   "phase": "purge",
+   "status": "failed"
   }
  ],
  "prepareProgress": {
@@ -2031,6 +2037,8 @@
  },
  "purgeLog": {
   "purge": {
+   "applyLog": "start=2026-12-26T23:53:09Z mode=apply~◇ injected env (25) from ../../../../../../etc/pishkan/pishkan.env~{~  \"ok\": true,~  \"scope\": \"all\",~  \"deleted\": {~    \"custom_requests\": 1,~    \"ledger_entries\": 18,~    \"financial_operations\": 9,~    \"compensation_entries\": 0,~    \"discount_code_usages\": 2,~    \"document_reviews\": 12,~    \"organization_disbursement_claims\": 0,~    \"organization_disbursements\": 0,~    \"payment_callbacks\": 23,~    \"referral_rewards\": 0,~    \"request_claim_attempts\": 6,~    \"request_commission_shares\": 0,~    \"request_declines\": 2,~    \"request_documents\": 15,~    \"request_events\": 100,~    \"request_handoffs\": 0,~    \"request_submission_keys\": 13,~    \"request_verification_codes\": 0,~    \"guest_chat_sessions\": 0,~    \"messenger_outbox\": 0,~    \"messenger_thread_targets\": 0,~    \"office_ticket_events\": 1,~    \"office_ticket_members\": 2,~    \"support_ticket_messages\": 0,~    \"wallet_transactions\": 10,~    \"customer_documents\": 8,~    \"office_tickets\": 1,~    \"support_tickets\": 0,~    \"messages\": 19,~    \"payments\": 26,~    \"invoices\": 14,~    \"threads\": 3,~    \"requests\": 13~  },~  \"filesDeleted\": 10,~  \"filesKept\": 0,~  \"walletsZeroed\": 9,~  \"remaining\": {~    \"custom_requests\": 0,~    \"ledger_entries\": 0,~    \"financial_operations\": 0,~    \"compensation_entries\": 0,~    \"discount_code_usages\": 0,~    \"document_reviews\": 0,~    \"organization_disbursement_claims\": 0,~    \"organization_disbursements\": 0,~    \"payment_callbacks\": 0,~    \"referral_rewards\": 0,~    \"request_claim_attempts\": 0,~    \"request_commission_shares\": 0,~    \"request_declines\": 0,~    \"request_documents\": 0,~    \"request_events\": 0,~    \"request_handoffs\": 0,~    \"request_submission_keys\": 0,~    \"request_verification_codes\": 0,~    \"guest_chat_sessions\": 0,~    \"messenger_outbox\": 0,~    \"messenger_thread_targets\": 0,~    \"office_ticket_events\": 0,~    \"office_ticket_members\": 0,~    \"support_ticket_messages\": 0,~    \"wallet_transactions\": 0,~    \"customer_documents\": 0,~    \"office_tickets\": 0,~    \"support_tickets\": 0,~    \"messages\": 0,~    \"payments\": 0,~    \"invoices\": 0,~    \"threads\": 0,~    \"requests\": 0~  }~}~",
+   "dry-runLog": "start=2026-12-27T00:20:51Z mode=dry-run~◇ injected env (25) from ../../../../../../etc/pishkan/pishkan.env~{~  \"ok\": true,~  \"mode\": \"dry-run\",~  \"scope\": \"all\",~  \"counts\": {~    \"custom_requests\": 0,~    \"ledger_entries\": 0,~    \"financial_operations\": 0,~    \"compensation_entries\": 0,~    \"discount_code_usages\": 0,~    \"document_reviews\": 0,~    \"organization_disbursement_claims\": 0,~    \"organization_disbursements\": 0,~    \"payment_callbacks\": 0,~    \"referral_rewards\": 0,~    \"request_claim_attempts\": 0,~    \"request_commission_shares\": 0,~    \"request_declines\": 0,~    \"request_documents\": 0,~    \"request_events\": 0,~    \"request_handoffs\": 0,~    \"request_submission_keys\": 0,~    \"request_verification_codes\": 0,~    \"guest_chat_sessions\": 0,~    \"messenger_outbox\": 0,~    \"messenger_thread_targets\": 0,~    \"office_ticket_events\": 0,~    \"office_ticket_members\": 0,~    \"support_ticket_messages\": 0,~    \"wallet_transactions\": 0,~    \"customer_documents\": 0,~    \"office_tickets\": 0,~    \"support_tickets\": 0,~    \"messages\": 0,~    \"payments\": 0,~    \"invoices\": 0,~    \"threads\": 0,~    \"requests\": 0~  },~  \"order\": [~    \"custom_requests\",~    \"ledger_entries\",~    \"financial_operations\",~    \"compensation_entries\",~    \"discount_code_usages\",~    \"document_reviews\",~    \"organization_disbursement_claims\",~    \"organization_disbursements\",~    \"payment_callbacks\",~    \"referral_rewards\",~    \"request_claim_attempts\",~    \"request_commission_shares\",~    \"request_declines\",~    \"request_documents\",~    \"request_events\",~    \"request_handoffs\",~    \"request_submission_keys\",~    \"request_verification_codes\",~    \"guest_chat_sessions\",~    \"messenger_outbox\",~    \"messenger_thread_targets\",~    \"office_ticket_events\",~    \"office_ticket_members\",~    \"support_ticket_messages\",~    \"wallet_transactions\",~    \"customer_documents\",~    \"office_tickets\",~    \"support_tickets\",~    \"messages\",~    \"payments\",~    \"invoices\",~    \"threads\",~    \"requests\"~  ],~  \"blocked\": [],~  \"cyclic\": [],~  \"wallets\": {~    \"count\": 9,~    \"balance\": 0~  },~  \"files\": 0~}~",
    "file": "/var/log/pishkan/purge-test-apply.log",
    "log": "start=2026-12-26T23:53:09Z mode=apply~◇ injected env (25) from ../../../../../../etc/pishkan/pishkan.env~{~  \"ok\": true,~  \"scope\": \"all\",~  \"deleted\": {~    \"custom_requests\": 1,~    \"ledger_entries\": 18,~    \"financial_operations\": 9,~    \"compensation_entries\": 0,~    \"discount_code_usages\": 2,~    \"document_reviews\": 12,~    \"organization_disbursement_claims\": 0,~    \"organization_disbursements\": 0,~    \"payment_callbacks\": 23,~    \"referral_rewards\": 0,~    \"request_claim_attempts\": 6,~    \"request_commission_shares\": 0,~    \"request_declines\": 2,~    \"request_documents\": 15,~    \"request_events\": 100,~    \"request_handoffs\": 0,~    \"request_submission_keys\": 13,~    \"request_verification_codes\": 0,~    \"guest_chat_sessions\": 0,~    \"messenger_outbox\": 0,~    \"messenger_thread_targets\": 0,~    \"office_ticket_events\": 1,~    \"office_ticket_members\": 2,~    \"support_ticket_messages\": 0,~    \"wallet_transactions\": 10,~    \"customer_documents\": 8,~    \"office_tickets\": 1,~    \"support_tickets\": 0,~    \"messages\": 19,~    \"payments\": 26,~    \"invoices\": 14,~    \"threads\": 3,~    \"requests\": 13~  },~  \"filesDeleted\": 10,~  \"filesKept\": 0,~  \"walletsZeroed\": 9,~  \"remaining\": {~    \"custom_requests\": 0,~    \"ledger_entries\": 0,~    \"financial_operations\": 0,~    \"compensation_entries\": 0,~    \"discount_code_usages\": 0,~    \"document_reviews\": 0,~    \"organization_disbursement_claims\": 0,~    \"organization_disbursements\": 0,~    \"payment_callbacks\": 0,~    \"referral_rewards\": 0,~    \"request_claim_attempts\": 0,~    \"request_commission_shares\": 0,~    \"request_declines\": 0,~    \"request_documents\": 0,~    \"request_events\": 0,~    \"request_handoffs\": 0,~    \"request_submission_keys\": 0,~    \"request_verification_codes\": 0,~    \"guest_chat_sessions\": 0,~    \"messenger_outbox\": 0,~    \"messenger_thread_targets\": 0,~    \"office_ticket_events\": 0,~    \"office_ticket_members\": 0,~    \"support_ticket_messages\": 0,~    \"wallet_transactions\": 0,~    \"customer_documents\": 0,~    \"office_tickets\": 0,~    \"support_tickets\": 0,~    \"messages\": 0,~    \"payments\": 0,~    \"invoices\": 0,~    \"threads\": 0,~    \"requests\": 0~  }~}~",
    "result": "ok"
@@ -2782,7 +2790,7 @@
    "ufw": "present"
   }
  },
- "startedAt": "2026-12-27T00:06:17Z",
+ "startedAt": "2026-12-27T00:20:28Z",
  "sync": {
   "completedAt": "2026-12-25T22:12:33Z",
   "freezeMinutes": 2880,
@@ -2848,7 +2856,7 @@
    "version": " Version: 1.0.1269 | Release: 20261226194030 | Commit: 4d4dafc29cca2d6a5f58e9bef41870d5fdd26bbb"
   }
  },
- "updatedAt": "2026-12-27T00:19:22Z",
+ "updatedAt": "2026-12-27T00:33:42Z",
  "verification": {
   "apiStoppedByRestore": false,
   "apiStoppedForComparison": "yes",
