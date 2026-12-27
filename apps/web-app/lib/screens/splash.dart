@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '../core/api.dart';
 import '../core/biometric.dart';
-import '../core/env.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../services/notifier.dart' show AppPrefs;

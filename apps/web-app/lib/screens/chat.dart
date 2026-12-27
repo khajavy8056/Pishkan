@@ -10,6 +10,7 @@ import '../services/services.dart';
 import '../widgets/widgets.dart';
 import 'request_detail.dart';
 import '../core/tour.dart';
+import '../platform/files.dart';
 
 /// Conversation list (general + per-case threads, same as the web widget).
 class ChatThreadsScreen extends StatefulWidget {

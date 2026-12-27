@@ -282,7 +282,7 @@ class DynamicFormState extends State<DynamicForm> {
     try {
       final fileId = await uploadOne(file);
       widget.values[field.key] = fileId;
-      _fileNames[field.key] = file.path.split('/').last;
+      _fileNames[field.key] = file.name;
     } on ApiException catch (error) {
       if (mounted) showSnack(context, error.message, error: true);
     } catch (_) {

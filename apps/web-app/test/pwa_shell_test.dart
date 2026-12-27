@@ -73,7 +73,7 @@ void main() {
 
   test('an installed launch never caches API responses', () {
     final sw = swFile.readAsStringSync();
-    expect(sw, contains('/^\\/(api|downloads|uploads)\\//'),
+    expect(sw, contains(r'/^\/(api|downloads|uploads)\/'),
         reason: 'a navigation to /api or a download must not resolve to the app shell');
   });
 }

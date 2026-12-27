@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../platform/web_bridge.dart';
 import '../services/push.dart';
-import '../services/services.dart';
 import '../widgets/widgets.dart';
 
 /// «نصب روی صفحهٔ اصلی» and «اعلان‌های لحظه‌ای», in one place.

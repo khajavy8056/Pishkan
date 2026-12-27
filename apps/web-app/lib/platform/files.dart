@@ -14,7 +14,7 @@ import 'web_bridge.dart';
 
 /// Fetch a server file and hand it to the browser.
 Future<void> openServerFile(String path, {String name = 'pishkan-file'}) async {
-  final bytes = await api.getBytes(path);
+  final bytes = await ApiClient.instance.getBytes(path);
   if (bytes == null || bytes.isEmpty) {
     throw ApiException('دریافت فایل انجام نشد. اتصال را بررسی و دوباره تلاش کنید.');
   }
