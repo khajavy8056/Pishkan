@@ -63,10 +63,10 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       # The office server, for the nginx path. Absent → that step is skipped.
-      SSH_HOST: ${{ secrets.SSH_HOST }}
-      SSH_USER: ${{ secrets.SSH_USER }}
-      SSH_PORT: ${{ secrets.SSH_PORT }}
-      SSH_TARGET: ${{ secrets.SSH_TARGET }}
+      SSH_HOST: ${{ secrets.VPS_HOST2 }}
+      SSH_USER: ${{ secrets.VPS_USER2 }}
+      SSH_PORT: ${{ secrets.VPS_PORT2 }}
+      SSH_TARGET: ${{ secrets.WEBAPP_TARGET || '/var/www/pishkan-app' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -161,7 +161,7 @@ jobs:
         # symlink, so the switch is atomic and a rollback is one `ln -sfn`.
         if: ${{ env.SSH_HOST != '' && env.SSH_USER != '' && (github.event_name != 'workflow_dispatch' || inputs.deploy) }}
         env:
-          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY2 }}
         run: |
           set -euo pipefail
           target="${SSH_TARGET:-/var/www/pishkan-app}"

@@ -53,8 +53,8 @@ die() { printf '✖ %s\n' "$*" >&2; exit 1; }
 validate_inputs() {
   local action="$1" domain="$2" email="$3" force="$4" ref="$5" branch="$6"
   case "$action" in
-    install|update|doctor|status|provision-tls|backup|report|logs|restart-api|reset|mail-install|mail-status|mail-tls) ;;
-    *) die "unknown action '$action' (allowed: install update doctor status provision-tls backup report logs restart-api reset mail-install mail-status mail-tls)" ;;
+    install|update|doctor|status|provision-tls|backup|report|logs|restart-api|reset|mail-install|mail-status|mail-tls|webapp-tls) ;;
+    *) die "unknown action '$action' (allowed: install update doctor status provision-tls backup report logs restart-api reset mail-install mail-status mail-tls webapp-tls)" ;;
   esac
   if [ -n "$domain" ] && ! [[ "$domain" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}$ ]]; then
     die "invalid domain '$domain' — expected e.g. office.example.ir, without scheme or path"
@@ -687,6 +687,36 @@ action_mail_tls() {
   pishkan-mail tls
 }
 
+action_webapp_tls() {
+  local host="${WEBAPP_HOST:-wpa.takpishkhan.com}"
+  local root="${WEBAPP_ROOT:-/var/www/pishkan-app}"
+  [ -d "$root/current" ] || die "no web app release at $root/current — run the Web App workflow's deploy step first."
+  command -v certbot >/dev/null 2>&1 || die "certbot is not installed."
+  install -d -m 0755 /var/www/letsencrypt/.well-known/acme-challenge
+  local conf=/etc/nginx/sites-available/pishkan-app.conf
+  cat > "$conf" <<EOF
+server { listen 80; server_name ${host};
+  location ^~ /.well-known/acme-challenge/ { root /var/www/letsencrypt; default_type text/plain; try_files \$uri =404; }
+  location / { return 301 https://\$host\$request_uri; } }
+server { listen 443 ssl; server_name ${host};
+  ssl_certificate /etc/letsencrypt/live/${host}/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/${host}/privkey.pem;
+  client_max_body_size 30m; add_header X-Content-Type-Options nosniff always;
+  root ${root}/current; index index.html;
+  location /api/ { proxy_pass http://127.0.0.1:3000; proxy_set_header Host \$host; proxy_set_header X-Forwarded-Proto https; }
+  location /uploads/ { proxy_pass http://127.0.0.1:3000; }
+  location /downloads/ { proxy_pass http://127.0.0.1:3000; }
+  location = /index.html { add_header Cache-Control "no-store"; }
+  location / { try_files \$uri \$uri/ /index.html; }
+  types { application/manifest+json webmanifest; application/wasm wasm; } }
+EOF
+  ln -sfn "$conf" /etc/nginx/sites-enabled/pishkan-app.conf
+  nginx -t && systemctl reload nginx || die "nginx rejected the web app vhost."
+  certbot certonly --webroot -w /var/www/letsencrypt -d "$host" --cert-name "$host" --non-interactive --agree-tos --keep-until-expiring --register-unsafely-without-email || die "certificate issuance for $host failed — check DNS/port 80."
+  nginx -t && systemctl reload nginx || die "nginx rejected the HTTPS web app vhost."
+  say "✓ Web app HTTPS ready at https://${host}/"
+}
+
 action_mail_status() {
   command -v pishkan-mail >/dev/null 2>&1 || die "pishkan-mail not installed."
   pishkan-mail status
@@ -784,6 +814,7 @@ dispatch_action() {
     mail-install)  action_mail_install "$domain" ;;
     mail-status)   action_mail_status ;;
     mail-tls)      action_mail_tls ;;
+    webapp-tls)    action_webapp_tls ;;
   esac
 }
 
