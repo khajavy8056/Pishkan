@@ -25,6 +25,8 @@ export interface AppLinks {
   directLabel?: string;
   /** Render "coming soon" cards for stores that have no link. */
   showComingSoon?: boolean;
+  /** Optional override for the iOS installable web app. */
+  ios?: string;
 }
 
 type Destination = {
@@ -126,6 +128,20 @@ export function AppStoreButtons({
         boxShadow: '0 16px 30px -14px rgb(0 120 200 / .6), inset 0 1px 0 rgb(255 255 255 / .5), inset 0 -2px 0 rgb(0 0 0 / .18)',
       },
       glyph: <MyketGlyph />,
+    },
+    {
+      // iOS has no APK and no store listing for us: the app is the installable
+      // web app on its own subdomain. The link goes straight to the install
+      // page, which detects Safari and explains «Add to Home Screen».
+      id: 'ios' as Destination['id'],
+      href: links.ios || 'https://wpa.takpishkhan.com/install',
+      label: 'نسخهٔ آیفون',
+      hint: 'نصب روی صفحهٔ اصلی',
+      style: {
+        backgroundImage: 'linear-gradient(180deg,#b8c2d0 0%,#6b7787 55%,#3f4a58 100%)',
+        boxShadow: '0 16px 30px -14px rgb(63 74 88 / .55), inset 0 1px 0 rgb(255 255 255 / .5), inset 0 -2px 0 rgb(0 0 0 / .18)',
+      },
+      glyph: <DirectGlyph />,
     },
   ];
 
