@@ -1329,7 +1329,12 @@ cmd_purge_test() {
   log="/var/log/pishkan/purge-test-${mode}.log"
 
   if [ "$mode" = log ]; then
-    record purge "log" "$(tail -c 6000 "$log" 2>/dev/null | tr '\n' '~' || true)"
+    # Read the log of the mode that actually ran; the reader itself must not
+    # derive a file name from its own name.
+    local file="/var/log/pishkan/purge-test-apply.log"
+    [ -s "$file" ] || file="/var/log/pishkan/purge-test-dry-run.log"
+    record purge "file" "$file"
+    record purge "log" "$(tail -c 6000 "$file" 2>/dev/null | tr '\n' '~' || true)"
     record purge "result" "ok"
     emit_json ok
     return 0
