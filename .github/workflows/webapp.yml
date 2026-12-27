@@ -103,6 +103,9 @@ jobs:
             --no-web-resources-cdn \
             --dart-define=APP_ENV="$APP_ENV" \
             --dart-define=API_BASE_URL="$API_BASE_URL"
+          # Flutter empties build/web, so the asset headers the Cloudflare host
+          # reads have to be copied in afterwards.
+          cp web/_headers build/web/_headers
 
       - name: Verify the PWA shell survived the build
         run: |
@@ -116,8 +119,10 @@ jobs:
           # then drops it silently: no push, no offline, no error on screen. The
           # worker is also self-contained on purpose — Flutter's generated
           # worker unregisters itself, so importing it would kill this one.
+          test -f build/web/_headers                   || { echo '::error::asset headers missing from build'; exit 1; }
           node --check build/web/sw.js
           node --check build/web/pishkan-bridge.js
+          node --check worker/index.js
           if grep -q "importScripts('./flutter_service_worker.js')" build/web/sw.js; then
             echo '::error::sw.js imports Flutter'"'"'s tombstone worker, which unregisters itself'
             exit 1

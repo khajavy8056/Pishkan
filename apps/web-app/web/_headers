@@ -1,0 +1,31 @@
+# Headers for the static assets served by the Cloudflare Worker.
+#
+# Cloudflare Workers Static Assets reads this file at deploy time; it is copied
+# next to the Flutter build by .github/workflows/webapp.yml. Keep it honest: a
+# Content-Security-Policy that Flutter violates would white-screen the app on a
+# real phone, so only headers that are known to be safe are set here.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
+  Permissions-Policy: camera=(self), microphone=(), geolocation=(self)
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+
+# The shell and the worker must never be cached by a proxy: a stale index.html
+# is the classic way a PWA serves yesterday's build.
+/index.html
+  Cache-Control: no-cache
+
+/sw.js
+  Cache-Control: no-cache
+
+/manifest.webmanifest
+  Cache-Control: public, max-age=3600
+
+# The bundles carry a build id in the query string Flutter emits; a day of cache
+# is safe and makes the second launch feel instant.
+/main.dart.js
+  Cache-Control: public, max-age=86400
+
+/flutter.js
+  Cache-Control: public, max-age=86400

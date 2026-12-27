@@ -175,6 +175,10 @@ Safari هیچ دکمهٔ نصبی نمی‌دهد (`beforeinstallprompt` وجو�
 
 ### زیردامنهٔ اختصاصی (مثلاً `app.takpishkhan.com`)
 
+> نسخهٔ کاملِ «قبل از merge چه چیزی آماده کنم، در Cloudflare چه کنم، چطور تأیید
+> کنم و اگر خراب شد چطور برگردم» در `docs/DEPLOY-CLOUDFLARE-FA.md` است. خلاصه
+> در همین بخش:
+
 بدون هیچ تنظیمی، Worker با نام `pishkan-app` روی
 `https://pishkan-app.<account>.workers.dev` بالا می‌آید. برای زیردامنهٔ خودتان:
 
