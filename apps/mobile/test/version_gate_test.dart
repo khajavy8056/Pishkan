@@ -72,7 +72,9 @@ void main() {
     });
 
     test('force flag alone, with the build above the minimum, never blocks', () {
-      final cfg = _config(latest: '1.1.0', min: '1.0.1000', force: true);
+      // Same version scheme on purpose: `compareAppVersions` ranks by build
+      // number, so a `1.1.0` "latest" is not newer than a `1.0.1269` install.
+      final cfg = _config(latest: '1.0.1300', min: '1.0.1000', force: true);
       expect(
         decideVersionGate(config: cfg, currentVersion: '1.0.1269'),
         VersionGateDecision.noticeAvailable,
