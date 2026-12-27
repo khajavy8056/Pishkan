@@ -398,29 +398,6 @@ export async function createApp(): Promise<Express> {
     next();
   });
 
-  // The installable web app (iOS home-screen app). It is also published on its
-  // own subdomain, but serving it from the main origin's /app path means a
-  // customer whose VPN rewrites DNS still reaches it — the same origin they
-  // already use for the panel.
-  const webappDir = process.env.PISHKAN_WEBAPP_DIR || '/var/www/pishkan-app/current';
-  if (fs.existsSync(path.join(webappDir, 'index.html'))) {
-    app.use('/app', express.static(webappDir, {
-      index: false,
-      redirect: false,
-      maxAge: '1h',
-      setHeaders: (res, filePath) => {
-        const normalized = filePath.split(path.sep).join('/');
-        if (normalized.endsWith('/index.html')) res.setHeader('Cache-Control', 'no-store');
-        else if (normalized.includes('/assets/')) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-      },
-    }));
-    app.get(['/app', '/app/*'], (req: Request, res: Response, next: NextFunction) => {
-      if (req.path.startsWith('/app/api') || req.path.includes('.')) return next();
-      res.setHeader('Cache-Control', 'no-store');
-      res.sendFile(path.join(webappDir, 'index.html'));
-    });
-  }
-
   if (dist) {
     app.use(express.static(dist, {
       index: false,
