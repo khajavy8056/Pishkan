@@ -64,6 +64,15 @@ class _LoginScreenState extends State<LoginScreen> {
     // install/first open, not only after sign-in. Android shows the system
     // dialog once per install; HomeShell asks again for upgrades that keep
     // the session.
+    // Reaching this screen while a session already exists means navigation sent
+    // a signed-in customer backwards — the common one is the back button from
+    // the profile form, which registration pushes on top of the replaced login
+    // route. Asking for a code already entered reads as "it threw me out", so go
+    // forward to the app instead.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !session.isSignedIn) return;
+      _goHome();
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(NotifierService.requestPermission());
     });

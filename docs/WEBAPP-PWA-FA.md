@@ -146,6 +146,48 @@ Safari هیچ دکمهٔ نصبی نمی‌دهد (`beforeinstallprompt` وجو�
 `sms.push_enabled` و `app.min_version` از پنل مدیریت همان‌طور که برای اپ اندروید
 تنظیم می‌شوند، برای این اپ هم اثر دارند.
 
+### زیردامنهٔ اختصاصی (مثلاً `app.takpishkhan.com`)
+
+بدون هیچ تنظیمی، Worker با نام `pishkan-app` روی
+`https://pishkan-app.<account>.workers.dev` بالا می‌آید. برای زیردامنهٔ خودتان:
+
+1. **دامنه در همان اکانت Cloudflare باشد** (Zone فعال، نیم‌سرورها روی Cloudflare).
+2. در `apps/web-app/wrangler.jsonc` خط `routes` را از حالت توضیح خارج کنید:
+   ```jsonc
+   "routes": [{ "pattern": "app.takpishkhan.com", "custom_domain": true }]
+   ```
+   با `custom_domain: true` خودِ Cloudflare رکورد DNS و گواهی TLS را می‌سازد
+   (پیشنهادی). اگر DNS را دستی می‌خواهید: یک رکورد `CNAME app → pishkan-app.<account>.workers.dev`
+   با پروکسی نارنجی بسازید و از `{ "pattern": "app.takpishkhan.com/*", "zone_name": "takpishkhan.com" }`
+   استفاده کنید — در این حالت گواهی را هم خودتان باید صادر کنید.
+3. در `vars` مقدار `API_ORIGIN` را روی آدرس واقعی API بگذارید (پیش‌فرض
+   `https://takpishkhan.com`) و `ALLOW_ORIGIN_REWRITE` را همان `false` نگه دارید
+   اگر می‌توانید `CORS_ORIGINS` سرور را ویرایش کنید.
+4. سکرت‌های GitHub (Settings → Secrets and variables → Actions):
+   - `CLOUDFLARE_API_TOKEN` — دسترسی‌ها: Account → *Workers Scripts: Edit*،
+     Zone → *Workers Routes: Edit*، Zone → *Zone: Read*، Account → *Account
+     Settings: Read*.
+   - `CLOUDFLARE_ACCOUNT_ID` — از داشبورد Cloudflare (Workers & Pages → Overview).
+5. استقرار: Actions → «Web app (PWA)» → Run workflow با `deploy=true` (یا هر
+   push روی `main` وقتی سکرت‌ها موجودند). مرحلهٔ deploy فقط با وجود همین دو
+   سکرت اجرا می‌شود؛ نبودشان بیلد را خراب نمی‌کند.
+6. **مبدأ (Origin) را مجاز کنید**: `https://app.takpishkhan.com` را به
+   `CORS_ORIGINS` سرور اضافه کنید؛ در غیر این صورت API همهٔ درخواست‌ها را با
+   «درخواست از مبدأ نامعتبر» رد می‌کند. اگر ویرایش سرور ممکن نیست،
+   `ALLOW_ORIGIN_REWRITE=true` را در `vars` بگذارید (فقط چون Worker در اختیار
+   خود دفتر است).
+7. بررسی نهایی:
+   ```bash
+   curl -I https://app.takpishkhan.com                          # 200 + text/html
+   curl -s https://app.takpishkhan.com/manifest.webmanifest | head -c 120
+   curl -s -o /dev/null -w '%{http_code}\n' https://app.takpishkhan.com/main.dart.js
+   curl -s -X POST https://app.takpishkhan.com/api/auth/otp/request \
+     -H 'content-type: application/json' -d '{"mobile":"09121234567","kind":"customer"}'
+   ```
+
+این اپ باید روی زیردامنهٔ خودش باشد (ریشهٔ `/`)، نه زیر مسیری از پنل وب: scope
+Service Worker و `start_url` روی `/` تنظیم شده‌اند.
+
 ### سکرت‌ها و تنظیمات لازم (خارج از مخزن)
 
 | نام | کجا | چه کاری |
