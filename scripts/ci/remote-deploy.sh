@@ -694,6 +694,22 @@ action_webapp_tls() {
   command -v certbot >/dev/null 2>&1 || die "certbot is not installed."
   install -d -m 0755 /var/www/letsencrypt/.well-known/acme-challenge
   local conf=/etc/nginx/sites-available/pishkan-app.conf
+  # Phase 1: HTTP only. A 443 block that points at a certificate which does not
+  # exist yet makes `nginx -t` fail, which is what broke the first attempt.
+  cat > "$conf" <<EOF
+server { listen 80; server_name ${host};
+  location ^~ /.well-known/acme-challenge/ { root /var/www/letsencrypt; default_type text/plain; try_files \$uri =404; }
+  location / { return 301 https://\$host\$request_uri; } }
+EOF
+  ln -sfn "$conf" /etc/nginx/sites-enabled/pishkan-app.conf
+  nginx -t && systemctl reload nginx || die "nginx rejected the ACME vhost for $host."
+  if [ ! -s "/etc/letsencrypt/live/${host}/fullchain.pem" ]; then
+    certbot certonly --webroot -w /var/www/letsencrypt -d "$host" --cert-name "$host" \
+      --non-interactive --agree-tos --keep-until-expiring --register-unsafely-without-email \
+      || die "certificate issuance for $host failed — check DNS A record and port 80."
+  fi
+  [ -s "/etc/letsencrypt/live/${host}/fullchain.pem" ] || die "no certificate for $host after certbot."
+  # Phase 2: the real vhost, now that the certificate exists.
   cat > "$conf" <<EOF
 server { listen 80; server_name ${host};
   location ^~ /.well-known/acme-challenge/ { root /var/www/letsencrypt; default_type text/plain; try_files \$uri =404; }
@@ -701,19 +717,19 @@ server { listen 80; server_name ${host};
 server { listen 443 ssl; server_name ${host};
   ssl_certificate /etc/letsencrypt/live/${host}/fullchain.pem;
   ssl_certificate_key /etc/letsencrypt/live/${host}/privkey.pem;
-  client_max_body_size 30m; add_header X-Content-Type-Options nosniff always;
+  client_max_body_size 30m;
+  add_header X-Content-Type-Options nosniff always;
+  add_header X-Frame-Options SAMEORIGIN always;
   root ${root}/current; index index.html;
-  location /api/ { proxy_pass http://127.0.0.1:3000; proxy_set_header Host \$host; proxy_set_header X-Forwarded-Proto https; }
-  location /uploads/ { proxy_pass http://127.0.0.1:3000; }
-  location /downloads/ { proxy_pass http://127.0.0.1:3000; }
+  types { application/manifest+json webmanifest; application/wasm wasm; }
+  location /api/ { proxy_pass http://127.0.0.1:3000; proxy_set_header Host \$host; proxy_set_header X-Forwarded-Proto https; proxy_set_header X-Real-IP \$remote_addr; }
+  location /uploads/ { proxy_pass http://127.0.0.1:3000; proxy_set_header Host \$host; }
+  location /downloads/ { proxy_pass http://127.0.0.1:3000; proxy_set_header Host \$host; }
   location = /index.html { add_header Cache-Control "no-store"; }
-  location / { try_files \$uri \$uri/ /index.html; }
-  types { application/manifest+json webmanifest; application/wasm wasm; } }
+  location = /manifest.webmanifest { add_header Cache-Control "no-cache"; }
+  location / { try_files \$uri \$uri/ /index.html; } }
 EOF
-  ln -sfn "$conf" /etc/nginx/sites-enabled/pishkan-app.conf
-  nginx -t && systemctl reload nginx || die "nginx rejected the web app vhost."
-  certbot certonly --webroot -w /var/www/letsencrypt -d "$host" --cert-name "$host" --non-interactive --agree-tos --keep-until-expiring --register-unsafely-without-email || die "certificate issuance for $host failed — check DNS/port 80."
-  nginx -t && systemctl reload nginx || die "nginx rejected the HTTPS web app vhost."
+  nginx -t && systemctl reload nginx || die "nginx rejected the HTTPS vhost for $host."
   say "✓ Web app HTTPS ready at https://${host}/"
 }
 
