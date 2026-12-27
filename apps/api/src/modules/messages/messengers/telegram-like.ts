@@ -1,3 +1,4 @@
+import { threadMarkup } from './keyboards.js';
 import type { MessengerAdapter, MessengerProvider, InboundMessengerEvent, SendResult } from './types.js';
 
 export class TelegramLikeAdapter implements MessengerAdapter {
@@ -86,15 +87,7 @@ export class TelegramLikeAdapter implements MessengerAdapter {
   }
 
   buildThreadKeyboard(threadId: string) {
-    return {
-      inline_keyboard: [[
-        { text: '✅ پذیرش', callback_data: `claim:${threadId}` },
-        { text: '👁 مشاهده', callback_data: `view:${threadId}` },
-      ], [
-        { text: '✍️ پاسخ', callback_data: `reply:${threadId}` },
-        { text: '🔒 بستن', callback_data: `close:${threadId}` },
-      ]],
-    };
+    return threadMarkup(this.provider, threadId);
   }
 
   async sendMessage(input: { chatId: string; text: string; replyMarkup?: any; replyToMessageId?: string }): Promise<SendResult> {

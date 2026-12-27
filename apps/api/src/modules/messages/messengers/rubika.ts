@@ -1,3 +1,4 @@
+import { threadMarkup } from './keyboards.js';
 import type { MessengerAdapter, InboundMessengerEvent, SendResult } from './types.js';
 
 /**
@@ -103,11 +104,23 @@ export class RubikaAdapter implements MessengerAdapter {
     return out;
   }
 
+  buildThreadKeyboard(threadId: string) {
+    return threadMarkup(this.provider, threadId);
+  }
+
   async sendMessage(input: { chatId: string; text: string; replyMarkup?: any; replyToMessageId?: string }): Promise<SendResult> {
     try {
       const payload: any = { chat_id: input.chatId, text: input.text };
-      // Rubika supports inline_keypad/chat_keypad in different shape; skip if unknown.
-      if (input.replyMarkup && input.replyMarkup._rubika) payload.inline_keypad = input.replyMarkup._rubika;
+      // Rubika has no reply_markup. A keypad replaces the phone keyboard
+      // (`chat_keypad`, with chat_keypad_type "New" the first time) and a tap
+      // arrives as NewMessage with aux_data.button_id. Inline keypads need a
+      // separate ReceiveInlineMessage endpoint, so the menu uses chat_keypad.
+      if (input.replyMarkup && input.replyMarkup._rubika) {
+        payload.chat_keypad = input.replyMarkup._rubika;
+        payload.chat_keypad_type = input.replyMarkup._rubikaType || 'New';
+      } else if (input.replyMarkup && input.replyMarkup._rubikaInline) {
+        payload.inline_keypad = input.replyMarkup._rubikaInline;
+      }
       const json = await this.call('sendMessage', payload);
       const id = json?.data?.message_id ?? json?.message_id;
       return { ok: true, externalMessageId: id != null ? String(id) : undefined, raw: json };
