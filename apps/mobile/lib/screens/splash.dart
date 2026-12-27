@@ -199,10 +199,11 @@ class _SplashScreenState extends State<SplashScreen> {
         final cfg = await fetchAppConfig(allowCache: true).timeout(const Duration(seconds: 8));
         if (!mounted) return;
         final current = await currentAppVersion();
-        if (decideVersionGate(config: cfg, currentVersion: current) == VersionGateDecision.noticeAvailable) {
+        if (cfg != null &&
+            decideVersionGate(config: cfg, currentVersion: current) == VersionGateDecision.noticeAvailable) {
           await _showUpdateDialog(cfg, forced: false);
         }
-        if (cfg.versionPolicyAvailable) return;
+        if (cfg != null && cfg.versionPolicyAvailable) return;
       } catch (_) {
         // Still nothing; keep trying, then give up silently.
       }
