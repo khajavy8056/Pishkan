@@ -7,14 +7,19 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('only accepts valid invitation URIs and binds them to the configured server', () async {
     SharedPreferences.setMockInitialValues({});
-    await SessionStore.instance.setServerUrl('https://office.example');
-    await ReferralStore.acceptUri(Uri.parse('pishkan://invite?ref=short&origin=https%3A%2F%2Foffice.example'));
+    // The web build pins the server to the origin the app was served from; there
+    // is no address field to change, so the binding is always to *this* office.
+    final origin = Uri.encodeComponent(SessionStore.instance.serverUrl);
+    expect(origin, isNotEmpty);
+    await ReferralStore.acceptUri(Uri.parse('pishkan://invite?ref=short&origin=$origin'));
     expect(ReferralStore.code.value, isEmpty);
     const token = 'abcdefghijklmnopqrstuvwxyz123456';
-    await ReferralStore.acceptUri(Uri.parse('pishkan://invite?ref=$token&origin=https%3A%2F%2Foffice.example'));
+    await ReferralStore.acceptUri(Uri.parse('pishkan://invite?ref=$token&origin=$origin'));
     expect(ReferralStore.code.value, token);
     expect(ReferralStore.matchesServer(token), isTrue);
-    await SessionStore.instance.setServerUrl('https://other.example');
+    // A code that arrived from another office is still readable, but must not be
+    // submitted to this one.
+    await ReferralStore.acceptUri(Uri.parse('pishkan://invite?ref=$token&origin=https%3A%2F%2Fother.example'));
     expect(ReferralStore.matchesServer(token), isFalse);
     await ReferralStore.clear();
     expect(ReferralStore.code.value, isEmpty);
@@ -30,12 +35,14 @@ void main() {
     expect(ReferralStore.matchesServer('   '), isTrue);
     expect(ReferralStore.matchesServer('anything'), isTrue);
     // Once a code is stored with an origin, only that office may receive it.
-    await SessionStore.instance.setServerUrl('https://office.example');
+    final origin = Uri.encodeComponent(SessionStore.instance.serverUrl);
     const token = 'zyxwvutsrqponmlkjihgfedcba654321';
-    await ReferralStore.acceptUri(Uri.parse('pishkan://invite?ref=$token&origin=https%3A%2F%2Foffice.example'));
-    await SessionStore.instance.setServerUrl('https://office.example');
+    await ReferralStore.acceptUri(Uri.parse('pishkan://invite?ref=$token&origin=$origin'));
     expect(ReferralStore.matchesServer(token), isTrue);
-    await SessionStore.instance.setServerUrl('http://office.example');
+    // The scheme is part of the origin: the same host over http is a different
+    // office as far as the referral code is concerned.
+    final insecure = origin.replaceFirst('https%3A', 'http%3A');
+    await ReferralStore.acceptUri(Uri.parse('pishkan://invite?ref=$token&origin=$insecure'));
     expect(ReferralStore.matchesServer(token), isFalse, reason: 'scheme change is a different origin');
     await ReferralStore.clear();
   });

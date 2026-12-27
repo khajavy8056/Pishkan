@@ -18,6 +18,15 @@ import '../core/api.dart';
 /// all, and drawn with [Image.memory]. The cache is small, bounded and only
 /// ever holds pictures for this session; it is cleared on sign-out.
 final Map<String, Uint8List> _cache = <String, Uint8List>{};
+
+/// Whether this widget may actually reach the network.
+///
+/// `flutter test` runs the real widget tree against a mocked HTTP client: a fetch
+/// there either fails or leaves a connect-timeout timer behind, which fails the
+/// test for a reason that has nothing to do with what it asserts. The shared test
+/// bootstrap (`test/flutter_test_config.dart`) turns this off; the running app
+/// never does.
+bool netImageFetching = true;
 const int _cacheLimit = 80;
 
 void clearImageCache() {
@@ -81,6 +90,7 @@ class NetImage extends StatelessWidget {
       );
 
   Future<Uint8List?> _fetch(String absolute) async {
+    if (!netImageFetching) return null;
     final headers = <String, String>{...ApiClient.instance.authHeaders(url)};
     try {
       final bytes = await ApiClient.instance.getBytes(absolute, headers: headers);
