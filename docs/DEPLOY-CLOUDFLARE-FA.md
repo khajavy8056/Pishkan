@@ -19,6 +19,24 @@
 - فقط یک متغیر در سرور API لازم است: `CORS_ORIGINS` (قدم ۷).
 - Android/`apps/web`/`apps/mobile` دست نمی‌خورند.
 
+## ۰٫۵ دو مسیر انتشار — یکی را انتخاب کنید
+
+| | **الف) Cloudflare Workers** | **ب) زیردامنه روی سرور خودتان (nginx)** |
+|---|---|---|
+| چه چیزی لازم است | اکانت Cloudflare + توکن API | دسترسی SSH به سرور + گواهی TLS |
+| فایل‌ها کجا هستند | روی شبکهٔ Cloudflare | `/var/www/pishkan-app/current` روی سرور خودتان |
+| پروکسی `/api` | Worker (هم‌مبدأ) | nginx (هم‌مبدأ) — همان نتیجه برای CORS |
+| سقف آپلود | ۱۰۰MB (پلن Free) | سقف خودتان (`client_max_body_size`) |
+| گواهی TLS | خودکار | Cloudflare Origin Certificate یا Let's Encrypt |
+| انتشار | `wrangler deploy` در CI | `rsync` در CI (قدیم ۴ نسخهٔ آخر می‌مانند) |
+| هزینه | پلن Free کافی است | همان سرور فعلی؛ هزینهٔ اضافه ندارد |
+| نگهداری | صفر | به‌روزرسانی nginx/سیستم با خودتان |
+
+هر دو مسیر با همان کد و همان بیلد کار می‌کنند؛ تفاوت فقط «چه کسی فایل را سرو
+می‌کند» است. مسیر (ب) همان چیزی است که خودتان گفتید: یک زیردامنه در Cloudflare
+که به IP سرور وصل شود. بقیهٔ این سند مسیر (الف) را کامل توضیح می‌دهد و بخش
+**۱۴** مسیر (ب) را.
+
 ## ۱. پیش‌نیازهایی که *قبل* از هر کاری باید آماده کنید
 
 | # | چیز | چرا لازم است | آماده؟ |
@@ -233,3 +251,107 @@ npx wrangler rollback --name pishkan-app        # آخرین نسخهٔ فعال
 - [ ] `CORS_ORIGINS` سرور شامل زیردامنه است و API ری‌استارت شده.
 - [ ] `flutter test` و بیلد CI روی شاخه سبز است.
 - [ ] لینک `/install/` در بخش دانلود سایت گذاشته شده (اختیاری: با `?apk=…`).
+
+## ۱۴. مسیر (ب): زیردامنه روی سرور خودتان با nginx
+
+این مسیر به توکن Cloudflare **نیاز ندارد**؛ فقط DNS و SSH.
+
+### ۱۴٫۱ رکورد DNS
+
+در Cloudflare → **DNS → Records → Add record**:
+
+| Type | Name | Content | Proxy status |
+|---|---|---|---|
+| `A` | `app` | IP سرور شما | **Proxied** (نارنجی) — پیشنهادی |
+| `AAAA` | `app` | IPv6 سرور (اگر دارد) | Proxied |
+
+- **Proxied**: ترافیک از Cloudflare می‌گذرد (TLS مجانی، کش، ضدحمله) و nginx باید
+  گواهی **Cloudflare Origin Certificate** داشته باشد؛ حالت SSL/TLS = **Full
+  (strict)**.
+- **DNS only** (ابر خاکستری): Cloudflare فقط DNS است و گواهی را باید خودتان
+  (Let's Encrypt) بگیرید. این حالت ساده‌ترین است اگر certbot روی سرور دارید.
+
+هیچ رکورد دیگری لازم نیست؛ `app.example.com` نباید به پنل وب یا چیز دیگری اشاره
+کند.
+
+### ۱۴٫۲ آماده‌سازی سرور (یک بار)
+
+```bash
+# ۱) کاربر انتشار (بدون دسترسی عمومی shell مطلوب است)
+sudo adduser --disabled-password --gecos "" deploy
+sudo mkdir -p /var/www/pishkan-app/releases
+sudo chown -R deploy:deploy /var/www/pishkan-app
+sudo chmod 755 /var/www/pishkan-app
+
+# ۲) کلید SSH برای GitHub (کلید خصوصی را در Secret می‌گذاریم)
+sudo -u deploy ssh-keygen -t ed25519 -N "" -f /home/deploy/.ssh/id_deploy
+sudo -u deploy bash -c 'cat /home/deploy/.ssh/id_deploy.pub >> /home/deploy/.ssh/authorized_keys'
+sudo chmod 600 /home/deploy/.ssh/authorized_keys
+
+# ۳) کلید خصوصی را بردارید و در GitHub بگذارید (و بعد پاک کنید)
+sudo cat /home/deploy/.ssh/id_deploy
+
+# ۴) nginx
+sudo cp /path/to/repo/apps/web-app/deploy/nginx-app.conf /etc/nginx/sites-available/app.example.com
+sudo ln -sf /etc/nginx/sites-available/app.example.com /etc/nginx/sites-enabled/
+#   داخل فایل: server_name و مسیر گواهی و پورت API را درست کنید
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+نکته‌های فایل nginx (`apps/web-app/deploy/nginx-app.conf`):
+
+- `root /var/www/pishkan-app/current;` — سیم‌لینک به نسخهٔ فعال.
+- `location ~ ^/(api|uploads|downloads)(/|$)` → `proxy_pass http://127.0.0.1:3000;`
+  یعنی **همان API خودتان، هم‌مبدأ با اپ**؛ پس `CORS_ORIGINS` تغییری لازم ندارد.
+  اگر API روی پورت/آدرس دیگری است، همین یک خط را عوض کنید.
+- `try_files $uri $uri/ /index.html;` → deep link و refresh به اپ می‌رسند.
+- `Cache-Control: no-cache` برای `index.html`, `sw.js`, `pishkan-bridge.js`.
+- `types { application/wasm wasm; … }` → بدون این، موتور Flutter بالا نمی‌آید.
+- `client_max_body_size 40m` → سقف آپلود مدارک؛ با سقف خود API هم‌ترازش کنید.
+
+### ۱۴٫۳ سکرت‌های GitHub (مسیر ب)
+
+| نام | مقدار | الزامی |
+|---|---|---|
+| `SSH_HOST` | `app.example.com` یا IP سرور | ✅ |
+| `SSH_USER` | `deploy` | ✅ |
+| `SSH_KEY` | محتوای کلید خصوصی (همان `id_deploy`) | ✅ |
+| `SSH_TARGET` | `/var/www/pishkan-app` (پیش‌فرض) | ➖ |
+| `SSH_PORT` | اگر ۲۲ نیست | ➖ |
+
+با وجود `SSH_HOST` و `SSH_USER`، مرحلهٔ «Deploy to the office server» در همان
+workflow اجرا می‌شود: بیلد را در `releases/<timestamp>/` می‌ریزد، سیم‌لینک
+`current` را اتمیک جابه‌جا می‌کند و سه نسخهٔ قبلی را نگه می‌دارد.
+
+### ۱۴٫۴ انتشار و تأیید
+
+- انتشار: merge به `main` (خودکار) یا Actions → «Web app (PWA)» → Run workflow با
+  `deploy=true`.
+- اگر می‌خواهید دستی بزنید (بدون CI): artifact `pishkan-webapp` را دانلود کنید و
+  ```bash
+  rsync -az --delete build/web/ deploy@SERVER:/var/www/pishkan-app/releases/$(date -u +%Y%m%dT%H%M%SZ)/
+  ssh deploy@SERVER 'ln -sfn /var/www/pishkan-app/releases/<همان پوشه> /var/www/pishkan-app/current'
+  ```
+- تأیید: همان دستورهای `curl` بخش ۹، منتها روی زیردامنهٔ خودتان.
+  ```bash
+  curl -I https://app.example.com/
+  curl -s -X POST https://app.example.com/api/auth/otp/request \
+    -H 'content-type: application/json' -d '{"mobile":"09121234567","kind":"customer"}'
+  ```
+
+### ۱۴٫۵ برگشت سریع
+
+```bash
+ssh deploy@SERVER 'ls -1dt /var/www/pishkan-app/releases/*'
+ssh deploy@SERVER 'ln -sfn /var/www/pishkan-app/releases/<نسخهٔ قبلی> /var/www/pishkan-app/current'
+```
+
+### ۱۴٫۶ چه چیزی را در Cloudflare **نکنید**
+
+- قانون **Cache Everything** برای این زیردامنه نگذارید؛ `index.html` و `sw.js`
+  باید همیشه تازه باشند (خود nginx هدر درست را می‌دهد).
+- اگر Proxied است، در **SSL/TLS → Overview** حالت را روی Full (strict) بگذارید و
+  Origin Certificate را در nginx بگذارید؛ حالت Flexible باعث حلقهٔ ریدایرکت
+  می‌شود.
+- رکورد `app` را به پنل وب یا دامنهٔ API اشاره ندهید؛ اپ باید ریشهٔ زیردامنهٔ
+  خودش باشد (scope سرویس‌ورکر و `start_url` روی `/` هستند).
