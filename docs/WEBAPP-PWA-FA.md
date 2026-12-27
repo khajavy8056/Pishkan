@@ -111,8 +111,17 @@ Safari هیچ دکمهٔ نصبی نمی‌دهد (`beforeinstallprompt` وجو�
 
 ## ۷. کش و به‌روزرسانی
 
-- `sw.js` **تنها** Worker ثبت‌شده است؛ `flutter_service_worker.js` را import
-  می‌کند تا کش دارایی‌ها و نسخه‌بندی اتمیک Flutter حفظ شود.
+- `sw.js` **تنها** Worker ثبت‌شده و **خودبسنده** است: پوستهٔ اپ (index،
+  manifest، آیکن‌ها) را در install پیش‌کش می‌کند، دارایی‌های هش‌دار را
+  cache-first با تازه‌سازی پس‌زمینه نگه می‌دارد و ناوبری را network-first با
+  بازگشت به پوسته انجام می‌دهد.
+- ⚠️ نکتهٔ مهمی که در تست واقعی مرورگر پیدا شد: `flutter_service_worker.js`
+  تولیدشدهٔ Flutter در نسخه‌های فعلی یک «سنگ قبر» است و در activate خودش را
+  unregister می‌کند. نسخهٔ قبلی این پروژه آن را import می‌کرد و در نتیجه مرورگر
+  Worker ما را (و با آن push و آفلاین را) بی‌صدا دور می‌ریخت. الان هیچ
+  `importScripts` ای وجود ندارد، `index.html` هم `flutter_bootstrap.js` را
+  بارگذاری نمی‌کند و CI با `node --check` و یک grep منفی جلوی بازگشت این باگ را
+  می‌گیرد.
 - `index.html` و Worker با `no-cache` سرو می‌شوند، دارایی‌ها با کش نسخه‌دار.
 - پاسخ‌های `/api`, `/uploads`, `/downloads` هرگز کش نمی‌شوند
   (`runtimeCaching` و مسیر `NetworkOnly` در Worker).
@@ -129,8 +138,8 @@ Safari هیچ دکمهٔ نصبی نمی‌دهد (`beforeinstallprompt` وجو�
 1. `flutter analyze` و `flutter test`
 2. `flutter build web --release --no-web-resources-cdn`
    (CanvasKit همراه اپ بسته می‌شود؛ `gstatic` در دسترس مشتری نیست)
-3. بررسی اینکه `sw.js`, `flutter_service_worker.js`, `manifest`, پل و آیکن iOS
-   واقعاً در خروجی هستند (نبودشان یعنی نصب پوچ)
+3. بررسی اینکه `sw.js`, `manifest`, پل و آیکن iOS واقعاً در خروجی هستند
+   (نبودشان یعنی نصب پوچ) + `node --check build/web/sw.js`
 4. آپلود artifact `pishkan-webapp`
 5. اگر سکرت‌ها موجود باشند: `wrangler deploy`
 

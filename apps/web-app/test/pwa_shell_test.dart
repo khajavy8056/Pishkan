@@ -58,8 +58,14 @@ void main() {
 
   test('the service worker is the only one registered and it handles push', () {
     final sw = swFile.readAsStringSync();
-    expect(sw, contains("importScripts('./flutter_service_worker.js')"),
-        reason: "Flutter's asset cache must stay underneath ours");
+    // Flutter's generated worker is a tombstone in current releases: it calls
+    // self.registration.unregister() on activate, so importing it silently threw
+    // this app's worker (and push with it) away. The worker stays self-contained.
+    expect(sw.contains('flutter_service_worker.js') && sw.contains('importScripts'),
+        isFalse,
+        reason: "importing Flutter's tombstone worker unregisters this one");
+    expect(sw.contains('self.registration.unregister'), isFalse,
+        reason: 'the worker must not unregister itself');
     expect(sw, contains("addEventListener('push'"));
     expect(sw, contains("addEventListener('notificationclick'"));
     expect(sw, contains('/api/notifications/ack'));
@@ -69,6 +75,11 @@ void main() {
     expect(html.contains('flutter_bootstrap.js'), isFalse,
         reason: 'the default bootstrap registers a second worker for the same scope');
     expect(bridgeFile.existsSync(), isTrue);
+    // Offline start is the worker's other job: the shell must be precached and
+    // navigations must fall back to it instead of a white page.
+    expect(sw, contains('SHELL_CACHE'));
+    expect(sw, contains('navigationResponse'));
+    expect(sw, contains('assetResponse'));
   });
 
   test('an installed launch never caches API responses', () {

@@ -1,31 +1,69 @@
 /*
  * Service worker for the installable customer app.
  *
- * Two jobs, and they are deliberately kept together because a page can only be
- * controlled by one worker per scope:
+ * A page can only be controlled by one worker per scope, so everything this
+ * app needs from a worker lives here:
  *
- *   1. **Flutter's own worker** is imported below. It owns the asset cache and
- *      the build id, which is what makes an update atomic: a half-downloaded
- *      build never replaces a working one. Re-implementing that by hand is how
- *      PWAs end up serving a stale `main.dart.js` against a new `index.html`.
+ *   1. **Offline start.** The shell (index, manifest, icons) is precached and
+ *      the hashed Flutter bundles are cached as they are used, so an installed
+ *      app opens from the home screen with no network instead of a white page.
  *
- *   2. **What Flutter's worker does not do**: Web Push (a notification has to be
- *      shown by the worker when no tab is open — that is the only path iOS
- *      supports), the click target for that notification, an offline shell for
- *      navigations, and the delivery ack the server needs to stop retrying.
+ *   2. **Web Push.** A notification has to be shown by the worker when no tab
+ *      is open — that is the only path iOS supports — plus the click target for
+ *      that notification and the delivery ack the server needs to stop retrying.
+ *
+ * It is deliberately self-contained. Flutter's generated
+ * `flutter_service_worker.js` is a tombstone in current Flutter releases: it
+ * calls `self.registration.unregister()` on activate. Importing it — which an
+ * earlier version of this file did — therefore made the browser throw this
+ * worker away moments after it activated, and with it push and offline. Nothing
+ * here imports it, and `index.html` never loads Flutter's bootstrap for the same
+ * reason.
  */
-const SHELL_CACHE = 'pishkan-webapp-shell-v1';
+const VERSION = 'v2';
+const SHELL_CACHE = 'pishkan-webapp-shell-' + VERSION;
+const ASSET_CACHE = 'pishkan-webapp-assets-' + VERSION;
+// Session hand-off is not versioned: a new build must still be able to ack the
+// notification that launched it.
 const SESSION_CACHE = 'pishkan-webapp-session-v1';
-const SHELL_ASSETS = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-180.png'];
+const SHELL_ASSETS = [
+  '/',
+  '/index.html',
+  '/manifest.webmanifest',
+  '/icons/icon-192.png',
+  '/icons/icon-180.png',
+  '/icons/icon-512.png',
+];
+// Never cached, never answered with the app shell: an API response, an uploaded
+// document or a download must fail as itself, and a stale `version.json` would
+// hide a new build from the update check.
+const BYPASS_PREFIXES = ['/api', '/uploads', '/downloads', '/sw.js', '/version.json'];
+// Cached as they are fetched. Both are content-hashed by the build, so a stale
+// entry can never be served against a newer index.
+const ASSET_PREFIXES = ['/assets/', '/canvaskit/', '/icons/', '/splash/'];
 
-importScripts('./flutter_service_worker.js');
+function bypassesCache(pathname) {
+  return BYPASS_PREFIXES.some(function (prefix) {
+    return pathname === prefix || pathname.indexOf(prefix + '/') === 0;
+  });
+}
+
+function isStaticAsset(pathname) {
+  if (ASSET_PREFIXES.some(function (prefix) { return pathname.indexOf(prefix) === 0; })) return true;
+  return /\.(js|wasm|json|css|png|jpg|jpeg|svg|webp|woff2?|ttf)$/.test(pathname);
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(SHELL_CACHE)
-      .then((cache) => cache.addAll(SHELL_ASSETS).catch(() => undefined))
-      .then(() => self.skipWaiting()),
+    (async () => {
+      const cache = await caches.open(SHELL_CACHE);
+      // One missing optional file must not fail the whole install: addAll is
+      // all-or-nothing and a single 404 would leave the app with no worker.
+      await Promise.all(
+        SHELL_ASSETS.map((url) => cache.add(url).catch(() => undefined)),
+      );
+      await self.skipWaiting();
+    })(),
   );
 });
 
@@ -35,7 +73,8 @@ self.addEventListener('activate', (event) => {
       const names = await caches.keys();
       await Promise.all(
         names
-          .filter((name) => name.startsWith('pishkan-webapp-shell-') && name !== SHELL_CACHE)
+          .filter((name) => (name.indexOf('pishkan-webapp-shell-') === 0 || name.indexOf('pishkan-webapp-assets-') === 0))
+          .filter((name) => name !== SHELL_CACHE && name !== ASSET_CACHE)
           .map((name) => caches.delete(name)),
       );
       await self.clients.claim();
@@ -153,28 +192,51 @@ self.addEventListener('notificationclick', (event) => {
 
 /* ------------------------------- navigation ------------------------------- */
 
+/** Network-first: a navigation must always try for the freshest shell. */
+async function navigationResponse(request) {
+  try {
+    return await fetch(request);
+  } catch (_) {
+    const cache = await caches.open(SHELL_CACHE);
+    const cached = (await cache.match('/')) || (await cache.match('/index.html')) || (await caches.match('index.html'));
+    return cached || new Response('<!doctype html><meta charset="utf-8"><title>تک پیشخوان</title><p style="font-family:sans-serif;padding:24px">اتصال اینترنت برقرار نیست.</p>', {
+      status: 503,
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+    });
+  }
+}
+
+/** Cache-first with a background refresh: the bundles are content-hashed. */
+async function assetResponse(request, url) {
+  const cache = await caches.open(ASSET_CACHE);
+  const cached = await cache.match(request);
+  const network = fetch(request)
+    .then((response) => {
+      // `response.ok` alone would cache a 206 or an opaque error page.
+      if (response && response.status === 200 && response.type === 'basic') {
+        cache.put(request, response.clone()).catch(() => undefined);
+      }
+      return response;
+    })
+    .catch(() => undefined);
+  if (cached) return cached;
+  const fresh = await network;
+  if (fresh) return fresh;
+  return new Response('', { status: 504, statusText: 'offline' });
+}
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
-  if (request.mode !== 'navigate') return;
-  // Never answer an API or download navigation with the app shell: an APK, a
-  // delivered PDF or an `/api` JSON must fail as itself, not as HTML.
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (['/api', '/uploads', '/downloads'].some(function (prefix) { return url.pathname === prefix || url.pathname.indexOf(prefix + '/') === 0; })) return;
-  event.respondWith(
-    (async () => {
-      try {
-        const network = await fetch(request);
-        return network;
-      } catch (_) {
-        const cache = await caches.open(SHELL_CACHE);
-        const cached = (await cache.match('/')) || (await caches.match('index.html'));
-        return cached || new Response('<!doctype html><meta charset="utf-8"><title>تک پیشخوان</title><p style="font-family:sans-serif;padding:24px">اتصال اینترنت برقرار نیست.</p>', {
-          status: 503,
-          headers: { 'content-type': 'text/html; charset=utf-8' },
-        });
-      }
-    })(),
-  );
+  if (bypassesCache(url.pathname)) return;
+
+  if (request.mode === 'navigate') {
+    event.respondWith(navigationResponse(request));
+    return;
+  }
+  if (isStaticAsset(url.pathname)) {
+    event.respondWith(assetResponse(request, url));
+  }
 });

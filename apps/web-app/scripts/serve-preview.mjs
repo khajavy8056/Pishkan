@@ -52,9 +52,15 @@ const server = http.createServer((req, res) => {
 
   if (/^\/(api|uploads|downloads)(\/|$)/.test(url.pathname)) {
     const target = new URL(url.pathname + url.search, api);
+    // Dev-only: the local API enforces a CORS_ORIGINS allowlist, and a sandbox
+    // preview URL is not on it. The browser's Origin is replaced with the API's
+    // own so this *local* preview can sign in. Production does not do this — see
+    // worker/index.js, which forwards the real Origin and therefore needs the
+    // PWA host in the server's CORS_ORIGINS.
+    const headers = { ...req.headers, host: target.host, origin: api };
     const proxied = http.request(
       target,
-      { method: req.method, headers: { ...req.headers, host: target.host } },
+      { method: req.method, headers },
       (upstream) => {
         res.writeHead(upstream.statusCode || 502, upstream.headers);
         upstream.pipe(res);

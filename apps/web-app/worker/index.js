@@ -37,9 +37,26 @@ export default {
     const target = new URL(url.pathname + url.search, origin);
     // A new Request keeps the method, headers and body (including multipart
     // uploads); the Host header must be the API's, not this subdomain's.
-    const forwarded = new Request(target, request);
-    forwarded.headers.set('X-Forwarded-Host', url.host);
-    forwarded.headers.set('X-Forwarded-Proto', url.protocol.replace(':', ''));
+    const headers = new Headers(request.headers);
+    headers.set('X-Forwarded-Host', url.host);
+    headers.set('X-Forwarded-Proto', url.protocol.replace(':', ''));
+    // The API rejects an unknown Origin. Two supported answers:
+    //   - recommended: add this app's host to CORS_ORIGINS on the server and
+    //     leave this flag off, so the API's own allowlist stays authoritative;
+    //   - ALLOW_ORIGIN_REWRITE=true: this Worker (which is operated by the
+    //     office) presents the request as coming from the API's own origin. It
+    //     is opt-in, and it must never be turned on for a host the office does
+    //     not control.
+    if (String(env.ALLOW_ORIGIN_REWRITE || '').toLowerCase() === 'true') {
+      headers.set('Origin', origin);
+    }
+    const init = { method: request.method, headers, redirect: 'manual' };
+    // A GET/HEAD request may not carry a body; uploads (multipart) must.
+    if (request.method !== 'GET' && request.method !== 'HEAD' && request.body) {
+      init.body = request.body;
+      init.duplex = 'half';
+    }
+    const forwarded = new Request(target, init);
 
     const response = await fetch(forwarded);
     // Redirects the API issues for payment gateways must reach the browser as

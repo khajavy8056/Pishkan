@@ -108,13 +108,19 @@ jobs:
         run: |
           set -euo pipefail
           test -f build/web/sw.js                     || { echo '::error::sw.js missing from build'; exit 1; }
-          test -f build/web/flutter_service_worker.js || { echo '::error::Flutter worker missing; sw.js importScripts would fail'; exit 1; }
           test -f build/web/manifest.webmanifest      || { echo '::error::manifest missing from build'; exit 1; }
           test -f build/web/pishkan-bridge.js         || { echo '::error::bridge script missing from build'; exit 1; }
           test -f build/web/icons/icon-180.png        || { echo '::error::iOS touch icon missing from build'; exit 1; }
-          # A service worker that references a file the build did not produce
-          # fails at install time, which silently disables push on a phone.
-          grep -q "flutter_service_worker.js" build/web/sw.js
+          # A worker with a syntax error fails at install time, and the browser
+          # then drops it silently: no push, no offline, no error on screen. The
+          # worker is also self-contained on purpose — Flutter's generated
+          # worker unregisters itself, so importing it would kill this one.
+          node --check build/web/sw.js
+          node --check build/web/pishkan-bridge.js
+          if grep -q "importScripts('./flutter_service_worker.js')" build/web/sw.js; then
+            echo '::error::sw.js imports Flutter'"'"'s tombstone worker, which unregisters itself'
+            exit 1
+          fi
           echo "PWA shell present: $(du -sh build/web | cut -f1)"
 
       - name: Upload build artifact
