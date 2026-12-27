@@ -1329,7 +1329,14 @@ cmd_purge_test() {
   log="/var/log/pishkan/purge-test-${mode}.log"
 
   if [ "$mode" = log ]; then
-    record purge "log" "$(tail -c 6000 "$log" 2>/dev/null | tr '\n' '~' || true)"
+    # Read the log of the mode that actually ran; the reader itself must not
+    # derive a file name from its own name.
+    for which in dry-run apply; do
+      local file="/var/log/pishkan/purge-test-${which}.log"
+      [ -s "$file" ] || continue
+      record purge "${which}Log" "$(tail -c 3000 "$file" 2>/dev/null | tr '\n' '~' || true)"
+    done
+    record purge "log" "$(tail -c 6000 /var/log/pishkan/purge-test-apply.log 2>/dev/null | tr '\n' '~' || true)"
     record purge "result" "ok"
     emit_json ok
     return 0
@@ -1362,6 +1369,18 @@ cmd_purge_test() {
     record purge "result" "ok"
     emit_json ok
     return 0
+  fi
+
+  # A plain database dump lands next to the nightly ones, so an apply can always
+  # be walked back without depending on the migration bundle key.
+  if [ "$mode" = apply ]; then
+    local dump="/var/backups/pishkan/purge-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+    mkdir -p /var/backups/pishkan
+    if sudo -u postgres pg_dump "$(resolve_db_name)" 2>/dev/null | gzip -c >"$dump"; then
+      record purge "dump" "$dump"
+    else
+      fail_closed "a database dump is required before a purge"
+    fi
   fi
 
   : >"$log"
