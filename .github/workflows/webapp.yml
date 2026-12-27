@@ -113,6 +113,17 @@ jobs:
           # Flutter empties build/web, so the asset headers the Cloudflare host
           # reads have to be copied in afterwards.
           cp web/_headers build/web/_headers
+          # Second build for the same-origin path. Customers whose ISP or Wi-Fi
+          # DNS mangles the subdomain still reach the main domain, so the app is
+          # published at https://<main-domain>/app/ as well. Only the base href
+          # differs; the bytes are otherwise identical.
+          flutter build web --release \
+            --base-href /app/ \
+            --no-web-resources-cdn \
+            --dart-define=APP_ENV="$APP_ENV" \
+            --dart-define=API_BASE_URL="$API_BASE_URL"
+          cp -a build/web /tmp/webapp-root && mv /tmp/webapp-root build/web-root
+          cp web/_headers build/web/_headers
 
       - name: Verify the PWA shell survived the build
         run: |
@@ -173,7 +184,9 @@ jobs:
           ssh_opts=(-i ~/.ssh/id_deploy -p "$port" -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
           ssh "${ssh_opts[@]}" "$SSH_USER@$SSH_HOST" "mkdir -p '$target/releases/$release'"
           rsync -az --delete -e "ssh -i $HOME/.ssh/id_deploy -p $port -o StrictHostKeyChecking=accept-new" \
-            build/web/ "$SSH_USER@$SSH_HOST:$target/releases/$release/"
+            build/web-root/ "$SSH_USER@$SSH_HOST:$target/releases/$release/" &&
+          rsync -az --delete -e "ssh -i $HOME/.ssh/id_deploy -p $port -o StrictHostKeyChecking=accept-new" \\
+            build/web/ "$SSH_USER@$SSH_HOST:$target/releases/$release/app/"
           ssh "${ssh_opts[@]}" "$SSH_USER@$SSH_HOST" \
             "ln -sfn '$target/releases/$release' '$target/current' && ls -1dt '$target'/releases/* | tail -n +4 | xargs -r rm -rf"
           echo "Deployed $release to $SSH_HOST:$target/current"
