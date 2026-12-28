@@ -17,6 +17,7 @@ import {
 import { useBrand } from '../../lib/brand';
 import { useSite } from '../../lib/site';
 import { ANDROID_APK_PATH } from '../../lib/android-app';
+import { AppDownloadAccordion } from '../app-download-accordion';
 import { usePrefersReducedMotion, useReveal, useVisibilityPause } from '../landing-motion';
 
 type Beat = 'compose' | 'sent' | 'track';
@@ -284,6 +285,7 @@ export function LandingAppSection() {
   const directUrl = ANDROID_APK_PATH;
   const bazaarUrl = setting('landing.app_bazaar_url');
   const myketUrl = setting('landing.app_myket_url');
+  const iosUrl = String(setting('landing.app_ios_url') || '').trim() || 'https://wpa.takpishkhan.com/install';
   const apkNote =
     setting('landing.app_apk_note') ||
     'نصب با APK مستقیم ممکن است در بعضی دستگاه‌ها نیازمند تأیید منبع باشد.';
@@ -296,7 +298,7 @@ export function LandingAppSection() {
   ];
 
   return (
-    <section ref={reveal} id="app" className="scroll-mt-24 py-16 sm:py-20" aria-label="اپلیکیشن اندروید">
+    <section ref={reveal} id="app" className="scroll-mt-24 py-16 sm:py-20" aria-label="اپلیکیشن اندروید و آیفون">
       <div className="lp-container">
         <div className="app-panel relative overflow-hidden rounded-[2.2rem] border border-line">
           <div className="app-panel-glow" aria-hidden="true" />
@@ -307,7 +309,7 @@ export function LandingAppSection() {
             <div className="app-copy order-1">
               <span className="app-badge inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[0.68rem] font-extrabold">
                 <Smartphone className="size-3.5" />
-                اپلیکیشن اندروید
+                اپلیکیشن اندروید و آیفون
               </span>
               <h2 className="app-title mt-3 text-2xl font-black leading-[1.45] sm:text-3xl">{title}</h2>
               <p className="app-text mt-3 max-w-lg text-sm leading-7 min-[1800px]:max-w-xl">{text}</p>
@@ -326,30 +328,16 @@ export function LandingAppSection() {
                 })}
               </ul>
 
-              <div className="mt-6 grid gap-2.5 sm:grid-cols-3">
-                <InstallButton
-                  tone="slate"
-                  href={directUrl || undefined}
-                  download
-                  icon={<Download className="size-4" />}
-                  title="دانلود مستقیم"
-                  hint="APK مستقیم"
-                />
-                <InstallButton
-                  tone="bazaar"
-                  href={bazaarUrl || undefined}
-                  icon={<Store className="size-4" />}
-                  title="کافه‌بازار"
-                  hint="فروشگاه رسمی"
-                />
-                <InstallButton
-                  tone="myket"
-                  href={myketUrl || undefined}
-                  icon={<Store className="size-4" />}
-                  title="مایکت"
-                  hint="فروشگاه اندروید"
-                />
-              </div>
+              <AppDownloadAccordion
+                className="mt-6 max-w-xl"
+                iosHref={iosUrl}
+                iosHint="نصب روی صفحهٔ اصلی، با همان حساب"
+                android={[
+                  { title: 'دانلود مستقیم', hint: 'APK مستقیم', href: directUrl, download: true, tone: 'brand', icon: <Download className="size-4 text-accent" /> },
+                  { title: 'کافه‌بازار', hint: 'فروشگاه رسمی', href: bazaarUrl || undefined, tone: 'emerald', icon: <Store className="size-4 text-emerald-700" /> },
+                  { title: 'مایکت', hint: 'فروشگاه اندروید', href: myketUrl || undefined, tone: 'sky', icon: <Store className="size-4 text-sky-700" /> },
+                ]}
+              />
 
               <p className="app-note mt-4 text-[0.66rem] font-semibold leading-6">{apkNote}</p>
             </div>
