@@ -1,0 +1,71 @@
+name: DNS check
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: arena/44986c16-pishkan
+      - name: Probe DNS from outside Iran
+        run: |
+          {
+            echo "== utc =="; date -u
+            echo "== registry NS =="; dig +norecurse takpishkhan.com NS @192.5.6.30 +noall +answer +authority
+            echo "== registry A =="; dig +norecurse takpishkhan.com A @192.5.6.30 +noall +answer +authority
+            echo "== trace tail =="; dig +trace takpishkhan.com A 2>&1 | tail -18
+            echo "== 1.1.1.1 =="; dig +short takpishkhan.com @1.1.1.1; dig +short wpa.takpishkhan.com @1.1.1.1; dig +short www.takpishkhan.com @1.1.1.1
+            echo "== 8.8.8.8 =="; dig +short takpishkhan.com @8.8.8.8; dig +short wpa.takpishkhan.com @8.8.8.8
+            echo "== RDAP full =="; curl -sS --max-time 25 https://rdap.verisign.com/com/v1/domain/takpishkhan.com > rdap.json; python3 -c "import json;d=json.load(open('rdap.json'));print('status:',d.get('status'));print('nameservers:',[n.get('ldhName') for n in d.get('nameservers',[])]);print('events:',[(e['eventAction'],e['eventDate']) for e in d.get('events',[])])"
+            echo "== whois =="; sudo apt-get -qq update >/dev/null 2>&1; sudo apt-get -qq install -y whois >/dev/null 2>&1; whois takpishkhan.com | grep -Ei "domain status|registrar:|name server|expiry|updated date|creation date" | head -20
+            echo "== origin home html (bypass DNS, direct to the Iran server) =="
+            curl -sS --max-time 25 --resolve takpishkhan.com:443:194.5.177.124 https://takpishkhan.com/ -o home.html -w 'origin_http=%{http_code}\n' || true
+            if [ -s home.html ]; then
+              echo "seo_fallback_div: $(grep -c 'class=\"seo-fallback\"' home.html)"
+              echo "inline_style_blocks: $(grep -c '<style>' home.html)"
+              echo "boot_splash_css: $(grep -c 'boot-splash.css' home.html)"
+              grep -o '<h1>[^<]*</h1>' home.html | head -2
+            fi
+            echo "== external sheet carries the shell rules =="
+            curl -sS --max-time 25 --resolve takpishkhan.com:443:194.5.177.124 https://takpishkhan.com/boot-splash.css -o sheet.css -w 'css_http=%{http_code}\n' || true
+            echo "sheet_has_seo_fallback: $(grep -c '\.seo-fallback' sheet.css 2>/dev/null || echo 0)"
+            echo "sheet_has_has_rule: $(grep -c 'has(> .seo-fallback)' sheet.css 2>/dev/null || echo 0)"
+            echo "== site =="; curl -sS -o /dev/null -w 'apex:%{http_code}\n' --max-time 25 https://takpishkhan.com/ || true
+            curl -sS -o /dev/null -w 'wpa:%{http_code}\n' --max-time 25 https://wpa.takpishkhan.com/ || true
+          } > dns-report.txt 2>&1 || true
+          cat dns-report.txt
+      - name: Dump catalogue for the audit
+        run: |
+          R="--resolve takpishkhan.com:443:194.5.177.124"
+          curl -sS --max-time 30 $R https://takpishkhan.com/api/public/services?pageSize=500 -o api-services.json || true
+          curl -sS --max-time 30 $R https://takpishkhan.com/api/public/timed-services -o api-timed.json || true
+          ls -l api-services.json api-timed.json
+      - name: Check every service image resolves
+        run: |
+          R="--resolve takpishkhan.com:443:194.5.177.124"
+          python3 - <<'PY2' > image-check.txt 2>&1
+          import json,subprocess
+          data=json.load(open('api-services.json'))['data']
+          for s in data:
+              img=(s.get('image') or '').strip()
+              if not img:
+                  print(f"{s['slug']}\tNO-FIELD\t-"); continue
+              url = img if img.startswith('http') else 'https://takpishkhan.com'+img
+              code=subprocess.run(['curl','-sS','-o','/dev/null','-w','%{http_code}','--max-time','20',
+                                   '--resolve','takpishkhan.com:443:194.5.177.124',url],
+                                  capture_output=True,text=True).stdout
+              print(f"{s['slug']}\t{code}\t{img}")
+          PY2
+          cat image-check.txt
+      - name: Publish report
+        run: |
+          git config user.name dns-bot
+          git config user.email actions@users.noreply.github.com
+          git add -f dns-report.txt api-services.json api-timed.json image-check.txt
+          git commit -m "chore: dns report [skip ci]" || true
+          git push origin HEAD:arena/44986c16-pishkan || true

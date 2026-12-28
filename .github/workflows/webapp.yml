@@ -1,0 +1,214 @@
+name: Web App (PWA)
+
+# The customer app living in apps/web-app: the Flutter source of the Android app
+# compiled for the browser and shipped as an installable PWA (iOS-first).
+#
+# - every push/PR touching apps/web-app → analyze, tests, release build
+# - the build is uploaded as an artifact on every run
+# - when the Cloudflare secrets exist, the same build is deployed to Workers
+#   (static assets + a same-origin /api proxy);
+# - when the SSH secrets exist, the same build is rsynced to the office server
+#   (nginx vhost in apps/web-app/deploy/nginx-app.conf, atomic releases/current).
+#   Either path, or both, or neither: without the secrets the workflow still
+#   succeeds and stops at the artifact, which is what makes it testable.
+#
+# The Android app (.github/workflows/android.yml) and the web panel
+# (.github/workflows/deploy.yml) are untouched by this workflow.
+
+on:
+  push:
+    branches:
+      - main
+      - 'arena/**'
+    paths:
+      - 'apps/web-app/**'
+      - '.github/workflows/webapp.yml'
+  pull_request:
+    paths:
+      - 'apps/web-app/**'
+      - '.github/workflows/webapp.yml'
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: 'Deploy to Cloudflare Workers when the secrets are configured'
+        type: boolean
+        default: true
+      bake_preview:
+        description: 'Commit the built bundle to this branch so it can be downloaded for a local preview'
+        type: boolean
+        default: false
+
+concurrency:
+  group: webapp-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  # write only because the optional `bake_preview` step commits the built bundle
+  # back to the branch it came from; every other step is read-only.
+  contents: write
+
+jobs:
+  build:
+    name: Analyze, test and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web-app
+    env:
+      # `auto` pins the app to the origin it is served from: the Cloudflare
+      # Worker proxies /api to the office's API, so the PWA is same-origin and
+      # needs no CORS change on the production server.
+      API_BASE_URL: auto
+      APP_ENV: production
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # The office server, for the nginx path. Absent → that step is skipped.
+      SSH_HOST: ${{ secrets.VPS_HOST2 }}
+      SSH_USER: ${{ secrets.VPS_USER2 }}
+      SSH_PORT: ${{ secrets.VPS_PORT2 }}
+      SSH_TARGET: ${{ secrets.WEBAPP_TARGET || '/var/www/pishkan-app' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Flutter version
+        run: flutter --version
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Turn analyzer output into annotations
+        run: echo "::add-matcher::${GITHUB_WORKSPACE}/.github/dart-analyze-matcher.json"
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Unit tests
+        # The JSON reporter is what makes a failure legible from outside the run:
+        # log text is not reachable from every network, annotations are.
+        run: |
+          set +e
+          flutter test --reporter json > /tmp/flutter-tests.json 2>/tmp/flutter-tests.err
+          status=$?
+          if [ $status -ne 0 ]; then tail -40 /tmp/flutter-tests.err; fi
+          python3 scripts/annotate-tests.py /tmp/flutter-tests.json
+          exit $?
+
+      - name: Build for the browser
+        run: |
+          set -euo pipefail
+          # --no-web-resources-cdn: CanvasKit is downloaded from gstatic by
+          # default, which is unreachable for the customers this app is for. The
+          # engine is bundled next to the app instead.
+          flutter build web --release \
+            --no-web-resources-cdn \
+            --dart-define=APP_ENV="$APP_ENV" \
+            --dart-define=API_BASE_URL="$API_BASE_URL"
+          # Flutter empties build/web, so the asset headers the Cloudflare host
+          # reads have to be copied in afterwards.
+          cp web/_headers build/web/_headers
+          cp web/_headers build/web/_headers
+
+      - name: Verify the PWA shell survived the build
+        run: |
+          set -euo pipefail
+          test -f build/web/sw.js                     || { echo '::error::sw.js missing from build'; exit 1; }
+          test -f build/web/manifest.webmanifest      || { echo '::error::manifest missing from build'; exit 1; }
+          test -f build/web/pishkan-bridge.js         || { echo '::error::bridge script missing from build'; exit 1; }
+          test -f build/web/icons/icon-180.png        || { echo '::error::iOS touch icon missing from build'; exit 1; }
+          test -f build/web/install/index.html        || { echo '::error::the install page the APK link points at is missing from build'; exit 1; }
+          # A worker with a syntax error fails at install time, and the browser
+          # then drops it silently: no push, no offline, no error on screen. The
+          # worker is also self-contained on purpose — Flutter's generated
+          # worker unregisters itself, so importing it would kill this one.
+          test -f build/web/_headers                   || { echo '::error::asset headers missing from build'; exit 1; }
+          node --check build/web/sw.js
+          node --check build/web/pishkan-bridge.js
+          node --check worker/index.js
+          if grep -q "importScripts('./flutter_service_worker.js')" build/web/sw.js; then
+            echo '::error::sw.js imports Flutter'"'"'s tombstone worker, which unregisters itself'
+            exit 1
+          fi
+          echo "PWA shell present: $(du -sh build/web | cut -f1)"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pishkan-webapp
+          path: apps/web-app/build/web
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Deploy to Cloudflare Workers
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' && (github.event_name != 'workflow_dispatch' || inputs.deploy) }}
+        id: deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ env.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ env.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: apps/web-app
+          command: deploy
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Deploy to the office server (rsync over SSH)
+        # The same build, published by the office's own nginx instead of (or as
+        # well as) Cloudflare. Releases are directories and `current` is a
+        # symlink, so the switch is atomic and a rollback is one `ln -sfn`.
+        if: ${{ env.SSH_HOST != '' && env.SSH_USER != '' && (github.event_name != 'workflow_dispatch' || inputs.deploy) }}
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY2 }}
+        run: |
+          set -euo pipefail
+          target="${SSH_TARGET:-/var/www/pishkan-app}"
+          port="${SSH_PORT:-22}"
+          release="$(date -u +%Y%m%dT%H%M%SZ)"
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh_opts=(-i ~/.ssh/id_deploy -p "$port" -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
+          ssh "${ssh_opts[@]}" "$SSH_USER@$SSH_HOST" "mkdir -p '$target/releases/$release'"
+          rsync -az --delete -e "ssh -i $HOME/.ssh/id_deploy -p $port -o StrictHostKeyChecking=accept-new" \
+            build/web/ "$SSH_USER@$SSH_HOST:$target/releases/$release/"
+          ssh "${ssh_opts[@]}" "$SSH_USER@$SSH_HOST" \
+            "ln -sfn '$target/releases/$release' '$target/current' && ls -1dt '$target'/releases/* | tail -n +4 | xargs -r rm -rf"
+          echo "Deployed $release to $SSH_HOST:$target/current"
+          echo "### Deployed to \`https://<subdomain>\` (release \`$release\`)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Hand the build back to the branch (preview)
+        if: ${{ inputs.bake_preview }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          rm -rf .preview-webapp
+          mkdir -p .preview-webapp
+          cp -r apps/web-app/build/web/. .preview-webapp/
+          git config user.name "webapp-builder"
+          git config user.email "actions@users.noreply.github.com"
+          git add -f .preview-webapp
+          if git diff --cached --quiet; then
+            echo '::notice::No change in the built bundle.'
+          else
+            git commit -m "chore(preview): built PWA bundle [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+      - name: Say what happened
+        run: |
+          set -euo pipefail
+          {
+            echo "### PWA build"
+            echo ""
+            echo "- build: \`apps/web-app/build/web\` (artifact **pishkan-webapp**)"
+            echo "- API: same-origin through the Worker proxy (\`API_ORIGIN\`)"
+            if [ -n "${{ steps.deploy.outputs.deployment-url }}" ]; then
+              echo "- deployed: ${{ steps.deploy.outputs.deployment-url }}"
+            else
+              echo "- deploy: skipped — set the **CLOUDFLARE_API_TOKEN** and **CLOUDFLARE_ACCOUNT_ID** repository secrets to publish the test subdomain."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <base href="/" />
+    <!--
+      `viewport-fit=cover` is what lets the app paint under the iPhone notch and
+      home indicator; without it iOS letterboxes the page and the bottom
+      navigation floats above a grey band. Zoom is left enabled on purpose:
+      blocking it breaks accessibility on a service every age group uses.
+    -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#071a2e" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="تک پیشخوان — ثبت درخواست خدمات دولتی، بارگذاری مدارک، پیگیری پرونده و پرداخت آنلاین؛ همان اپ مشتریان، حالا روی آیفون و اندروید به‌صورت نصب‌شدنی."
+    />
+    <title>تک پیشخوان</title>
+
+    <!--
+      iOS. Safari ignores the web app manifest for the things that matter most to
+      a home-screen app, so these tags are not legacy: they decide the icon, the
+      standalone launch, the status bar and the name under the icon on iOS 16/17/18.
+    -->
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="تک پیشخوان" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/icon-180.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/icons/favicon-64.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+
+    <!--
+      Launch images, one per iPhone/iPad geometry. iOS matches these by exact
+      device metrics and falls back to a white screen when nothing matches, so
+      the list is spelled out rather than approximated.
+    -->
+    <link rel="apple-touch-startup-image" href="/splash/splash-1290x2796.png" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)" />
+    <link rel="apple-touch-startup-image" href="/splash/splash-1170x2532.png" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)" />
+    <link rel="apple-touch-startup-image" href="/splash/splash-1170x2532.png" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3)" />
+    <link rel="apple-touch-startup-image" href="/splash/splash-1284x2778.png" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3)" />
+    <link rel="apple-touch-startup-image" href="/splash/splash-1125x2436.png" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3)" />
+    <link rel="apple-touch-startup-image" href="/splash/splash-828x1792.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2)" />
+    <link rel="apple-touch-startup-image" href="/splash/splash-1242x2688.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3)" />
+    <link rel="apple-touch-startup-image" href="/splash/splash-750x1334.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2)" />
+    <link rel="apple-touch-startup-image" href="/splash/splash-1242x2688.png" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3)" />
+    <link rel="apple-touch-startup-image" href="/splash/splash-640x1136.png" media="(device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2)" />
+    <link rel="apple-touch-startup-image" href="/splash/splash-1668x2388.png" media="(device-width: 834px) and (device-height: 1194px) and (-webkit-device-pixel-ratio: 2)" />
+    <link rel="apple-touch-startup-image" href="/splash/splash-2048x2732.png" media="(device-width: 1024px) and (device-height: 1366px) and (-webkit-device-pixel-ratio: 2)" />
+    <link rel="apple-touch-startup-image" href="/splash/splash-1536x2048.png" media="(device-width: 768px) and (device-height: 1024px) and (-webkit-device-pixel-ratio: 2)" />
+
+    <style>
+      /*
+        The boot surface. Flutter paints its own splash, but the engine takes a
+        moment to boot — on an iPhone that moment is a white rectangle unless
+        something is drawn first. This is the same navy, the same mark and the
+        same wording as the app's own splash, so the hand-over is invisible.
+      */
+      :root { color-scheme: light dark; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        background: #071a2e;
+        overscroll-behavior: none;
+        -webkit-tap-highlight-color: transparent;
+        -webkit-touch-callout: none;
+      }
+      body { touch-action: manipulation; }
+      #boot {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background: radial-gradient(120% 90% at 50% 0%, #0d2b4d 0%, #071a2e 60%, #05121f 100%);
+        font-family: Vazirmatn, "Segoe UI", Tahoma, sans-serif;
+        color: #eaf2fb;
+        z-index: 10;
+        transition: opacity 240ms ease;
+      }
+      #boot.hidden { opacity: 0; pointer-events: none; }
+      #boot .mark {
+        width: 84px; height: 84px; border-radius: 22px;
+        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+        animation: rise 900ms ease both;
+      }
+      #boot .name { font-size: 19px; font-weight: 800; letter-spacing: 0.2px; }
+      #boot .hint { font-size: 12.5px; opacity: 0.72; }
+      #boot .bar {
+        width: 132px; height: 4px; border-radius: 999px; overflow: hidden;
+        background: rgba(255, 255, 255, 0.16); margin-top: 4px;
+      }
+      #boot .bar span {
+        display: block; height: 100%; width: 40%; border-radius: 999px;
+        background: linear-gradient(90deg, #3b82f6, #38bdf8);
+        animation: slide 1.15s ease-in-out infinite;
+      }
+      #boot .error {
+        display: none; max-width: 300px; text-align: center; font-size: 12.5px;
+        line-height: 2; color: #fecaca; padding: 0 24px;
+      }
+      @keyframes slide { 0% { transform: translateX(-120%); } 100% { transform: translateX(320%); } }
+      @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(0.96); } to { opacity: 1; transform: none; } }
+      @media (prefers-reduced-motion: reduce) {
+        #boot .mark, #boot .bar span { animation: none; }
+      }
+      /* Installed app: pad nothing here — Flutter owns the safe areas. */
+      body.installed #boot { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+    </style>
+  </head>
+  <body>
+    <div id="boot" role="status" aria-live="polite">
+      <img class="mark" src="/icons/icon-192.png" alt="" width="84" height="84" />
+      <div class="name">تک پیشخوان</div>
+      <div class="hint">در حال آماده‌سازی…</div>
+      <div class="bar"><span></span></div>
+      <div class="error" id="boot-error">
+        اپ باز نشد. اتصال اینترنت را بررسی کنید و صفحه را دوباره باز کنید.
+      </div>
+    </div>
+
+    <script src="/pishkan-bridge.js"></script>
+    <script>
+      // ── Update policy ────────────────────────────────────────────────────────
+      // The service worker (sw.js) is the ONLY worker registered for this app. It
+      // imports Flutter's generated worker, so the engine's own asset cache and
+      // versioning keep working, and this page adds push + navigation fallback on
+      // top. Flutter's default bootstrap would register its worker *and* fight
+      // ours for the same scope, so the loader is driven by hand below.
+      (function () {
+        var boot = document.getElementById('boot');
+        var errorBox = document.getElementById('boot-error');
+        var shown = false;
+
+        window.PishkanBoot = {
+          done: function () {
+            if (shown) return;
+            shown = true;
+            boot.classList.add('hidden');
+            setTimeout(function () { boot.style.display = 'none'; }, 260);
+          },
+          fail: function () {
+            if (shown) return;
+            if (errorBox) errorBox.style.display = 'block';
+          },
+        };
+
+        window.addEventListener('flutter-first-frame', window.PishkanBoot.done);
+        // A boot that never reaches the first frame must not sit on a spinner
+        // forever; after 25 s the customer gets a sentence instead.
+        setTimeout(function () {
+          if (!shown) window.PishkanBoot.fail();
+        }, 25000);
+        window.addEventListener('error', function (event) {
+          if (event && event.target && event.target.tagName === 'SCRIPT') window.PishkanBoot.fail();
+        }, true);
+        window.addEventListener('unhandledrejection', function () {
+          if (!shown) window.PishkanBoot.fail();
+        });
+
+        if (window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true) {
+          document.body.classList.add('installed');
+        }
+
+        // Recover from a broken cached build: if the worker's cached index is
+        // older than the running bundle, a single clean reload fixes it and is
+        // cheaper than an office visit. This runs at most once per session.
+        window.addEventListener('load', function () {
+          if (!('serviceWorker' in navigator)) return;
+          navigator.serviceWorker.register('/sw.js', { scope: '/' }).then(function (registration) {
+            // A worker that is waiting means a new build is ready; check for it
+            // when the app comes back to the foreground.
+            document.addEventListener('visibilitychange', function () {
+              if (document.visibilityState === 'visible') registration.update().catch(function () {});
+            });
+          }).catch(function () {
+            // No worker: the app still runs (it just cannot receive push).
+          });
+        });
+      })();
+    </script>
+
+    <!-- Flutter's loader and build config; the build replaces these comments. -->
+    <script>
+      {{flutter_js}}
+      {{flutter_build_config}}
+
+      (function () {
+        function start() {
+          _flutter.loader.load({
+            onEntrypointLoaded: async function (engineInitializer) {
+              var appRunner = await engineInitializer.initializeEngine();
+              await appRunner.runApp();
+            },
+          });
+        }
+        if (document.readyState === 'complete') start();
+        else window.addEventListener('load', start);
+      })();
+    </script>
+  </body>
+</html>

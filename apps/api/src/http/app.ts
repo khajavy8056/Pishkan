@@ -24,6 +24,7 @@ import { shiftsRouter } from '../routes/shifts.js';
 import { accountingRouter } from '../routes/accounting.js';
 import { messagesRouter } from '../routes/messages.js';
 import { settingsRouter } from '../routes/settings.js';
+import { maintenanceRouter } from '../routes/maintenance.js';
 import { filesRouter } from '../routes/files.js';
 import { documentsRouter } from '../routes/documents.js';
 import { assistantRouter } from '../routes/assistant.js';
@@ -345,6 +346,7 @@ export async function createApp(): Promise<Express> {
   app.use(['/api/tours','/api/v1/tours'], captureRouteMount(['/api/tours','/api/v1/tours']), toursRouter);
   app.use(['/api/dashboard','/api/v1/dashboard'], captureRouteMount(['/api/dashboard','/api/v1/dashboard']), dashboardRouter);
   app.use(['/api/system','/api/v1/system'], captureRouteMount(['/api/system','/api/v1/system']), systemRouter);
+  app.use(['/api/maintenance','/api/v1/maintenance'], captureRouteMount(['/api/maintenance','/api/v1/maintenance']), maintenanceRouter);
   app.use(['/api/payments','/api/v1/payments'], captureRouteMount(['/api/payments','/api/v1/payments']), paymentsRouter);
   app.use(['/api/captcha','/api/v1/captcha'], captureRouteMount(['/api/captcha','/api/v1/captcha']), captchaRouter);
   app.use(['/api/wallet','/api/v1/wallet'], captureRouteMount(['/api/wallet','/api/v1/wallet']), walletRouter);
@@ -453,7 +455,17 @@ export async function createApp(): Promise<Express> {
       extra.push('<meta property="og:locale" content="fa_IR" />');
       if (meta.siteName) extra.push(`<meta property="og:site_name" content="${escHtml(meta.siteName)}" />`);
       if (meta.image) {
-        const safe = escHtml(meta.image);
+        // Social crawlers insist on an absolute image URL; a relative
+        // /images/og-cover.jpg renders no preview card at all. Resolve against
+        // the canonical origin, which is already absolute by this point.
+        let imageUrl = meta.image.trim();
+        if (!/^https?:\/\//i.test(imageUrl)) {
+          try {
+            const origin = new URL(meta.canonical ?? '').origin;
+            imageUrl = `${origin}${imageUrl.startsWith('/') ? '' : '/'}${imageUrl}`;
+          } catch { /* no canonical to resolve against; leave as published */ }
+        }
+        const safe = escHtml(imageUrl);
         extra.push(`<meta property="og:image" content="${safe}" />`);
         extra.push(`<meta name="twitter:image" content="${safe}" />`);
       }
@@ -501,8 +513,11 @@ export async function createApp(): Promise<Express> {
         .replace(/&nbsp;/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
-    const seoShell = (inner: string) =>
-      `<style>#boot-splash{display:none}.seo-fallback{max-width:56rem;margin:0 auto;padding:5rem 1.25rem 3rem;line-height:2.1;font-size:.95rem}.seo-fallback h1{font-size:1.45rem;font-weight:900;margin:.25rem 0 1rem}.seo-fallback h2{font-size:1.05rem;font-weight:800;margin:1.75rem 0 .5rem}.seo-fallback a{color:#0369a1}.seo-fallback ul,.seo-fallback ol{padding-right:1.35rem}</style><div class="seo-fallback">${inner}</div>`;
+    // The shell is styled from the external boot-splash.css rather than an inline
+    // <style>: a page-sent CSP that names a nonce silently drops 'unsafe-inline',
+    // and the crawler content would then paint as unstyled text for anyone whose
+    // bundle was slow or blocked.
+    const seoShell = (inner: string) => `<div class="seo-fallback">${inner}</div>`;
     const seoLi = (href: string, label: string) => `<li><a href="${esc(href)}">${esc(label)}</a></li>`;
 
     app.get(/^(?!\/api\/|\/uploads\/).*/, async (req, res) => {

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:shamsi_date/shamsi_date.dart';
 
@@ -207,8 +208,17 @@ class _TimedBubbleState extends State<_TimedBubble> {
               )),
               ClipOval(child: SizedBox(width: diameter - 2, height: diameter - 2, child: item.imageUrl.isEmpty
                   ? Icon(Icons.schedule_rounded, size: 30, color: accent)
-                  : Image.network(api.absolute(item.imageUrl), fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) {
+                  // Disk-cached, not Image.network: the rail is the first thing a
+                  // customer sees on a weak connection, and the in-memory HTTP
+                  // cache died with the process — an offline restart showed empty
+                  // rings even though the pictures had already been downloaded.
+                  : CachedNetworkImage(
+                      imageUrl: api.absolute(item.imageUrl),
+                      httpHeaders: api.authHeaders(item.imageUrl),
+                      fit: BoxFit.cover,
+                      fadeInDuration: const Duration(milliseconds: 150),
+                      placeholder: (_, _) => Icon(Icons.schedule_rounded, size: 30, color: accent),
+                      errorWidget: (_, _, _) {
                         final asset = switch (item.slug) {
                           'kala-barg-credit-inquiry' || 'subsidy-status-inquiry' => 'kalabargah.webp',
                           'sejam-edit' => 'sejam.webp',

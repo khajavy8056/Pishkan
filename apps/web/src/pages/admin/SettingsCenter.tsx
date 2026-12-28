@@ -78,8 +78,12 @@ export function SettingsCenter() {
   // that turns a five-minute setup into a support thread.
   const [pushState, setPushState] = useState<any>(null);
   const [pushBusy, setPushBusy] = useState(false);
-  const [rubikaTestBusy, setRubikaTestBusy] = useState(false);
-  const [rubikaTestResult, setRubikaTestResult] = useState<any>(null);
+  // Per-messenger evidence: enabled/configured alone hides a bot whose webhook
+  // was never registered or whose outbox is silently failing.
+  const [messengerStatus, setMessengerStatus] = useState<any[]>([]);
+  const [messengerBusy, setMessengerBusy] = useState<string | null>(null);
+  const [messengerResults, setMessengerResults] = useState<Record<string, any>>({});
+  const [profileSetup, setProfileSetup] = useState<Record<string, any>>({});
   const backupGuide = useRef<BackupStorageGuideHandle>(null);
 
   const load = () => {
@@ -219,22 +223,49 @@ export function SettingsCenter() {
     } finally { setTesting(null); }
   };
 
-  const testRubikaConnection = async () => {
+  const loadMessengerStatus = async () => {
+    try {
+      const res = await api.get<{ data: any }>('/api/messages/messengers/status');
+      setMessengerStatus(Array.isArray(res.data?.providers) ? res.data.providers : []);
+    } catch {
+      // The card is evidence, not a gate: failing to read it must not break settings.
+    }
+  };
+
+  const setupMessengerProfile = async (provider: 'telegram' | 'bale' | 'rubika') => {
+    if (dirtyKeys.some((key) => key.startsWith('messaging.'))) {
+      notify('ابتدا تنظیمات پیام‌رسان را ذخیره کنید، سپس پروفایل ربات را تنظیم کنید.', 'error');
+      return;
+    }
+    setMessengerBusy(`profile:${provider}`);
+    try {
+      const res = await api.post<{ data: any }>(`/api/messages/messengers/${provider}/profile`, {});
+      setProfileSetup((prev) => ({ ...prev, [provider]: res.data }));
+      notify(res.data.message ?? (res.data.ok ? 'دستورها و پروفایل ثبت شد.' : 'تنظیم پروفایل کامل نشد.'), res.data.ok ? 'success' : 'error');
+    } catch (err) {
+      const message = err instanceof ApiFailure ? err.message : 'خطا در تنظیم پروفایل ربات';
+      setProfileSetup((prev) => ({ ...prev, [provider]: { ok: false, message, steps: [], manual: [] } }));
+      notify(message, 'error');
+    } finally { setMessengerBusy(null); }
+  };
+
+  const testMessengerConnection = async (provider: 'telegram' | 'bale' | 'rubika') => {
     if (dirtyKeys.some((key) => key.startsWith('messaging.'))) {
       notify('ابتدا تنظیمات پیام‌رسان را ذخیره کنید، سپس اتصال و وب‌هوک را آزمایش کنید.', 'error');
       return;
     }
-    setRubikaTestBusy(true);
-    setRubikaTestResult(null);
+    setMessengerBusy(provider);
+    setMessengerResults((prev) => ({ ...prev, [provider]: null }));
     try {
-      const res = await api.post<{ data: any }>('/api/messages/messengers/rubika/test', {});
-      setRubikaTestResult(res.data);
-      notify(res.data.message ?? (res.data.ok ? 'اتصال روبیکا برقرار شد.' : 'اتصال روبیکا برقرار نشد.'), res.data.ok ? 'success' : 'error');
+      const res = await api.post<{ data: any }>(`/api/messages/messengers/${provider}/test`, {});
+      setMessengerResults((prev) => ({ ...prev, [provider]: res.data }));
+      notify(res.data.message ?? (res.data.ok ? 'اتصال برقرار و وب‌هوک تأیید شد.' : 'اتصال یا وب‌هوک تأیید نشد.'), res.data.ok ? 'success' : 'error');
+      void loadMessengerStatus();
     } catch (err) {
-      const message = err instanceof ApiFailure ? err.message : 'خطا در بررسی اتصال روبیکا';
-      setRubikaTestResult({ ok: false, message });
+      const message = err instanceof ApiFailure ? err.message : 'خطا در بررسی اتصال پیام‌رسان';
+      setMessengerResults((prev) => ({ ...prev, [provider]: { ok: false, message } }));
       notify(message, 'error');
-    } finally { setRubikaTestBusy(false); }
+    } finally { setMessengerBusy(null); }
   };
 
   const testEmailConnection = async () => {
@@ -346,6 +377,7 @@ export function SettingsCenter() {
   };
 
   useEffect(() => { if (activeGroup === 'captcha') void loadCaptcha(); }, [activeGroup]);
+  useEffect(() => { if (activeGroup === 'messaging') void loadMessengerStatus(); }, [activeGroup]);
 
   if (loading) return <AppShell variant="admin"><Loading rows={6} /></AppShell>;
   if (error) return <AppShell variant="admin"><ErrorState message={error} onRetry={load} /></AppShell>;
@@ -443,21 +475,54 @@ export function SettingsCenter() {
             </div>
           </Card>
 
-          {activeGroup === 'messaging' && <Card>
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="max-w-2xl">
-                <h2 className="font-bold text-navy-900">بررسی اتصال و وب‌هوک روبیکا</h2>
-                <p className="mt-1 text-xs leading-6 text-navy-600">پس از ذخیرهٔ توکن و فعال‌کردن ربات، این آزمون توکن را با API روبیکا بررسی می‌کند و آدرس دریافت پیام‌ها را ثبت می‌کند. بدون وب‌هوک، زدن «شروع» در روبیکا به سامانه نمی‌رسد و ربات پاسخی نمی‌دهد.</p>
-                {rubikaTestResult && <div className={clsx('mt-3 rounded-xl p-3 text-xs leading-6', rubikaTestResult.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800')}>
-                  <p className="font-semibold">{rubikaTestResult.message}</p>
-                  {rubikaTestResult.webhookUrl && <p className="mt-1 break-all font-mono text-[11px]">وب‌هوک: {rubikaTestResult.webhookUrl}</p>}
-                </div>}
-              </div>
-              <Button size="sm" loading={rubikaTestBusy} disabled={dirtyKeys.some((key) => key.startsWith('messaging.'))} onClick={() => void testRubikaConnection()}>
-                <TestTube2 className="size-4" /> بررسی و ثبت وب‌هوک
-              </Button>
-            </div>
-          </Card>}
+          {activeGroup === 'messaging' && <div className="space-y-4">
+            {(['telegram', 'bale', 'rubika'] as const).map((provider) => {
+              const info = messengerStatus.find((item) => item.provider === provider) ?? null;
+              const result = messengerResults[provider] ?? null;
+              const label = provider === 'telegram' ? 'تلگرام' : provider === 'bale' ? 'بله' : 'روبیکا';
+              const blocked = dirtyKeys.some((key) => key.startsWith('messaging.'));
+              return <Card key={provider}>
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="max-w-2xl space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-bold text-navy-900">ربات {label}</h2>
+                      {info ? <>
+                        <Badge tone={info.enabled ? 'success' : 'default'}>{info.enabled ? 'فعال' : 'خاموش در تنظیمات'}</Badge>
+                        <Badge tone={info.configured ? 'success' : 'danger'}>{info.configured ? 'توکن ذخیره شده' : 'توکن ندارد'}</Badge>
+                        {info.username && <span className="text-xs text-navy-500" dir="ltr">@{info.username}</span>}
+                      </> : <span className="text-xs text-navy-500">وضعیت در دسترس نیست</span>}
+                    </div>
+                    {info && <div className="grid gap-2 text-xs leading-6 text-navy-700 sm:grid-cols-2">
+                      <p>آخرین پیام دریافتی: <span className="font-semibold">{info.lastInboundAt ? faDateTime(info.lastInboundAt) : 'هنوز پیامی نرسیده'}</span></p>
+                      <p>آخرین ارسال موفق: <span className="font-semibold">{info.lastSentAt ? faDateTime(info.lastSentAt) : 'هنوز ارسالی ثبت نشده'}</span></p>
+                      <p>در صف ارسال: <span className="font-semibold">{faNum(info.queued ?? 0)}</span> — ناموفق: <span className="font-semibold">{faNum(info.failed ?? 0)}</span></p>
+                      <p>آخرین خطا: <span className={clsx('font-semibold', info.lastError ? 'text-rose-700' : 'text-navy-700')}>{info.lastError ? `${faDateTime(info.lastError.at)} — ${info.lastError.message}` : 'خطای ثبت‌شده‌ای نیست'}</span></p>
+                    </div>}
+                    <p className="text-xs leading-6 text-navy-500">این آزمون توکن را بررسی می‌کند، نشانی وب‌هوک را ثبت یا تأیید می‌کند و صف/خطای تحویل را نشان می‌دهد. «فعال» بودن تنظیمات به‌تنهایی یعنی ربات پیام می‌گیرد نیست.</p>
+                    {(info?.limitations ?? []).map((line: string) => <p key={line} className="rounded-xl bg-amber-50 p-2 text-xs leading-6 text-amber-900">محدودیت واقعی این پیام‌رسان: {line}</p>)}
+                    {result && <div className={clsx('rounded-xl p-3 text-xs leading-6', result.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800')}>
+                      <p className="font-semibold">{result.message}</p>
+                      {result.webhookUrl && <p className="mt-1 break-all font-mono text-[11px]">وب‌هوک: {result.webhookUrl}</p>}
+                    </div>}
+                    {profileSetup[provider] && <div className="rounded-xl bg-surface-3 p-3 text-xs leading-6 text-navy-800">
+                      <p className="font-semibold">{profileSetup[provider].message}</p>
+                      {(profileSetup[provider].steps ?? []).map((step: any) => <p key={step.step} className={step.ok ? 'text-emerald-700' : 'text-rose-700'}>{step.ok ? '✓' : '✗'} {step.step}{step.error ? ` — ${step.error}` : ''}</p>)}
+                      {(profileSetup[provider].manual ?? []).map((line: string) => <p key={line} className="mt-1 text-amber-900">• {line}</p>)}
+                    </div>}
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <Button size="sm" loading={messengerBusy === provider} disabled={blocked} onClick={() => void testMessengerConnection(provider)}>
+                      <TestTube2 className="size-4" /> بررسی توکن و ثبت وب‌هوک
+                    </Button>
+                    <Button size="sm" variant="ghost" loading={messengerBusy === `profile:${provider}`} disabled={blocked} onClick={() => void setupMessengerProfile(provider)}>
+                      <Bot className="size-4" /> تنظیم پروفایل، دستورها و منو
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => void loadMessengerStatus()}>به‌روزرسانی وضعیت</Button>
+                  </div>
+                </div>
+              </Card>;
+            })}
+          </div>}
 
           {activeGroup === 'notifications' && <Card>
             <h2 className="mb-2 font-bold text-navy-900">رویدادهای پیامک پشتیبان اعلان</h2>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Firebase identifiers are read by *name* at runtime (FirebaseBootstrap uses
+  resources.getIdentifier), which the resource shrinker cannot see. In a release
+  build it therefore deleted them, every lookup came back empty and the app
+  reported «تنظیمات Firebase در این نسخه کامل نیست» instead of registering for
+  push — while the same build worked in debug. Keeping them explicitly is the
+  documented way to protect resources that are only reached reflectively.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@string/firebase_project_id,@string/firebase_application_id,@string/firebase_api_key,@string/firebase_sender_id" />

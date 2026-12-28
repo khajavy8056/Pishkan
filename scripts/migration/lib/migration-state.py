@@ -271,8 +271,22 @@ def cmd_summary(args: list[str]) -> int:
     return 0
 
 
+def cmd_unset(argv):
+    """Remove a top-level section, so a re-run's record cannot be read together
+    with a previous run's stale entries."""
+    if len(argv) != 2:
+        print("usage: migration-state.py unset <file> <section>", file=sys.stderr)
+        return 2
+    path, section = argv
+    data = load(path)
+    data.pop(section, None)
+    save(path, data)
+    return 0
+
+
 COMMANDS = {
     "init": cmd_init,
+    "unset": cmd_unset,
     "set": cmd_set,
     "get": cmd_get,
     "merge": cmd_merge,

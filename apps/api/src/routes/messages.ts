@@ -17,7 +17,7 @@ import {
   listThreadsForAuth, claimThread, assignThread, setThreadState,
   senderIdentity, normalizeQueueState, queueLabel,
 } from '../modules/messages/support.js';
-import { listMyMessengerAccounts, listProviderStatuses, beginMessengerLink, disconnectMessengerAccount, testProviderConnection } from '../modules/messages/messengers/service.js';
+import { listMyMessengerAccounts, listProviderStatuses, beginMessengerLink, disconnectMessengerAccount, testProviderConnection, setupBotProfile } from '../modules/messages/messengers/service.js';
 import type { MessengerProvider } from '../modules/messages/messengers/types.js';
 
 export const messagesRouter = Router();
@@ -442,6 +442,15 @@ messagesRouter.post('/messengers/:provider/disconnect', asyncRoute(async (req, r
   if (!['staff', 'admin'].includes(auth.user.kind)) throw forbidden();
   const provider = providerSchema.parse(param(req, 'provider')) as MessengerProvider;
   const result = await disconnectMessengerAccount(auth, provider);
+  ok(res, result);
+}));
+
+messagesRouter.post('/messengers/:provider/profile', asyncRoute(async (req, res) => {
+  const auth = req.auth!;
+  if (!['staff', 'admin'].includes(auth.user.kind)) throw forbidden();
+  if (!hasPermission(auth.permissions, 'settings.manage') && auth.user.kind !== 'admin') throw forbidden('فقط مدیر می‌تواند پروفایل ربات را تنظیم کند.');
+  const provider = providerSchema.parse(param(req, 'provider')) as MessengerProvider;
+  const result = await setupBotProfile(provider);
   ok(res, result);
 }));
 

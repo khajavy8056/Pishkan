@@ -5,6 +5,8 @@ import { hasPermission } from '../../../lib/permissions.js';
 import { getBool, getSecret, getString } from '../../settings/service.js';
 import { TelegramLikeAdapter } from './telegram-like.js';
 import { RubikaAdapter } from './rubika.js';
+import { describeWebhookState, readWebhookState } from './webhook-state.js';
+import { BOT_COMMANDS, isMenuData, mainMenuMarkup } from './keyboards.js';
 import type { MessengerProvider, MessengerAdapter, InboundMessengerEvent } from './types.js';
 import { claimThread, senderIdentity, threadLink, messageRows, mapMessage } from '../support.js';
 import { notifyUser } from '../../notifications/service.js';
@@ -25,11 +27,57 @@ export async function getAdapter(provider: MessengerProvider): Promise<Messenger
   return new RubikaAdapter(token);
 }
 
+/// What each platform genuinely cannot do, stated in the panel instead of
+/// pretending the capability exists. Kept next to the adapter so the wording
+/// and the code cannot drift apart silently.
+const PROVIDER_LIMITATIONS: Record<MessengerProvider, string[]> = {
+  telegram: [],
+  bale: [
+    'قرارداد Bot API بله با تلگرام یکی نیست در همهٔ جزئیات؛ اگر دکمهٔ inline پذیرفته نشود، همان پیام به‌صورت متنی فرستاده می‌شود.',
+  ],
+  rubika: [
+    'کیبورد inline و callback_query روبیکا معادل تلگرام تضمین نشده است؛ در نبود آن، دستورهای متنی (پذیرش/پاسخ/بستن) پاسخ می‌دهند.',
+    'ثبت وب‌هوک فقط با updateBotEndpoints انجام می‌شود و تا وقتی status = Done برنگردد، «ثبت‌شده» گزارش نمی‌شود.',
+  ],
+};
+
+/// Enabled/configured is not the whole story: the panel needs evidence that
+/// messages actually arrived and actually left. Everything below is read from
+/// the tables the webhook and the outbox already write — no new state.
 export async function getProviderStatus(provider: MessengerProvider) {
   const enabled = await getBool(`messaging.${provider}_enabled`).catch(() => false);
   const token = await getSecret(`messaging.${provider}_bot_token`).catch(() => '');
   const username = await getString(`messaging.${provider}_bot_username`).catch(() => '');
-  return { provider, enabled, configured: Boolean(token), username: username || null };
+  const [inbound] = await q<any>(
+    `SELECT MAX(received_at) AS last_at, COUNT(*) AS total FROM messenger_inbound_events WHERE provider = ?`,
+    [provider],
+  ).catch(() => []) as any[];
+  const [outbound] = await q<any>(
+    `SELECT MAX(CASE WHEN status = 'sent' THEN sent_at END) AS last_sent,
+            SUM(CASE WHEN status IN ('pending', 'sending') THEN 1 ELSE 0 END) AS queued,
+            SUM(CASE WHEN status IN ('failed', 'dead') THEN 1 ELSE 0 END) AS failed
+       FROM messenger_outbox WHERE provider = ?`,
+    [provider],
+  ).catch(() => []) as any[];
+  const [lastError] = await q<any>(
+    `SELECT last_error, created_at FROM messenger_outbox
+      WHERE provider = ? AND last_error IS NOT NULL AND last_error <> ''
+      ORDER BY created_at DESC LIMIT 1`,
+    [provider],
+  ).catch(() => []) as any[];
+  return {
+    provider,
+    enabled,
+    configured: Boolean(token),
+    username: username || null,
+    lastInboundAt: inbound?.last_at ?? null,
+    inboundTotal: Number(inbound?.total ?? 0),
+    lastSentAt: outbound?.last_sent ?? null,
+    queued: Number(outbound?.queued ?? 0),
+    failed: Number(outbound?.failed ?? 0),
+    lastError: lastError?.last_error ? { message: String(lastError.last_error).slice(0, 200), at: lastError.created_at } : null,
+    limitations: PROVIDER_LIMITATIONS[provider],
+  };
 }
 
 export async function listProviderStatuses() {
@@ -66,7 +114,37 @@ export async function testProviderConnection(provider: MessengerProvider): Promi
     const anyAdapter: any = adapter as any;
     const me = await anyAdapter.call('getMe', {});
     const username = me?.result?.username || me?.result?.first_name || 'ok';
-    return { ok: true, message: `اتصال برقرار است (${username})`, bot: me?.result ?? null };
+
+    // A valid token is not a working bot. Ask the platform what it will call,
+    // point it at this deployment when it is wrong, and only then answer the
+    // panel — a silent missing webhook is the failure mode that used to look
+    // like success here.
+    const endpoint = new URL(`/api/webhooks/messenger/${provider}`, env.apiUrl);
+    if (endpoint.protocol !== 'https:' && !['localhost', '127.0.0.1', '::1'].includes(endpoint.hostname)) {
+      return { ok: false, message: `توکن معتبر است (${username})، اما برای دریافت پیام API_URL باید نشانی عمومی HTTPS باشد.`, bot: me?.result ?? null };
+    }
+    const webhookSecret = await getSecret(`messaging.${provider}_webhook_secret`).catch(() => '');
+    // Bale's setWebhook accepts only `url` — sending secret_token there fails the
+    // whole registration. The documented alternative is a query parameter on the
+    // endpoint, which the platform echoes back on every delivery.
+    const desired = provider === 'bale' && webhookSecret
+      ? `${endpoint.origin}${endpoint.pathname}?secret=${encodeURIComponent(webhookSecret)}`
+      : `${endpoint.origin}${endpoint.pathname}`;
+    let state = readWebhookState(desired, await anyAdapter.call('getWebhookInfo', {}));
+    let registeredNow = false;
+    if (!state.registered) {
+      const payload: any = { url: desired, allowed_updates: ['message', 'callback_query'] };
+      if (webhookSecret && provider === 'telegram') payload.secret_token = webhookSecret;
+      await anyAdapter.call('setWebhook', payload);
+      registeredNow = true;
+      state = readWebhookState(desired, await anyAdapter.call('getWebhookInfo', {}));
+    }
+    return {
+      ok: state.registered,
+      message: describeWebhookState(state, { registeredNow }),
+      bot: me?.result ?? null,
+      webhookUrl: desired,
+    };
   } catch (e: any) {
     return { ok: false, message: e?.message || 'خطا در اتصال به API پیام‌رسان' };
   }
@@ -140,6 +218,70 @@ async function findPendingAccountByCode(provider: MessengerProvider, code: strin
   return null;
 }
 
+/// What an operator can set from the API, and what only BotFather can do.
+/// Neither Telegram, Bale nor Rubika expose a method to change a bot's profile
+/// photo, so this never claims to have done it.
+export const BOT_PROFILE_MANUAL_STEPS = [
+  'عکس پروفایل ربات با API قابل تنظیم نیست؛ آن را در BotFather همان پیام‌رسان دستی بارگذاری کنید.',
+  'اگر کاربر گفت‌وگوی ربات را از قبل باز کرده، یک‌بار /start بفرستد تا منوی تازه روی گوشی‌اش بنشیند.',
+];
+
+const BOT_PROFILE_DESCRIPTION = 'ربات رسمی تک پیشخوان — اتصال کارمندان، پیگیری درخواست‌ها و پاسخ به گفت‌وگوها.';
+
+export type ProfileStep = { step: string; ok: boolean; error?: string };
+
+/// Registers the "/" command list and, where the platform has one, the bot
+/// description and menu button. Idempotent: re-running overwrites the same
+/// values instead of creating duplicates.
+export async function setupBotProfile(provider: MessengerProvider): Promise<{
+  provider: MessengerProvider;
+  ok: boolean;
+  steps: ProfileStep[];
+  manual: string[];
+  message: string;
+}> {
+  const adapter = await getAdapter(provider);
+  const manual = [...BOT_PROFILE_MANUAL_STEPS];
+  if (!adapter) {
+    return { provider, ok: false, steps: [], manual, message: 'ربات فعال نیست یا توکن تنظیم نشده است.' };
+  }
+  const anyAdapter: any = adapter as any;
+  const steps: ProfileStep[] = [];
+  const attempt = async (step: string, fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+      steps.push({ step, ok: true });
+    } catch (e: any) {
+      steps.push({ step, ok: false, error: String(e?.message || e).replaceAll(await getSecret(`messaging.${provider}_bot_token`).catch(() => '~'), '[redacted]').slice(0, 200) });
+    }
+  };
+
+  if (provider === 'rubika') {
+    await attempt('ثبت دستورهای ربات (setCommands)', () => anyAdapter.call('setCommands', { bot_commands: BOT_COMMANDS }));
+    manual.push('روبیکا متدی برای توضیحات پروفایل ربات در API v3 ندارد؛ توضیحات و عکس را از BotFather روبیکا تنظیم کنید.');
+  } else {
+    await attempt('ثبت دستورها (setMyCommands)', () => anyAdapter.call('setMyCommands', { commands: BOT_COMMANDS }));
+    if (provider === 'telegram') {
+      await attempt('توضیحات ربات (setMyDescription)', () => anyAdapter.call('setMyDescription', { description: BOT_PROFILE_DESCRIPTION }));
+      await attempt('توضیح کوتاه (setMyShortDescription)', () => anyAdapter.call('setMyShortDescription', { short_description: 'ربات تک پیشخوان برای کارمندان' }));
+      await attempt('دکمهٔ منوی ربات (setChatMenuButton)', () => anyAdapter.call('setChatMenuButton', { menu_button: { type: 'commands' } }));
+    } else {
+      manual.push('API بله setMyDescription/setMyShortDescription را پشتیبانی نمی‌کند؛ توضیحات و عکس پروفایل را از BotFather بله تنظیم کنید.');
+    }
+  }
+
+  const failed = steps.filter((step) => !step.ok);
+  return {
+    provider,
+    ok: failed.length === 0,
+    steps,
+    manual,
+    message: failed.length === 0
+      ? 'دستورها و تنظیمات پروفایلِ قابل‌تنظیم با API ثبت شد.'
+      : `بخشی از تنظیمات ثبت نشد: ${failed.map((f) => f.step).join('، ')} — پیام خطا را ببینید و در صورت نیاز دستی از BotFather انجام دهید.`,
+  };
+}
+
 export async function processWebhook(provider: MessengerProvider, body: any, headers: Record<string, any>, querySecret = ''): Promise<{ ok: boolean; ignored?: boolean; message?: string }> {
   const adapter = await getAdapter(provider);
   if (!adapter) return { ok: true, ignored: true, message: 'provider_disabled' };
@@ -148,7 +290,9 @@ export async function processWebhook(provider: MessengerProvider, body: any, hea
   if (provider === 'telegram' || provider === 'bale') {
     const expected = await getSecret(`messaging.${provider}_webhook_secret`).catch(() => '');
     if (expected) {
-      const got = String(headers['x-telegram-bot-api-secret-token'] || headers['x-webhook-secret'] || '');
+      // Telegram sends the secret as a header (secret_token). Bale cannot send a
+      // header and carries it in the registered URL's query instead.
+      const got = String(headers['x-telegram-bot-api-secret-token'] || headers['x-webhook-secret'] || querySecret || '');
       if (got !== expected) return { ok: false, message: 'invalid_webhook_secret' };
     }
   } else if (provider === 'rubika') {
@@ -205,7 +349,7 @@ async function processEvent(adapter: MessengerAdapter, event: InboundMessengerEv
       await run(`UPDATE messenger_accounts SET external_chat_id=?, external_username=?, status='connected', linked_at=?, last_seen_at=?, updated_at=?, verification_code_hash=NULL, verification_expires_at=NULL WHERE id=?`,
         [event.chatId, event.username ?? null, ts, ts, ts, account.id]);
       await writeAudit({ actorId: account.user_id, actorName: 'system', action: 'messenger.linked', entityType: 'messenger_account', entityId: account.id, after: { provider: event.provider, chatId: event.chatId } }).catch(() => undefined);
-      await adapter.sendMessage({ chatId: event.chatId, text: `✅ اتصال انجام شد. حساب شما به ${providerLabel(event.provider)} در تک پیشخوان متصل شد.` });
+      await sendMenu(adapter, event.chatId, `✅ اتصال انجام شد. حساب شما به ${providerLabel(event.provider)} در تک پیشخوان متصل شد.\n\n${welcomeText(event.provider)}`);
       await run(`UPDATE messenger_inbound_events SET status='processed', processed_at=? WHERE provider=? AND dedupe_key=?`, [nowIso(), event.provider, event.dedupeKey]);
       return;
     }
@@ -225,12 +369,12 @@ async function processEvent(adapter: MessengerAdapter, event: InboundMessengerEv
         await run(`UPDATE messenger_accounts SET external_chat_id=?, external_username=?, status='connected', linked_at=?, last_seen_at=?, updated_at=?, verification_code_hash=NULL, verification_expires_at=NULL WHERE id=?`,
           [event.chatId, event.username ?? null, ts, ts, ts, pending.id]);
         await writeAudit({ actorId: pending.user_id, actorName: 'system', action: 'messenger.linked', entityType: 'messenger_account', entityId: pending.id, after: { provider: event.provider, chatId: event.chatId, via: 'code' } }).catch(() => undefined);
-        await adapter.sendMessage({ chatId: event.chatId, text: `✅ اتصال انجام شد. حساب شما به ${providerLabel(event.provider)} در تک پیشخوان متصل شد.` });
+        await sendMenu(adapter, event.chatId, `✅ اتصال انجام شد. حساب شما به ${providerLabel(event.provider)} در تک پیشخوان متصل شد.\n\n${welcomeText(event.provider)}`);
         await run(`UPDATE messenger_inbound_events SET status='processed', processed_at=? WHERE provider=? AND dedupe_key=?`, [nowIso(), event.provider, event.dedupeKey]);
         return;
       }
     }
-    await adapter.sendMessage({ chatId: event.chatId, text: 'این حساب هنوز به تک پیشخوان متصل نشده است. از صفحه پروفایل کاربری، دکمه اتصال را بزنید و کد یک‌بارمصرف را اینجا ارسال کنید.' }).catch(() => undefined);
+    await adapter.sendMessage({ chatId: event.chatId, text: 'این حساب هنوز به تک پیشخوان متصل نشده است.\nاز صفحهٔ پروفایل کاربری، دکمهٔ اتصال را بزنید و کد یک‌بارمصرف را همین‌جا بفرستید (مثال: «اتصال 12345678»).' }).catch(() => undefined);
     await run(`UPDATE messenger_inbound_events SET status='ignored', processed_at=? WHERE provider=? AND dedupe_key=?`, [nowIso(), event.provider, event.dedupeKey]);
     return;
   }
@@ -240,7 +384,7 @@ async function processEvent(adapter: MessengerAdapter, event: InboundMessengerEv
   // Rubika emits StartedBot separately from a text message. A repeated Start
   // by an already-linked employee should still receive an explicit response.
   if (event.kind === 'start') {
-    await adapter.sendMessage({ chatId: event.chatId, text: `سلام! ربات روبیکا به حساب شما در تک پیشخوان متصل است. برای پیام‌های پشتیبانی، از بخش گفت‌وگوها استفاده کنید.` }).catch(() => undefined);
+    await sendMenu(adapter, event.chatId, `سلام! ربات ${providerLabel(event.provider)} به حساب شما در تک پیشخوان متصل است.\n\n${welcomeText(event.provider)}`).catch(() => undefined);
     await run(`UPDATE messenger_inbound_events SET status='processed', processed_at=? WHERE provider=? AND dedupe_key=?`, [nowIso(), event.provider, event.dedupeKey]);
     return;
   }
@@ -311,7 +455,7 @@ async function processEvent(adapter: MessengerAdapter, event: InboundMessengerEv
   }
 
   if (!targetThreadId) {
-    await adapter.sendMessage({ chatId: event.chatId, text: 'پیام شما دریافت شد، اما گفت‌وگوی مقصد مشخص نیست. لطفاً روی دکمه «پاسخ» همان گفتگو بزنید یا با Reply به پیام گفتگو پاسخ دهید.' }).catch(() => undefined);
+    await sendMenu(adapter, event.chatId, 'گفت‌وگوی مقصد مشخص نیست. برای پاسخ به یک گفت‌وگو، ابتدا آن را از «کارهای من» باز کنید و دکمهٔ «پاسخ» را بزنید.').catch(() => undefined);
     await run(`UPDATE messenger_inbound_events SET status='ignored', processed_at=? WHERE provider=? AND dedupe_key=?`, [nowIso(), event.provider, event.dedupeKey]);
     return;
   }
@@ -320,8 +464,25 @@ async function processEvent(adapter: MessengerAdapter, event: InboundMessengerEv
   await run(`UPDATE messenger_inbound_events SET status='processed', processed_at=? WHERE provider=? AND dedupe_key=?`, [nowIso(), event.provider, event.dedupeKey]);
 }
 
+export function welcomeText(provider: MessengerProvider): string {
+  return `سلام 👋\nبه ربات ${providerLabel(provider)} تک پیشخوان خوش آمدید.\nاز دکمه‌های زیر استفاده کنید یا از منوی «/» دستورها را ببینید.`;
+}
+
+/// Sends the welcome text with the platform's own menu shape. Every path that
+/// used to answer with plain prose ("not linked", "unknown target") now answers
+/// with something the user can *press*, which is what was missing on the phone.
+async function sendMenu(adapter: MessengerAdapter, chatId: string, text: string) {
+  await adapter.sendMessage({ chatId, text, replyMarkup: mainMenuMarkup(adapter.provider) });
+}
+
 async function handleCallback(adapter: MessengerAdapter, event: InboundMessengerEvent, account: any) {
   const data = String(event.callbackData || '');
+  const menu = isMenuData(data);
+  if (menu) {
+    if (adapter.answerCallback && event.callbackId) await adapter.answerCallback({ callbackId: event.callbackId, text: 'در حال آماده‌سازی…' });
+    await sendMenuSection(adapter, event.chatId, account, menu);
+    return;
+  }
   const [action, threadId] = data.split(':');
   if (!threadId) {
     if (adapter.answerCallback && event.callbackId) await adapter.answerCallback({ callbackId: event.callbackId, text: 'داده نامعتبر است.' });
@@ -372,6 +533,47 @@ async function handleCallback(adapter: MessengerAdapter, event: InboundMessenger
   }
 
   if (adapter.answerCallback && event.callbackId) await adapter.answerCallback({ callbackId: event.callbackId, text: 'دستور ناشناخته.' });
+}
+
+/// What each working menu button actually shows. Only sections backed by real
+/// data are published; shift/performance/income stay in the web panel until
+/// they are implemented rather than pretending with placeholder text.
+async function sendMenuSection(adapter: MessengerAdapter, chatId: string, account: any, section: string) {
+  if (section === 'help') {
+    const text = `راهنمای ربات ${providerLabel(adapter.provider)}:\n` +
+      '• «درخواست‌های جدید»: گفت‌وگوهای بدون مسئول؛ با دکمهٔ «پذیرش» بردارید.\n' +
+      '• «کارهای من»: گفت‌وگوهای اختصاص‌یافته به شما.\n' +
+      '• برای پاسخ، دکمهٔ «پاسخ» را بزنید و پیام بعدی خود را بنویسید.\n' +
+      '• با Reply روی یک پیام هم می‌توانید جواب همان گفت‌وگو را بدهید.\n' +
+      '• برای قطع اتصال از پنل سایت استفاده کنید.';
+    await sendMenu(adapter, chatId, text);
+    return;
+  }
+  const where = section === 'new'
+    ? `COALESCE(t.queue_state, 'new') = 'new' AND (t.assigned_to IS NULL OR t.assigned_to = '') AND t.status <> 'closed'`
+    : section === 'waiting'
+      ? `t.assigned_to = ? AND t.queue_state = 'waiting_customer' AND t.status <> 'closed'`
+      : `t.assigned_to = ? AND t.status <> 'closed'`;
+  const params = section === 'new' ? [] : [account.user_id];
+  const rows = await q<any>(
+    `SELECT t.id, t.subject, COALESCE(t.queue_state, 'new') AS state, t.last_message_at
+       FROM threads t WHERE ${where}
+      ORDER BY COALESCE(t.last_message_at, t.created_at) DESC LIMIT 3`,
+    params,
+  ).catch(() => [] as any[]);
+  const title = section === 'new' ? 'درخواست‌های جدید' : section === 'waiting' ? 'منتظر پاسخ مشتری' : 'کارهای من';
+  if (!rows.length) {
+    await sendMenu(adapter, chatId, `${title}: موردی نیست.`);
+    return;
+  }
+  await sendMenu(adapter, chatId, `${title}: ${rows.length} مورد`);
+  for (const row of rows) {
+    await adapter.sendMessage({
+      chatId,
+      text: `• ${String(row.subject || row.id).slice(0, 80)}\nوضعیت: ${row.state}`,
+      replyMarkup: adapter.buildThreadKeyboard?.(String(row.id)),
+    });
+  }
 }
 
 async function loadPermissionsForUser(userId: string): Promise<string[] | '*'> {

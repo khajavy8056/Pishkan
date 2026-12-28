@@ -1,0 +1,62 @@
+name: pishkan_app
+description: نسخهٔ وب/نصب‌شدنی (PWA) اپ مشتریان تک پیشخوان — همان اپ اندروید، در مرورگر.
+publish_to: 'none'
+version: 1.0.1269+1269
+
+environment:
+  # >=3.7: wildcard variables (`(_, _)`) used across the codebase.
+  sdk: '>=3.7.0 <4.0.0'
+
+# این بسته همان سورس اپ اندروید (`apps/mobile`) است که برای Flutter Web و PWA
+# آماده شده است. فهرست وابستگی‌ها آگاهانه کوتاه‌تر است: هر پلاگینی که برای وب
+# پیاده‌سازی رسمی ندارد (camera، image_cropper، open_filex، path_provider،
+# flutter_local_notifications، workmanager، local_auth، app_links) حذف شده و
+# کارش در `lib/platform/` با API مرورگر انجام می‌شود — نه با استثنای زمان اجرا.
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  dio: ^5.7.0
+  # وب: رمزنگاری‌شده با WebCrypto روی localStorage (همان کلاس، پیاده‌سازی وب).
+  flutter_secure_storage: ^9.2.2
+  shared_preferences: ^2.3.3
+  image_picker: ^1.1.2
+  file_picker: ^8.1.7
+  url_launcher: ^6.3.1
+  shamsi_date: ^1.1.1
+  package_info_plus: ^8.1.3
+  device_info_plus: ^11.2.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon.png
+    - assets/service_art/
+    # Flutter asset directories are NOT recursive: the detail header uses a
+    # 480px tile, so the folder must be listed explicitly or every detail page
+    # silently falls back to the 160px catalogue image.
+    - assets/service_art/large/
+    - assets/category_art/
+    - assets/avatars/
+    # Bespoke banner art. One folder, one style: the first banner is the hero
+    # the app opens with and the rest introduce individual services, so they
+    # are drawn as a set rather than assembled from the service catalogue —
+    # a banner that reuses a service thumbnail looks like a catalogue row
+    # with a headline on it.
+    - assets/banners/
+    - assets/timed_services/
+  fonts:
+    - family: Vazirmatn
+      fonts:
+        - asset: assets/fonts/Vazirmatn-Regular.ttf
+        - asset: assets/fonts/Vazirmatn-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Vazirmatn-Bold.ttf
+          weight: 700

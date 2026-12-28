@@ -5,12 +5,15 @@
 /// is only swapped for the artwork when the stored value is still the old
 /// default, so an administrator who uploaded their own banner keeps it.
 export const INDIVIDUAL_SERVICE_ARTWORK: Record<string, { image: string; previous: string }> = {
+  'brokerage-registration': { image: '/images/services/individual/kargozari-registration.webp', previous: '/images/services/subsidy.png' },
+  'kargozari-registration': { image: '/images/services/individual/kargozari-registration.webp', previous: '/images/services/subsidy.png' },
   'social-security-receipt': { image: '/images/services/individual/social-security-receipt.webp', previous: '/images/services/insurance.png' },
   'social-security-records-objection': { image: '/images/services/individual/social-security-records-objection.webp', previous: '/images/services/insurance.png' },
   'insurance-history': { image: '/images/services/individual/insurance-history.webp', previous: '/images/services/insurance.png' },
   'salary-deduction-undertaking': { image: '/images/services/individual/salary-deduction-undertaking.webp', previous: '/images/services/insurance.png' },
   'insurance-list-submission': { image: '/images/services/individual/insurance-list-submission.webp', previous: '/images/services/insurance.png' },
   'rural-health-insurance-registration': { image: '/images/services/individual/rural-health-insurance-registration.webp', previous: '/images/services/insurance.png' },
+  'rural-women-insurance-registration': { image: '/images/services/individual/rural-women-insurance-registration.webp', previous: '/images/services/insurance.png' },
   'payslip-inquiry': { image: '/images/services/individual/payslip-inquiry.webp', previous: '/images/services/insurance.png' },
   'register-llc': { image: '/images/services/individual/register-llc.webp', previous: '/images/services/companies.png' },
   'register-jsc': { image: '/images/services/individual/register-jsc.webp', previous: '/images/services/companies.png' },
@@ -79,7 +82,7 @@ export const INDIVIDUAL_SERVICE_ARTWORK: Record<string, { image: string; previou
   'farhangian-major-selection': { image: '/images/services/individual/farhangian-major-selection.webp', previous: '/images/services/exams.png' },
   'kardani-technical-registration': { image: '/images/services/individual/kardani-technical-registration.webp', previous: '/images/services/exams.png' },
   'kardani-to-karshenasi': { image: '/images/services/individual/kardani-to-karshenasi.webp', previous: '/images/services/exams.png' },
-  'masters-exam-registration': { image: '/images/services/individual/masters-exam-registration.webp', previous: '/images/services/exams.png' },
+  'masters-exam-registration': { image: '/images/services/individual/masters-exam-registration.webp', previous: '/images/services/exam.png' },
   'masters-major-selection': { image: '/images/services/individual/masters-major-selection.webp', previous: '/images/services/exams.png' },
   'phd-exam-registration': { image: '/images/services/individual/phd-exam-registration.webp', previous: '/images/services/exams.png' },
   'phd-major-selection': { image: '/images/services/individual/phd-major-selection.webp', previous: '/images/services/exams.png' },
