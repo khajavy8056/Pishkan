@@ -10,48 +10,34 @@ export type InstallRow = {
   tone?: 'brand' | 'emerald' | 'sky' | 'slate';
 };
 
-const TONES: Record<string, string> = {
-  brand: 'border-brand-200 bg-brand-50 text-brand-900 hover:bg-brand-100',
-  emerald: 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100',
-  sky: 'border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100',
-  slate: 'border-slate-200 bg-slate-50 text-slate-900 hover:bg-slate-100',
-};
-
 function Group({
   id,
   label,
   caption,
   icon,
-  accent,
+  open,
+  onToggle,
   children,
-  defaultOpen = false,
 }: {
   id: string;
   label: string;
   caption: string;
   icon: ReactNode;
-  accent: string;
+  open: boolean;
+  onToggle: () => void;
   children: ReactNode;
-  defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className={`overflow-hidden rounded-2xl border ${accent}`}>
-      <button
-        type="button"
-        className="flex w-full items-center gap-3 px-3 py-3 text-right"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/75 ring-1 ring-black/5">{icon}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-black">{label}</span>
-          <span className="mt-0.5 block text-[11px] font-semibold opacity-70">{caption}</span>
+    <div className={`appdl__group${open ? ' is-open' : ''}`}>
+      <button type="button" className="appdl__head" aria-expanded={open} aria-controls={id} onClick={onToggle}>
+        <span className="appdl__icon" aria-hidden="true">{icon}</span>
+        <span className="appdl__titles">
+          <span className="appdl__label">{label}</span>
+          <span className="appdl__caption">{caption}</span>
         </span>
-        <ChevronDown className={`size-4 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+        <ChevronDown className="appdl__chev" aria-hidden="true" />
       </button>
-      <div id={id} hidden={!open} className="grid gap-2 border-t border-black/5 bg-white/60 p-2">
+      <div id={id} hidden={!open} className="appdl__body">
         {children}
       </div>
     </div>
@@ -61,39 +47,40 @@ function Group({
 function Row({ row }: { row: InstallRow }) {
   const body = (
     <>
-      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white ring-1 ring-black/5">{row.icon}</span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[13px] font-bold">{row.title}</span>
-        {row.hint ? <span className="mt-0.5 block text-[10.5px] font-semibold opacity-70">{row.hint}</span> : null}
+      <span className="appdl__row-icon" aria-hidden="true">{row.icon}</span>
+      <span className="appdl__row-titles">
+        <span className="appdl__row-title">{row.title}</span>
+        {row.hint ? <span className="appdl__row-hint">{row.hint}</span> : null}
       </span>
     </>
   );
-  const base = `flex items-center gap-3 rounded-xl border px-3 py-2.5 transition ${TONES[row.tone ?? 'slate']}`;
+  const cls = `appdl__row appdl__row--${row.tone ?? 'slate'}${row.href ? '' : ' is-unavailable'}`;
   if (!row.href) {
-    return <div className={`${base} opacity-60`} aria-disabled="true">{body}</div>;
+    return <div className={cls} aria-disabled="true">{body}</div>;
   }
   return (
-    <a className={base} href={row.href} {...(row.download ? { download: '' } : {})}>
+    <a className={cls} href={row.href} {...(row.download ? { download: '' } : {})}>
       {body}
     </a>
   );
 }
 
 /**
- * One download surface for both platforms.
+ * One download surface for both platforms, used by the landing section and the
+ * download page so they can never drift apart.
  *
- * Android expands into its three install routes; iOS expands into the web app,
- * because iOS installs from the browser rather than a store. Used by the landing
- * section and the download page so the two never drift apart.
+ * Both groups start collapsed: the two labels are the choice, and opening one is
+ * the customer's answer to it. Styling lives in landing.css as .appdl__* so the
+ * light and dark themes use the same surface/line tokens as the rest of the page
+ * instead of hard-coded whites that turned grey in dark mode.
  */
 export function AppDownloadAccordion({
   android,
   iosHref,
   iosLabel = 'نسخهٔ iOS (وب‌اپ)',
   iosCaption = 'از سافاری نصب می‌شود؛ همان حساب و پرونده‌های اندروید',
-  iosHint,
+  iosHint = 'نصب روی صفحهٔ اصلی، با همان حساب',
   className = '',
-  defaultOpen = 'android',
 }: {
   android: InstallRow[];
   iosHref: string;
@@ -101,17 +88,18 @@ export function AppDownloadAccordion({
   iosCaption?: string;
   iosHint?: string;
   className?: string;
-  defaultOpen?: 'android' | 'ios' | null;
 }) {
+  const [open, setOpen] = useState<'android' | 'ios' | null>(null);
+  const toggle = (key: 'android' | 'ios') => setOpen((current) => (current === key ? null : key));
   return (
-    <div className={`grid gap-2.5 ${className}`}>
+    <div className={`appdl ${className}`}>
       <Group
         id="install-android"
         label="نسخهٔ اندروید"
         caption="دانلود مستقیم، کافه‌بازار یا مایکت"
-        icon={<Smartphone className="size-4 text-brand-800" />}
-        accent="border-brand-200 bg-gradient-to-b from-brand-50 to-white"
-        defaultOpen={defaultOpen === 'android'}
+        icon={<Smartphone className="size-4" />}
+        open={open === 'android'}
+        onToggle={() => toggle('android')}
       >
         {android.map((row) => (
           <Row row={row} key={row.title} />
@@ -122,11 +110,19 @@ export function AppDownloadAccordion({
         id="install-ios"
         label="نسخهٔ iOS (آیفون)"
         caption={iosCaption}
-        icon={<Apple className="size-4 text-slate-800" />}
-        accent="border-slate-200 bg-gradient-to-b from-slate-50 to-white"
-        defaultOpen={defaultOpen === 'ios'}
+        icon={<Apple className="size-4" />}
+        open={open === 'ios'}
+        onToggle={() => toggle('ios')}
       >
-        <Row row={{ title: iosLabel, hint: iosHint ?? 'باز کردن و نصب روی صفحهٔ اصلی', href: iosHref, icon: <Apple className="size-4 text-slate-700" />, tone: 'slate' }} />
+        <Row
+          row={{
+            title: iosLabel,
+            hint: iosHint,
+            href: iosHref,
+            icon: <Apple className="size-4" />,
+            tone: 'slate',
+          }}
+        />
       </Group>
     </div>
   );

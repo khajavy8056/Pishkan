@@ -1238,3 +1238,164 @@ html {
 @media (max-width: 480px) {
   .landing-shell .hero-slider--layers .hero-art-layer { top: calc(var(--hero-layer-y) * .72) !important; width: calc(var(--hero-layer-size) * .82) !important; }
 }
+
+/* ---------------------------------------------------------------- app install
+ * The two-platform download accordion. Everything is derived from the theme
+ * tokens above with light-mode fallbacks, so the same markup reads correctly on
+ * the landing page (inside .landing-shell) and on /download (plain public page),
+ * in both light and dark mode. The card is deliberately "pillowed": a soft inner
+ * highlight on top, a hairline inner shade at the bottom and a long, low shadow,
+ * which is what makes it feel raised rather than painted on.
+ */
+.appdl { display: grid; gap: 0.65rem; }
+
+.appdl__group {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.15rem;
+  border: 1px solid var(--line, rgb(13 33 61 / 0.10));
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.92), rgb(244 248 254 / 0.96));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.9),
+    inset 0 -1px 0 rgb(13 33 61 / 0.05),
+    0 1px 2px rgb(13 33 61 / 0.06),
+    0 14px 28px -22px rgb(13 33 61 / 0.45);
+  transition: box-shadow 180ms ease, transform 180ms ease, border-color 180ms ease;
+}
+.appdl__group:hover { border-color: var(--line-strong, rgb(13 33 61 / 0.2)); }
+.appdl__group.is-open {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.9),
+    0 2px 4px rgb(13 33 61 / 0.08),
+    0 22px 40px -26px rgb(13 33 61 / 0.5);
+}
+
+.appdl__head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.7rem 0.75rem;
+  text-align: right;
+  color: var(--lp-shell-text, #0e2138);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.appdl__head:focus-visible { outline: 2px solid var(--brand-text, #0a4eae); outline-offset: -3px; border-radius: 1.15rem; }
+
+.appdl__icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 0.9rem;
+  color: #0b5cab;
+  background: linear-gradient(165deg, #ffffff, #e6eefb);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.95),
+    0 1px 2px rgb(13 33 61 / 0.12),
+    0 6px 12px -8px rgb(13 33 61 / 0.5);
+}
+.appdl__group:last-child .appdl__icon {
+  color: #24324a;
+  background: linear-gradient(165deg, #ffffff, #eaeef5);
+}
+
+.appdl__titles { display: flex; min-width: 0; flex: 1 1 auto; flex-direction: column; }
+.appdl__label { font-size: 0.86rem; font-weight: 900; line-height: 1.5; }
+.appdl__caption { margin-top: 1px; font-size: 0.69rem; font-weight: 600; line-height: 1.7; color: var(--lp-shell-muted, #3d4f6b); }
+
+.appdl__chev { width: 1rem; height: 1rem; flex: 0 0 auto; opacity: 0.7; transition: transform 200ms ease; }
+.appdl__group.is-open .appdl__chev { transform: rotate(180deg); }
+
+.appdl__body {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.55rem 0.55rem 0.65rem;
+  border-top: 1px solid var(--line, rgb(13 33 61 / 0.10));
+  background: rgb(255 255 255 / 0.55);
+}
+
+.appdl__row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 0.85rem;
+  border: 1px solid rgb(13 33 61 / 0.09);
+  background: linear-gradient(180deg, #ffffff, #f7fafd);
+  color: #0d1c30;
+  text-decoration: none;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.9),
+    0 8px 16px -14px rgb(13 33 61 / 0.55);
+  transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
+}
+.appdl__row:hover { transform: translateY(-1px); border-color: rgb(13 33 61 / 0.18); }
+.appdl__row:active { transform: translateY(0); }
+.appdl__row.is-unavailable { opacity: 0.55; transform: none; }
+
+.appdl__row-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 2.05rem;
+  height: 2.05rem;
+  border-radius: 0.75rem;
+  background: linear-gradient(165deg, #ffffff, #eef3fa);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 1px 2px rgb(13 33 61 / 0.1);
+}
+.appdl__row-titles { display: flex; min-width: 0; flex: 1 1 auto; flex-direction: column; }
+.appdl__row-title { font-size: 0.8rem; font-weight: 800; line-height: 1.6; }
+.appdl__row-hint { font-size: 0.66rem; font-weight: 600; line-height: 1.7; color: #55637a; }
+
+.appdl__row--brand { border-color: rgb(10 78 174 / 0.22); background: linear-gradient(180deg, #f6faff, #e9f2fd); }
+.appdl__row--brand .appdl__row-title { color: #0a4eae; }
+.appdl__row--emerald { border-color: rgb(4 120 87 / 0.22); background: linear-gradient(180deg, #f4fdf9, #e6f8ef); }
+.appdl__row--emerald .appdl__row-title { color: #046c4e; }
+.appdl__row--sky { border-color: rgb(3 105 161 / 0.22); background: linear-gradient(180deg, #f4fbff, #e6f4fe); }
+.appdl__row--sky .appdl__row-title { color: #075985; }
+
+/* dark: same structure, surfaces from the dark tokens, shadow from black */
+.dark .appdl__group,
+[data-theme="dark"] .appdl__group {
+  border-color: var(--line, rgb(150 172 220 / 0.14));
+  background: linear-gradient(180deg, var(--surface-2, #16203d), var(--surface, #0f1730));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.07),
+    inset 0 -1px 0 rgb(0 0 0 / 0.4),
+    0 1px 2px rgb(0 0 0 / 0.5),
+    0 18px 34px -24px rgb(0 0 0 / 0.85);
+}
+.dark .appdl__group.is-open,
+[data-theme="dark"] .appdl__group.is-open {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.09), 0 2px 6px rgb(0 0 0 / 0.55), 0 26px 46px -28px rgb(0 0 0 / 0.95);
+}
+.dark .appdl__head, [data-theme="dark"] .appdl__head { color: var(--text, #ecf3ff); }
+.dark .appdl__caption, [data-theme="dark"] .appdl__caption { color: var(--muted, #a5b6d4); }
+.dark .appdl__icon,
+[data-theme="dark"] .appdl__icon {
+  color: #9ed3ff;
+  background: linear-gradient(165deg, #22304f, #141d33);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 8px 16px -10px #000;
+}
+.dark .appdl__body, [data-theme="dark"] .appdl__body { background: rgb(4 8 18 / 0.42); border-top-color: var(--line, rgb(150 172 220 / 0.14)); }
+.dark .appdl__row,
+[data-theme="dark"] .appdl__row {
+  border-color: var(--line, rgb(150 172 220 / 0.14));
+  background: linear-gradient(180deg, var(--surface-3, #1d2949), var(--surface-2, #16203d));
+  color: var(--text, #ecf3ff);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 10px 20px -16px #000;
+}
+.dark .appdl__row-icon,
+[data-theme="dark"] .appdl__row-icon { background: linear-gradient(165deg, #263353, #18213a); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1); }
+.dark .appdl__row-hint, [data-theme="dark"] .appdl__row-hint { color: var(--muted, #a5b6d4); }
+.dark .appdl__row--brand, [data-theme="dark"] .appdl__row--brand { background: linear-gradient(180deg, #1b2b4d, #14203a); border-color: rgb(86 186 246 / 0.32); }
+.dark .appdl__row--brand .appdl__row-title, [data-theme="dark"] .appdl__row--brand .appdl__row-title { color: #9ed3ff; }
+.dark .appdl__row--emerald, [data-theme="dark"] .appdl__row--emerald { background: linear-gradient(180deg, #122c28, #0d211f); border-color: rgb(52 211 153 / 0.3); }
+.dark .appdl__row--emerald .appdl__row-title, [data-theme="dark"] .appdl__row--emerald .appdl__row-title { color: #6ee7b7; }
+.dark .appdl__row--sky, [data-theme="dark"] .appdl__row--sky { background: linear-gradient(180deg, #102a40, #0c1f2f); border-color: rgb(56 189 248 / 0.3); }
+.dark .appdl__row--sky .appdl__row-title, [data-theme="dark"] .appdl__row--sky .appdl__row-title { color: #7dd3fc; }
