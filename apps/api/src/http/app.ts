@@ -513,8 +513,11 @@ export async function createApp(): Promise<Express> {
         .replace(/&nbsp;/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
-    const seoShell = (inner: string) =>
-      `<style>#boot-splash{display:none}.seo-fallback{max-width:56rem;margin:0 auto;padding:5rem 1.25rem 3rem;line-height:2.1;font-size:.95rem}.seo-fallback h1{font-size:1.45rem;font-weight:900;margin:.25rem 0 1rem}.seo-fallback h2{font-size:1.05rem;font-weight:800;margin:1.75rem 0 .5rem}.seo-fallback a{color:#0369a1}.seo-fallback ul,.seo-fallback ol{padding-right:1.35rem}</style><div class="seo-fallback">${inner}</div>`;
+    // The shell is styled from the external boot-splash.css rather than an inline
+    // <style>: a page-sent CSP that names a nonce silently drops 'unsafe-inline',
+    // and the crawler content would then paint as unstyled text for anyone whose
+    // bundle was slow or blocked.
+    const seoShell = (inner: string) => `<div class="seo-fallback">${inner}</div>`;
     const seoLi = (href: string, label: string) => `<li><a href="${esc(href)}">${esc(label)}</a></li>`;
 
     app.get(/^(?!\/api\/|\/uploads\/).*/, async (req, res) => {
