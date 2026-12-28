@@ -38,48 +38,6 @@ export const timedDeadlineServices: SeedService[] = [
     contactNotice: 'پیش‌نیاز: کد دستوری 500*1463# فقط با سیم‌کارت به نام سرپرست خانوار صادر می‌شود؛ ثبت و پیگیری بازبینی با کارشناسان تک پیشخوان است.',
   },
   {
-    slug: 'masters-exam-registration',
-    title: 'ثبت‌نام کنکور کارشناسی ارشد ۱۴۰۶',
-    shortDescription: 'مهلت ثبت‌نام تا جمعه ۱۱ دی ۱۴۰۵ تمدید شد؛ آزمون ۱۶ و ۱۷ اردیبهشت ۱۴۰۶',
-    statusText: 'مهلت تمدید‌شده تا ۱۱ دی',
-    actionLabel: 'ثبت‌نام ارشد',
-    // ۳۰ آذر ۱۴۰۵ آغاز، تمدید تا ۱۱ دی ۱۴۰۵ ساعت ۲۴ به وقت تهران
-    startsAt: '2026-12-21T20:30:00.000Z',
-    endsAt: '2027-01-01T20:29:59.999Z',
-    priority: 0,
-    order: 0,
-    timerFormat: 'days_hours_minutes_seconds',
-    sourceUrl: 'https://www.sanjesh.org',
-    sourceTitle: 'سازمان سنجش آموزش کشور',
-    image: '/images/services/individual/masters-exam-registration.webp',
-    appearance: {
-      activeColor: '#4f46e5', secondaryColor: '#6366f1', inkColor: '#312e81',
-      scheduledColor: '#818cf8', endedColor: '#64748b',
-      lightBackground: '#eef2ff', darkBackground: '#171a3a', ringWidth: 5, circleSize: 86,
-    },
-  },
-  {
-    slug: 'rural-women-insurance-registration',
-    title: 'بیمه رایگان زنان روستایی و عشایر',
-    shortDescription: 'ثبت‌نام مادران سه فرزند و بیشتر؛ حق بیمه ۱۰۰٪ با دولت',
-    statusText: 'ثبت‌نام فعال — تا پایان ۱۴۰۵',
-    actionLabel: 'ثبت‌نام بیمه',
-    // مرحلهٔ جدید از ۵ دی ۱۴۰۵؛ پایان رسمی اعلام نشده، پایان سال ۱۴۰۵ مبنا گرفته شده
-    startsAt: '2026-12-26T20:30:00.000Z',
-    endsAt: '2027-03-20T20:29:59.999Z',
-    priority: 1,
-    order: 0,
-    timerFormat: 'days_hours_minutes_seconds',
-    sourceUrl: 'https://bime.roostaa.ir',
-    sourceTitle: 'صندوق بیمه اجتماعی کشاورزان، روستاییان و عشایر',
-    image: '/images/services/individual/rural-women-insurance-registration.webp',
-    appearance: {
-      activeColor: '#0d9488', secondaryColor: '#14b8a6', inkColor: '#115e59',
-      scheduledColor: '#2dd4bf', endedColor: '#64748b',
-      lightBackground: '#f0fdfa', darkBackground: '#062f2c', ringWidth: 5, circleSize: 86,
-    },
-  },
-  {
     slug: 'sejam-adalat-dividend',
     category: 'other-services',
     title: 'ویرایش و تأیید سجام برای سود سهام عدالت',
@@ -187,6 +145,48 @@ export const TIMED_DEADLINE_WINDOWS: {
   image: string;
   appearance: Record<string, unknown>;
 }[] = [
+  {
+    slug: 'masters-exam-registration',
+    title: 'ثبت‌نام کنکور کارشناسی ارشد ۱۴۰۶',
+    shortDescription: 'مهلت ثبت‌نام تا جمعه ۱۱ دی ۱۴۰۵ تمدید شد؛ آزمون ۱۶ و ۱۷ اردیبهشت ۱۴۰۶',
+    statusText: 'مهلت تمدید‌شده تا ۱۱ دی',
+    actionLabel: 'ثبت‌نام ارشد',
+    // ۳۰ آذر ۱۴۰۵ آغاز، تمدید تا ۱۱ دی ۱۴۰۵ ساعت ۲۴ به وقت تهران
+    startsAt: '2026-12-21T20:30:00.000Z',
+    endsAt: '2027-01-01T20:29:59.999Z',
+    priority: 0,
+    order: 0,
+    timerFormat: 'days_hours_minutes_seconds',
+    sourceUrl: 'https://www.sanjesh.org',
+    sourceTitle: 'سازمان سنجش آموزش کشور',
+    image: '/images/services/individual/masters-exam-registration.webp',
+    appearance: {
+      activeColor: '#4f46e5', secondaryColor: '#6366f1', inkColor: '#312e81',
+      scheduledColor: '#818cf8', endedColor: '#64748b',
+      lightBackground: '#eef2ff', darkBackground: '#171a3a', ringWidth: 5, circleSize: 86,
+    },
+  },
+  {
+    slug: 'rural-women-insurance-registration',
+    title: 'بیمه رایگان زنان روستایی و عشایر',
+    shortDescription: 'ثبت‌نام مادران سه فرزند و بیشتر؛ حق بیمه ۱۰۰٪ با دولت',
+    statusText: 'ثبت‌نام فعال — تا پایان ۱۴۰۵',
+    actionLabel: 'ثبت‌نام بیمه',
+    // مرحلهٔ جدید از ۵ دی ۱۴۰۵؛ پایان رسمی اعلام نشده، پایان سال ۱۴۰۵ مبنا گرفته شده
+    startsAt: '2026-12-26T20:30:00.000Z',
+    endsAt: '2027-03-20T20:29:59.999Z',
+    priority: 1,
+    order: 0,
+    timerFormat: 'days_hours_minutes_seconds',
+    sourceUrl: 'https://bime.roostaa.ir',
+    sourceTitle: 'صندوق بیمه اجتماعی کشاورزان، روستاییان و عشایر',
+    image: '/images/services/individual/rural-women-insurance-registration.webp',
+    appearance: {
+      activeColor: '#0d9488', secondaryColor: '#14b8a6', inkColor: '#115e59',
+      scheduledColor: '#2dd4bf', endedColor: '#64748b',
+      lightBackground: '#f0fdfa', darkBackground: '#062f2c', ringWidth: 5, circleSize: 86,
+    },
+  },
   {
     slug: 'kalabarg-removal-appeal',
     title: 'اعتراض به حذف کالابرگ',
