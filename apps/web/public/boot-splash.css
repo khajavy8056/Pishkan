@@ -59,3 +59,28 @@ html.dark .boot-splash__label { color: #94a3b8; }
 @media (prefers-reduced-motion: reduce) {
   .boot-splash__mark::after, .boot-splash__bar { animation: none; }
 }
+
+/*
+ * Server-rendered crawler content, injected into #root ahead of the bundle by
+ * seoShell (apps/api/src/http/app.ts). It is the home page's first paint, so it
+ * has to look deliberate on its own rather than as unstyled text.
+ */
+.seo-fallback {
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 5rem 1.25rem 3rem;
+  color: #102447;
+  background: #f2f6fc;
+  font-family: 'Vazirmatn Variable', 'Vazirmatn', Tahoma, system-ui, sans-serif;
+  line-height: 2.1;
+  font-size: 0.95rem;
+}
+html.dark .seo-fallback { color: #eff5ff; background: #070d1d; }
+.seo-fallback h1 { font-size: 1.45rem; font-weight: 900; margin: 0.25rem 0 1rem; }
+.seo-fallback h2 { font-size: 1.05rem; font-weight: 800; margin: 1.75rem 0 0.5rem; }
+.seo-fallback h3 { font-size: 0.98rem; font-weight: 800; margin: 1.25rem 0 0.35rem; }
+.seo-fallback p { margin: 0 0 0.85rem; }
+.seo-fallback a { color: #0369a1; text-decoration: underline; }
+.seo-fallback ul { padding-right: 1.35rem; margin: 0 0 1rem; }
+/* The branded splash only makes sense when there is no crawlable content yet. */
+#root:has(> .seo-fallback) > #boot-splash { display: none; }
