@@ -1,4 +1,4 @@
-import { Download, Store, Smartphone, Bell, Send, Wallet, Folder, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { Download, Store, Smartphone, Bell, Send, Wallet, Folder, ShieldCheck, CheckCircle2, Apple } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PublicLayout } from '../../components/public-layout';
 import { useSite } from '../../lib/site';
@@ -18,7 +18,7 @@ function StoreButton({
   icon: React.ReactNode;
   title: string;
   hint: string;
-  tone: 'primary' | 'bazaar' | 'myket';
+  tone: 'primary' | 'bazaar' | 'myket' | 'ios';
   download?: boolean;
 }) {
   const base = 'flex items-center gap-3 rounded-2xl border px-4 py-3 text-right transition';
@@ -26,6 +26,7 @@ function StoreButton({
     primary: 'border-brand-200 bg-brand-50 text-brand-900 hover:bg-brand-100',
     bazaar: 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100',
     myket: 'border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100',
+    ios: 'border-slate-300 bg-slate-50 text-slate-900 hover:bg-slate-100',
   };
   const content = (
     <>
@@ -63,6 +64,10 @@ export function DownloadAppPage() {
   const appTitle = String(setting('landing.app_title') || '').trim() || 'اپلیکیشن اندروید ' + siteName;
   const appText = String(setting('landing.app_text') || '').trim()
     || `با اپلیکیشن اندروید ${siteName} می‌توانید خدمات را سریع‌تر ثبت کنید، مدارک را از گوشی بارگذاری کنید، وضعیت پرونده را پیگیری کنید و اعلان‌ها را دریافت کنید.`;
+  // iOS has no store listing: the web app is installed from Safari's
+  // «Add to Home Screen», so the entry opens the install page that walks the
+  // customer through exactly that.
+  const iosUrl = String(setting('landing.app_ios_url') || '').trim() || 'https://wpa.takpishkhan.com/install';
   const apkNote = String(setting('landing.app_apk_note') || '').trim()
     || 'نصب با APK مستقیم ممکن است در بعضی دستگاه‌ها نیازمند تأیید منبع باشد.';
 
@@ -175,6 +180,7 @@ export function DownloadAppPage() {
               <StoreButton tone="primary" href={directUrl || undefined} download icon={<Download className="size-5 text-accent" />} title="دانلود مستقیم APK" hint="نصب مستقیم نسخه اندروید" />
               <StoreButton tone="bazaar" href={bazaarUrl || undefined} icon={<Store className="size-5 text-emerald-700" />} title="دریافت از کافه‌بازار" hint="صفحه رسمی اپ در بازار" />
               <StoreButton tone="myket" href={myketUrl || undefined} icon={<Store className="size-5 text-sky-700" />} title="دریافت از مایکت" hint="صفحه رسمی اپ در مایکت" />
+              <StoreButton tone="ios" href={iosUrl} icon={<Apple className="size-5 text-slate-700" />} title="نسخهٔ آیفون (وب‌اپ)" hint="افزودن به صفحهٔ اصلی در سافاری" />
             </div>
 
             <p className="mt-4 max-w-xl text-[12px] leading-6 text-navy-500">
