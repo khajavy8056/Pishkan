@@ -13,7 +13,7 @@ export const INDIVIDUAL_SERVICE_ARTWORK: Record<string, { image: string; previou
   'salary-deduction-undertaking': { image: '/images/services/individual/salary-deduction-undertaking.webp', previous: '/images/services/insurance.png' },
   'insurance-list-submission': { image: '/images/services/individual/insurance-list-submission.webp', previous: '/images/services/insurance.png' },
   'rural-health-insurance-registration': { image: '/images/services/individual/rural-health-insurance-registration.webp', previous: '/images/services/insurance.png' },
-  'masters-exam-registration': { image: '/images/services/individual/masters-exam-registration.webp', previous: '/images/services/exam.png' },
+  'masters-exam-registration': { image: '/images/services/individual/masters-exam-registration.webp', previous: '/images/services/exams.png' },
   'rural-women-insurance-registration': { image: '/images/services/individual/rural-women-insurance-registration.webp', previous: '/images/services/insurance.png' },
   'payslip-inquiry': { image: '/images/services/individual/payslip-inquiry.webp', previous: '/images/services/insurance.png' },
   'register-llc': { image: '/images/services/individual/register-llc.webp', previous: '/images/services/companies.png' },
