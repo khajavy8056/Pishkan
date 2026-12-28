@@ -1,0 +1,35 @@
+name: DNS check
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: arena/44986c16-pishkan
+      - name: Probe DNS from outside Iran
+        run: |
+          {
+            echo "== utc =="; date -u
+            echo "== registry NS =="; dig +norecurse takpishkhan.com NS @192.5.6.30 +noall +answer +authority
+            echo "== registry A =="; dig +norecurse takpishkhan.com A @192.5.6.30 +noall +answer +authority
+            echo "== trace tail =="; dig +trace takpishkhan.com A 2>&1 | tail -18
+            echo "== 1.1.1.1 =="; dig +short takpishkhan.com @1.1.1.1; dig +short wpa.takpishkhan.com @1.1.1.1; dig +short www.takpishkhan.com @1.1.1.1
+            echo "== 8.8.8.8 =="; dig +short takpishkhan.com @8.8.8.8; dig +short wpa.takpishkhan.com @8.8.8.8
+            echo "== RDAP =="; curl -sS --max-time 25 https://rdap.verisign.com/com/v1/domain/takpishkhan.com | head -c 1500; echo
+            echo "== site =="; curl -sS -o /dev/null -w 'apex:%{http_code}\n' --max-time 25 https://takpishkhan.com/ || true
+            curl -sS -o /dev/null -w 'wpa:%{http_code}\n' --max-time 25 https://wpa.takpishkhan.com/ || true
+          } > dns-report.txt 2>&1 || true
+          cat dns-report.txt
+      - name: Publish report
+        run: |
+          git config user.name dns-bot
+          git config user.email actions@users.noreply.github.com
+          git add -f dns-report.txt
+          git commit -m "chore: dns report [skip ci]" || true
+          git push origin HEAD:arena/44986c16-pishkan || true
