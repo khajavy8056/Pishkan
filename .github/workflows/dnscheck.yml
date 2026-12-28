@@ -21,7 +21,8 @@ jobs:
             echo "== trace tail =="; dig +trace takpishkhan.com A 2>&1 | tail -18
             echo "== 1.1.1.1 =="; dig +short takpishkhan.com @1.1.1.1; dig +short wpa.takpishkhan.com @1.1.1.1; dig +short www.takpishkhan.com @1.1.1.1
             echo "== 8.8.8.8 =="; dig +short takpishkhan.com @8.8.8.8; dig +short wpa.takpishkhan.com @8.8.8.8
-            echo "== RDAP =="; curl -sS --max-time 25 https://rdap.verisign.com/com/v1/domain/takpishkhan.com | head -c 1500; echo
+            echo "== RDAP full =="; curl -sS --max-time 25 https://rdap.verisign.com/com/v1/domain/takpishkhan.com > rdap.json; python3 -c "import json;d=json.load(open('rdap.json'));print('status:',d.get('status'));print('nameservers:',[n.get('ldhName') for n in d.get('nameservers',[])]);print('events:',[(e['eventAction'],e['eventDate']) for e in d.get('events',[])])"
+            echo "== whois =="; sudo apt-get -qq update >/dev/null 2>&1; sudo apt-get -qq install -y whois >/dev/null 2>&1; whois takpishkhan.com | grep -Ei "domain status|registrar:|name server|expiry|updated date|creation date" | head -20
             echo "== site =="; curl -sS -o /dev/null -w 'apex:%{http_code}\n' --max-time 25 https://takpishkhan.com/ || true
             curl -sS -o /dev/null -w 'wpa:%{http_code}\n' --max-time 25 https://wpa.takpishkhan.com/ || true
           } > dns-report.txt 2>&1 || true
