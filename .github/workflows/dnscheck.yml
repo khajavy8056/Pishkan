@@ -23,6 +23,18 @@ jobs:
             echo "== 8.8.8.8 =="; dig +short takpishkhan.com @8.8.8.8; dig +short wpa.takpishkhan.com @8.8.8.8
             echo "== RDAP full =="; curl -sS --max-time 25 https://rdap.verisign.com/com/v1/domain/takpishkhan.com > rdap.json; python3 -c "import json;d=json.load(open('rdap.json'));print('status:',d.get('status'));print('nameservers:',[n.get('ldhName') for n in d.get('nameservers',[])]);print('events:',[(e['eventAction'],e['eventDate']) for e in d.get('events',[])])"
             echo "== whois =="; sudo apt-get -qq update >/dev/null 2>&1; sudo apt-get -qq install -y whois >/dev/null 2>&1; whois takpishkhan.com | grep -Ei "domain status|registrar:|name server|expiry|updated date|creation date" | head -20
+            echo "== origin home html (bypass DNS, direct to the Iran server) =="
+            curl -sS --max-time 25 --resolve takpishkhan.com:443:194.5.177.124 https://takpishkhan.com/ -o home.html -w 'origin_http=%{http_code}\n' || true
+            if [ -s home.html ]; then
+              echo "seo_fallback_div: $(grep -c 'class=\"seo-fallback\"' home.html)"
+              echo "inline_style_blocks: $(grep -c '<style>' home.html)"
+              echo "boot_splash_css: $(grep -c 'boot-splash.css' home.html)"
+              grep -o '<h1>[^<]*</h1>' home.html | head -2
+            fi
+            echo "== external sheet carries the shell rules =="
+            curl -sS --max-time 25 --resolve takpishkhan.com:443:194.5.177.124 https://takpishkhan.com/boot-splash.css -o sheet.css -w 'css_http=%{http_code}\n' || true
+            echo "sheet_has_seo_fallback: $(grep -c '\.seo-fallback' sheet.css 2>/dev/null || echo 0)"
+            echo "sheet_has_has_rule: $(grep -c 'has(> .seo-fallback)' sheet.css 2>/dev/null || echo 0)"
             echo "== site =="; curl -sS -o /dev/null -w 'apex:%{http_code}\n' --max-time 25 https://takpishkhan.com/ || true
             curl -sS -o /dev/null -w 'wpa:%{http_code}\n' --max-time 25 https://wpa.takpishkhan.com/ || true
           } > dns-report.txt 2>&1 || true
