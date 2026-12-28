@@ -42,7 +42,7 @@ jobs:
       - name: Dump catalogue for the audit
         run: |
           R="--resolve takpishkhan.com:443:194.5.177.124"
-          curl -sS --max-time 30 $R https://takpishkhan.com/api/public/services -o api-services.json || true
+          curl -sS --max-time 30 $R https://takpishkhan.com/api/public/services?pageSize=500 -o api-services.json || true
           curl -sS --max-time 30 $R https://takpishkhan.com/api/public/timed-services -o api-timed.json || true
           ls -l api-services.json api-timed.json
       - name: Check every service image resolves
