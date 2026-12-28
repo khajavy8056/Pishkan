@@ -286,6 +286,34 @@ const BASE_SEED_SERVICES: SeedService[] = [
     workflow: [steps.intake, steps.review, steps.submit, steps.followup, steps.deliver],
   },
   {
+    slug: 'rural-women-insurance-registration',
+    category: 'insurance-health',
+    title: 'بیمه رایگان زنان روستایی و عشایر (مادران سه فرزند و بیشتر)',
+    summary: 'ثبت‌نام بیمهٔ اجتماعی رایگان مادران غیرشاغل ساکن روستا و عشایر؛ حق بیمه با دولت',
+    description: 'بر اساس مادهٔ ۲۱ قانون حمایت از خانواده و جوانی جمعیت، ۱۰۰٪ حق بیمهٔ مادران غیرشاغل و خانه‌دار دارای سه فرزند و بیشتر که ساکن مناطق روستایی یا عشایری هستند، توسط دولت پرداخت می‌شود. ' +
+      'مرحلهٔ جدید ثبت‌نام این طرح از شنبه ۵ دی ۱۴۰۵ آغاز شده است و متقاضیان می‌توانند از طریق نزدیک‌ترین کارگزاری صندوق بیمهٔ اجتماعی کشاورزان، روستاییان و عشایر یا درگاه اختصاصی bime.roostaa.ir پیش‌ثبت‌نام کنند. ' +
+      'شرایط اصلی: سکونت دائم در روستا یا منطقهٔ عشایری، بیمه‌پرداز یا مستمری‌بگیر اصلی هیچ‌یک از صندوق‌های بیمهٔ اجتماعی نبودن، داشتن حداقل سه فرزند از یک مادر و در قید حیات با تابعیت ایرانی، تولد فرزند سوم پس از ۱۴۰۰/۰۸/۱۰ و نرخ باروری شهرستان زیر ۲٫۵. ' +
+      'کارشناس دفتر مدارک سکونت و ترکیب خانوار را بررسی می‌کند، فرم پیش‌ثبت‌نام را در سامانه/کارگزاری تکمیل می‌کند و کد رهگیری را به شما تحویل می‌دهد. با هر فرزند چهارم و پنجم، دو سال به سابقهٔ بیمهٔ مادر افزوده می‌شود و سن بازنشستگی این صندوق ۶۵ سال با حداقل ۱۵ سال سابقه است.',
+    icon: 'heart-handshake',
+    tags: ['بیمه روستاییان', 'بیمه عشایر', 'زنان روستایی', 'جوانی جمعیت', 'بیمه رایگان'],
+    baseFee: 300000,
+    estimatedDays: 3,
+    form: [f.fullName, f.nationalId, f.fatherName, f.birthDate, f.mobile,
+      f.householdHead,
+      { key: 'children_count', label: 'تعداد فرزندان', type: 'number', required: true },
+      { key: 'third_child_birth', label: 'تاریخ تولد فرزند سوم', type: 'text', required: true },
+      { key: 'residence_type', label: 'نوع سکونت (روستا / عشایری / شهر زیر ۲۰ هزار نفر)', type: 'text', required: true },
+      { key: 'village', label: 'نام روستا، منطقهٔ عشایری یا شهر', type: 'text', required: true },
+      { key: 'district', label: 'دهیاری / بخشداری / کارگزاری محل مراجعه', type: 'text', required: true },
+      { key: 'insurance_status', label: 'وضعیت بیمهٔ فعلی (آزاد / بدون بیمه / سایر)', type: 'text', required: true },
+      f.consent],
+    documents: [docs.nationalCard, docs.idPage,
+      { title: 'تصویر شناسنامه یا کارت ملی همسر و فرزندان', required: true },
+      { title: 'تأییدیهٔ سکونت روستایی/عشایری (دهیاری، شورای روستا یا بخشداری)', required: true },
+      { title: 'تصویر آخرین بیمه‌نامه یا سابقهٔ بیمه (در صورت وجود)', required: false }],
+    workflow: [steps.intake, steps.review, steps.submit, steps.followup, steps.deliver],
+  },
+  {
     slug: 'rural-health-insurance-registration',
     category: 'insurance-health',
     title: 'ثبت‌نام بیمه سلامت روستایی',
@@ -1324,15 +1352,25 @@ const BASE_SEED_SERVICES: SeedService[] = [
   {
     slug: 'masters-exam-registration',
     category: 'exams-employment',
-    title: 'ثبت‌نام کنکور کارشناسی ارشد',
-    summary: 'ثبت‌نام آزمون کارشناسی ارشد ناپیوسته سراسری و آزاد',
-    description: 'ثبت‌نام آزمون کارشناسی ارشد با انتخاب مجموعه امتحانی مرتبط با رشته کارشناسی شما در مهلت قانونی انجام می‌شود.',
+    title: 'ثبت‌نام کنکور کارشناسی ارشد ۱۴۰۶',
+    summary: 'ثبت‌نام آزمون کارشناسی ارشد ناپیوسته ۱۴۰۶ تا ۱۱ دی ۱۴۰۵ تمدید شد',
+    description: 'ثبت‌نام آزمون کارشناسی ارشد ناپیوسته سال ۱۴۰۶ (وزارت علوم، وزارت بهداشت و دانشگاه آزاد) از ۳۰ آذر ۱۴۰۵ آغاز شده و مهلت آن تا جمعه ۱۱ دی ۱۴۰۵ تمدید شده است. ' +
+      'داوطلب می‌تواند حداکثر در سه مجموعه امتحانی (اول، دوم و شناور) شرکت کند و برای هر مجموعه، کارت اعتباری جداگانه به مبلغ یک میلیون و ۶۵۰ هزار تومان خریداری کند؛ هزینهٔ خدمات پیامکی ۴۵ هزار تومان است. ' +
+      'آزمون در روزهای پنجشنبه ۱۶ و جمعه ۱۷ اردیبهشت ۱۴۰۶ برگزار می‌شود و کارت ورود به جلسه از دوشنبه ۱۳ تا پنجشنبه ۱۶ اردیبهشت ۱۴۰۶ در سامانهٔ سازمان سنجش قابل دریافت است. ' +
+      'پس از تکمیل ثبت‌نام، سامانه شمارهٔ پروندهٔ ۷ رقمی و کد پیگیری ۱۶ رقمی می‌دهد؛ این دو را نگه دارید، چون برای ویرایش اطلاعات، دریافت کارت ورود و پیگیری نتایج لازم است. ' +
+      'کارشناس دفتر، انتخاب مجموعهٔ امتحانی و بررسی شرایط اختصاصی رشته را با شما مرور می‌کند و ثبت‌نام را پیش از پایان مهلت انجام می‌دهد.',
     icon: 'graduation-cap',
-    tags: ['ارشد', 'کنکور ارشد', 'سنجش'],
+    tags: ['ارشد', 'کنکور ارشد', 'سنجش', 'آزمون ۱۴۰۶', 'ثبت‌نام آزمون'],
     baseFee: 500000,
-    estimatedDays: 2,
-    form: [f.fullName, f.nationalId, f.fatherName, f.birthDate, f.mobile, f.email, f.fieldOfStudy, { key: 'exam_set', label: 'مجموعه امتحانی موردنظر', type: 'text', required: true }, f.consent],
-    documents: [docs.nationalCard, docs.idPage, docs.diploma, docs.photo34],
+    estimatedDays: 1,
+    form: [f.fullName, f.nationalId, f.fatherName, f.birthDate, f.mobile, f.email, f.fieldOfStudy,
+      { key: 'exam_set_first', label: 'مجموعه امتحانی اول (کد و عنوان)', type: 'text', required: true },
+      { key: 'exam_set_second', label: 'مجموعه امتحانی دوم (اختیاری)', type: 'text', required: false },
+      { key: 'exam_set_floating', label: 'مجموعه امتحانی شناور (اختیاری)', type: 'text', required: false },
+      { key: 'exam_city', label: 'شهرستان محل حوزهٔ امتحانی', type: 'text', required: true },
+      { key: 'gpa', label: 'معدل کارشناسی', type: 'text', required: true },
+      f.consent],
+    documents: [docs.nationalCard, docs.idPage, docs.diploma, docs.photo34, { title: 'تصویر کارنامهٔ کارشناسی (در صورت نیاز)', required: false }],
     workflow: [steps.intake, steps.review, { title: 'ثبت‌نام در سامانه سنجش', role: 'service_expert' }, steps.deliver],
   },
   {
