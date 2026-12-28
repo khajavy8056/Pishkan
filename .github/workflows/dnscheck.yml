@@ -39,10 +39,16 @@ jobs:
             curl -sS -o /dev/null -w 'wpa:%{http_code}\n' --max-time 25 https://wpa.takpishkhan.com/ || true
           } > dns-report.txt 2>&1 || true
           cat dns-report.txt
+      - name: Dump catalogue for the audit
+        run: |
+          R="--resolve takpishkhan.com:443:194.5.177.124"
+          curl -sS --max-time 30 $R https://takpishkhan.com/api/services -o api-services.json || true
+          curl -sS --max-time 30 $R https://takpishkhan.com/api/timed-services -o api-timed.json || true
+          ls -l api-services.json api-timed.json
       - name: Publish report
         run: |
           git config user.name dns-bot
           git config user.email actions@users.noreply.github.com
-          git add -f dns-report.txt
+          git add -f dns-report.txt api-services.json api-timed.json
           git commit -m "chore: dns report [skip ci]" || true
           git push origin HEAD:arena/44986c16-pishkan || true
