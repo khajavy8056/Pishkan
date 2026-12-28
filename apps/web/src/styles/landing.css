@@ -1215,6 +1215,7 @@ html {
 .landing-shell .hero-download-icon { display: grid; place-items: center; flex: 0 0 31px; height: 31px; border-radius: .6rem; color: #fff; background: linear-gradient(145deg, #40c9f5, #0861ca); box-shadow: inset 0 1px 2px rgb(255 255 255 / .45), 0 3px 6px rgb(0 70 160 / .22); }
 .landing-shell .hero-download-icon--bazaar { background: linear-gradient(145deg, #51c994, #07865b); }
 .landing-shell .hero-download-icon--myket { background: linear-gradient(145deg, #78b9ff, #315fd3); }
+.landing-shell .hero-download-icon--ios { background: linear-gradient(145deg, #f8fafc, #cbd5e1); color: #0f172a; }
 .landing-shell .hero-download-label { flex: 1; }
 .landing-shell .hero-download-soon { font-size: .65rem; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .landing-shell .hero-slide-caption, .landing-shell .hero-slide-action, .landing-shell .hero-download-trigger, .landing-shell .hero-download-chevron, .landing-shell .hero-download-option { transition: none; } }

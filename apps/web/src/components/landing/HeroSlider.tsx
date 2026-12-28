@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { ArrowDownToLine, ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Pause, Play, ShieldCheck, Store } from 'lucide-react';
+import { Apple, ArrowDownToLine, ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Pause, Play, ShieldCheck, Store } from 'lucide-react';
 import { faNum } from '../../lib/format';
 import { FALLBACK_HERO_SLIDE, parseHeroSlides, safeHeroUrl, type HeroButton } from '../../lib/hero-slider';
 import { useSite } from '../../lib/site';
@@ -103,15 +103,23 @@ export function HeroSlider({ brandName }: { brandName: string }) {
           </div>
           {(actions.length > 0 || downloads.length > 0) && <div className="hero-slide-actions">
             {actions.map((button, i) => <a key={`${button.kind}-${i}`} href={resolveButton(button)} className="hero-slide-action">{button.label}<ArrowLeft size={14} aria-hidden="true" /></a>)}
-            {downloads.length > 0 && <button ref={downloadRef} type="button" className="hero-download-trigger" aria-expanded={menuOpen} aria-controls={menuId} onClick={() => setMenuFor(menuOpen ? null : slide.id)}><ArrowDownToLine size={16} aria-hidden="true" /><span>{slide.downloadLabel?.trim() || 'دانلود نسخه اندروید'}</span><ChevronDown size={15} className="hero-download-chevron" aria-hidden="true" /></button>}
+            {downloads.length > 0 && <button ref={downloadRef} type="button" className="hero-download-trigger" aria-expanded={menuOpen} aria-controls={menuId} onClick={() => setMenuFor(menuOpen ? null : slide.id)}><ArrowDownToLine size={16} aria-hidden="true" /><span>{slide.downloadLabel?.trim() || 'دانلود اپلیکیشن'}</span><ChevronDown size={15} className="hero-download-chevron" aria-hidden="true" /></button>}
           </div>}
-          {downloads.length > 0 && <div id={menuId} className="hero-download-menu" hidden={!menuOpen} aria-label="روش‌های دانلود اندروید">
+          {downloads.length > 0 && <div id={menuId} className="hero-download-menu" hidden={!menuOpen} aria-label="راه‌های نصب اپلیکیشن برای اندروید و آیفون">
             {downloads.map((button, i) => {
               const url = resolveButton(button);
               const icon = button.kind === 'direct' ? <ArrowDownToLine size={17} /> : <Store size={17} />;
               const content = <><span className={`hero-download-icon hero-download-icon--${button.kind}`} aria-hidden="true">{icon}</span><span className="hero-download-label">{button.label}</span>{url ? <ArrowLeft size={15} aria-hidden="true" /> : <span className="hero-download-soon">به‌زودی</span>}</>;
               return url ? <a className="hero-download-option" href={url} download={button.kind === 'direct' ? '' : undefined} key={`${button.kind}-${i}`}>{content}</a> : <div className="hero-download-option is-unavailable" aria-disabled="true" key={`${button.kind}-${i}`}>{content}</div>;
             })}
+            {/* iOS is installed from Safari, not from a store, so this entry hands
+                the customer to the download page's iOS card instead of pretending
+                there is a listing to open. */}
+            <a className="hero-download-option" href="/download#platforms" key="ios-install">
+              <span className="hero-download-icon hero-download-icon--ios" aria-hidden="true"><Apple size={17} /></span>
+              <span className="hero-download-label">آیفون (افزودن به صفحهٔ اصلی)</span>
+              <ArrowLeft size={15} aria-hidden="true" />
+            </a>
           </div>}
         </div>
       ) : (
