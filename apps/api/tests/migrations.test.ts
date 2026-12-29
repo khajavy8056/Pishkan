@@ -351,4 +351,15 @@ describe('migration registry', () => {
       db.close();
     }
   });
+
+  // The notification fix ships in the APK, not only on the server: a phone that
+  // never updates keeps the old registration behaviour, so the advertised
+  // version is part of the fix.
+  it('advertises Android 1.0.1272 without touching an office-selected version', () => {
+    const sql = fs.readFileSync(path.resolve(__dirname, '../migrations/107_android_release_1272.sql'), 'utf8');
+    expect(sql).toContain("'1.0.1272'");
+    expect(sql).toContain("value = '1.0.1269'");
+    // Only the shipped default moves; an explicit office choice is left alone.
+    expect(sql).toContain('WHERE key = ');
+  });
 });
