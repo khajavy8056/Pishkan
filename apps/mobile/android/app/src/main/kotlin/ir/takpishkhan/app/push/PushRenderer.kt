@@ -343,6 +343,11 @@ object PushBridge {
                                 FirebaseBootstrap.failureMessage(),
                                 null,
                             )
+                            !playServicesReady(context) -> result.error(
+                                "PLAY_SERVICES_UNAVAILABLE",
+                                "سرویس اعلان گوگل (Google Play services) روی این گوشی نصب یا فعال نیست؛ اعلان‌ها با کمی تأخیر داخل برنامه می‌رسند.",
+                                playServicesStatus(context),
+                            )
                             else -> {
                                 // A failed or silent fetch must reach the customer as
                                 // a sentence, not as a mystery: the Dart side stores
@@ -376,12 +381,19 @@ object PushBridge {
                                                     result.success(token)
                                                 }
                                             } else {
+                                                // Never the exception's own message:
+                                                // it reads «java.util.concurrent.
+                                                // ExecutionException: ... SERVICE_
+                                                // NOT_INTERNAL» and that is what the
+                                                // customer saw in place of a reason.
+                                                // The code alone goes to `details` —
+                                                // it is greppable in logcat, and the
+                                                // person gets a sentence.
                                                 val error = task.exception
                                                 result.error(
                                                     "TOKEN_FAILED",
-                                                    error?.message?.takeIf { it.isNotBlank() }
-                                                        ?: "دریافت توکن فایربیس ناموفق شد (${error?.javaClass?.simpleName ?: "خطای نامشخص"}).",
-                                                    null,
+                                                    tokenFailureMessage(error),
+                                                    tokenFailureCode(error),
                                                 )
                                             }
                                         }
@@ -390,8 +402,8 @@ object PushBridge {
                                     if (replied.compareAndSet(false, true)) {
                                         result.error(
                                             "NOT_INITIALISED",
-                                            "Firebase آماده نیست (${e.javaClass.simpleName})؛ Google Play services را بررسی کنید.",
-                                            null,
+                                            "سرویس اعلان گوگل روی این گوشی آماده نیست؛ اعلان‌ها با کمی تأخیر داخل برنامه می‌رسند.",
+                                            e.javaClass.simpleName,
                                         )
                                     }
                                 }
@@ -401,6 +413,68 @@ object PushBridge {
                     else -> result.notImplemented()
                 }
             }
+        }
+    }
+
+    /**
+     * Is Google Play services present and usable on this phone?
+     *
+     * `isGooglePlayServicesAvailable` returns ConnectionResult.SUCCESS (0) when
+     * everything is in place, and a non-zero status otherwise (missing, outdated,
+     * disabled, updating). It is called by reflection on purpose: the class lives
+     * in play-services-base, which arrives transitively. A hard import would turn
+     * a dependency reshuffle into a build failure of the whole app for a
+     * diagnostic, and "the class is not even on the classpath" is itself a
+     * perfectly good answer to "is Play services available here".
+     */
+    private fun playServicesStatus(context: Context): Int = try {
+        val clazz = Class.forName("com.google.android.gms.common.GoogleApiAvailability")
+        val instance = clazz.getMethod("getInstance").invoke(null)
+        (clazz.getMethod("isGooglePlayServicesAvailable", Context::class.java)
+            .invoke(instance, context) as? Int) ?: -1
+    } catch (_: Throwable) {
+        -1
+    }
+
+    private fun playServicesReady(context: Context): Boolean = playServicesStatus(context) == 0
+
+    /**
+     * The reason a token fetch failed, in Persian, with nothing internal in it.
+     *
+     * The interesting split is not "which exception" but "what can the person
+     * do": SERVICE_NOT_AVAILABLE / SERVICE_NOT_INTERNAL mean Google is not
+     * reachable from this phone right now (filtered network, VPN, stale Play
+     * services) — the app still gets its notices from the feed, a few minutes
+     * later. Everything else is a build/credential problem, which the person
+     * cannot fix and should not be asked to debug.
+     */
+    private fun tokenFailureMessage(error: Throwable?): String {
+        val text = (error?.message ?: "") + " " + (error?.cause?.message ?: "")
+        val upper = text.uppercase()
+        return when {
+            upper.contains("SERVICE_NOT_AVAILABLE") || upper.contains("SERVICE_NOT_INTERNAL") ||
+                upper.contains("TIMEOUT") || upper.contains("NETWORK") ->
+                "سرویس اعلان گوگل (Firebase) از این گوشی یا شبکه در دسترس نیست؛ اعلان‌ها با کمی تأخیر داخل برنامه می‌رسند. برای اعلان فوری، VPN یا Google Play services را بررسی کنید."
+            upper.contains("SENDER_ID_MISMATCH") || upper.contains("PROJECT") ->
+                "تنظیمات فرستندهٔ اعلان با حساب Firebase این سامانه نمی‌خواند؛ نسخهٔ رسمی تازه را نصب کنید."
+            upper.contains("API_KEY") || upper.contains("UNAUTHORIZED") || upper.contains("PERMISSION") ->
+                "کلید Firebase این نسخه پذیرفته نشد؛ نسخهٔ رسمی تازه را نصب کنید."
+            else ->
+                "دریافت توکن اعلان از گوگل ناموفق شد؛ اتصال اینترنت/VPN گوشی و Google Play services را بررسی کنید. اعلان‌ها تا آن زمان با کمی تأخیر داخل برنامه می‌رسند."
+        }
+    }
+
+    /** A fixed, safe code for logcat — never the provider's free text. */
+    private fun tokenFailureCode(error: Throwable?): String {
+        val upper = ((error?.message ?: "") + " " + (error?.cause?.message ?: "")).uppercase()
+        return when {
+            upper.contains("SERVICE_NOT_AVAILABLE") -> "SERVICE_NOT_AVAILABLE"
+            upper.contains("SERVICE_NOT_INTERNAL") -> "SERVICE_NOT_INTERNAL"
+            upper.contains("SENDER_ID_MISMATCH") -> "SENDER_ID_MISMATCH"
+            upper.contains("API_KEY") -> "API_KEY_INVALID"
+            upper.contains("UNAUTHORIZED") -> "UNAUTHORIZED"
+            upper.contains("TIMEOUT") -> "TIMEOUT"
+            else -> "TOKEN_FETCH_FAILED"
         }
     }
 

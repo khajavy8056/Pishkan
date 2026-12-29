@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pishkan_app/services/notifier.dart';
+import 'package:pishkan_app/services/push.dart';
 import 'package:pishkan_app/widgets/notification_card.dart';
 
 /// Tests for the notification surfaces the customer actually sees.
@@ -122,5 +126,46 @@ void main() {
     ));
     expect(tester.takeException(), isNull);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
+  });
+
+  /// The reason line the customer reads. It used to be the platform exception's
+  /// own text — «java.util.concurrent.ExecutionException: … SERVICE_NOT_INTERNAL»
+  /// — which told a shop owner nothing and hid the real finding: Google is
+  /// unreachable from this phone, so notices arrive a few minutes later instead.
+  group('the «وضعیت اعلان این گوشی» reason is a sentence, never a stack string', () {
+    test('a raw Firebase exception becomes a Persian explanation', () {
+      final message = PushService.humanise(PlatformException(
+        code: 'TOKEN_FAILED',
+        message: 'java.util.concurrent.ExecutionException: '
+            'com.google.firebase.messaging.FirebaseMessagingException: SERVICE_NOT_INTERNAL',
+        details: 'SERVICE_NOT_INTERNAL',
+      ));
+      expect(message, isNot(contains('Exception')));
+      expect(message, isNot(contains('SERVICE_')));
+      // It must say what happens next, not just that something failed.
+      expect(message, contains('گوگل'));
+      expect(message, contains('تأخیر'));
+    });
+
+    test('the native Persian reason is passed through untouched', () {
+      const native = 'سرویس اعلان گوگل (Google Play services) روی این گوشی نصب یا فعال نیست؛ '
+          'اعلان‌ها با کمی تأخیر داخل برنامه می‌رسند.';
+      expect(
+        PushService.humanise(PlatformException(code: 'PLAY_SERVICES_UNAVAILABLE', message: native)),
+        native,
+      );
+    });
+
+    test('a timeout and a network failure are explained, not echoed', () {
+      expect(PushService.humanise(TimeoutException('Future not completed')), contains('پاسخ نداد'));
+      expect(PushService.humanise(Exception('SocketException: Connection refused (errno = 111)')),
+          isNot(contains('errno')));
+    });
+
+    test('the feed identity the server expects is a prefixed install id', () {
+      // `feed:<install id>` is how a phone that Google gives no token is still a
+      // registered device. The server keys on this exact prefix.
+      expect(PushService.feedTokenPrefix, 'feed:');
+    });
   });
 }

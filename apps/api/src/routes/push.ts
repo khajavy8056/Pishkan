@@ -8,7 +8,8 @@ import {
   hasPushSubscription, pushPublicKey, pushSubscriptionCount, subscribePush, unsubscribePush,
 } from '../modules/notifications/push.js';
 import {
-  deviceCount, pushDiagnostics, pushToUsers, recentDeliveries, registerDevice, unregisterDevice, safePushErrorCode,
+  deviceBreakdown, pushDiagnostics, pushToUsers, recentDeliveries, registerDevice, unregisterDevice,
+  safePushErrorCode,
 } from '../modules/notifications/fcm.js';
 
 /**
@@ -67,6 +68,22 @@ pushRouter.post('/unsubscribe', asyncRoute(async (req, res) => {
 /* -------------------------------------------------------------------------- */
 
 /**
+ * One sentence that tells the app — and the operator — what is actually true
+ * about this account's phones.
+ *
+ * Three states, never collapsed: nothing registered, registered on the feed
+ * only (Google unreachable, notices still arrive), registered with a Firebase
+ * token (instant push works). The app renders this line verbatim.
+ */
+function registrationMessage(channels: { total: number; fcm: number; feed: number }): string {
+  if (channels.fcm > 0) return 'این گوشی برای دریافت اعلان لحظه‌ای ثبت شده است.';
+  if (channels.feed > 0) {
+    return 'این گوشی ثبت شده است و اعلان‌ها را داخل برنامه و در نوار اعلان می‌گیرد. سرویس اعلان گوگل (Firebase) از این گوشی یا شبکه در دسترس نیست، بنابراین اعلان با کمی تأخیر می‌رسد.';
+  }
+  return 'این گوشی هنوز برای دریافت اعلان ثبت نشده است.';
+}
+
+/**
  * Register this installation's FCM token.
  *
  * Called by the app on every sign-in and on every token refresh. It is
@@ -77,13 +94,28 @@ pushRouter.post('/devices', asyncRoute(async (req, res) => {
   const body = z.object({
     token: z.string().min(20).max(4096),
     platform: z.string().max(20).optional(),
+    // 'fcm' when the app holds a Firebase token, 'feed' when it does not and
+    // receives notices from the feed instead. Both are registered devices: the
+    // second one is a phone Google cannot be reached from, not a phone that is
+    // missing.
+    transport: z.enum(['fcm', 'feed']).optional(),
+    /** The app's stable per-installation id, so one phone is never two devices. */
+    installId: z.string().min(6).max(80).optional(),
     appVersion: z.string().max(40).optional(),
     deviceName: z.string().max(80).optional(),
     deviceMaker: z.string().max(40).optional(),
   }).parse(req.body);
   const result = await registerDevice(req.auth!.user.id, body);
   if (!result.ok) throw badRequest('توکن دستگاه معتبر نیست.');
-  ok(res, { registered: true, devices: await deviceCount(req.auth!.user.id) });
+  const channels = await deviceBreakdown(req.auth!.user.id);
+  ok(res, {
+    registered: true,
+    transport: result.transport,
+    devices: channels.total,
+    fcmDevices: channels.fcm,
+    feedDevices: channels.feed,
+    message: registrationMessage(channels),
+  });
 }));
 
 pushRouter.delete('/devices', asyncRoute(async (req, res) => {
@@ -112,11 +144,15 @@ pushRouter.get('/devices/status', asyncRoute(async (req, res) => {
   // Anyone who may see settings is an operator here; a customer only ever gets
   // their own device count and never the Firebase project details.
   const isStaff = hasPermission(req.auth!.permissions, 'settings.view');
+  const channels = await deviceBreakdown(req.auth!.user.id);
   const base = {
-    devices: await deviceCount(req.auth!.user.id),
+    devices: channels.total,
+    fcmDevices: channels.fcm,
+    feedDevices: channels.feed,
+    message: registrationMessage(channels),
   };
   if (!isStaff) {
-    ok(res, { ...base, message: base.devices ? 'این گوشی برای دریافت اعلان ثبت شده است.' : 'این گوشی هنوز برای دریافت اعلان ثبت نشده است.' });
+    ok(res, base);
     return;
   }
   ok(res, { ...base, ...(await pushDiagnostics()) });
@@ -146,6 +182,11 @@ pushRouter.post('/test', asyncRoute(async (req, res) => {
     // Devices exist and the send was attempted: the failure is on the Google
     // side (key, project, blocked network). The delivery log has the code.
     message = 'ارسال به گوشی ناموفق بود. کلید Firebase یا دسترسی شبکه را بررسی کنید؛ کد خطا در گزارش تحویل پایین همین صفحه است.';
+  } else if (result.feed > 0 && result.withoutDevice === 0) {
+    // The account *is* registered — on the feed channel. Saying "no registered
+    // phone" here is the exact sentence that sent the operator to check the app
+    // while the phone was fine and only Google was unreachable.
+    message = 'این گوشی ثبت شده است و اعلان‌ها را داخل برنامه و در نوار اعلان می‌گیرد؛ چون سرویس اعلان گوگل (Firebase) از این گوشی/شبکه در دسترس نیست، ارسال مستقیم انجام نشد. برای رسیدن سریع‌تر، VPN/سرویس گوگل را بررسی کنید.';
   } else if (result.withoutDevice > 0) {
     message = 'این حساب هیچ گوشی ثبت‌شده‌ای ندارد. در اپ با همین حساب وارد شوید و اجازهٔ اعلان را بدهید، سپس دوباره امتحان کنید.';
   } else {

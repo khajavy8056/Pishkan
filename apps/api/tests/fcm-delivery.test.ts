@@ -173,7 +173,7 @@ describe('FCM delivery behaviour', () => {
     expect(left.some((d) => d.token === token)).toBe(false);
   });
 
-  it('keeps a device through a transient failure but drops it after three in a row', async () => {
+  it('never deletes a phone over transient failures — it rests it instead', async () => {
     await configure();
     const admin = await one<{ id: string }>("SELECT id FROM users WHERE username = 'testadmin'");
     const token = `fcm-token-flaky-${Date.now()}-cccccccc`;
@@ -183,19 +183,73 @@ describe('FCM delivery behaviour', () => {
     // A 503 is the push service being temporarily unavailable: the phone is
     // fine and must not be unregistered over it.
     sendBehaviour = { status: 503, body: { error: { status: 'UNAVAILABLE', message: 'try again' } } };
-    await pushToUsers([admin!.id], { title: 't', body: 'b' });
+    for (let i = 0; i < 4; i += 1) {
+      await pushToUsers([admin!.id], { title: 't', body: 'b' });
+    }
     let devices = await devicesFor(admin!.id);
-    const afterFirst = devices.find((d) => d.token === token);
-    expect(afterFirst).toBeTruthy();
-    expect(Number(afterFirst!.failure_count)).toBe(1);
+    const flaky = devices.find((d) => d.token === token);
+    // Deleting here was the bug the customer hit: one bad streak of the network
+    // to Google removed the only row, and every notice afterwards answered
+    // NO_DEVICE for a phone that was sitting there, registered and working.
+    expect(flaky).toBeTruthy();
+    expect(Number(flaky!.failure_count)).toBe(4);
 
-    // Third consecutive failure: the token is dead in practice (app removed,
-    // Google rotated it) and keeping it only burns quota.
-    await pushToUsers([admin!.id], { title: 't', body: 'b' });
-    await pushToUsers([admin!.id], { title: 't', body: 'b' });
-    devices = await devicesFor(admin!.id);
-    expect(devices.some((d) => d.token === token)).toBe(false);
+    // Past the rest threshold the row still exists — it is what proves the
+    // account has a registered phone — and no further sends are attempted.
+    await run('UPDATE customer_devices SET failure_count = 10 WHERE id = ?', [flaky!.id]);
+    const sendsBefore = calls.send;
+    const result = await pushToUsers([admin!.id], { title: 't', body: 'b' });
+    expect(calls.send).toBe(sendsBefore);
+    expect(result.withoutDevice).toBe(0);
+    expect((await devicesFor(admin!.id)).some((d) => d.token === token)).toBe(true);
+
+    // A fresh registration (every app start / sign-in) puts it straight back in
+    // the fast path, which is the self-healing half of the fix.
+    await registerDevice(admin!.id, { token });
+    const revived = (await devicesFor(admin!.id)).find((d) => d.token === token);
+    expect(Number(revived!.failure_count)).toBe(0);
+
     sendBehaviour = { status: 200, body: { name: 'ok' } };
+    await run('DELETE FROM customer_devices WHERE id = ?', [flaky!.id]).catch(() => undefined);
+  });
+
+  it('registers a phone without an FCM token as a feed device and never sends to it', async () => {
+    await configure();
+    const admin = await one<{ id: string }>("SELECT id FROM users WHERE username = 'testadmin'");
+    const { registerDevice, deviceBreakdown } = await import('../src/modules/notifications/fcm.js');
+    const installId = `and-${Date.now()}-feeddevice01`;
+    const feedToken = `feed:${installId}`;
+    const registered = await registerDevice(admin!.id, { token: feedToken, transport: 'feed', installId });
+    expect(registered.ok).toBe(true);
+    expect(registered.transport).toBe('feed');
+
+    const breakdown = await deviceBreakdown(admin!.id);
+    expect(breakdown.feed).toBe(1);
+
+    const sendsBefore = calls.send;
+    const result = await pushToUsers([admin!.id], { title: 't', body: 'b', notificationId: undefined });
+    // The whole point: a phone Google cannot reach is *not* a missing phone.
+    expect(result.withoutDevice).toBe(0);
+    expect(result.feed).toBeGreaterThanOrEqual(1);
+    expect(result.failed).toBe(0);
+    // Nothing was sent to a token that Google never issued — that used to be an
+    // INVALID_ARGUMENT and an operator chasing a Firebase key that was fine.
+    expect(calls.send).toBe(sendsBefore);
+
+    const log = await one<any>(
+      "SELECT * FROM push_delivery_log WHERE channel = 'feed' AND ok = 1 ORDER BY created_at DESC LIMIT 1",
+    );
+    expect(log).toBeTruthy();
+
+    // When the same phone finally gets a real token, the feed row for that
+    // installation is retired: one phone must never count as two devices.
+    const realToken = `fcm-token-upgraded-${Date.now()}-dddddd`;
+    await registerDevice(admin!.id, { token: realToken, transport: 'fcm', installId });
+    const rows = await devicesFor(admin!.id);
+    expect(rows.some((d) => d.token === realToken)).toBe(true);
+    expect(rows.some((d) => d.token === feedToken)).toBe(false);
+
+    await run('DELETE FROM customer_devices WHERE token = ?', [realToken]).catch(() => undefined);
   });
 
   it('never throws into the caller when push is misconfigured', async () => {
