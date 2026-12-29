@@ -324,7 +324,40 @@ export interface DeviceRow {
   user_id: string;
   token: string;
   platform: string;
+  transport?: string | null;
+  install_id?: string | null;
   failure_count: number;
+}
+
+/** A phone that receives notices from the feed is registered under this prefix. */
+export const FEED_TOKEN_PREFIX = 'feed:';
+
+export type DeviceTransport = 'fcm' | 'feed';
+
+/** Is this token an installation id rather than a Firebase token? */
+export function isFeedToken(token: string): boolean {
+  return String(token ?? '').trim().toLowerCase().startsWith(FEED_TOKEN_PREFIX);
+}
+
+/**
+ * Which channel a stored row belongs to.
+ *
+ * The column is authoritative; the token prefix is the fallback so a row written
+ * by an older build (or by the migration's default) is still classified
+ * correctly. Getting this wrong in either direction is expensive: treating a
+ * feed row as FCM means sending to a token Google never issued (INVALID_ARGUMENT,
+ * and an operator staring at a failure code), and treating an FCM row as feed
+ * means a phone that could have been pushed to instantly is only polled.
+ */
+export function deviceTransport(device: { token: string; transport?: string | null }): DeviceTransport {
+  const value = String(device.transport ?? '').trim().toLowerCase();
+  if (value === 'feed' || value === 'poll' || value === 'inapp') return 'feed';
+  if (value === 'fcm' || value === 'push') return 'fcm';
+  return isFeedToken(device.token) ? 'feed' : 'fcm';
+}
+
+function normaliseTransport(raw: unknown, token: string): DeviceTransport {
+  return deviceTransport({ token, transport: typeof raw === 'string' ? raw : '' });
 }
 
 /**
@@ -335,19 +368,47 @@ export interface DeviceRow {
  * the same phone (row reassigned), and the same account on a new phone (extra
  * row). `user_id` is reassigned deliberately — leaving the old owner attached
  * would push one customer's case updates to another customer's phone.
+ *
+ * Two transports are accepted, and the difference is not cosmetic:
+ *
+ *   * `fcm`  the app obtained a Firebase token. The server can push to this
+ *            phone even when the app is closed. This is the fast path.
+ *   * `feed` the app could not obtain a token (no Google Play services, a
+ *            filtered network, Firebase answering SERVICE_NOT_INTERNAL). The
+ *            phone is *still an installation that receives notices* — through
+ *            the feed poll and the tray notification it raises itself — so it is
+ *            registered rather than silently invisible.
+ *
+ * Refusing the second case is exactly what made a working phone look like
+ * "this account has no registered device".
  */
 export async function registerDevice(
   userId: string,
-  input: { token: string; platform?: string; appVersion?: string; deviceName?: string; deviceMaker?: string },
-): Promise<{ ok: boolean }> {
+  input: {
+    token: string;
+    platform?: string;
+    transport?: string;
+    installId?: string;
+    appVersion?: string;
+    deviceName?: string;
+    deviceMaker?: string;
+  },
+): Promise<{ ok: boolean; transport?: DeviceTransport }> {
   const token = String(input.token ?? '').trim();
+  // A feed token is `feed:<install id>`, so this floor keeps a realistically
+  // long install id and refuses 'short' junk either way.
   if (token.length < 20) return { ok: false }; // refuse junk that would only produce INVALID_ARGUMENT
+  const transport = normaliseTransport(input.transport, token);
+  const installId = String(input.installId ?? '').trim().slice(0, 80) || null;
   const now = nowIso();
   await run(
-    `INSERT INTO customer_devices (id, user_id, token, platform, app_version, device_name, device_maker, failure_count, last_seen_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+    `INSERT INTO customer_devices (id, user_id, token, platform, transport, install_id, app_version, device_name, device_maker, failure_count, last_seen_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
      ON CONFLICT(token) DO UPDATE SET
        user_id = excluded.user_id,
+       platform = excluded.platform,
+       transport = excluded.transport,
+       install_id = COALESCE(excluded.install_id, customer_devices.install_id),
        app_version = excluded.app_version,
        device_name = excluded.device_name,
        device_maker = excluded.device_maker,
@@ -356,13 +417,24 @@ export async function registerDevice(
     [
       id('dev'), userId, token,
       String(input.platform ?? 'android').slice(0, 20),
+      transport, installId,
       String(input.appVersion ?? '').slice(0, 40),
       String(input.deviceName ?? '').slice(0, 80),
       String(input.deviceMaker ?? '').slice(0, 40),
       now, now,
     ],
   );
-  return { ok: true };
+  // The same physical phone must never count as two devices. When it upgrades
+  // from the feed channel to real FCM (a VPN, a Play services update), the feed
+  // row for that installation is retired here rather than left to rot — the app
+  // also does this, but it can be killed between the two calls.
+  if (transport === 'fcm' && installId) {
+    await run(
+      "DELETE FROM customer_devices WHERE user_id = ? AND install_id = ? AND transport = 'feed'",
+      [userId, installId],
+    ).catch(() => undefined);
+  }
+  return { ok: true, transport };
 }
 
 export async function unregisterDevice(userId: string, token: string): Promise<{ ok: boolean }> {
@@ -379,13 +451,37 @@ export async function deviceCount(userId: string): Promise<number> {
   return Number(row?.c ?? 0);
 }
 
+/**
+ * How many installations of this account are on each channel.
+ *
+ * The app and the admin panel both need this split, because "registered" is not
+ * one fact: an FCM row means an instant push can go out right now; a feed row
+ * means the phone is known and will show the notice itself a few minutes later.
+ * Collapsing the two into one number is how «گوشی ثبت‌شده: ۱» and a wall of
+ * NO_DEVICE could be true at the same time.
+ */
+export async function deviceBreakdown(userId: string): Promise<{ total: number; fcm: number; feed: number }> {
+  const rows = await q<{ token: string; transport: string | null; c: number | string }>(
+    `SELECT token, transport, COUNT(*) AS c FROM customer_devices WHERE user_id = ? GROUP BY token, transport`,
+    [userId],
+  ).catch(() => [] as { token: string; transport: string | null; c: number | string }[]);
+  let fcm = 0;
+  let feed = 0;
+  for (const row of rows) {
+    const count = Number(row.c ?? 0);
+    if (deviceTransport(row) === 'feed') feed += count;
+    else fcm += count;
+  }
+  return { total: fcm + feed, fcm, feed };
+}
+
 const tail = (token: string) => (token.length > 6 ? token.slice(-6) : token);
 
 /** Provider responses and network errors can echo URLs, tokens, or customer
  * data. Only retain a fixed set of machine codes, never arbitrary text. */
 export function safePushErrorCode(value: unknown): string | null {
   if (typeof value !== 'string') return null;
-  const allowed = new Set(['UNREGISTERED', 'NOT_FOUND', 'INVALID_ARGUMENT', 'SENDER_ID_MISMATCH', 'QUOTA_EXCEEDED', 'UNAVAILABLE', 'INTERNAL', 'THIRD_PARTY_AUTH_ERROR', 'UNAUTHENTICATED', 'PERMISSION_DENIED', 'RESOURCE_EXHAUSTED', 'DEADLINE_EXCEEDED', 'NETWORK', 'TIMEOUT', 'NO_DEVICE']);
+  const allowed = new Set(['UNREGISTERED', 'NOT_FOUND', 'INVALID_ARGUMENT', 'SENDER_ID_MISMATCH', 'QUOTA_EXCEEDED', 'UNAVAILABLE', 'INTERNAL', 'THIRD_PARTY_AUTH_ERROR', 'UNAUTHENTICATED', 'PERMISSION_DENIED', 'RESOURCE_EXHAUSTED', 'DEADLINE_EXCEEDED', 'NETWORK', 'TIMEOUT', 'BACKOFF', 'NO_DEVICE']);
   return allowed.has(value) || /^HTTP_[1-5][0-9]{2}$/.test(value) ? value : 'OTHER';
 }
 
@@ -416,6 +512,16 @@ export async function logDelivery(entry: {
   }
 }
 
+/**
+ * Consecutive transient failures after which a token is rested, not deleted.
+ *
+ * Rested, because the row is also what proves the account has a registered
+ * phone: deleting it turned a week of filtering on the network to Google into
+ * «این حساب هیچ گوشی ثبت‌شده‌ای ندارد». The counter is reset by the next
+ * registration, which the app performs on every start and every sign-in.
+ */
+const MAX_SEND_FAILURES = 10;
+
 /** A token is dead when Google says so explicitly. */
 function tokenIsDead(result: SendResult): boolean {
   return result.errorCode === 'UNREGISTERED' || result.errorCode === 'NOT_FOUND' || result.errorCode === 'INVALID_ARGUMENT';
@@ -427,18 +533,21 @@ function tokenIsDead(result: SendResult): boolean {
  * Per-device failure bookkeeping matters: retrying a dead token forever is how
  * a push bill (and a log) grows with no deliveries, and deleting a token on the
  * first transient network error is how a working phone silently stops getting
- * notifications.
+ * notifications. Only Google saying the token is gone deletes a row now — a
+ * streak of transient failures backs the row off instead, because deleting was
+ * what turned one bad afternoon of the network into «این حساب هیچ گوشی
+ * ثبت‌شده‌ای ندارد» for a customer who had done nothing wrong.
  */
 export async function pushToUsers(
   userIds: string[],
   payload: PushPayload,
   options: { endpoint?: string } = {},
-): Promise<{ sent: number; failed: number; withoutDevice: number; skipped: string }> {
+): Promise<{ sent: number; failed: number; withoutDevice: number; feed: number; skipped: string }> {
   const unique = [...new Set(userIds.filter(Boolean))];
-  if (!unique.length) return { sent: 0, failed: 0, withoutDevice: 0, skipped: 'no-users' };
+  if (!unique.length) return { sent: 0, failed: 0, withoutDevice: 0, feed: 0, skipped: 'no-users' };
   const config = await pushConfig();
   if (!config.enabled || !config.account) {
-    return { sent: 0, failed: 0, withoutDevice: 0, skipped: config.problem || 'disabled' };
+    return { sent: 0, failed: 0, withoutDevice: 0, feed: 0, skipped: config.problem || 'disabled' };
   }
   const account = config.account;
   // Resolve the endpoint here, not from the caller. The operator sets it in the
@@ -449,6 +558,11 @@ export async function pushToUsers(
   const endpoint = options.endpoint || (await getString('push.fcm_endpoint').catch(() => ''));
   let sent = 0;
   let failed = 0;
+  // Notices handed to a phone that receives them from the feed instead of from
+  // a push. This is a *delivered* channel, not a failure: the notice row is what
+  // the app polls, so the phone will show it — in the app at once, in the tray
+  // on the next background check.
+  let feed = 0;
   // Users for whom there was nothing to send *to*, as opposed to a send that
   // failed. The distinction is what lets the admin panel say "this account has
   // no registered phone" instead of "sending failed" — two problems with
@@ -463,6 +577,39 @@ export async function pushToUsers(
       continue;
     }
     for (const device of devices) {
+      if (deviceTransport(device) === 'feed') {
+        feed += 1;
+        // Logged as a success on its own channel, so the diagnostics screen
+        // shows the truth: this phone is registered and this notice reached it
+        // through the feed. The previous code produced no log line at all for
+        // such a phone — there was no row to log against.
+        await logDelivery({
+          userId,
+          notificationId: payload.notificationId,
+          token: device.token,
+          platform: device.platform,
+          channel: 'feed',
+          ok: true,
+        });
+        await run('UPDATE customer_devices SET last_pushed_at = ? WHERE id = ?', [nowIso(), device.id]).catch(() => undefined);
+        continue;
+      }
+      // A token Google keeps rejecting (without saying it is gone) is not
+      // deleted, only rested: `registerDevice` resets the counter on the next
+      // app start or sign-in, so a phone that comes back online re-enters the
+      // fast path by itself.
+      if (Number(device.failure_count ?? 0) >= MAX_SEND_FAILURES) {
+        await logDelivery({
+          userId,
+          notificationId: payload.notificationId,
+          token: device.token,
+          platform: device.platform,
+          channel: 'fcm',
+          ok: false,
+          errorCode: 'BACKOFF',
+        });
+        continue;
+      }
       const result = await sendToToken(account, device.token, payload, { endpoint });
       if (result.ok) {
         sent += 1;
@@ -470,14 +617,12 @@ export async function pushToUsers(
       } else {
         failed += 1;
         if (tokenIsDead(result)) {
+          // Google says this token no longer exists (uninstall, rotation). It
+          // can never succeed again, so the row goes — the app uploads its
+          // current token on the next start and the row comes back.
           await run('DELETE FROM customer_devices WHERE id = ?', [device.id]);
         } else {
           await run('UPDATE customer_devices SET failure_count = failure_count + 1 WHERE id = ?', [device.id]);
-          // Three consecutive hard failures on a token that is not explicitly
-          // reported dead usually means it was rotated while the app was
-          // uninstalled. Drop it so it stops consuming quota; the app
-          // re-registers its current token at next sign-in.
-          await run('DELETE FROM customer_devices WHERE id = ? AND failure_count >= 3', [device.id]);
         }
       }
       await logDelivery({
@@ -501,7 +646,7 @@ export async function pushToUsers(
     const { noteAttempt } = await import('./delivery.js');
     await noteAttempt([payload.notificationId]).catch(() => undefined);
   }
-  return { sent, failed, withoutDevice, skipped: '' };
+  return { sent, failed, withoutDevice, feed, skipped: '' };
 }
 
 /** Recent deliveries, for the admin diagnostics screen. */
@@ -539,6 +684,14 @@ export async function pushDiagnostics(): Promise<Record<string, unknown>> {
      FROM customer_devices`,
     [new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString()],
   );
+  // The same count, split by the channel that can reach the phone. Without this
+  // the screen could say «گوشی ثبت‌شده: ۱» and, one line below, report NO_DEVICE
+  // for every notice — which is the contradiction the customer reported.
+  const channels = await one<{ fcm: number; feed: number }>(
+    `SELECT SUM(CASE WHEN token LIKE 'feed:%' OR transport = 'feed' THEN 0 ELSE 1 END) AS fcm,
+            SUM(CASE WHEN token LIKE 'feed:%' OR transport = 'feed' THEN 1 ELSE 0 END) AS feed
+     FROM customer_devices`,
+  ).catch(() => null);
   return {
     enabled: config.enabled,
     problem: config.problem,
@@ -551,6 +704,8 @@ export async function pushDiagnostics(): Promise<Record<string, unknown>> {
     // Only indicate presence; a configured proxy URL may contain credentials.
     endpointOverride: endpoint ? '[configured]' : '',
     devices: Number(counts?.devices ?? 0),
+    fcmDevices: Number(channels?.fcm ?? 0),
+    feedDevices: Number(channels?.feed ?? 0),
     activeDevices: Number(counts?.active ?? 0),
     users: Number(counts?.users ?? 0),
   };

@@ -649,7 +649,18 @@ Future<Map<String, dynamic>> fetchNotifications({int limit = 50}) async {
   return result;
 }
 
-/// Bind this installation's push token to the signed-in account.
+/// Bind this installation to the signed-in account.
+///
+/// Two transports are registered, and the difference matters to the customer:
+///
+///   * `fcm` — the app has a Firebase token, so the server can push to this
+///     phone while the app is closed.
+///   * `feed` — the app could not obtain a token (no Google Play services, a
+///     filtered network, Firebase answering SERVICE_NOT_INTERNAL). The phone is
+///     *still* an installation that receives notices: the feed poll fetches them
+///     and raises the tray notification. Registering it is what stops the server
+///     from reporting «این حساب هیچ گوشی ثبت‌شده‌ای ندارد» for a phone that is
+///     installed, signed in and working.
 ///
 /// The server keys the row by token and reassigns the owner on conflict, so
 /// calling this on every start is both safe and the cheapest way to survive a
@@ -657,6 +668,8 @@ Future<Map<String, dynamic>> fetchNotifications({int limit = 50}) async {
 /// token that had gone stale.
 Future<void> registerPushDevice({
   required String token,
+  String transport = 'fcm',
+  String installId = '',
   String appVersion = '',
   String deviceName = '',
   String deviceMaker = '',
@@ -664,17 +677,53 @@ Future<void> registerPushDevice({
   await api.postData('/api/push/devices', body: {
     'token': token,
     'platform': 'android',
+    'transport': transport,
+    if (installId.isNotEmpty) 'installId': installId,
     if (appVersion.isNotEmpty) 'appVersion': appVersion,
     if (deviceName.isNotEmpty) 'deviceName': deviceName,
     if (deviceMaker.isNotEmpty) 'deviceMaker': deviceMaker,
   });
 }
 
+/// What the server knows about this account's phones.
+///
+/// `fcm` counts the installations that can be pushed to instantly; `feed` counts
+/// the ones that receive notices from the feed (in the app and, through the
+/// background poll, in the notification shade). Both are registered devices.
+class PushDeviceStatus {
+  const PushDeviceStatus({
+    required this.total,
+    required this.fcm,
+    required this.feed,
+    required this.message,
+  });
+
+  final int total;
+  final int fcm;
+  final int feed;
+  final String message;
+
+  bool get registered => total > 0;
+  bool get instant => fcm > 0;
+}
+
 /// How many devices are registered for the current account (0 = this phone
 /// never made it, or the server pruned the row).
-Future<int> fetchPushDeviceCount() async {
+Future<int> fetchPushDeviceCount() async => (await fetchPushDeviceStatus()).total;
+
+Future<PushDeviceStatus> fetchPushDeviceStatus() async {
   final data = await api.getData('/api/push/devices/status');
-  return (data['devices'] as num?)?.toInt() ?? 0;
+  final total = (data['devices'] as num?)?.toInt() ?? 0;
+  final fcm = (data['fcmDevices'] as num?)?.toInt();
+  final feed = (data['feedDevices'] as num?)?.toInt();
+  return PushDeviceStatus(
+    total: total,
+    // An older server does not split the count; assume it is the fast channel
+    // rather than inventing a delay that may not exist.
+    fcm: fcm ?? total,
+    feed: feed ?? 0,
+    message: (data['message'] as String?)?.trim() ?? '',
+  );
 }
 
 /// Stop pushing to this device for the current account (called on sign-out).

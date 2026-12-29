@@ -232,9 +232,20 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 }
 
-/// One compact row: is THIS phone registered, and if not, why + one tap to
-/// retry. The admin panel's «هیچ گوشی ثبت‌شده‌ای ندارد» must be explainable
-/// from the phone itself — this is the sentence that makes it so.
+/// One compact row: is THIS phone registered, on which channel, and if neither,
+/// why + one tap to retry. The admin panel's «هیچ گوشی ثبت‌شده‌ای ندارد» must be
+/// explainable from the phone itself — this is the sentence that makes it so.
+///
+/// Three states are shown distinctly, because they mean different things to the
+/// person reading them:
+///
+///   * instant — a Firebase token exists, the server can push while the app is
+///     closed. Nothing else to do.
+///   * feed — Google never gave this phone a token (no Play services, filtered
+///     network). The phone is registered and the notices do arrive: in the app
+///     immediately, in the shade on the next background check. Saying «ثبت نشده»
+///     here was the lie that made a working phone look broken.
+///   * none — nothing is registered, so show the reason and a retry.
 class _PushStatusTile extends StatefulWidget {
   const _PushStatusTile();
 
@@ -243,7 +254,7 @@ class _PushStatusTile extends StatefulWidget {
 }
 
 class _PushStatusTileState extends State<_PushStatusTile> {
-  int? _count;
+  PushDeviceStatus? _status;
   String? _reason;
   bool _busy = false;
   bool _unreachable = false;
@@ -256,21 +267,22 @@ class _PushStatusTileState extends State<_PushStatusTile> {
 
   Future<void> _load() async {
     try {
-      final count = await fetchPushDeviceCount();
+      final status = await fetchPushDeviceStatus();
       String? reason;
-      if (count == 0) {
+      if (!status.registered) {
         reason = await PushService.lastError();
       }
       if (!mounted) return;
       setState(() {
-        _count = count;
+        _status = status;
         _reason = reason;
+        _unreachable = false;
       });
     } catch (_) {
       // Offline or not signed in: say so plainly instead of spinning forever.
       if (!mounted) return;
       setState(() {
-        _count = null;
+        _status = null;
         _unreachable = true;
       });
     }
@@ -286,16 +298,25 @@ class _PushStatusTileState extends State<_PushStatusTile> {
 
   @override
   Widget build(BuildContext context) {
-    final registered = (_count ?? 0) > 0;
+    final status = _status;
+    final registered = status?.registered ?? false;
+    final instant = status?.instant ?? false;
     final String subtitle;
-    if (_count == null && _unreachable) {
+    if (status == null && _unreachable) {
       subtitle = 'بررسی وضعیت ممکن نشد؛ اتصال اینترنت را بررسی کنید.';
-    } else if (_count == null) {
+    } else if (status == null) {
       subtitle = 'در حال بررسی وضعیت این گوشی…';
+    } else if (instant) {
+      subtitle = status.message.isNotEmpty
+          ? status.message
+          : 'این گوشی برای دریافت اعلان لحظه‌ای ثبت شده است.';
     } else if (registered) {
-      subtitle = 'این گوشی برای دریافت اعلان ثبت شده است.';
+      // Registered, but on the feed: tell the truth and say what it costs.
+      subtitle = status.message.isNotEmpty
+          ? status.message
+          : 'این گوشی ثبت شده است و اعلان‌ها را داخل برنامه و در نوار اعلان می‌گیرد (با کمی تأخیر).';
     } else {
-      final reason = _reason?.trim() ?? '';
+      final reason = (_reason ?? '').trim();
       subtitle = reason.isEmpty ? 'این گوشی هنوز برای دریافت اعلان ثبت نشده است.' : reason;
     }
     return Container(
@@ -309,7 +330,11 @@ class _PushStatusTileState extends State<_PushStatusTile> {
       child: Row(
         children: [
           Icon(
-            registered ? Icons.notifications_active_rounded : Icons.notifications_none_rounded,
+            instant
+                ? Icons.notifications_active_rounded
+                : registered
+                    ? Icons.notifications_paused_rounded
+                    : Icons.notifications_none_rounded,
             size: 20,
             color: registered ? context.brand : context.inkMuted,
           ),
@@ -326,18 +351,21 @@ class _PushStatusTileState extends State<_PushStatusTile> {
                 Text(
                   subtitle,
                   style: TextStyle(fontSize: 11, color: context.inkMuted, height: 1.35),
-                  maxLines: 2,
+                  maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
           ),
-          if (!registered)
+          // Only the fast channel hides the button: on the feed channel a retry
+          // is exactly what a customer with a working VPN should be able to do.
+          if (!instant)
             TextButton(
               onPressed: _busy ? null : _retry,
               child: _busy
                   ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('ثبت دوباره', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  : Text(registered ? 'تلاش دوباره' : 'ثبت دوباره',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
             ),
         ],
       ),

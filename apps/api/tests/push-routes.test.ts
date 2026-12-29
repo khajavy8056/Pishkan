@@ -228,3 +228,102 @@ describe('test push', () => {
     expect(res.body.data.sent).toBe(0);
   });
 });
+
+/**
+ * A phone Google cannot reach is still a registered phone.
+ *
+ * This is the exact contradiction the customer reported: the panel said
+ * «گوشی ثبت‌شده: ۱» and every notice came back NO_DEVICE, because the only row
+ * was the Firebase token and the phone had never been able to obtain one (no
+ * Google Play services, or the FCM endpoints filtered from Iran — Firebase
+ * answers SERVICE_NOT_INTERNAL). The app now also registers its feed identity,
+ * which is what these tests pin down.
+ */
+describe('feed transport: a phone without a Firebase token', () => {
+  let fresh: any;
+  let freshId: string;
+  const installId = `and-${'4'.repeat(20)}-test01`;
+  const feedToken = `feed:${installId}`;
+
+  beforeAll(async () => {
+    const created = await newCustomer('مشتری تست گوشی بدون گوگل');
+    fresh = created.session;
+    freshId = created.id;
+  });
+
+  it('is accepted and counted as a registered device', async () => {
+    const res = await request(server)
+      .post('/api/push/devices')
+      .set('Cookie', fresh.cookie)
+      .send({
+        token: feedToken,
+        transport: 'feed',
+        installId,
+        platform: 'android',
+        appVersion: '1.0.1271',
+        deviceName: 'Redmi Note 12',
+      });
+    expect(res.status).toBe(200);
+    expect(res.body.data.registered).toBe(true);
+    expect(res.body.data.transport).toBe('feed');
+    expect(res.body.data.devices).toBe(1);
+    expect(res.body.data.feedDevices).toBe(1);
+    expect(res.body.data.fcmDevices).toBe(0);
+
+    const rows = await q<any>('SELECT token, transport, install_id FROM customer_devices WHERE user_id = ?', [freshId]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].transport).toBe('feed');
+    expect(rows[0].install_id).toBe(installId);
+  });
+
+  it('tells the app the truth: registered, notices arrive from the app itself', async () => {
+    const res = await request(server).get('/api/push/devices/status').set('Cookie', fresh.cookie);
+    expect(res.status).toBe(200);
+    expect(res.body.data.devices).toBe(1);
+    expect(res.body.data.feedDevices).toBe(1);
+    // Registered — never the «not registered» line this phone used to get.
+    expect(res.body.data.message).toContain('ثبت شده');
+    expect(res.body.data.message).toContain('داخل برنامه');
+    // Still no operator-only detail for a customer.
+    expect(res.body.data.projectId).toBeUndefined();
+  });
+
+  it('a test push explains the delay instead of claiming there is no device', async () => {
+    const me = await actor();
+    const fake = JSON.stringify({
+      type: 'service_account',
+      project_id: 'test-project',
+      private_key_id: 'abc',
+      private_key: '-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n',
+      client_email: 'test@test-project.iam.gserviceaccount.com',
+      token_uri: 'https://oauth2.googleapis.com/token',
+    });
+    await updateSettings(
+      { 'push.fcm_enabled': true, 'push.fcm_service_account': fake },
+      me,
+      { confirmCritical: true },
+    );
+    const res = await request(server).post('/api/push/test').set('Cookie', fresh.cookie).send({});
+    expect(res.status).toBe(200);
+    // Nothing can be sent — but the account is *not* deviceless, and saying so
+    // is the difference between "check the phone" and "check the key".
+    expect(res.body.data.sent).toBe(0);
+    expect(res.body.data.withoutDevice).toBe(0);
+    expect(res.body.data.feed).toBeGreaterThanOrEqual(1);
+    expect(res.body.data.message).toContain('داخل برنامه');
+    expect(res.body.data.message).not.toContain('هیچ گوشی ثبت‌شده‌ای ندارد');
+  });
+
+  it('upgrading the same phone to a real token leaves exactly one device', async () => {
+    const realToken = `fcm-token-upgrade-${'e'.repeat(30)}`;
+    const res = await request(server)
+      .post('/api/push/devices')
+      .set('Cookie', fresh.cookie)
+      .send({ token: realToken, transport: 'fcm', installId, platform: 'android' });
+    expect(res.status).toBe(200);
+    expect(res.body.data.devices).toBe(1);
+    expect(res.body.data.fcmDevices).toBe(1);
+    expect(res.body.data.feedDevices).toBe(0);
+    expect(res.body.data.message).toContain('لحظه‌ای');
+  });
+});

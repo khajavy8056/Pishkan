@@ -554,6 +554,9 @@ export function SettingsCenter() {
               <p className="mb-3 text-[11px] leading-5 text-navy-500">
                 این ارسال از سمت سرور انجام می‌شود، پس اگر گوشی مشتری برنامه را بسته باشد هم باید اعلان برسد.
                 اگر رسید، مسیر «اعلان وقتی برنامه بسته است» سالم است؛ اگر نرسید، علت در همین کارت نوشته می‌شود.
+                «اعلان لحظه‌ای» گوشی‌هایی است که توکن Firebase دارند؛ «دریافت از داخل برنامه» گوشی‌هایی که
+                سرویس گوگل روی‌شان در دسترس نیست و اعلان را با چند دقیقه تأخیر، از خود برنامه می‌گیرند —
+                این گوشی‌ها هم ثبت‌شده‌اند و اعلان‌ها را می‌بینند.
               </p>
               {!pushState && (
                 <p className="text-sm text-navy-400">
@@ -572,6 +575,18 @@ export function SettingsCenter() {
                     <Badge tone="info">پروژه: {pushState.project || '—'}</Badge>
                     <Badge tone={pushState.devices > 0 ? 'info' : 'default'}>
                       گوشی ثبت‌شده: {faNum(pushState.devices ?? 0)}
+                    </Badge>
+                    {/* "Registered" is not one fact. A phone with a Firebase
+                        token can be pushed to instantly; a phone whose Firebase
+                        token never arrived (no Play services, filtered network)
+                        still receives every notice from the feed a few minutes
+                        later. Showing only the total is what let this card say
+                        «گوشی ثبت‌شده: ۱» while every send reported NO_DEVICE. */}
+                    <Badge tone={(pushState.fcmDevices ?? 0) > 0 ? 'success' : 'default'}>
+                      اعلان لحظه‌ای (Firebase): {faNum(pushState.fcmDevices ?? 0)}
+                    </Badge>
+                    <Badge tone={(pushState.feedDevices ?? 0) > 0 ? 'warning' : 'default'}>
+                      دریافت از داخل برنامه: {faNum(pushState.feedDevices ?? 0)}
                     </Badge>
                     {pushState.endpointOverride && <Badge tone="warning">نشانی واسط فعال</Badge>}
                   </div>

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/services.dart';
@@ -35,14 +36,37 @@ import 'services.dart';
 ///     on the server (two accounts, one phone).
 ///  3. Hand the tapped deep link to the navigation stack, including from a cold
 ///     start where the app was not running when the notification arrived.
+///
+/// ## When Firebase gives this phone no token at all
+///
+/// On many phones in Iran it never will: Google Play services can be absent
+/// (vendor ROMs), and the FCM endpoints are frequently unreachable without a
+/// VPN, which is what Firebase reports as `SERVICE_NOT_INTERNAL` /
+/// `SERVICE_NOT_AVAILABLE`. The phone is not broken and the account is not
+/// unregistered — the notices still arrive through the feed poll.
+///
+/// So registration has two transports. With a token the installation is
+/// registered as `fcm` and can be pushed to instantly; without one it is
+/// registered as `feed` under `feed:<install id>`, which is an honest statement
+/// of the same thing. Registering *nothing* is what produced the contradiction
+/// this fixes: the panel showed «گوشی ثبت‌شده: ۱» while every notice came back
+/// `NO_DEVICE`, and the customer was told their phone was not registered while
+/// it was sitting there receiving notifications.
 class PushService {
   static const _channel = MethodChannel('ir.takpishkhan.app/push');
   static const _tokenPref = 'pishkan.push.token';
   static const _registeredFor = 'pishkan.push.registeredFor';
   static const _lastErrorPref = 'pishkan.push.lastError';
+  static const _installIdPref = 'pishkan.push.installId';
+
+  /// The prefix the server uses for a phone that receives notices from the feed.
+  static const feedTokenPrefix = 'feed:';
 
   static bool _available = false;
   static String? _token;
+  static bool _requesting = false;
+  static Timer? _retryTimer;
+  static int _retryStep = 0;
 
   /// Set by the shell so a tap can navigate.
   static void Function(String link)? onLink;
@@ -133,6 +157,27 @@ class PushService {
     return prefs.getString(_tokenPref);
   }
 
+  /// A stable id for this installation, created once and kept.
+  ///
+  /// It is the identity of the phone itself, independent of any Firebase token —
+  /// which is exactly what is needed when Firebase refuses to issue one. Signed,
+  /// it is 36 characters, so `feed:<id>` clears the server's minimum length and
+  /// can never be confused with a real token.
+  static Future<String> installId() async {
+    final prefs = await SharedPreferences.getInstance();
+    final existing = prefs.getString(_installIdPref);
+    if (existing != null && existing.length >= 18) return existing;
+    final random = Random.secure();
+    final buffer = StringBuffer('and-');
+    for (var i = 0; i < 24; i++) {
+      buffer.write('0123456789abcdef'[random.nextInt(16)]);
+      if (i == 11) buffer.write('-');
+    }
+    final value = buffer.toString();
+    await prefs.setString(_installIdPref, value);
+    return value;
+  }
+
   /// The reason the last registration attempt failed, in Persian and fit for
   /// showing to the customer, or null when the last attempt worked (or none
   /// has run). Kept across app restarts so the «اعلان‌ها» screen can show it:
@@ -142,18 +187,24 @@ class PushService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_lastErrorPref);
-      return (raw == null || raw.isEmpty) ? null : raw;
+      if (raw == null || raw.isEmpty) return null;
+      // A reason written by an older build can be the platform exception itself.
+      // It is re-read through the same filter, so a phone that upgrades stops
+      // showing a stack trace without waiting for a successful registration to
+      // clear the stored text.
+      return _looksTechnical(raw) ? humanise(Exception(raw)) : raw;
     } catch (_) {
       return null;
     }
   }
 
-  static Future<void> _rememberError(Object error) async {
+  static Future<void> _rememberError(String message) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      var message = error.toString().trim().replaceAll('\n', ' ');
-      if (message.length > 180) message = '${message.substring(0, 179)}…';
-      await prefs.setString(_lastErrorPref, message);
+      var text = message.trim().replaceAll('\n', ' ');
+      if (text.isEmpty) return;
+      if (text.length > 200) text = '${text.substring(0, 199)}…';
+      await prefs.setString(_lastErrorPref, text);
     } catch (_) {}
   }
 
@@ -164,20 +215,77 @@ class PushService {
     } catch (_) {}
   }
 
-  /// Upload the token for the signed-in account.
+  /// Turn any failure into the one sentence a customer can act on.
   ///
-  /// Idempotent and safe to call repeatedly: the server keys the row by token
-  /// and reassigns the owner, so calling it on every app start is the cheapest
-  /// way to survive reinstalls, account switches and server-side pruning.
+  /// Never the raw object. A `java.util.concurrent.ExecutionException:
+  /// SERVICE_NOT_INTERNAL` in the notification card is not information, it is a
+  /// stack trace in a place where a person is looking for a reason — and it
+  /// hides the actual finding, which is almost always "Google is unreachable
+  /// from this phone, so notifications arrive a few minutes later instead".
+  static String humanise(Object error) {
+    final text = error.toString().replaceAll('\n', ' ').trim();
+    final persian = RegExp(r'[\u0600-\u06FF]');
+    if (error is TimeoutException) {
+      return 'سرویس اعلان گوگل پاسخ نداد. اتصال اینترنت/VPN گوشی و Google Play services را بررسی کنید و «ثبت دوباره» را بزنید.';
+    }
+    if (error is PlatformException) {
+      switch (error.code) {
+        case 'TOKEN_TIMEOUT':
+          return 'دریافت توکن اعلان از گوگل بیش از حد طول کشید. اتصال اینترنت/VPN گوشی را بررسی کنید و دوباره تلاش کنید.';
+        case 'TOKEN_FAILED':
+        case 'TOKEN_EMPTY':
+        case 'NOT_INITIALISED':
+          return 'سرویس اعلان گوگل (Firebase) روی این گوشی در دسترس نیست؛ اعلان‌ها با کمی تأخیر داخل برنامه می‌رسند. با اتصال VPN یا به‌روزرسانی Google Play services می‌توانید اعلان فوری هم بگیرید.';
+        case 'FIREBASE_NOT_CONFIGURED':
+          final native = (error.message ?? '').trim();
+          return persian.hasMatch(native)
+              ? native
+              : 'تنظیمات اعلان در این نسخهٔ برنامه کامل نیست؛ نسخهٔ رسمی تازه را نصب کنید.';
+      }
+      final message = (error.message ?? '').trim();
+      if (persian.hasMatch(message) && !_looksTechnical(message)) return message;
+      return 'ارتباط با سرویس اعلان برقرار نشد. اینترنت/VPN گوشی را بررسی کنید و «ثبت دوباره» را بزنید.';
+    }
+    if (_looksTechnical(text)) {
+      return 'ارتباط با سرویس اعلان برقرار نشد. اینترنت/VPN گوشی را بررسی کنید و «ثبت دوباره» را بزنید.';
+    }
+    if (persian.hasMatch(text)) return text;
+    return 'ثبت گوشی برای اعلان انجام نشد. اینترنت را بررسی کنید و «ثبت دوباره» را بزنید.';
+  }
+
+  /// Does this string smell like an exception rather than a sentence?
+  static bool _looksTechnical(String value) {
+    final lower = value.toLowerCase();
+    const markers = [
+      'exception', 'java.', 'ioexception', 'service_', 'stack', 'errno',
+      'socketexception', 'handshake', 'platformexception', 'unsupported',
+      'null check', 'http 5', 'http 4', 'errno =',
+    ];
+    return markers.any(lower.contains);
+  }
+
+  /// Upload this installation for the signed-in account.
+  ///
+  /// Registers the Firebase token when there is one, and the feed identity when
+  /// there is not, so the server never sees an installation it does not know
+  /// about. Idempotent and safe to call repeatedly: the server keys the row by
+  /// token and reassigns the owner, so calling it on every app start is the
+  /// cheapest way to survive reinstalls, account switches and server-side
+  /// pruning.
   static Future<bool> registerWithServer({bool force = false}) async {
     if (!Platform.isAndroid) return false;
     if (!session.isSignedIn) return false;
     final token = _token ?? await _rememberedToken();
-    if (token == null || token.isEmpty) return false;
-    // Skip a redundant call when nothing changed since the last success — but
-    // always retry when the server rejected it or the account changed.
+    final id = await installId();
+    // A real token is the fast channel; without one the phone is still
+    // registered — as a feed device. Never "nothing": that is the state that
+    // told the customer their phone was not registered.
+    final isFcm = token != null && token.isNotEmpty;
+    final uploadToken = isFcm ? token : '$feedTokenPrefix$id';
+    final transport = isFcm ? 'fcm' : 'feed';
+
     final prefs = await SharedPreferences.getInstance();
-    final marker = '${session.serverUrl}|${session.userId}|$token';
+    final marker = '${session.serverUrl}|${session.userId}|$uploadToken';
     if (!force && prefs.getString(_registeredFor) == marker) {
       await _clearError();
       return true;
@@ -198,68 +306,132 @@ class PushService {
 
     try {
       await registerPushDevice(
-        token: token,
+        token: uploadToken,
+        transport: transport,
+        installId: id,
         appVersion: appVersion,
         deviceName: deviceName,
         deviceMaker: maker,
       );
       await prefs.setString(_registeredFor, marker);
       await _clearError();
+      if (isFcm) {
+        // The phone finally has a Firebase token, so the feed row for this same
+        // installation is retired: one physical phone must never count as two
+        // devices. The server also does this on registration with an install id;
+        // this covers a server that predates that.
+        unawaited(_retireFeedRow(id));
+      }
       return true;
     } catch (error) {
       // Kept, not swallowed: the «اعلان‌ها» screen shows this line, which is
       // the difference between «no device registered» being a mystery and
       // being a fixable sentence. The marker is NOT written, so nothing here
       // can mask a failed attempt as a registered device.
-      await _rememberError(error);
+      await _rememberError(humanise(error));
       return false;
     }
   }
 
-  /// Ask the platform for the current token.
+  static Future<void> _retireFeedRow(String installId) async {
+    try {
+      await unregisterPushDevice('$feedTokenPrefix$installId');
+    } catch (_) {
+      // Harmless: the server retires it itself when an fcm row arrives with the
+      // same install id, and a stale feed row only adds a duplicate log line.
+    }
+  }
+
+  /// Ask the platform for the current token, then register.
   ///
-  /// The native side fetches it from Firebase and, when it is fresh, also fires
-  /// `onNewToken`. Called after sign-in so the very first registration does not
-  /// wait for the next restart.
+  /// Retries by itself while the app is alive. A single attempt at sign-in is
+  /// how a phone that was behind a VPN-less network for one minute ended up
+  /// registered nowhere until the next manual «ثبت دوباره»; the notice is that
+  /// Firebase legitimately answers `SERVICE_NOT_AVAILABLE` and succeeds a minute
+  /// later.
   static Future<void> refreshToken() async {
     if (!Platform.isAndroid) return;
-    String? fetched;
-    var fetchFailed = false;
+    // Register whatever is provable right now — the feed identity needs no
+    // Google round trip — *before* asking Firebase. The token fetch can take up
+    // to 25 seconds and usually fails on a filtered network; if the app is
+    // closed in between, the phone must still be registered, not invisible.
+    await registerWithServer();
+    await _fetchAndRegister();
+    if (!session.isSignedIn) return;
+    final token = _token ?? await _rememberedToken();
+    if (token == null || token.isEmpty) _scheduleRetries();
+  }
+
+  /// Delays between automatic token attempts, while the process is alive.
+  ///
+  /// Short enough to catch the end of a VPN hiccup, sparse enough that a phone
+  /// without Google Play services costs nothing: five attempts, then it stops
+  /// until the next start, sign-in or manual retry.
+  static const _retryDelays = [
+    Duration(seconds: 5),
+    Duration(seconds: 20),
+    Duration(seconds: 60),
+    Duration(minutes: 3),
+    Duration(minutes: 10),
+  ];
+
+  static void _scheduleRetries() {
+    if (_retryTimer != null) return;
+    if (_retryStep >= _retryDelays.length) return;
+    final delay = _retryDelays[_retryStep];
+    _retryTimer = Timer(delay, () async {
+      _retryTimer = null;
+      _retryStep += 1;
+      if (!session.isSignedIn) return;
+      final token = _token ?? await _rememberedToken();
+      if (token != null && token.isNotEmpty) return;
+      await _fetchAndRegister();
+      final now = _token ?? await _rememberedToken();
+      if (now == null || now.isEmpty) _scheduleRetries();
+    });
+  }
+
+  static Future<void> _fetchAndRegister() async {
+    if (_requesting) return;
+    _requesting = true;
     try {
-      // The native side has its own20s watchdog; this cap is the Dart-side
-      // backstop so a stranded platform call can never freeze registration.
-      fetched = await _channel
-          .invokeMethod<String>('getToken')
-          .timeout(const Duration(seconds: 25));
-    } catch (error) {
-      // A broken platform channel is itself a finding; keep going with the
-      // remembered token, but remember why the fresh fetch failed — as the
-      // sentence the customer will see, not a stack string.
-      fetchFailed = true;
-      final String message;
-      if (error is TimeoutException) {
-        message = 'دریافت توکن فایربیس بیش از حد طول کشید.';
-      } else if (error is PlatformException) {
-        final text = error.message?.trim() ?? '';
-        message = text.isNotEmpty ? text : error.code;
-      } else {
-        message = error.toString();
+      String? fetched;
+      var fetchFailed = false;
+      try {
+        // The native side has its own 20s watchdog; this cap is the Dart-side
+        // backstop so a stranded platform call can never freeze registration.
+        fetched = await _channel
+            .invokeMethod<String>('getToken')
+            .timeout(const Duration(seconds: 25));
+      } catch (error) {
+        // A broken platform channel is itself a finding; keep going with the
+        // remembered token, but remember why the fresh fetch failed — as the
+        // sentence the customer will see, not a stack string.
+        fetchFailed = true;
+        await _rememberError(humanise(error));
       }
-      await _rememberError(message);
-    }
-    if (fetched != null && fetched.isNotEmpty) {
-      _token = fetched;
-      await _remember(fetched);
-    }
-    final ok = await registerWithServer(force: true);
-    if (!ok && !fetchFailed && session.isSignedIn) {
-      final tokenNow = _token ?? await _rememberedToken();
-      if (tokenNow == null) {
-        // The honest head of the «no registered device» trail: Firebase has
-        // not given this phone a token at all. Say so, where the customer can
-        // see it — not in a log only the developer reads.
-        await _rememberError('گوگل هنوز توکن اعلان نداده است؛ دسترسی خود Google Play services به اینترنت/VPN را بررسی و دوباره تلاش کنید.');
+      if (fetched != null && fetched.isNotEmpty) {
+        _token = fetched;
+        await _remember(fetched);
       }
+      final ok = await registerWithServer(force: true);
+      if (ok) {
+        _retryStep = 0;
+        _retryTimer?.cancel();
+        _retryTimer = null;
+      } else if (!fetchFailed && session.isSignedIn) {
+        final tokenNow = _token ?? await _rememberedToken();
+        if (tokenNow == null || tokenNow.isEmpty) {
+          // The honest head of the «no registered device» trail: Firebase has
+          // not given this phone a token, and the server call that registers the
+          // feed identity failed too.
+          await _rememberError(
+            'گوگل هنوز توکن اعلان نداده است؛ اعلان‌ها با کمی تأخیر داخل برنامه می‌رسند. برای اعلان فوری، دسترسی Google Play services به اینترنت/VPN را بررسی و «ثبت دوباره» را بزنید.',
+          );
+        }
+      }
+    } finally {
+      _requesting = false;
     }
   }
 
@@ -267,10 +439,13 @@ class PushService {
   /// receiving the previous customer's case updates.
   static Future<void> unregisterFromServer() async {
     final token = _token ?? await _rememberedToken();
-    if (token == null || token.isEmpty) return;
-    try {
-      await unregisterPushDevice(token);
-    } catch (_) {}
+    final id = await installId();
+    for (final candidate in [token, '$feedTokenPrefix$id']) {
+      if (candidate == null || candidate.isEmpty) continue;
+      try {
+        await unregisterPushDevice(candidate);
+      } catch (_) {}
+    }
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_registeredFor);
   }
