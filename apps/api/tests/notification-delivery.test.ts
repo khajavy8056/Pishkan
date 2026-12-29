@@ -15,11 +15,18 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { adminSession, app } from './helpers.js';
 import { updateSettings } from '../src/modules/settings/service.js';
+import { run } from '../src/db/index.js';
 import { notifyUser } from '../src/modules/notifications/service.js';
 
 const sent = vi.hoisted(() => [] as { userIds: string[]; payload: Record<string, any> }[]);
 
+// The engine routes Web Push per device; the recorder stands in for the browser's
+// push service, so what is asserted is still exactly what would go over the wire.
 vi.mock('../src/modules/notifications/push.js', () => ({
+  sendWebPushToDevice: vi.fn(async (subscriptionId: string, payload: Record<string, any>) => {
+    sent.push({ userIds: [subscriptionId], payload });
+    return { accepted: true, retryable: false, deadDevice: false };
+  }),
   sendPushToUsers: vi.fn(async (userIds: string[], payload: Record<string, any>) => {
     sent.push({ userIds, payload });
     return { sent: userIds.length };
@@ -55,6 +62,13 @@ beforeAll(async () => {
   adminId = me.body.data.id;
   // The browser channel has its own switch, off by default in a fresh install.
   await updateSettings({ 'sms.push_enabled': true }, { id: 'test', name: 'delivery' });
+  // One browser profile for this person: the engine routes to *devices*, and a
+  // subscription is a device. Without a row there is no audience to record.
+  await run(
+    `INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at)
+     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, endpoint) DO NOTHING`,
+    ['ps_delivery_test', adminId, 'https://push.example.test/endpoint/audience', 'p256dh-test', 'auth-test', new Date().toISOString()],
+  );
 });
 
 beforeEach(() => {

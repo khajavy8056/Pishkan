@@ -109,30 +109,41 @@ export async function notifyUser(userId: string, input: NotifyInput): Promise<vo
     }).catch(() => undefined);
   }
 
-  // Native push (FCM) is attempted for every persistent notice, not only the
-  // ones flagged `push: true`. The flag predates this channel and only ever
+  // Device delivery is attempted for every persistent notice, not only the ones
+  // flagged `push: true`. That flag predates the native channels and only ever
   // meant "the old Web Push browser bell"; a customer who registered a phone
-  // expects every notice in their feed to reach the tray, and a notification
-  // that exists in the app but never buzzed is exactly the complaint that
-  // started this work. Web Push stays behind its own flag so browsers that
-  // were never subscribed are not queried for nothing.
+  // expects every notice in their feed to reach the tray, and a notification that
+  // exists in the app but never buzzed is exactly the complaint that started this
+  // work.
   //
-  // Best-effort and non-blocking with respect to the business flow: a phone
-  // that cannot be reached must never fail the transaction that moved a case.
+  // Best-effort and non-blocking with respect to the business flow: a phone that
+  // cannot be reached must never fail the transaction that moved a case.
+  //
+  // One call for every device transport — FCM, APNs, Web Push, and the in-app
+  // feed identity of a phone Google cannot reach. The engine owns which devices
+  // this person has, what a failure means, and the retry bookkeeping; this
+  // function only says *what happened*. Before that, each transport was reached
+  // from here directly and each had its own idea of success, which is how the
+  // panel could report "sent" and "no device" for the same account.
   try {
-    const { pushToUsers } = await import('./fcm.js');
-    await pushToUsers([userId], {
+    const { dispatchNotification } = await import('./engine/index.js');
+    await dispatchNotification(userId, {
       title: input.title,
-      body: (input.body ?? '').slice(0, 500),
+      body: input.body ?? '',
       link: input.link ?? '',
-      notificationId,
       tag: (input.idempotencyKey ?? notificationId).slice(0, 120),
       kind: input.kind ?? 'info',
       progress: typeof input.progress === 'number' ? input.progress : null,
       stageLabel: input.stageLabel ?? '',
-    });
+      // Resolved once, here, and handed to the Web Push adapter only: the browser
+      // needs a route (`/app/support/123`), the native tray needs the pointer the
+      // app understands (`chat:123`).
+      webUrl: await pushTargetUrl(userId, input).catch(() => ''),
+    }, { notificationId });
   } catch {
-    // Never surfaced: push is a delivery channel, not part of the write.
+    // Never surfaced: delivery is a channel, not part of the write. The notice
+    // row is already stored and the queue job (if it was created) is picked up by
+    // the sweeper.
   }
 
   // The office's own push gateway, when it has one (پوشه، نجوا، چشمک, an ntfy
@@ -157,16 +168,6 @@ export async function notifyUser(userId: string, input: NotifyInput): Promise<vo
   // nowhere else — which is the whole reason staff say "برای کارمندها
   // نوتیفیکیشن کامل نمی‌آید". A device with no subscription costs one indexed
   // query, and sendPushToUsers is already best-effort.
-  {
-    const { sendPushToUsers } = await import('./push.js');
-    const url = await pushTargetUrl(userId, input);
-    await sendPushToUsers([userId], {
-      title: input.title,
-      body: (input.body ?? '').slice(0, 180),
-      url,
-      tag: (input.idempotencyKey ?? notificationId).slice(0, 64),
-    }).catch(() => undefined);
-  }
 }
 
 /**

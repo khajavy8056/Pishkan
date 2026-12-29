@@ -523,7 +523,7 @@ export async function logDelivery(entry: {
 const MAX_SEND_FAILURES = 10;
 
 /** A token is dead when Google says so explicitly. */
-function tokenIsDead(result: SendResult): boolean {
+export function tokenIsDead(result: Pick<SendResult, 'errorCode'>): boolean {
   return result.errorCode === 'UNREGISTERED' || result.errorCode === 'NOT_FOUND' || result.errorCode === 'INVALID_ARGUMENT';
 }
 

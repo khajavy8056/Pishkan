@@ -42,6 +42,7 @@ import { maintenanceChatRouter } from '../routes/maintenance-chat.js';
 import { publicChatRouter } from '../routes/public-chat.js';
 import { messengerWebhookRouter } from '../routes/messenger-webhooks.js';
 import { pushRouter } from '../routes/push.js';
+import { notificationEngineRouter } from '../routes/notification-engine.js';
 import { notificationsRouter } from '../routes/notifications.js';
 import { mailboxesRouter } from '../routes/mailboxes.js';
 import { mobileRouter } from '../routes/mobile.js';
@@ -358,6 +359,10 @@ export async function createApp(): Promise<Express> {
   app.use(['/api/public/chat','/api/v1/public/chat'], captureRouteMount(['/api/public/chat','/api/v1/public/chat']), publicChatRouter);
   app.use(['/api/webhooks/messenger','/api/v1/webhooks/messenger'], captureRouteMount(['/api/webhooks/messenger','/api/v1/webhooks/messenger']), messengerWebhookRouter);
   app.use(['/api/push','/api/v1/push'], captureRouteMount(['/api/push','/api/v1/push']), pushRouter);
+  // «مرکز مدیریت اعلان‌ها» — the engine's own surface: devices, queue, providers,
+  // per-device test send. Separate from /api/push, which stays the compatibility
+  // surface the shipped APKs already call.
+  app.use(['/api/notification-engine','/api/v1/notification-engine'], captureRouteMount(['/api/notification-engine','/api/v1/notification-engine']), notificationEngineRouter);
   app.use(['/api/notifications','/api/v1/notifications'], captureRouteMount(['/api/notifications','/api/v1/notifications']), notificationsRouter);
   app.use(['/api/mailboxes','/api/v1/mailboxes'], captureRouteMount(['/api/mailboxes','/api/v1/mailboxes']), mailboxesRouter);
   app.use(['/api/app','/api/v1/app'], captureRouteMount(['/api/app','/api/v1/app']), mobileRouter);

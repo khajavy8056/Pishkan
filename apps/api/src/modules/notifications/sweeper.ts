@@ -67,6 +67,11 @@ export async function sweep(): Promise<{ retried: number; escalated: number }> {
   if (running) return { retried: 0, escalated: 0 };
   running = true;
   try {
+    // The durable queue first: jobs a provider refused for now (503, timeout,
+    // channel switched off) are due again after their backoff, and nothing else
+    // would ever pick them up.
+    const { drain } = await import('./engine/index.js');
+    await drain(25).catch(() => ({ processed: 0 }));
     const retried = (await getBool('push.retry_enabled')) ? await retryUnacked() : 0;
     const escalated = await escalateToSms();
     // Hygiene piggyback: expired one-time email tokens older than a week go.
@@ -82,7 +87,7 @@ export async function sweep(): Promise<{ retried: number; escalated: number }> {
 async function retryUnacked(): Promise<number> {
   const rows = await dueForRetry(BATCH);
   if (!rows.length) return 0;
-  const { pushToUsers } = await import('./fcm.js');
+  const { dispatchNotification } = await import('./engine/index.js');
   const { relayToUsers } = await import('./relay.js');
   let sent = 0;
   for (const row of rows) {
@@ -96,8 +101,17 @@ async function retryUnacked(): Promise<number> {
       tag: row.notificationId.slice(0, 120),
       kind: row.kind,
     };
-    const result = await pushToUsers([row.userId], payload).catch(() => null);
-    if (result && result.sent > 0) sent += 1;
+    // Through the engine, so the retry knows exactly which devices already
+    // accepted this notice (the queue's idempotency key) instead of re-sending it
+    // to every device of the person on every tick.
+    const result = await dispatchNotification(row.userId, {
+      title: payload.title,
+      body: payload.body,
+      link: payload.link,
+      tag: payload.tag,
+      kind: payload.kind,
+    }, { notificationId: payload.notificationId, priority: 3 }).catch(() => null);
+    if (result && (result.sent > 0 || result.feed > 0)) sent += 1;
     await relayToUsers([row.userId], {
       title: payload.title,
       body: payload.body,
