@@ -13,15 +13,19 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/icon-180.png" />
     <link rel="apple-touch-icon" sizes="192x192" href="/icons/icon-192.png" />
     <!--
-      The manifest is what decides what gets *installed*.
+      What gets *installed* is decided here, not by this page.
 
-      Without it, «Add to Home Screen» on this page added **this page**: the
-      customer tapped the new icon and got the guide they had just read, and on
-      iOS the icon fell back to a screenshot of the page instead of the app's
-      artwork. Pointing the manifest at the app (`start_url: /`) means the same
-      gesture produces the real app, with the real icon, in standalone mode.
+      The manifest's `start_url` is the app root and its `id` is `/`, so
+      «Add to Home Screen» produces the application — its own logo, its own
+      name, opening on the app (or its login) instead of back on this guide.
+      Without a manifest the browser installs *the page you are on*, which is
+      how the guide itself ended up on home screens with a screenshot icon.
+
+      The manifest is declared at /install/manifest.webmanifest rather than
+      reused from the root so this page can never inherit a different start_url
+      later on.
     -->
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="manifest" href="/install/manifest.webmanifest" />
     <!--
       The page the office links next to the Android APK. It exists because the
       iPhone cannot be handed a file: the install is Safari's «Add to Home
@@ -56,6 +60,11 @@
       header img { width: 76px; height: 76px; border-radius: 20px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); background: #fff; }
       header h1 { font-size: 20px; margin: 14px 0 6px; font-weight: 800; }
       header p { margin: 0; font-size: 13px; opacity: 0.78; line-height: 1.9; }
+      .chip {
+        display: inline-flex; align-items: center; gap: 6px; margin-top: 12px;
+        padding: 6px 12px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+        background: rgba(255, 255, 255, 0.14); color: #fff; backdrop-filter: blur(6px);
+      }
       .card {
         background: var(--surface);
         border-radius: 22px;
@@ -64,11 +73,13 @@
         margin-bottom: 14px;
       }
       .card h2 { font-size: 15.5px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+      .card h3 { font-size: 13.5px; margin: 16px 0 8px; }
       .badge {
         display: inline-flex; align-items: center; justify-content: center;
         width: 30px; height: 30px; border-radius: 10px; background: rgba(29, 78, 216, 0.1); color: var(--primary);
         font-size: 15px;
       }
+      .badge-green { background: rgba(15, 157, 88, 0.12); color: var(--ok); }
       ol { margin: 0; padding: 0; list-style: none; counter-reset: step; }
       ol li {
         counter-increment: step;
@@ -98,18 +109,24 @@
         text-decoration: none; -webkit-tap-highlight-color: transparent;
       }
       .btn-primary { background: linear-gradient(180deg, #2563eb, var(--primary)); color: #fff; box-shadow: 0 10px 24px rgba(29, 78, 216, 0.28); }
+      .btn-green { background: linear-gradient(180deg, #12b76a, #0f9d58); color: #fff; box-shadow: 0 10px 24px rgba(15, 157, 88, 0.28); }
       .btn-ghost { background: #eef3fb; color: var(--primary); margin-top: 10px; }
       .note {
         background: #eff6ff; color: #1e3a5f; border-radius: 14px; padding: 12px;
         font-size: 12px; line-height: 1.9; margin-top: 10px;
       }
       .warn { background: #fff7ed; color: #7c2d12; }
+      .ok { background: #ecfdf3; color: #0b5132; }
       .hint { color: var(--muted); font-size: 11.5px; line-height: 1.85; margin: 8px 2px 0; }
       .row { display: flex; gap: 10px; }
       .row > * { flex: 1; }
+      .switch { text-align: center; font-size: 11.5px; color: #fff; opacity: 0.9; margin: 4px 0 14px; line-height: 2; }
+      .switch a { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
       footer { text-align: center; color: var(--muted); font-size: 11.5px; margin-top: 18px; line-height: 1.9; }
       [hidden] { display: none !important; }
       .kbd { font-family: ui-monospace, monospace; background: #eef3fb; border-radius: 6px; padding: 1px 5px; font-size: 12px; }
+      .fade { animation: fade 240ms ease-out; }
+      @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
     </style>
   </head>
   <body>
@@ -118,25 +135,26 @@
         <img src="/icons/icon-192.png" alt="تک پیشخوان" />
         <h1>تک پیشخوان روی گوشی شما</h1>
         <p>همان اپ مشتریان — بدون فروشگاه اپ، بدون نوار مرورگر</p>
+        <div class="chip" id="device-chip" hidden></div>
       </header>
 
       <!-- iPhone / iPad -->
       <section class="card" id="ios" hidden>
-        <h2><span class="badge">۱</span> نصب روی آیفون</h2>
+        <h2><span class="badge">۱</span> نصب روی آیفون و آیپد</h2>
         <ol>
           <li>این صفحه را در مرورگر <b>Safari</b> باز کنید.</li>
-          <li>دکمهٔ <b>اشتراک‌گذاری</b> (مربع با فلش رو به بالا) را در نوار پایین بزنید.</li>
-          <li>در فهرست، <b>Add to Home Screen</b> («افزودن به صفحهٔ اصلی») را انتخاب کنید.</li>
-          <li>نام «تک پیشخوان» را تأیید کنید و <b>Add</b> را بزنید؛ اپ از آیکن صفحهٔ اصلی باز می‌شود.</li>
+          <li>دکمهٔ زیر را بزنید تا فهرست اشتراک‌گذاری باز شود.</li>
+          <li>در همان فهرست، <b>Add to Home Screen</b> («افزودن به صفحهٔ اصلی») را انتخاب کنید.</li>
+          <li>نام «تک پیشخوان» را تأیید کنید و <b>Add</b> را بزنید؛ از این به بعد اپ از آیکن صفحهٔ اصلی و بدون نوار مرورگر باز می‌شود.</li>
         </ol>
         <!--
-          The button the customer asks for: «دکمه‌ای که اشتراک‌گذاری را باز کند».
+          One tap, then the sheet — that is the maximum iOS allows.
 
-          iOS gives no page the right to add itself to the home screen, so the
-          closest possible one-tap path is Safari's own share sheet — which is
-          exactly where «Add to Home Screen» lives. Tapping this opens that sheet
-          with the app's link already in it; the four steps below then explain the
-          one row to pick.
+          No page can add itself to the home screen; Snap, Telegram and every
+          other web app on iPhone go through this same sheet. What the button
+          *can* control is the address that gets saved: it moves the tab to the
+          app root before opening the sheet, so «Add to Home Screen» installs the
+          application (with its real logo) instead of this guide.
         -->
         <button class="btn btn-primary" id="ios-add" type="button" style="margin-top: 14px">
           <span id="ios-add-label">افزودن به صفحهٔ اصلی</span>
@@ -166,17 +184,38 @@
 
       <!-- Android -->
       <section class="card" id="android" hidden>
-        <h2><span class="badge">۲</span> نصب روی اندروید</h2>
-        <ol>
-          <li>اپ را در <b>Chrome</b> باز کنید (اگر از اپ دیگری باز شده، از منوی ⋮ «Open in Chrome» را بزنید).</li>
-          <li>یا در همین صفحه دکمهٔ <b>نصب اپ</b> را بزنید.</li>
-          <li>اگر خواستید نسخهٔ اندروید را از همان لینک همیشگی نصب کنید، از فایل APK استفاده کنید.</li>
-        </ol>
-        <a class="btn btn-primary" id="android-install" href="/" style="margin-top: 12px">نصب / باز کردن اپ</a>
-        <a class="btn btn-ghost" id="android-apk" href="#" hidden>دانلود نسخهٔ اندروید (APK)</a>
-        <p class="hint">
-          نسخهٔ وب و نسخهٔ اندروید یک حساب و یک پرونده دارند؛ هرکدام را نصب کنید، بقیهٔ درخواست‌ها همان‌جا هستند.
+        <h2><span class="badge badge-green">۲</span> کاربر اندروید هستید؟</h2>
+        <p class="hint" style="margin-top: 0">
+          برای استفاده از اپلیکیشن تک‌پیشخوان، نسخهٔ اندروید را دانلود و نصب کنید.
         </p>
+        <!--
+          Straight to the file. `/downloads/pishkan-android-latest.apk` is the
+          stable address the office's server keeps replacing in place, and it is
+          proxied on this same origin — so the button needs no redirect, no
+          store, and no second link to keep up to date. `?apk=` still overrides
+          it for a one-off test build.
+        -->
+        <a class="btn btn-green" id="android-apk" href="/downloads/pishkan-android-latest.apk"
+           download="pishkan-android.apk" rel="noopener" style="margin-top: 14px">
+          دانلود مستقیم اپلیکیشن اندروید
+        </a>
+        <p class="hint" id="android-apk-hint" style="text-align: center">
+          فایل APK رسمی، امضاشده با کلید دفتر — حدود ۳۰ مگابایت.
+        </p>
+
+        <div id="android-after" hidden>
+          <h3>بعد از دانلود، نصب در سه گام</h3>
+          <ol>
+            <li>اعلان دانلود را در بالای صفحه بزنید (یا فایل را از پوشهٔ <b>Downloads</b> باز کنید).</li>
+            <li>اگر اندروید اجازه خواست، «نصب از منابع ناشناس» (Install unknown apps) را برای همان مرورگر روشن کنید.</li>
+            <li><b>Install</b> را بزنید؛ آیکن «تک پیشخوان» به صفحهٔ برنامه‌ها اضافه می‌شود.</li>
+          </ol>
+          <div class="note ok">
+            اپ اندروید و نسخهٔ وب یک حساب و یک پرونده دارند؛ هرکدام را نصب کنید، درخواست‌های قبلی همان‌جا هستند.
+          </div>
+        </div>
+
+        <a class="btn btn-ghost" href="/">نسخهٔ وب (بدون نصب)</a>
       </section>
 
       <!-- Desktop / unknown -->
@@ -188,7 +227,19 @@
           <li>اپ در پنجرهٔ مستقل و بدون نوار مرورگر باز می‌شود.</li>
         </ol>
         <a class="btn btn-primary" href="/" style="margin-top: 12px">باز کردن اپ</a>
+        <div class="note">
+          گوشی دارید؟ نسخهٔ اندروید را از همین صفحه نصب کنید؛
+          <a href="?platform=android">راهنمای اندروید</a> و
+          <a href="?platform=ios">راهنمای آیفون</a> از همین‌جا باز می‌شوند.
+        </div>
       </section>
+
+      <!-- Never leave a mis-detected phone stuck: the other guide is one tap away. -->
+      <p class="switch" id="switch" hidden>
+        راهنمای دستگاه دیگر:
+        <a href="?platform=ios" data-platform="ios">آیفون</a> ·
+        <a href="?platform=android" data-platform="android">اندروید</a>
+      </p>
 
       <footer>
         تک پیشخوان — سامانهٔ خدمات دفتر پیشخوان<br />
@@ -199,6 +250,7 @@
     <script>
       (function () {
         var ua = navigator.userAgent || '';
+        var params = new URLSearchParams(location.search);
         var ios = /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && 'ontouchend' in document);
         var android = /Android/i.test(ua);
         var webview = /Instagram/i.test(ua) ? 'اینستاگرام'
@@ -214,41 +266,97 @@
           : /; wv\)/.test(ua) ? 'یک اپ دیگر'
           : '';
 
+        // A browser on an Android phone that is *not* Chrome cannot install a
+        // PWA (Samsung Internet can, most in-app browsers cannot) — but it can
+        // always download the APK, which is why Android's card leads with the
+        // file and keeps the web app as a second option.
         var show = function (id) {
           var el = document.getElementById(id);
           if (el) el.hidden = false;
+          return el;
         };
 
-        if (ios && webview) {
-          var inapp = document.getElementById('inapp');
-          var ios = document.getElementById('ios');
-          show('inapp');
-          document.getElementById('inapp-text').textContent =
-            'این صفحه داخل «' + webview + '» باز شده و آن اپ اجازهٔ نصب روی صفحهٔ اصلی آیفون را نمی‌دهد.';
-          show('ios');
-          // The four Safari steps are unreachable until the customer leaves this
-          // app, so the escape hatch is what they see first.
-          document.querySelector('.wrap').insertBefore(inapp, ios);
-        } else if (ios) {
-          show('ios');
-        } else if (android) {
+        // A hand-picked platform (?platform=ios|android) always wins over the
+        // user agent: that is how the switch links, and how the office can send
+        // one guide to a specific person.
+        var forced = params.get('platform');
+        var platform = forced === 'ios' || forced === 'android'
+          ? forced
+          : ios ? 'ios' : android ? 'android' : 'desktop';
+
+        var chip = document.getElementById('device-chip');
+        if (platform !== 'desktop' && !forced) {
+          var label = platform === 'ios' ? 'آیفون / آیپد شناسایی شد' : 'اندروید شناسایی شد';
+          chip.textContent = '✓ ' + label + ' — راهنمای همین دستگاه نمایش داده می‌شود';
+          chip.hidden = false;
+        }
+
+        if (platform === 'ios') {
+          if (webview) {
+            var inapp = document.getElementById('inapp');
+            var iosCard = document.getElementById('ios');
+            show('inapp');
+            document.getElementById('inapp-text').textContent =
+              'این صفحه داخل «' + webview + '» باز شده و آن اپ اجازهٔ نصب روی صفحهٔ اصلی آیفون را نمی‌دهد.';
+            show('ios');
+            // The four Safari steps are unreachable until the customer leaves
+            // this app, so the escape hatch is what they see first.
+            document.querySelector('.wrap').insertBefore(inapp, iosCard);
+          } else {
+            show('ios');
+          }
+          document.getElementById('switch').hidden = false;
+        } else if (platform === 'android') {
+          // Android never sees the iPhone steps: different mechanism entirely,
+          // and showing both is what made the page confusing.
           show('android');
+          document.getElementById('switch').hidden = false;
         } else {
           show('desktop');
         }
 
-        // The office can point this at the APK without editing the app: either
-        // the constant below, or ?apk=<url> on the link it publishes.
-        var apkUrl = new URLSearchParams(location.search).get('apk') || '';
-        if (apkUrl) {
-          var link = document.getElementById('android-apk');
-          link.href = apkUrl;
-          link.hidden = false;
+        // The office can point this at a specific build without editing the app:
+        // ?apk=<url> on the published link.
+        var apkOverride = params.get('apk');
+        var apkLink = document.getElementById('android-apk');
+        if (apkOverride) {
+          apkLink.href = apkOverride;
+          apkLink.removeAttribute('download');
         }
 
-        // If this page ever *was* installed (a browser that ignored the
-        // manifest's start_url, or an icon added before this fix), the icon still
-        // has to open the app — never the guide.
+        // The short install guide appears *because* the download started, not
+        // before it: three steps about a file nobody has yet is noise.
+        apkLink.addEventListener('click', function () {
+          var after = document.getElementById('android-after');
+          setTimeout(function () {
+            after.hidden = false;
+            after.classList.add('fade');
+            document.getElementById('android-apk-hint').textContent =
+              'دانلود شروع شد. اگر فایل ذخیره نشد، دوباره همین دکمه را بزنید.';
+          }, 600);
+        });
+
+        /**
+         * Move the tab onto the app's own address before anything is installed.
+         *
+         * iOS saves *the current document* when «Add to Home Screen» is picked,
+         * while older Safari versions ignore the manifest's `start_url`. Renaming
+         * the address bar to `/` (without reloading — this page is
+         * self-contained, every link and image is absolute) is what makes the
+         * installed icon belong to the app rather than to `/install`. If the
+         * customer backs out, they keep the guide on screen; if they refresh,
+         * they land in the app.
+         */
+        function moveToAppAddress() {
+          try {
+            if (location.pathname !== '/') {
+              history.replaceState({ installGuide: true }, '', '/');
+            }
+          } catch (_) {}
+        }
+
+        // If this page *was* installed (a browser that ignored the manifest, or
+        // an icon added before this fix), the icon still has to open the app.
         var standalone = window.navigator.standalone === true
           || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
         if (standalone) {
@@ -256,38 +364,46 @@
           return;
         }
 
-        document.getElementById('ios-add').addEventListener('click', async function () {
-          var label = document.getElementById('ios-add-label');
-          var hint = document.getElementById('ios-add-hint');
-          try {
-            if (navigator.share) {
-              await navigator.share({
-                title: 'تک پیشخوان',
-                text: 'اپ خدمات دفتر پیشخوان — نصب روی صفحهٔ اصلی آیفون',
-                url: location.origin + '/'
-              });
-              label.textContent = 'فهرست باز شد ✓ — «Add to Home Screen» را بزنید';
-              hint.textContent = 'اگر «Add to Home Screen» را نمی‌بینید، در همان فهرست کمی پایین‌تر بروید.';
-              return;
+        var addButton = document.getElementById('ios-add');
+        if (addButton) {
+          addButton.addEventListener('click', async function () {
+            var label = document.getElementById('ios-add-label');
+            var hint = document.getElementById('ios-add-hint');
+            // The address first, then the sheet: the sheet reads the address.
+            moveToAppAddress();
+            try {
+              if (navigator.share) {
+                await navigator.share({
+                  title: 'تک پیشخوان',
+                  text: 'اپ خدمات دفتر پیشخوان — نصب روی صفحهٔ اصلی آیفون',
+                  url: location.origin + '/'
+                });
+                label.textContent = 'فهرست باز شد ✓ — «Add to Home Screen» را بزنید';
+                hint.textContent = 'اگر «Add to Home Screen» را نمی‌بینید، در همان فهرست کمی پایین‌تر بروید.';
+                return;
+              }
+            } catch (_) {
+              // The customer closed the sheet, or the browser refused it. The
+              // written steps are still the fallback — and the address is
+              // already the app's, so tapping Safari's own share button works.
             }
-          } catch (_) {
-            // The customer closed the sheet, or the browser refused it. Falling
-            // through to the written steps is still better than a dead button.
-          }
-          label.textContent = 'دکمهٔ اشتراک‌گذاری پایین Safari (مربع با فلش) را بزنید';
-          hint.textContent = 'در فهرست باز شده «Add to Home Screen» را انتخاب کنید — گام ۲ و ۳ بالا.';
-          document.getElementById('ios').scrollIntoView({ behavior: 'smooth', block: 'start' });
-        });
+            label.textContent = 'دکمهٔ اشتراک‌گذاری پایین Safari (مربع با فلش) را بزنید';
+            hint.textContent = 'در فهرست باز شده «Add to Home Screen» را انتخاب کنید — گام ۳ بالا.';
+            document.getElementById('ios').scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
+        }
 
-        document.getElementById('copy').addEventListener('click', async function () {
-          var button = this;
-          try {
-            await navigator.clipboard.writeText(location.origin + '/');
-            button.textContent = 'لینک کپی شد ✓';
-          } catch (_) {
-            button.textContent = 'لطفاً لینک را از نوار آدرس کپی کنید';
-          }
-        });
+        var copyButton = document.getElementById('copy');
+        if (copyButton) {
+          copyButton.addEventListener('click', async function () {
+            try {
+              await navigator.clipboard.writeText(location.origin + '/install');
+              copyButton.textContent = 'لینک کپی شد ✓';
+            } catch (_) {
+              copyButton.textContent = 'لطفاً لینک را از نوار آدرس کپی کنید';
+            }
+          });
+        }
       })();
     </script>
   </body>

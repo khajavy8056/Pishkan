@@ -20,6 +20,7 @@ import { param } from '../http/params.js';
 import { cooperationType } from '../modules/payroll/compensation.js';
 import { normalizeMobile, isValidMobile } from '../modules/sms/provider.js';
 import { requestMfaRecovery, proveMfaRecovery, listMfaRecoveries, approveMfaRecovery } from '../modules/auth/mfa-recovery.js';
+import { closeAttendance } from '../modules/workforce/attendance.js';
 import { ok } from '../http/respond.js';
 
 import { profileState, validNationalId } from '../modules/profiles/service.js';
@@ -342,16 +343,56 @@ authRouter.get('/me', requireAuth, asyncRoute(async (req, res) => {
   });
 }));
 
+/**
+ * Signing out ends the shift.
+ *
+ * A staff member who signed out left the office; the row they opened when they
+ * arrived stayed open forever, so their day showed no exit, the hours were never
+ * computed, and the next morning the check-in button refused with «قبلاً ثبت
+ * شده». The rule lives here rather than in the browser because a client can be
+ * old, cached or bypassed — and because the exit that matters is the one the
+ * server saw.
+ *
+ * The opposite case is just as deliberate: **closing the tab, losing the network
+ * or backgrounding the phone must not close anything.** Nothing here runs unless
+ * a request actually reaches this endpoint, so a dropped connection can never
+ * invent hours for someone who is still at work.
+ */
+async function endShiftOnSignOut(req: any, reason: 'خروج از حساب' | 'خروج از همهٔ دستگاه‌ها') {
+  if (!req.auth || req.auth.user.kind === 'customer') return null;
+  return closeAttendance({
+    userId: req.auth.user.id,
+    at: new Date(),
+    source: 'auto_logout',
+    reason,
+    actorId: req.auth.user.id,
+    actorName: req.auth.user.fullName,
+    ip: req.ip,
+  }).catch(() => null);
+}
+
 authRouter.post('/logout', asyncRoute(async (req, res) => {
+  const shift = await endShiftOnSignOut(req, 'خروج از حساب');
   if (req.auth) await revokeSession(req.auth.sessionId);
   clearSessionCookie(res);
-  res.json({ ok: true, data: { message: 'از حساب خارج شدید.' } });
+  res.json({
+    ok: true,
+    data: {
+      message: 'از حساب خارج شدید.',
+      // The client shows this instead of letting the person discover a closed
+      // shift the next morning.
+      shiftClosed: Boolean(shift?.closed),
+      workedMinutes: shift?.minutes ?? null,
+      earlyExit: Boolean(shift?.early),
+    },
+  });
 }));
 
 authRouter.post('/logout-all', requireAuth, asyncRoute(async (req, res) => {
+  const shift = await endShiftOnSignOut(req, 'خروج از همهٔ دستگاه‌ها');
   const count = await revokeAllSessions(req.auth!.user.id);
   clearSessionCookie(res);
-  res.json({ ok: true, data: { revoked: count } });
+  res.json({ ok: true, data: { revoked: count, shiftClosed: Boolean(shift?.closed), workedMinutes: shift?.minutes ?? null } });
 }));
 
 authRouter.get('/sessions', requireAuth, asyncRoute(async (req, res) => {
@@ -363,7 +404,11 @@ authRouter.delete('/sessions/:id', requireAuth, asyncRoute(async (req, res) => {
   const session = await one<{ user_id: string }>('SELECT user_id FROM sessions WHERE id = ?', [param(req, 'id')]);
   if (!session || session.user_id !== req.auth!.user.id) throw forbidden();
   await revokeSession(param(req, 'id'));
-  if (param(req, 'id') === req.auth!.sessionId) clearSessionCookie(res);
+  // Signing out *this* device from the session list is a sign-out like any other.
+  if (param(req, 'id') === req.auth!.sessionId) {
+    await endShiftOnSignOut(req, 'خروج از حساب');
+    clearSessionCookie(res);
+  }
   res.json({ ok: true, data: { message: 'نشست بسته شد.' } });
 }));
 

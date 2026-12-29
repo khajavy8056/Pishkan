@@ -6,7 +6,7 @@ import {
   Headphones, LogIn, LogOut, Medal, PiggyBank, RefreshCw, ShoppingCart, Coffee, Trophy, Wallet,
 } from 'lucide-react';
 import { AppShell } from '../../components/shell';
-import { Badge, Button, Card, EmptyState, Input, Loading, StatusBadge, Switch, Tabs, useToast } from '../../components/ui';
+import { Badge, Button, Card, EmptyState, Input, Loading, Modal, StatusBadge, Switch, Tabs, Textarea, useToast } from '../../components/ui';
 import {
   Donut, GlossyStat, HeroShell, LineChart, MoreLink, PanelCard, QuickTile, Ring, SoftBars, Sparkline,
 } from '../../components/panel';
@@ -55,7 +55,7 @@ interface Ctx {
   summary: any;
   busy: boolean;
   checkIn: () => void;
-  checkOut: (at?: string) => void;
+  checkOut: (at?: string, early?: { reason: string; note: string }) => void;
   toggleAvailability: () => void;
   reload: () => void;
 }
@@ -166,6 +166,7 @@ function AttendanceCard({ ctx }: { ctx: Ctx }) {
   const open = Boolean(att?.open);
   const staleDay = open && Boolean(att?.date) && Boolean(wl?.serverDate) && att.date !== wl.serverDate;
   const [exitTime, setExitTime] = useState('');
+  const [exitDialog, setExitDialog] = useState(false);
   const worked = typeof att?.workedMinutes === 'number'
     ? att.workedMinutes
     : checkInMs ? Math.max(0, Math.round(((checkOutMs ?? Date.now()) - checkInMs) / 60_000)) : 0;
@@ -214,12 +215,77 @@ function AttendanceCard({ ctx }: { ctx: Ctx }) {
       <div className="mt-4">
         {open
           ? <Button variant="danger" className="w-full" loading={ctx.busy}
-              onClick={() => ctx.checkOut(staleDay && exitTime && att?.date ? new Date(`${att.date}T${exitTime}:00+03:30`).toISOString() : undefined)}>
+              onClick={() => {
+                const at = staleDay && exitTime && att?.date ? new Date(`${att.date}T${exitTime}:00+03:30`).toISOString() : undefined;
+                // Leaving before the shift ends has to be explained. The server
+                // refuses the exit without a reason either way; asking first is
+                // what makes that refusal never happen.
+                if (!at && wl?.earlyExitRequired) { setExitDialog(true); return; }
+                ctx.checkOut(at);
+              }}>
               <LogOut className="size-4" /> ثبت خروج{staleDay ? ' شیفت باز' : ''}
             </Button>
           : <Button className="btn-gradient w-full" loading={ctx.busy} onClick={ctx.checkIn} disabled={Boolean(att?.checkOut) && !open}><LogIn className="size-4" /> {att?.checkOut && !open ? 'حضور امروز کامل است' : 'ثبت ورود'}</Button>}
       </div>
+      <EarlyExitDialog
+        open={exitDialog}
+        shiftEnd={shift?.endTime ?? ''}
+        busy={ctx.busy}
+        onCancel={() => setExitDialog(false)}
+        onSubmit={(reason, note) => { setExitDialog(false); ctx.checkOut(undefined, { reason, note }); }}
+      />
     </PanelCard>
+  );
+}
+
+/**
+ * «چرا زودتر می‌روید؟»
+ *
+ * The office asked for the sentence to be unskippable, so the confirm button
+ * stays disabled until a reason is picked *and* something is written. The server
+ * enforces the same rule on its own, which is what makes it a rule and not a
+ * suggestion.
+ */
+const EARLY_EXIT_REASONS = ['انجام کار ضروری', 'مشکل شخصی', 'هماهنگی با مدیر دفتر', 'سایر موارد'];
+
+function EarlyExitDialog({ open, shiftEnd, busy, onCancel, onSubmit }: {
+  open: boolean; shiftEnd: string; busy: boolean; onCancel: () => void;
+  onSubmit: (reason: string, note: string) => void;
+}) {
+  const [reason, setReason] = useState('');
+  const [note, setNote] = useState('');
+  useEffect(() => { if (open) { setReason(''); setNote(''); } }, [open]);
+  const ready = reason.length > 0 && note.trim().length >= 3;
+  return (
+    <Modal open={open} onClose={onCancel} title="خروج قبل از پایان شیفت"
+      footer={<>
+        <Button variant="ghost" onClick={onCancel}>انصراف</Button>
+        <Button variant="danger" disabled={!ready} loading={busy} onClick={() => onSubmit(reason, note.trim())}>ثبت دلیل و خروج</Button>
+      </>}>
+      <p className="rounded-xl bg-amber-50 p-3 text-[12px] leading-6 text-amber-900">
+        شما در حال خروج قبل از پایان زمان تعیین‌شده شیفت خود هستید
+        {shiftEnd ? ` (پایان شیفت ${faNum(shiftEnd)})` : ''}. لطفاً دلیل خروج زودهنگام خود را توضیح دهید.
+      </p>
+      <div className="mt-3 space-y-3">
+        <div>
+          <p className="label mb-1.5">دلیل خروج <span className="text-rose-700">*</span></p>
+          <div className="flex flex-wrap gap-1.5">
+            {EARLY_EXIT_REASONS.map((item) => (
+              <button key={item} type="button" aria-pressed={reason === item} onClick={() => setReason(item)}
+                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${reason === item ? 'bg-brand-600 text-white shadow-sm' : 'bg-surface-3 text-navy-600 ring-1 ring-inset ring-navy-900/10'}`}>
+                {item}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <p className="label mb-1.5">توضیحات <span className="text-rose-700">*</span></p>
+          <Textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={500}
+            placeholder="مثلاً: با هماهنگی مدیر دفتر برای مراجعه به بانک" />
+          <p className="mt-1 text-[10px] text-navy-400">این توضیح همراه ساعت خروج در گزارش حضور و غیاب ثبت می‌شود.</p>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
@@ -647,11 +713,16 @@ export function StaffWorkbench() {
     } finally { setBusy(false); }
   };
 
-  const checkOut = async (at?: string) => {
+  const checkOut = async (at?: string, early?: { reason: string; note: string }) => {
     setBusy(true);
     try {
-      const res = await api.post<{ data: any }>('/api/shifts/attendance/check-out', at ? { checkOut: at } : undefined);
-      notify(`خروج ثبت شد. مدت حضور: ${faNum(Math.round(res.data.workedMinutes / 60))} ساعت`, 'success');
+      const body: Record<string, unknown> = {};
+      if (at) body.checkOut = at;
+      if (early) { body.reason = early.reason; body.note = early.note; }
+      const res = await api.post<{ data: any }>('/api/shifts/attendance/check-out', Object.keys(body).length ? body : undefined);
+      const horn = faNum(Math.floor(res.data.workedMinutes / 60));
+      const daghighe = faNum(res.data.workedMinutes % 60);
+      notify(`خروج ثبت شد. مدت حضور: ${horn} ساعت و ${daghighe} دقیقه${res.data.early ? ' (خروج زودهنگام با دلیل ثبت‌شده)' : ''}`, 'success');
       void load();
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'خطا', 'error');
@@ -672,7 +743,7 @@ export function StaffWorkbench() {
 
   const ctx: Ctx = {
     user, brandName: brand.name, payroll, workload, summary, busy,
-    checkIn: () => void checkIn(), checkOut: (at?: string) => void checkOut(at),
+    checkIn: () => void checkIn(), checkOut: (at?: string, early?: { reason: string; note: string }) => void checkOut(at, early),
     toggleAvailability: () => void toggleAvailability(), reload: () => void load(),
   };
 

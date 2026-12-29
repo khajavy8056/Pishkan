@@ -1,0 +1,23 @@
+{
+  "name": "تک پیشخوان — خدمات دفتر پیشخوان",
+  "short_name": "تک پیشخوان",
+  "description": "ثبت درخواست خدمات دولتی، بارگذاری مدارک، پیگیری پرونده و پرداخت آنلاین — همان اپ مشتریان تک پیشخوان.",
+  "lang": "fa",
+  "dir": "rtl",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#071a2e",
+  "theme_color": "#071a2e",
+  "categories": ["government", "business", "productivity"],
+  "prefer_related_applications": false,
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/icon-1024.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any" }
+  ]
+}
