@@ -1,6 +1,9 @@
 import { tehranNow } from '../lib/tehran-time.js';
 import { officeScope } from '../lib/scope.js';
 import { hasPermission } from '../lib/permissions.js';
+import {
+  attendanceTiming, closeAttendance, shiftEndAt, shiftOnDay, tehranDateOf, tehranDayStartIso,
+} from '../modules/workforce/attendance.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncRoute, requireAuth, requirePermission } from '../http/middleware.js';
@@ -54,29 +57,6 @@ function mapShift(row: any) {
 }
 
 /* ------------------------------- attendance math --------------------------- */
-
-/**
- * The hours behind an attendance row.
- *
- * A row is two UTC instants; the office thinks in Tehran wall clock. Both facts
- * are needed, so this returns the numbers the UI has to show and nothing else:
- * minutes worked so far (open rows count up to *now*, which is what makes the
- * «چند ساعت حضور داشته» figure live instead of blank until someone remembered
- * to press a button), plus the Tehran date the row belongs to.
- */
-function attendanceTiming(row: any, nowMs = Date.now()) {
-  const inMs = row?.check_in ? new Date(row.check_in).getTime() : NaN;
-  if (Number.isNaN(inMs)) return { date: '', workedMinutes: 0, open: false };
-  const open = !row.check_out;
-  const outMs = open ? nowMs : new Date(row.check_out).getTime();
-  const workedMinutes = Math.max(0, Math.round(((Number.isNaN(outMs) ? nowMs : outMs) - inMs) / 60000));
-  return { date: tehranNow(new Date(inMs)).date, workedMinutes, open };
-}
-
-/** `YYYY-MM-DD` (Tehran) → the UTC instant that day started, for range queries. */
-function tehranDayStartIso(date: string): string {
-  return new Date(`${date}T00:00:00+03:30`).toISOString();
-}
 
 /* ------------------------------- templates -------------------------------- */
 
@@ -300,6 +280,11 @@ shiftsRouter.get('/attendance/list', requirePermission('attendance.view'), async
       id: r.id, userId: r.user_id, userName: r.user_name, checkIn: r.check_in, checkOut: r.check_out,
       date: timing.date, workedMinutes: timing.workedMinutes, open: timing.open,
       status: r.status, minutesLate: Number(r.minutes_late), note: r.note,
+      // How the day ended, and — when it ended early — the reason the employee
+      // gave. The report is where the office actually asks «چرا کم بود؟».
+      checkoutSource: r.checkout_source ?? null,
+      earlyExitReason: r.early_exit_reason ?? null,
+      earlyExitNote: r.early_exit_note ?? null,
     };
   }), { total: Number(total?.c ?? 0), page, pageSize });
 }));
@@ -349,7 +334,10 @@ shiftsRouter.post('/attendance/check-out', asyncRoute(async (req, res) => {
     // own day (someone went home without pressing the button): «حالا» would add
     // a whole night of fake hours to that day.
     checkOut: z.string().max(40).optional(),
-    note: z.string().max(200).optional(),
+    // Leaving before the shift ends has to be explained. The browser asks; this
+    // is what makes the rule true even if the browser does not.
+    reason: z.string().trim().max(120).optional(),
+    note: z.string().trim().max(500).optional(),
   }).parse(req.body ?? {});
   const userId = req.auth!.user.id;
   const open = body.id
@@ -367,16 +355,39 @@ shiftsRouter.post('/attendance/check-out', asyncRoute(async (req, res) => {
     if (parsed.getTime() <= new Date(open.check_in).getTime()) throw badRequest('ساعت خروج باید بعد از ساعت ورود باشد.');
     exit = parsed;
   }
-  await run('UPDATE attendance SET check_out = ?, note = COALESCE(?, note) WHERE id = ?', [
-    exit.toISOString(), body.note ?? null, open.id,
-  ]);
-  const minutes = Math.max(0, Math.round((exit.getTime() - new Date(open.check_in).getTime()) / 60000));
-  await writeAudit({
-    actorId: userId, actorName: req.auth!.user.fullName, action: 'attendance.checkout',
-    entityType: 'attendance', entityId: open.id,
-    after: { checkOut: exit.toISOString(), minutes, manual: Boolean(body.checkOut) }, ip: req.ip,
+
+  // «قبل از پایان شیفت» is decided from the shift of *that* day, in Tehran time —
+  // not from the browser's clock and not from a hard-coded hour.
+  const day = tehranDateOf(open.check_in);
+  const shift = await shiftOnDay(userId, day);
+  const end = shiftEndAt(shift, day);
+  const early = end !== null && exit.getTime() < end;
+  const liveDay = tehranDateOf(exit.toISOString()) === tehranNow().date;
+  if (early && liveDay && !body.reason) {
+    throw badRequest('شما در حال خروج قبل از پایان زمان تعیین‌شده شیفت خود هستید. لطفاً دلیل خروج زودهنگام خود را توضیح دهید.', {
+      code: 'early_exit_reason_required',
+      shiftEnd: shift?.end_time ?? null,
+    });
+  }
+
+  const result = await closeAttendance({
+    userId,
+    rowId: open.id,
+    at: exit,
+    source: early ? 'early' : 'self',
+    reason: early ? (body.reason ?? 'سایر موارد') : null,
+    note: body.note ?? null,
+    actorId: userId,
+    actorName: req.auth!.user.fullName,
+    ip: req.ip,
   });
-  ok(res, { checkOut: exit.toISOString(), workedMinutes: minutes, date: tehranNow(new Date(open.check_in)).date });
+  ok(res, {
+    checkOut: result.checkOut ?? exit.toISOString(),
+    workedMinutes: result.minutes ?? 0,
+    date: day,
+    early,
+    source: result.early ? 'early' : 'self',
+  });
 }));
 
 /**
@@ -394,6 +405,9 @@ shiftsRouter.patch('/attendance/:id', requirePermission('attendance.edit'), asyn
     checkOut: z.string().max(40).nullable().optional(),
     note: z.string().max(300).optional(),
     status: z.enum(['present', 'late', 'absent', 'leave']).optional(),
+    // The office may also record why a day was short; same columns as the
+    // employee's own early exit, so the report reads one way.
+    earlyExitReason: z.string().trim().max(120).optional(),
   }).parse(req.body ?? {});
   const row = await one<any>('SELECT * FROM attendance WHERE id = ?', [param(req, 'id')]);
   if (!row) throw notFound('ثبت حضور یافت نشد.');
@@ -411,11 +425,19 @@ shiftsRouter.patch('/attendance/:id', requirePermission('attendance.edit'), asyn
   if (outMs !== null && outMs <= inMs) throw badRequest('ساعت خروج باید بعد از ساعت ورود باشد.');
   if (outMs !== null && outMs > Date.now() + 60_000) throw badRequest('ساعت خروج نمی‌تواند در آینده باشد.');
 
+  const closesNow = outMs !== null && !row.check_out;
   await run(
-    'UPDATE attendance SET check_in = ?, check_out = ?, status = ?, note = COALESCE(?, note) WHERE id = ?',
+    `UPDATE attendance SET check_in = ?, check_out = ?, status = ?, note = COALESCE(?, note),
+       checkout_source = COALESCE(checkout_source, ?), early_exit_reason = COALESCE(?, early_exit_reason)
+     WHERE id = ?`,
     [
       new Date(inMs).toISOString(), outMs === null ? null : new Date(outMs).toISOString(),
-      body.status ?? row.status, body.note ?? null, row.id,
+      body.status ?? row.status, body.note ?? null,
+      // An open row the office closes here was closed by the office — say so,
+      // instead of leaving it looking like the employee pressed the button.
+      closesNow ? 'admin' : null,
+      body.earlyExitReason ?? null,
+      row.id,
     ],
   );
   await writeAudit({
@@ -461,11 +483,18 @@ shiftsRouter.get('/attendance/daily', asyncRoute(async (req, res) => {
     const entry = days.get(key) ?? {
       userId: row.user_id, userName: row.user_name, date: timing.date,
       minutes: 0, sessions: 0, open: false, firstIn: row.check_in, lastOut: row.check_out,
+      earlyExits: 0, autoLogouts: 0, earlyReasons: [] as string[],
     };
     entry.minutes += timing.workedMinutes;
     entry.sessions += 1;
     entry.open = entry.open || timing.open;
     if (!timing.open) entry.lastOut = row.check_out;
+    // Why the day is short, in the same row the hours are in.
+    if (row.checkout_source === 'early') {
+      entry.earlyExits += 1;
+      if (row.early_exit_reason) entry.earlyReasons.push(row.early_exit_reason);
+    }
+    if (row.checkout_source === 'auto_logout') entry.autoLogouts += 1;
     days.set(key, entry);
   }
   const list = [...days.values()].sort((a, b) => (a.date === b.date ? a.userName.localeCompare(b.userName) : b.date.localeCompare(a.date)));
@@ -578,19 +607,31 @@ shiftsRouter.get('/reports/attendance', requirePermission('attendance.view'), as
   const from = typeof req.query.from === 'string' ? req.query.from : new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
   const to = typeof req.query.to === 'string' ? req.query.to : new Date().toISOString().slice(0, 10);
   const rows = await q<any>(
-    `SELECT u.id, u.full_name, a.check_in, a.check_out, a.status, a.minutes_late
+    `SELECT u.id, u.full_name, a.check_in, a.check_out, a.status, a.minutes_late,
+            a.checkout_source, a.early_exit_reason
      FROM attendance a JOIN users u ON u.id = a.user_id
      WHERE a.check_in >= ? AND a.check_in <= ? ORDER BY a.check_in ASC`,
     [`${from}T00:00:00.000Z`, `${to}T23:59:59.999Z`],
   );
   const byUser: Record<string, any> = {};
   for (const row of rows) {
-    byUser[row.id] ??= { userId: row.id, fullName: row.full_name, days: 0, minutesWorked: 0, lateCount: 0, absentCount: 0 };
+    byUser[row.id] ??= {
+      userId: row.id, fullName: row.full_name, days: 0, minutesWorked: 0, lateCount: 0, absentCount: 0,
+      openCount: 0, earlyExitCount: 0, autoLogoutCount: 0, earlyExitReasons: [] as string[],
+    };
     const entry = byUser[row.id];
     entry.days += 1;
     if (row.check_out) entry.minutesWorked += Math.max(0, Math.round((new Date(row.check_out).getTime() - new Date(row.check_in).getTime()) / 60000));
+    else entry.openCount += 1;
     if (row.status === 'late') entry.lateCount += 1;
     if (row.status === 'absent') entry.absentCount += 1;
+    // Every exit is traceable from the report: normal, early (with its reason),
+    // or automatic on sign-out.
+    if (row.checkout_source === 'early') {
+      entry.earlyExitCount += 1;
+      if (row.early_exit_reason) entry.earlyExitReasons.push(row.early_exit_reason);
+    }
+    if (row.checkout_source === 'auto_logout') entry.autoLogoutCount += 1;
   }
   const shutdown = await q<any>(
     `SELECT user_id, COUNT(*) AS c FROM shifts WHERE shift_date >= ? AND shift_date <= ? AND status = 'absent' GROUP BY user_id`,

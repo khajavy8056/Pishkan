@@ -136,7 +136,17 @@ staffRouter.get('/me/workload', asyncRoute(async (req, res) => {
       serviceTitle: r.service_title, customerName: r.customer_name,
     })),
     pendingDocuments: pendingDocs.map((d) => ({ id: d.id, recordType: d.record_type, title: d.title, requestId: d.request_id, trackingCode: d.tracking_code, createdAt: d.created_at })),
-    shift: shift ? { id: shift.id, startTime: shift.start_time, endTime: shift.end_time } : null,
+    shift: shift ? {
+      id: shift.id, startTime: shift.start_time, endTime: shift.end_time,
+      // The end of the shift as an instant, so the card can tell «در حال خروج
+      // زودهنگام» from «شیفت تمام شده» without trusting the device clock.
+      endsAt: new Date(`${today}T${shift.end_time}:00+03:30`).toISOString(),
+    } : null,
+    // True only while an open row exists and the shift has not ended: that is
+    // exactly when an exit has to be explained.
+    earlyExitRequired: Boolean(
+      openRow && shift && Date.now() < new Date(`${today}T${shift.end_time}:00+03:30`).getTime(),
+    ),
     serverDate: today,
     attendance: attendance ? {
       id: attendance.id,

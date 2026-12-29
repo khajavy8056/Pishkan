@@ -112,6 +112,34 @@ void main() {
     expect(html, contains('id="ios-add"'));
     // An icon added before this fix still has to land in the app, not the guide.
     expect(html, contains('location.replace('));
+    // The manifest served *from the install path* declares the app as the thing
+    // that gets installed: `start_url` and `id` are both the root, so the icon
+    // is the application and not this guide.
+    final manifest = File('web/install/manifest.webmanifest');
+    expect(manifest.existsSync(), isTrue, reason: 'web/install/manifest.webmanifest is missing');
+    final json = manifest.readAsStringSync();
+    expect(json, contains('"start_url": "/"'));
+    expect(json, contains('"scope": "/"'));
+    expect(json, contains('"id": "/"'));
+    expect(json, contains('/icons/icon-192.png'));
+    // Before the sheet opens, the address is moved onto the app root — older
+    // Safari ignores start_url and would otherwise save /install.
+    expect(html, contains('history.replaceState'));
+  });
+
+  test('the install page gives Android its own way in', () {
+    final html = File('web/install/index.html').readAsStringSync();
+    // The direct download, at the stable address the server replaces in place.
+    expect(html, contains('/downloads/pishkan-android-latest.apk'));
+    expect(html, contains('دانلود مستقیم اپلیکیشن اندروید'));
+    // …and the short "what now" steps, revealed after the download starts.
+    expect(html, contains('id="android-after"'));
+    expect(html, contains('Install unknown apps'));
+    // Detection is by device, with a manual escape hatch; the iPhone steps must
+    // not be shown to an Android phone.
+    expect(html, contains("params.get('platform')"));
+    expect(html, contains('data-platform="android"'));
+    expect(html, contains('کاربر اندروید هستید؟'));
   });
 
   test('the bridge tells the app which in-app browser it is inside', () {

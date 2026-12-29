@@ -74,6 +74,7 @@ export function AdminShifts() {
   const [closeRow, setCloseRow] = useState<any | null>(null);
   const [closeAt, setCloseAt] = useState('');
   const [closeNote, setCloseNote] = useState('');
+  const [closeReason, setCloseReason] = useState('');
   const [range, setRange] = useState({ from: daysAgo(6), to: localToday() });
   const [daily, setDaily] = useState<any[]>([]);
   const [dailyBusy, setDailyBusy] = useState(false);
@@ -138,6 +139,7 @@ export function AdminShifts() {
       await api.patch(`/api/shifts/attendance/${closeRow.id}`, {
         checkOut: closeAt ? new Date(closeAt).toISOString() : null,
         note: closeNote || undefined,
+        earlyExitReason: closeReason || undefined,
       });
       notify('خروج ثبت شد و ساعت حضور محاسبه شد.', 'success');
       setCloseRow(null);
@@ -278,7 +280,7 @@ export function AdminShifts() {
           </p>
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>کارمند</th><th>تاریخ</th><th>ورود</th><th>خروج</th><th>مدت حضور</th><th>وضعیت</th><th>اقدام</th></tr></thead>
+              <thead><tr><th>کارمند</th><th>تاریخ</th><th>ورود</th><th>خروج</th><th>مدت حضور</th><th>نحوهٔ خروج و دلیل</th><th>وضعیت</th><th>اقدام</th></tr></thead>
               <tbody>
                 {attendance.slice(0, 25).map((row) => (
                   <tr key={row.id}>
@@ -289,6 +291,25 @@ export function AdminShifts() {
                     <td className="text-[11px] font-bold text-navy-900">
                       {row.workedMinutes ? spanText(row.workedMinutes) : '—'}
                       {row.open && <span className="ms-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">باز</span>}
+                    </td>
+                    <td className="text-[11px]">
+                      {/* Every exit is traceable here: normal, early (with the
+                          reason the employee gave), automatic on sign-out, or
+                          corrected by the office. */}
+                      {row.checkoutSource === 'auto_logout' && (
+                        <span className="rounded-md bg-navy-900/5 px-1.5 py-0.5 text-[10px] font-bold text-navy-700">خروج از حساب</span>
+                      )}
+                      {row.checkoutSource === 'early' && (
+                        <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800"
+                          title={row.earlyExitNote ?? ''}>زودهنگام • {row.earlyExitReason ?? '—'}</span>
+                      )}
+                      {row.checkoutSource === 'admin' && (
+                        <span className="rounded-md bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-800">اصلاح دفتر</span>
+                      )}
+                      {!row.checkoutSource && row.checkOut && <span className="text-navy-400">عادی</span>}
+                      {row.earlyExitNote && (
+                        <p className="mt-1 text-[10px] leading-5 text-navy-500">{row.earlyExitNote}</p>
+                      )}
                     </td>
                     <td><StatusBadge status={row.status} /></td>
                     <td>
@@ -427,6 +448,16 @@ export function AdminShifts() {
             </Field>
             <Field label="ساعت خروج" hint="خالی بگذارید تا ردیف باز بماند.">
               <JalaliDateTimeField value={closeAt} clearable onChange={(value) => setCloseAt(value)} />
+            </Field>
+            <Field label="دلیل خروج زودهنگام (در صورت وجود)">
+              <Select value={closeReason} onChange={(e) => setCloseReason(e.target.value)} placeholder="بدون دلیل خاص"
+                options={[
+                  { value: 'انجام کار ضروری', label: 'انجام کار ضروری' },
+                  { value: 'مشکل شخصی', label: 'مشکل شخصی' },
+                  { value: 'هماهنگی با مدیر دفتر', label: 'هماهنگی با مدیر دفتر' },
+                  { value: 'خروج از حساب', label: 'خروج از حساب' },
+                  { value: 'سایر موارد', label: 'سایر موارد' },
+                ]} />
             </Field>
             <Field label="یادداشت"><Input value={closeNote} onChange={(e) => setCloseNote(e.target.value)} placeholder="مثلاً: خروج فراموش شد، طبق اعلام کارمند" /></Field>
             <p className="text-[11px] leading-5 text-navy-500">
