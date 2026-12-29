@@ -1,5 +1,6 @@
 import { tehranNow } from '../lib/tehran-time.js';
 import { officeScope } from '../lib/scope.js';
+import { hasPermission } from '../lib/permissions.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncRoute, requireAuth, requirePermission } from '../http/middleware.js';
@@ -50,6 +51,31 @@ function mapShift(row: any) {
     templateId: row.template_id,
     templateTitle: row.template_title,
   };
+}
+
+/* ------------------------------- attendance math --------------------------- */
+
+/**
+ * The hours behind an attendance row.
+ *
+ * A row is two UTC instants; the office thinks in Tehran wall clock. Both facts
+ * are needed, so this returns the numbers the UI has to show and nothing else:
+ * minutes worked so far (open rows count up to *now*, which is what makes the
+ * «چند ساعت حضور داشته» figure live instead of blank until someone remembered
+ * to press a button), plus the Tehran date the row belongs to.
+ */
+function attendanceTiming(row: any, nowMs = Date.now()) {
+  const inMs = row?.check_in ? new Date(row.check_in).getTime() : NaN;
+  if (Number.isNaN(inMs)) return { date: '', workedMinutes: 0, open: false };
+  const open = !row.check_out;
+  const outMs = open ? nowMs : new Date(row.check_out).getTime();
+  const workedMinutes = Math.max(0, Math.round(((Number.isNaN(outMs) ? nowMs : outMs) - inMs) / 60000));
+  return { date: tehranNow(new Date(inMs)).date, workedMinutes, open };
+}
+
+/** `YYYY-MM-DD` (Tehran) → the UTC instant that day started, for range queries. */
+function tehranDayStartIso(date: string): string {
+  return new Date(`${date}T00:00:00+03:30`).toISOString();
 }
 
 /* ------------------------------- templates -------------------------------- */
@@ -268,10 +294,14 @@ shiftsRouter.get('/attendance/list', requirePermission('attendance.view'), async
     `SELECT a.*, u.full_name AS user_name FROM attendance a JOIN users u ON u.id = a.user_id
      ${clause} ORDER BY a.check_in DESC LIMIT ? OFFSET ?`, [...args, pageSize, (page - 1) * pageSize],
   );
-  ok(res, rows.map((r) => ({
-    id: r.id, userId: r.user_id, userName: r.user_name, checkIn: r.check_in, checkOut: r.check_out,
-    status: r.status, minutesLate: Number(r.minutes_late), note: r.note,
-  })), { total: Number(total?.c ?? 0), page, pageSize });
+  ok(res, rows.map((r) => {
+    const timing = attendanceTiming(r);
+    return {
+      id: r.id, userId: r.user_id, userName: r.user_name, checkIn: r.check_in, checkOut: r.check_out,
+      date: timing.date, workedMinutes: timing.workedMinutes, open: timing.open,
+      status: r.status, minutesLate: Number(r.minutes_late), note: r.note,
+    };
+  }), { total: Number(total?.c ?? 0), page, pageSize });
 }));
 
 shiftsRouter.post('/attendance/check-in', asyncRoute(async (req, res) => {
@@ -283,7 +313,12 @@ shiftsRouter.post('/attendance/check-in', asyncRoute(async (req, res) => {
   const clock = tehranNow();
   const today = clock.date;
   const open = await one<any>('SELECT * FROM attendance WHERE user_id = ? AND check_out IS NULL', [userId]);
-  if (open) throw conflict('ورود امروز قبلاً ثبت شده است.');
+  if (open) {
+    const openDate = tehranNow(new Date(open.check_in)).date;
+    throw conflict(openDate === today
+      ? 'ورود امروز قبلاً ثبت شده است؛ برای پایان روز «ثبت خروج» را بزنید.'
+      : `شیفت ${openDate} باز مانده است؛ ابتدا خروج همان شیفت را ثبت کنید.`);
+  }
 
   const shift = await one<any>("SELECT * FROM shifts WHERE user_id = ? AND shift_date = ? AND status = 'scheduled' AND end_time > ? ORDER BY start_time ASC LIMIT 1", [userId, today, clock.time]);
   const now = new Date();
@@ -306,12 +341,135 @@ shiftsRouter.post('/attendance/check-in', asyncRoute(async (req, res) => {
 }));
 
 shiftsRouter.post('/attendance/check-out', asyncRoute(async (req, res) => {
+  const body = z.object({
+    // Which open session to close. Optional: the default is the employee's own
+    // latest open one, which is what the button on the workbench sends.
+    id: z.string().max(60).optional(),
+    // A wall-clock exit time. Only used for a session that stayed open past its
+    // own day (someone went home without pressing the button): «حالا» would add
+    // a whole night of fake hours to that day.
+    checkOut: z.string().max(40).optional(),
+    note: z.string().max(200).optional(),
+  }).parse(req.body ?? {});
   const userId = req.auth!.user.id;
-  const open = await one<any>('SELECT * FROM attendance WHERE user_id = ? AND check_out IS NULL ORDER BY check_in DESC LIMIT 1', [userId]);
+  const open = body.id
+    ? await one<any>('SELECT * FROM attendance WHERE id = ? AND user_id = ?', [body.id, userId])
+    : await one<any>('SELECT * FROM attendance WHERE user_id = ? AND check_out IS NULL ORDER BY check_in DESC LIMIT 1', [userId]);
   if (!open) throw badRequest('ورود بازی برای ثبت خروج وجود ندارد.');
-  await run('UPDATE attendance SET check_out = ? WHERE id = ?', [nowIso(), open.id]);
-  const minutes = Math.round((Date.now() - new Date(open.check_in).getTime()) / 60000);
-  ok(res, { checkOut: nowIso(), workedMinutes: minutes });
+  if (open.check_out) throw conflict('خروج این شیفت قبلاً ثبت شده است.');
+
+  const now = new Date();
+  let exit = now;
+  if (body.checkOut) {
+    const parsed = new Date(body.checkOut);
+    if (Number.isNaN(parsed.getTime())) throw badRequest('ساعت خروج معتبر نیست.');
+    if (parsed.getTime() > now.getTime() + 60_000) throw badRequest('ساعت خروج نمی‌تواند در آینده باشد.');
+    if (parsed.getTime() <= new Date(open.check_in).getTime()) throw badRequest('ساعت خروج باید بعد از ساعت ورود باشد.');
+    exit = parsed;
+  }
+  await run('UPDATE attendance SET check_out = ?, note = COALESCE(?, note) WHERE id = ?', [
+    exit.toISOString(), body.note ?? null, open.id,
+  ]);
+  const minutes = Math.max(0, Math.round((exit.getTime() - new Date(open.check_in).getTime()) / 60000));
+  await writeAudit({
+    actorId: userId, actorName: req.auth!.user.fullName, action: 'attendance.checkout',
+    entityType: 'attendance', entityId: open.id,
+    after: { checkOut: exit.toISOString(), minutes, manual: Boolean(body.checkOut) }, ip: req.ip,
+  });
+  ok(res, { checkOut: exit.toISOString(), workedMinutes: minutes, date: tehranNow(new Date(open.check_in)).date });
+}));
+
+/**
+ * Correcting an attendance row — the office's side of the same problem.
+ *
+ * Until now an employee who left without pressing «ثبت خروج» left a row open
+ * forever: the day showed «—» for the exit, the hours were never computed, and
+ * the payroll numbers derived from them were quietly wrong. The office could see
+ * that but had no way to fix it. This is that way, and it requires
+ * `attendance.edit` because it can rewrite history.
+ */
+shiftsRouter.patch('/attendance/:id', requirePermission('attendance.edit'), asyncRoute(async (req, res) => {
+  const body = z.object({
+    checkIn: z.string().max(40).optional(),
+    checkOut: z.string().max(40).nullable().optional(),
+    note: z.string().max(300).optional(),
+    status: z.enum(['present', 'late', 'absent', 'leave']).optional(),
+  }).parse(req.body ?? {});
+  const row = await one<any>('SELECT * FROM attendance WHERE id = ?', [param(req, 'id')]);
+  if (!row) throw notFound('ثبت حضور یافت نشد.');
+
+  const inMs = body.checkIn ? new Date(body.checkIn).getTime() : new Date(row.check_in).getTime();
+  if (Number.isNaN(inMs)) throw badRequest('ساعت ورود معتبر نیست.');
+  let outMs: number | null = row.check_out ? new Date(row.check_out).getTime() : null;
+  if (body.checkOut !== undefined) {
+    if (body.checkOut === null) outMs = null;
+    else {
+      outMs = new Date(body.checkOut).getTime();
+      if (Number.isNaN(outMs)) throw badRequest('ساعت خروج معتبر نیست.');
+    }
+  }
+  if (outMs !== null && outMs <= inMs) throw badRequest('ساعت خروج باید بعد از ساعت ورود باشد.');
+  if (outMs !== null && outMs > Date.now() + 60_000) throw badRequest('ساعت خروج نمی‌تواند در آینده باشد.');
+
+  await run(
+    'UPDATE attendance SET check_in = ?, check_out = ?, status = ?, note = COALESCE(?, note) WHERE id = ?',
+    [
+      new Date(inMs).toISOString(), outMs === null ? null : new Date(outMs).toISOString(),
+      body.status ?? row.status, body.note ?? null, row.id,
+    ],
+  );
+  await writeAudit({
+    actorId: req.auth!.user.id, actorName: req.auth!.user.fullName, action: 'attendance.update',
+    entityType: 'attendance', entityId: row.id,
+    before: { checkIn: row.check_in, checkOut: row.check_out, status: row.status },
+    after: { checkIn: new Date(inMs).toISOString(), checkOut: outMs === null ? null : new Date(outMs).toISOString(), status: body.status ?? row.status },
+    ip: req.ip,
+  });
+  const minutes = outMs === null ? null : Math.max(0, Math.round((outMs - inMs) / 60000));
+  ok(res, { message: 'ثبت حضور اصلاح شد.', workedMinutes: minutes });
+}));
+
+/**
+ * Per-day hours, grouped the way the office asks the question:
+ * «این کارمند در این روز چند ساعت حضور داشته؟»
+ */
+shiftsRouter.get('/attendance/daily', asyncRoute(async (req, res) => {
+  // A کارشناس does not hold `attendance.view` — that permission is about seeing
+  // *everyone's* rows. Their own hours are theirs, so the endpoint answers for
+  // the signed-in person and only widens to the office when the permission is
+  // actually held.
+  if (req.auth!.user.kind === 'customer') throw forbidden('گزارش حضور برای کارکنان است.');
+  const isManager = officeScope(req.auth!) && hasPermission(req.auth!.permissions, 'attendance.view');
+  const to = typeof req.query.to === 'string' && DATE_RE.test(req.query.to) ? req.query.to : tehranNow().date;
+  const from = typeof req.query.from === 'string' && DATE_RE.test(req.query.from)
+    ? req.query.from
+    : new Date(new Date(`${to}T00:00:00Z`).getTime() - 6 * 86_400_000).toISOString().slice(0, 10);
+  const userId = !isManager ? req.auth!.user.id : (typeof req.query.userId === 'string' ? req.query.userId : null);
+
+  const where = ['a.check_in >= ?', 'a.check_in <= ?'];
+  const args: any[] = [`${from}T00:00:00.000Z`, `${to}T23:59:59.999Z`];
+  if (userId) { where.push('a.user_id = ?'); args.push(userId); }
+  const rows = await q<any>(
+    `SELECT a.*, u.full_name AS user_name FROM attendance a JOIN users u ON u.id = a.user_id
+     WHERE ${where.join(' AND ')} ORDER BY a.check_in ASC`, args,
+  );
+
+  const days = new Map<string, any>();
+  for (const row of rows) {
+    const timing = attendanceTiming(row);
+    const key = `${row.user_id}:${timing.date}`;
+    const entry = days.get(key) ?? {
+      userId: row.user_id, userName: row.user_name, date: timing.date,
+      minutes: 0, sessions: 0, open: false, firstIn: row.check_in, lastOut: row.check_out,
+    };
+    entry.minutes += timing.workedMinutes;
+    entry.sessions += 1;
+    entry.open = entry.open || timing.open;
+    if (!timing.open) entry.lastOut = row.check_out;
+    days.set(key, entry);
+  }
+  const list = [...days.values()].sort((a, b) => (a.date === b.date ? a.userName.localeCompare(b.userName) : b.date.localeCompare(a.date)));
+  ok(res, { from, to, days: list, totalMinutes: list.reduce((sum, d) => sum + d.minutes, 0) });
 }));
 
 /* --------------------------- shift change requests ------------------------ */

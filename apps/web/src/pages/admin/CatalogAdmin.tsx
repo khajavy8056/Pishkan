@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import { AppShell, PageHeader } from '../../components/shell';
+import { JalaliDateTimeField } from '../../components/JalaliDateTimeField';
 import {
   Badge, Button, Card, EmptyState, ErrorState, Field, Input, Loading, Modal, Pagination, Select, Switch,
   Textarea, useToast,
@@ -833,8 +834,8 @@ export function AdminServiceEditor() {
                   <Field label="متن دکمه اقدام"><Input value={timed.actionLabel} onChange={(e) => setTimed({ ...timed, actionLabel: e.target.value })} /></Field>
                   <Field label="توضیح کوتاه"><Input value={timed.shortDescription} maxLength={500} onChange={(e) => setTimed({ ...timed, shortDescription: e.target.value })} /></Field>
                   <Field label="وضعیت دلخواه (اختیاری)"><Input value={timed.statusText} onChange={(e) => setTimed({ ...timed, statusText: e.target.value })} placeholder="مثلاً مهلت ثبت‌نام" /></Field>
-                  <Field label="شروع (ساعت تهران)" required><Input type="datetime-local" value={timed.startsAt} onChange={(e) => setTimed({ ...timed, startsAt: e.target.value })} dir="ltr" /></Field>
-                  <Field label="پایان (ساعت تهران)" required><Input type="datetime-local" value={timed.endsAt} onChange={(e) => setTimed({ ...timed, endsAt: e.target.value })} dir="ltr" /></Field>
+                  <Field label="شروع (تاریخ شمسی، ساعت تهران)" required><JalaliDateTimeField value={timed.startsAt} onChange={(value) => setTimed({ ...timed, startsAt: value })} /></Field>
+                  <Field label="پایان (تاریخ شمسی، ساعت تهران)" required><JalaliDateTimeField value={timed.endsAt} onChange={(value) => setTimed({ ...timed, endsAt: value })} /></Field>
                   <Field label="اولویت نمایش"><Input type="number" min={1} max={10000} value={timed.priority} onChange={(e) => setTimed({ ...timed, priority: Number(e.target.value) })} /></Field>
                   <Field label="ترتیب نمایش (۱ تا ۱۵)"><Input type="number" min={1} max={15} value={timed.order} onChange={(e) => setTimed({ ...timed, order: Number(e.target.value) })} /></Field>
                   <Field label="فرمت تایمر"><Select value={timed.timerFormat} onChange={(e) => setTimed({ ...timed, timerFormat: e.target.value })} options={[{ value: 'days_hours_minutes_seconds', label: 'روز، ساعت، دقیقه و ثانیه' }, { value: 'days_hours', label: 'روز و ساعت' }, { value: 'hours_minutes', label: 'ساعت و دقیقه' }]} /></Field>

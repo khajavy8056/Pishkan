@@ -116,7 +116,12 @@ class _WaveNavBarState extends State<WaveNavBar> with SingleTickerProviderStateM
   Widget build(BuildContext context) {
     final sizes = context.sizes;
     final dark = context.isDark;
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    // The bar sits *close* to the bottom edge. It used to add a 9px margin on top
+    // of the platform's gesture inset, and on an iPhone that inset arrives as the
+    // full 34px home-indicator band — the four destinations ended up floating a
+    // thumb's width above the edge, which is what «خیلی از پایین فاصله دارد»
+    // meant. The band is still respected, but only up to the indicator itself.
+    final bottomInset = MediaQuery.paddingOf(context).bottom.clamp(0.0, 16.0).toDouble();
     final body = widget.height;
     final rise = body * _WavePainter.riseRatio;
 
@@ -124,7 +129,7 @@ class _WaveNavBarState extends State<WaveNavBar> with SingleTickerProviderStateM
     // the painted box it would put the wave on top of the home indicator and
     // shorten the bar on devices without one.
     return Padding(
-      padding: EdgeInsets.fromLTRB(sizes.s(12), 0, sizes.s(12), sizes.s(9)),
+      padding: EdgeInsets.fromLTRB(sizes.s(12), 0, sizes.s(12), sizes.s(3)),
       child: AnimatedBuilder(
         animation: _travel,
         builder: (context, _) {

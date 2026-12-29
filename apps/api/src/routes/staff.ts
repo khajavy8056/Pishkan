@@ -1,4 +1,5 @@
 import { officeScope } from '../lib/scope.js';
+import { tehranNow } from '../lib/tehran-time.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncRoute, requireAuth, requirePermission } from '../http/middleware.js';
@@ -98,12 +99,29 @@ staffRouter.get('/me/workload', asyncRoute(async (req, res) => {
      ) pending_queue ORDER BY created_at ASC LIMIT 20`,
     [userId, canSeeOfficeQueue ? 1 : 0, canSeeOfficeQueue ? 1 : 0, userId],
   ) : [];
-  const today = new Date().toISOString().slice(0, 10);
+  // Tehran's day, not UTC's: between 00:00 and 03:30 local time the two disagree,
+  // and the shift and the attendance row were being looked up for the wrong date.
+  const clock = tehranNow();
+  const today = clock.date;
   const shift = await one<any>('SELECT * FROM shifts WHERE user_id = ? AND shift_date = ? AND status <> ?', [userId, today, 'leave']);
-  const attendance = await one<any>(
-    `SELECT * FROM attendance WHERE user_id = ? AND check_in >= ? ORDER BY check_in DESC LIMIT 1`,
-    [userId, `${today}T00:00:00.000Z`],
+  const dayStart = new Date(`${today}T00:00:00+03:30`).toISOString();
+  // An open session is *the* thing the card must know about, whichever day it
+  // started on. Looking only at today's rows was why a shift left open
+  // yesterday showed «ثبت ورود» — a button that could then only fail, because
+  // check-in refuses while any row is still open. There was no way out of that
+  // screen, and no way to record the exit at all.
+  const openRow = await one<any>(
+    'SELECT * FROM attendance WHERE user_id = ? AND check_out IS NULL ORDER BY check_in DESC LIMIT 1', [userId],
   );
+  const todays = await q<any>(
+    'SELECT * FROM attendance WHERE user_id = ? AND check_in >= ? ORDER BY check_in DESC',
+    [userId, dayStart],
+  );
+  const attendance = openRow ?? todays[0] ?? null;
+  const todayMinutes = todays.reduce((sum, row) => {
+    const out = row.check_out ? new Date(row.check_out).getTime() : Date.now();
+    return sum + Math.max(0, Math.round((out - new Date(row.check_in).getTime()) / 60000));
+  }, 0);
   const monthly = await one<{ c: number }>(
     `SELECT COUNT(*) AS c FROM requests WHERE assigned_to = ? AND status = 'completed' AND completed_at >= ?`,
     [userId, new Date(Date.now() - 30 * 86_400_000).toISOString()],
@@ -119,7 +137,18 @@ staffRouter.get('/me/workload', asyncRoute(async (req, res) => {
     })),
     pendingDocuments: pendingDocs.map((d) => ({ id: d.id, recordType: d.record_type, title: d.title, requestId: d.request_id, trackingCode: d.tracking_code, createdAt: d.created_at })),
     shift: shift ? { id: shift.id, startTime: shift.start_time, endTime: shift.end_time } : null,
-    attendance: attendance ? { checkIn: attendance.check_in, checkOut: attendance.check_out } : null,
+    serverDate: today,
+    attendance: attendance ? {
+      id: attendance.id,
+      checkIn: attendance.check_in,
+      checkOut: attendance.check_out,
+      // The card needs to tell «شیفت باز امروز» from «شیفت بازِ دیروز»; both are
+      // open, only one of them can be closed with «الان».
+      date: tehranNow(new Date(attendance.check_in)).date,
+      open: !attendance.check_out,
+      workedMinutes: Math.max(0, Math.round(((attendance.check_out ? new Date(attendance.check_out).getTime() : Date.now()) - new Date(attendance.check_in).getTime()) / 60000)),
+    } : null,
+    todayMinutes,
     completedLast30Days: Number(monthly?.c ?? 0),
     activeCount: active.length,
   });

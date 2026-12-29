@@ -12,12 +12,48 @@ import {
 } from '../../components/ui';
 import { api, ApiFailure } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { faDate, faDateTime, faNum, relative, rial } from '../../lib/format';
+import { daysAgo, faDate, faDateTime, faNum, faTime, relative, rial } from '../../lib/format';
 import { JalaliDateField } from '../../components/JalaliDateField';
+import { JalaliDateTimeField } from '../../components/JalaliDateTimeField';
 
 /* --------------------------------- shifts --------------------------------- */
 
 const WEEKDAYS = ['یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه', 'شنبه'];
+
+/**
+ * Weekdays for a *repeating* shift use the API's own numbering — هفتهٔ ایرانی
+ * starts on شنبه — which is not the order `WEEKDAYS` above uses for templates.
+ * Mixing the two silently scheduled Sundays instead of Saturdays.
+ */
+const REPEAT_WEEKDAYS = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
+
+/** «۳ ساعت و ۲۵ دقیقه» — hours as a human reads them, not a raw minute count. */
+function spanText(minutes: number): string {
+  const total = Math.max(0, Math.round(minutes));
+  const hours = Math.floor(total / 60);
+  const rest = total % 60;
+  if (hours <= 0) return `${faNum(rest)} دقیقه`;
+  return rest ? `${faNum(hours)} ساعت و ${faNum(rest)} دقیقه` : `${faNum(hours)} ساعت`;
+}
+
+/** Local (not UTC) today: `toISOString()` is the previous day until 03:30 Tehran. */
+function localToday(): string {
+  const now = new Date();
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+function daysBetween(from: string, to: string, weekdays: number[]): number {
+  if (!from || !to) return 0;
+  const start = new Date(`${from}T00:00:00Z`);
+  const end = new Date(`${to}T00:00:00Z`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) return 0;
+  let count = 0;
+  for (let day = new Date(start); day <= end; day.setUTCDate(day.getUTCDate() + 1)) {
+    if (weekdays.includes((day.getUTCDay() + 1) % 7)) count += 1;
+  }
+  return count;
+}
 
 export function AdminShifts() {
   const { can } = useAuth();
@@ -30,7 +66,17 @@ export function AdminShifts() {
   const [loading, setLoading] = useState(true);
   const [shiftModal, setShiftModal] = useState(false);
   const [templateModal, setTemplateModal] = useState(false);
-  const [form, setForm] = useState<any>({ userId: '', date: new Date().toISOString().slice(0, 10), startTime: '08:00', endTime: '16:00', note: '' });
+  const [form, setForm] = useState<any>({ userId: '', date: localToday(), startTime: '08:00', endTime: '16:00', note: '' });
+  // A week of shifts used to be seven identical trips through this modal. The
+  // API has accepted `repeat` since the beginning; the form simply never offered it.
+  const [repeatUntil, setRepeatUntil] = useState('');
+  const [repeatDays, setRepeatDays] = useState<number[]>([6, 0, 1, 2, 3]);
+  const [closeRow, setCloseRow] = useState<any | null>(null);
+  const [closeAt, setCloseAt] = useState('');
+  const [closeNote, setCloseNote] = useState('');
+  const [range, setRange] = useState({ from: daysAgo(6), to: localToday() });
+  const [daily, setDaily] = useState<any[]>([]);
+  const [dailyBusy, setDailyBusy] = useState(false);
   const [templateForm, setTemplateForm] = useState<any>({ title: '', startTime: '08:00', endTime: '16:00', weekdays: [6, 0, 1, 2, 3], capacity: 3 });
 
   const load = () => {
@@ -47,12 +93,56 @@ export function AdminShifts() {
   };
   useEffect(load, []);
 
+  const plannedCount = repeatUntil ? daysBetween(form.date, repeatUntil, repeatDays) : 1;
+
   const createShift = async () => {
     try {
-      await api.post('/api/shifts', form);
-      notify('شیفت ثبت شد.', 'success');
+      const payload = repeatUntil
+        ? { ...form, repeat: { until: repeatUntil, weekdays: repeatDays } }
+        : form;
+      const res = await api.post<{ data: { count: number } }>('/api/shifts', payload);
+      const count = res?.data?.count ?? 1;
+      notify(count > 1 ? `${faNum(count)} شیفت ثبت شد.` : 'شیفت ثبت شد.', 'success');
       setShiftModal(false);
+      setRepeatUntil('');
       load();
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'خطا', 'error');
+    }
+  };
+
+  const loadDaily = async () => {
+    setDailyBusy(true);
+    try {
+      const res = await api.get<{ data: { days: any[] } }>(`/api/shifts/attendance/daily?from=${range.from}&to=${range.to}`);
+      setDaily(res.data.days ?? []);
+    } catch (err) {
+      notify(err instanceof ApiFailure ? err.message : 'گزارش حضور خوانده نشد.', 'error');
+    } finally {
+      setDailyBusy(false);
+    }
+  };
+  useEffect(() => { void loadDaily(); }, []);
+
+  const openClose = (row: any) => {
+    setCloseRow(row);
+    // Default to the end of that day's shift when the row is stale — «الان»
+    // would turn a forgotten exit into sixteen invented hours.
+    setCloseAt(row.checkIn ? new Date(row.checkIn).toISOString().slice(0, 16) : '');
+    setCloseNote('');
+  };
+
+  const submitClose = async () => {
+    if (!closeRow) return;
+    try {
+      await api.patch(`/api/shifts/attendance/${closeRow.id}`, {
+        checkOut: closeAt ? new Date(closeAt).toISOString() : null,
+        note: closeNote || undefined,
+      });
+      notify('خروج ثبت شد و ساعت حضور محاسبه شد.', 'success');
+      setCloseRow(null);
+      load();
+      void loadDaily();
     } catch (err) {
       notify(err instanceof ApiFailure ? err.message : 'خطا', 'error');
     }
@@ -181,17 +271,33 @@ export function AdminShifts() {
         </Card>
 
         <Card>
-          <h2 className="mb-3 font-bold text-navy-900">آخرین ثبت‌های حضور</h2>
+          <h2 className="mb-1 font-bold text-navy-900">ثبت‌های حضور و ساعت کاری</h2>
+          <p className="mb-3 text-[11px] leading-5 text-navy-500">
+            هر ردیف یک شیفت است: ساعت ورود، ساعت خروج و مدت حضوری که از همین دو لحظه محاسبه می‌شود.
+            اگر کارمندی فراموش کرد «ثبت خروج» را بزند، ردیف با برچسب «باز» می‌ماند و همین‌جا می‌توانید خروجش را ثبت کنید.
+          </p>
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>کارمند</th><th>ورود</th><th>خروج</th><th>وضعیت</th></tr></thead>
+              <thead><tr><th>کارمند</th><th>تاریخ</th><th>ورود</th><th>خروج</th><th>مدت حضور</th><th>وضعیت</th><th>اقدام</th></tr></thead>
               <tbody>
-                {attendance.slice(0, 20).map((row) => (
+                {attendance.slice(0, 25).map((row) => (
                   <tr key={row.id}>
                     <td className="text-xs">{row.userName}</td>
-                    <td className="text-[11px]">{faDateTime(row.checkIn)}</td>
-                    <td className="text-[11px]">{row.checkOut ? faDateTime(row.checkOut) : '—'}</td>
+                    <td className="text-[11px]">{row.date ? faDate(row.date) : '—'}</td>
+                    <td className="text-[11px]" dir="ltr">{faTime(row.checkIn)}</td>
+                    <td className="text-[11px]" dir="ltr">{row.checkOut ? faTime(row.checkOut) : '—'}</td>
+                    <td className="text-[11px] font-bold text-navy-900">
+                      {row.workedMinutes ? spanText(row.workedMinutes) : '—'}
+                      {row.open && <span className="ms-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">باز</span>}
+                    </td>
                     <td><StatusBadge status={row.status} /></td>
+                    <td>
+                      {can('attendance.edit') && (
+                        <Button size="sm" variant={row.open ? 'ghost' : 'ghost'} onClick={() => openClose(row)}>
+                          {row.open ? 'ثبت خروج' : 'اصلاح ساعت'}
+                        </Button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -199,22 +305,135 @@ export function AdminShifts() {
           </div>
           {attendance.length === 0 && <p className="text-sm text-navy-400">ثبتی وجود ندارد.</p>}
         </Card>
+
+        <Card>
+          <h2 className="mb-1 font-bold text-navy-900">ساعت حضور روزانه</h2>
+          <p className="mb-3 text-[11px] leading-5 text-navy-500">
+            این کارمند در هر روز چند ساعت حضور داشته — جمع همهٔ شیفت‌های همان روز، به تاریخ شمسی.
+          </p>
+          <div className="mb-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+            <Field label="از تاریخ"><JalaliDateField value={range.from} onChange={(value) => setRange({ ...range, from: value })} /></Field>
+            <Field label="تا تاریخ"><JalaliDateField value={range.to} onChange={(value) => setRange({ ...range, to: value })} /></Field>
+            <div className="flex items-end"><Button size="sm" onClick={() => void loadDaily()} loading={dailyBusy}>نمایش</Button></div>
+          </div>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>تاریخ</th><th>کارمند</th><th>تعداد شیفت</th><th>ساعت حضور</th></tr></thead>
+              <tbody>
+                {daily.slice(0, 30).map((row) => (
+                  <tr key={`${row.userId}-${row.date}`}>
+                    <td className="text-[11px]">{faDate(row.date)}</td>
+                    <td className="text-xs">{row.userName}</td>
+                    <td className="text-[11px]">{faNum(row.sessions)}</td>
+                    <td className="text-[11px] font-bold text-navy-900">
+                      {spanText(row.minutes)}
+                      {row.open && <span className="ms-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">باز</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {daily.length === 0 && <p className="text-sm text-navy-400">در این بازه ثبتی نیست.</p>}
+        </Card>
       </div>
 
       <Modal open={shiftModal} onClose={() => setShiftModal(false)} title="ثبت شیفت"
-        footer={<><Button variant="ghost" onClick={() => setShiftModal(false)}>انصراف</Button><Button onClick={createShift} disabled={!form.userId}>ثبت</Button></>}>
+        footer={<><Button variant="ghost" onClick={() => setShiftModal(false)}>انصراف</Button>
+          <Button onClick={createShift} disabled={!form.userId || (Boolean(repeatUntil) && plannedCount === 0)}>
+            {repeatUntil ? `ثبت ${faNum(plannedCount)} شیفت` : 'ثبت'}
+          </Button></>}>
         <div className="space-y-3">
           <Field label="کارمند" required>
             <Select value={form.userId} onChange={(e) => setForm({ ...form, userId: e.target.value })} placeholder="انتخاب کارمند"
               options={staff.map((s) => ({ value: s.id, label: `${s.fullName} (${s.roleName ?? s.roleCode})` }))} />
           </Field>
-          <Field label="تاریخ" required><JalaliDateField value={form.date} onChange={(e) => setForm({ ...form, date: e })} /></Field>
+          <Field label={repeatUntil ? 'از تاریخ' : 'تاریخ'} required>
+            <JalaliDateField value={form.date} onChange={(e) => setForm({ ...form, date: e })} />
+          </Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="ساعت شروع"><Input type="time" value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })} dir="ltr" /></Field>
             <Field label="ساعت پایان"><Input type="time" value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })} dir="ltr" /></Field>
           </div>
+
+          <div className="rounded-xl border border-navy-900/8 bg-surface-3 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-navy-900">این شیفت تک‌روز است یا یک بازه؟</p>
+                <p className="text-[11px] leading-5 text-navy-500">
+                  برای یک هفته یا یک ماه، بازه را بدهید؛ هر روزِ انتخابی یک شیفت مستقل می‌شود.
+                </p>
+              </div>
+              <div className="flex overflow-hidden rounded-lg border border-navy-900/10">
+                <button type="button" onClick={() => setRepeatUntil('')}
+                  className={`px-3 py-1.5 text-[11px] font-bold ${repeatUntil ? 'bg-white text-navy-500' : 'bg-brand-600 text-white'}`}>
+                  یک روز
+                </button>
+                <button type="button" onClick={() => setRepeatUntil(repeatUntil || form.date || localToday())}
+                  className={`px-3 py-1.5 text-[11px] font-bold ${repeatUntil ? 'bg-brand-600 text-white' : 'bg-white text-navy-500'}`}>
+                  بازهٔ چندروزه
+                </button>
+              </div>
+            </div>
+
+            {Boolean(repeatUntil) && (
+              <div className="mt-3 space-y-3">
+                <Field label="تا تاریخ" required hint="شامل همین روز.">
+                  <JalaliDateField value={repeatUntil} min={form.date || undefined} onChange={(value) => setRepeatUntil(value)} clearable={false} />
+                </Field>
+                <div>
+                  <p className="label mb-1.5">روزهای هفته</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {REPEAT_WEEKDAYS.map((label, index) => {
+                      const active = repeatDays.includes(index);
+                      return (
+                        <button key={label} type="button"
+                          aria-pressed={active}
+                          onClick={() => setRepeatDays(active ? repeatDays.filter((d) => d !== index) : [...repeatDays, index])}
+                          className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${active ? 'bg-brand-600 text-white shadow-sm' : 'bg-white text-navy-600 ring-1 ring-inset ring-navy-900/10'}`}>
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className={`mt-2 text-[11px] font-bold ${plannedCount === 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                    {plannedCount === 0
+                      ? 'در این بازه و با این روزها هیچ شیفتی ساخته نمی‌شود.'
+                      : `${faNum(plannedCount)} شیفت در این بازه ساخته می‌شود.`}
+                  </p>
+                  <p className="mt-1 text-[10px] leading-5 text-navy-400">
+                    روزهایی که از قبل شیفتِ همان ساعت دارند دوباره ساخته نمی‌شوند؛ هم‌پوشانی هم رد می‌شود.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
           <Field label="یادداشت"><Input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></Field>
         </div>
+      </Modal>
+
+      <Modal open={Boolean(closeRow)} onClose={() => setCloseRow(null)} title="ثبت خروج و اصلاح ساعت حضور"
+        footer={<><Button variant="ghost" onClick={() => setCloseRow(null)}>انصراف</Button><Button onClick={submitClose}>ثبت</Button></>}>
+        {closeRow && (
+          <div className="space-y-3">
+            <p className="rounded-xl bg-surface-3 p-3 text-[12px] leading-6 text-navy-700">
+              {closeRow.userName} • {closeRow.date ? faDate(closeRow.date) : ''} • ورود {faTime(closeRow.checkIn)}
+              {closeRow.checkOut ? ` • خروج ${faTime(closeRow.checkOut)}` : ' • بدون خروج ثبت‌شده'}
+            </p>
+            <Field label="ساعت ورود" hint="اگر اشتباه ثبت شده، اصلاحش کنید.">
+              <JalaliDateTimeField value={closeRow.checkIn ? new Date(closeRow.checkIn).toISOString().slice(0, 16) : ''}
+                onChange={(value) => setCloseRow({ ...closeRow, checkIn: value ? new Date(value).toISOString() : closeRow.checkIn })} />
+            </Field>
+            <Field label="ساعت خروج" hint="خالی بگذارید تا ردیف باز بماند.">
+              <JalaliDateTimeField value={closeAt} clearable onChange={(value) => setCloseAt(value)} />
+            </Field>
+            <Field label="یادداشت"><Input value={closeNote} onChange={(e) => setCloseNote(e.target.value)} placeholder="مثلاً: خروج فراموش شد، طبق اعلام کارمند" /></Field>
+            <p className="text-[11px] leading-5 text-navy-500">
+              مدت حضور از همین دو زمان محاسبه و در گزارش روزانه ثبت می‌شود. همهٔ تغییرات در گزارش رویدادها (Audit) می‌مانند.
+            </p>
+          </div>
+        )}
       </Modal>
 
       <Modal open={templateModal} onClose={() => setTemplateModal(false)} title="الگوی شیفت"

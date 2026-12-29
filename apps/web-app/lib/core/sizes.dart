@@ -80,12 +80,14 @@ class Sizes {
   /// without this the final card ends up underneath it. Measured from the pill
   /// itself rather than guessed: tab padding + icon + label + the pill's own
   /// margin, plus the device's gesture inset.
-  /// The bar is [WaveNavBar.height] (72) plus its own bottom margin (9) plus
-  /// the device's gesture inset; 12 px of air after that keeps the last card
-  /// from touching it. Measured from the bar, so raising the bar's height in
-  /// one place does not quietly bury the end of every scrolling page.
+  /// The bar is [WaveNavBar.height] (74) plus its own bottom margin (3) plus
+  /// the gesture inset, capped exactly the way the bar caps it; 12 px of air
+  /// after that keeps the last card from touching it. Measured from the bar, so
+  /// raising the bar's height in one place does not quietly bury the end of
+  /// every scrolling page — and the inset is capped here too, or the pages
+  /// would keep the empty band the bar itself no longer leaves.
   double navPillClearance(BuildContext context) =>
-      s(72) + s(9) + MediaQuery.paddingOf(context).bottom + s(12);
+      s(74) + s(3) + MediaQuery.paddingOf(context).bottom.clamp(0.0, 16.0).toDouble() + s(12);
 
   /// Category grid: two columns, fixed by the reference design.
   double get categoryArt => s(104);

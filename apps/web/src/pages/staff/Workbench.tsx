@@ -6,7 +6,7 @@ import {
   Headphones, LogIn, LogOut, Medal, PiggyBank, RefreshCw, ShoppingCart, Coffee, Trophy, Wallet,
 } from 'lucide-react';
 import { AppShell } from '../../components/shell';
-import { Badge, Button, Card, EmptyState, Loading, StatusBadge, Switch, Tabs, useToast } from '../../components/ui';
+import { Badge, Button, Card, EmptyState, Input, Loading, StatusBadge, Switch, Tabs, useToast } from '../../components/ui';
 import {
   Donut, GlossyStat, HeroShell, LineChart, MoreLink, PanelCard, QuickTile, Ring, SoftBars, Sparkline,
 } from '../../components/panel';
@@ -55,7 +55,7 @@ interface Ctx {
   summary: any;
   busy: boolean;
   checkIn: () => void;
-  checkOut: () => void;
+  checkOut: (at?: string) => void;
   toggleAvailability: () => void;
   reload: () => void;
 }
@@ -161,7 +161,14 @@ function AttendanceCard({ ctx }: { ctx: Ctx }) {
   const shift = wl?.shift;
   const checkInMs = att?.checkIn ? Date.parse(att.checkIn) : null;
   const checkOutMs = att?.checkOut ? Date.parse(att.checkOut) : null;
-  const worked = checkInMs ? Math.max(0, Math.round(((checkOutMs ?? Date.now()) - checkInMs) / 60_000)) : 0;
+  // `open` is the server's word for «شیفت بسته نشده». A session that began on an
+  // earlier day still counts: it is the one the card has to offer a way out of.
+  const open = Boolean(att?.open);
+  const staleDay = open && Boolean(att?.date) && Boolean(wl?.serverDate) && att.date !== wl.serverDate;
+  const [exitTime, setExitTime] = useState('');
+  const worked = typeof att?.workedMinutes === 'number'
+    ? att.workedMinutes
+    : checkInMs ? Math.max(0, Math.round(((checkOutMs ?? Date.now()) - checkInMs) / 60_000)) : 0;
   const startMin = hmToMinutes(shift?.startTime), endMin = hmToMinutes(shift?.endTime);
   const planned = startMin !== null && endMin !== null && endMin > startMin ? endMin - startMin : null;
   const percent = planned ? Math.min(100, Math.round((worked / planned) * 100)) : (checkOutMs ? 100 : checkInMs ? 50 : 0);
@@ -192,10 +199,25 @@ function AttendanceCard({ ctx }: { ctx: Ctx }) {
           </div>
         )} />
       </div>
+      {staleDay && (
+        <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-5 text-amber-800">
+          شیفت {faDate(att?.date)} هنوز بسته نشده است. ساعت خروج همان روز را وارد کنید تا ساعت حضور درست ثبت شود
+          (خالی بگذارید تا «الان» ثبت شود).
+        </p>
+      )}
+      {staleDay && (
+        <div className="mt-2 flex items-center gap-2">
+          <Input type="time" dir="ltr" className="w-32" value={exitTime} onChange={(event) => setExitTime(event.target.value)} aria-label="ساعت خروج" />
+          <span className="text-[10px] text-navy-400">ساعت خروج آن روز</span>
+        </div>
+      )}
       <div className="mt-4">
-        {att?.checkIn && !att?.checkOut
-          ? <Button variant="danger" className="w-full" loading={ctx.busy} onClick={ctx.checkOut}><LogOut className="size-4" /> ثبت خروج</Button>
-          : <Button className="btn-gradient w-full" loading={ctx.busy} onClick={ctx.checkIn} disabled={Boolean(att?.checkOut)}><LogIn className="size-4" /> {att?.checkOut ? 'حضور امروز کامل است' : 'ثبت ورود'}</Button>}
+        {open
+          ? <Button variant="danger" className="w-full" loading={ctx.busy}
+              onClick={() => ctx.checkOut(staleDay && exitTime && att?.date ? new Date(`${att.date}T${exitTime}:00+03:30`).toISOString() : undefined)}>
+              <LogOut className="size-4" /> ثبت خروج{staleDay ? ' شیفت باز' : ''}
+            </Button>
+          : <Button className="btn-gradient w-full" loading={ctx.busy} onClick={ctx.checkIn} disabled={Boolean(att?.checkOut) && !open}><LogIn className="size-4" /> {att?.checkOut && !open ? 'حضور امروز کامل است' : 'ثبت ورود'}</Button>}
       </div>
     </PanelCard>
   );
@@ -625,10 +647,10 @@ export function StaffWorkbench() {
     } finally { setBusy(false); }
   };
 
-  const checkOut = async () => {
+  const checkOut = async (at?: string) => {
     setBusy(true);
     try {
-      const res = await api.post<{ data: any }>('/api/shifts/attendance/check-out');
+      const res = await api.post<{ data: any }>('/api/shifts/attendance/check-out', at ? { checkOut: at } : undefined);
       notify(`خروج ثبت شد. مدت حضور: ${faNum(Math.round(res.data.workedMinutes / 60))} ساعت`, 'success');
       void load();
     } catch (err) {
@@ -650,7 +672,7 @@ export function StaffWorkbench() {
 
   const ctx: Ctx = {
     user, brandName: brand.name, payroll, workload, summary, busy,
-    checkIn: () => void checkIn(), checkOut: () => void checkOut(),
+    checkIn: () => void checkIn(), checkOut: (at?: string) => void checkOut(at),
     toggleAvailability: () => void toggleAvailability(), reload: () => void load(),
   };
 
