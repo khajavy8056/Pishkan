@@ -96,6 +96,55 @@ export async function hasPushSubscription(userId: string, endpoint: string): Pro
   return Boolean(row);
 }
 
+/**
+ * Send one notice to one subscription, by registry device id (`wp:<id>`).
+ *
+ * The engine needs per-device results — "this browser accepted", "this endpoint
+ * is gone", "this one timed out" — because each becomes a separate queue job.
+ * The bulk helper below keeps its historical shape for the call sites that only
+ * want counters; both go through this function, so the encryption, the
+ * 404/410 cleanup and the "never log an endpoint" rule exist once.
+ */
+export async function sendWebPushToDevice(
+  subscriptionId: string,
+  payload: { title: string; body: string; url?: string; tag?: string },
+): Promise<{ accepted: boolean; retryable: boolean; deadDevice: boolean; code?: string; skipped?: string }> {
+  try {
+    if (!(await getBool('sms.push_enabled'))) {
+      return { accepted: false, retryable: false, deadDevice: false, skipped: 'disabled' };
+    }
+    const row = await one<any>('SELECT * FROM push_subscriptions WHERE id = ?', [subscriptionId]);
+    if (!row) return { accepted: false, retryable: false, deadDevice: true, code: 'NOT_FOUND' };
+    const keys = await ensureVapidKeys();
+    const wp = await webpush();
+    wp.setVapidDetails('mailto:support@pishkan.example', keys.publicKey, keys.privateKey);
+    const auth = decryptSecret(row.auth);
+    if (!auth) throw new Error('Unable to decrypt push subscription');
+    if (!row.auth.startsWith('v1:')) {
+      await run('UPDATE push_subscriptions SET auth = ? WHERE id = ? AND auth = ?', [encryptSecret(auth), row.id, row.auth]);
+    }
+    await wp.sendNotification(
+      { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth } },
+      JSON.stringify(payload),
+      { TTL: 3600 },
+    );
+    return { accepted: true, retryable: false, deadDevice: false };
+  } catch (error: any) {
+    const status = Number(error?.statusCode ?? 0);
+    // 404/410 is the browser saying the subscription no longer exists.
+    if (status === 404 || status === 410) {
+      return { accepted: false, retryable: false, deadDevice: true, code: status === 410 ? 'GONE' : 'NOT_FOUND' };
+    }
+    if (status >= 400 && status < 500) {
+      return { accepted: false, retryable: false, deadDevice: false, code: `HTTP_${status}` };
+    }
+    if (status >= 500) {
+      return { accepted: false, retryable: true, deadDevice: false, code: `HTTP_${status}` };
+    }
+    return { accepted: false, retryable: true, deadDevice: false, code: 'NETWORK' };
+  }
+}
+
 export type WebPushResult = { sent: number; unconfirmed: number; skipped: string; unknown: boolean };
 
 /** Send to registered web devices. Counts are provider acceptance, not delivery. */

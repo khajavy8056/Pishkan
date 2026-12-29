@@ -18,6 +18,7 @@ import { MailboxesCard } from '../../components/MailboxesCard';
 import { SmsCampaigns } from '../../components/SmsCampaigns';
 import { BroadcastPush } from '../../components/BroadcastPush';
 import { BroadcastQueue } from '../../components/BroadcastQueue';
+import { NotificationCenter } from '../../components/NotificationCenter';
 import { BackupStorageGuide, type BackupStorageGuideHandle, type BackupDrillTarget } from '../../components/BackupStorageGuide';
 import { useAuth } from '../../lib/auth';
 import { faDateTime, faNum } from '../../lib/format';
@@ -539,6 +540,8 @@ export function SettingsCenter() {
 
           {activeGroup === 'broadcasts' && user?.roleCode === 'super_admin' && <><BroadcastPush values={draft} unsaved={dirtyKeys.some((key) => key.startsWith('broadcast.') || key === 'app.announcement' || key === 'site.support_notice')} /><BroadcastQueue /><SmsCampaigns /></>}
           {activeGroup === 'sms' && (draft['sms.provider'] === 'melipayamak' || draft['sms.provider'] === 'payam_resan') && <SmsTemplatesPanel key={String(draft['sms.provider'])} provider={draft['sms.provider'] as 'melipayamak' | 'payam_resan'} notify={notify} />}
+
+          {activeGroup === 'notifications' && <NotificationCenter />}
 
           {activeGroup === 'notifications' && (
             <Card>

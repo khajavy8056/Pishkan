@@ -8,7 +8,7 @@ import {
   hasPushSubscription, pushPublicKey, pushSubscriptionCount, subscribePush, unsubscribePush,
 } from '../modules/notifications/push.js';
 import {
-  deviceBreakdown, pushDiagnostics, pushToUsers, recentDeliveries, registerDevice, unregisterDevice,
+  deviceBreakdown, pushDiagnostics, pushToUsers, recentDeliveries, unregisterDevice,
   safePushErrorCode,
 } from '../modules/notifications/fcm.js';
 
@@ -104,8 +104,13 @@ pushRouter.post('/devices', asyncRoute(async (req, res) => {
     appVersion: z.string().max(40).optional(),
     deviceName: z.string().max(80).optional(),
     deviceMaker: z.string().max(40).optional(),
+    // What the operating system told the app. A phone that revoked the
+    // permission is still a known installation — it is one the engine must not
+    // count as reachable, and the dashboard has to be able to say so.
+    permission: z.enum(['granted', 'denied', 'unknown']).optional(),
   }).parse(req.body);
-  const result = await registerDevice(req.auth!.user.id, body);
+  const { registerInstallation } = await import('../modules/notifications/engine/index.js');
+  const result = await registerInstallation({ userId: req.auth!.user.id, ...body });
   if (!result.ok) throw badRequest('توکن دستگاه معتبر نیست.');
   const channels = await deviceBreakdown(req.auth!.user.id);
   ok(res, {
