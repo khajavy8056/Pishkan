@@ -7,6 +7,8 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import { AppShell, PageHeader } from '../../components/shell';
+import { JalaliDateField } from '../../components/JalaliDateField';
+import { JalaliDateTimeField } from '../../components/JalaliDateTimeField';
 import {
   Badge, Button, Card, EmptyState, ErrorState, Field, Input, Loading, Modal, Pagination, Select,
   Switch, Tabs, Textarea, useToast,
@@ -636,7 +638,7 @@ function SourcesPanel({ sources, reviewDate, onChange, onDate }: {
       <AddRowButton label="افزودن منبع" onClick={() => onChange([...sources, { title: '', url: '' }])} />
       <div className="mt-3">
         <Field label="تاریخ راستی‌آزمایی (Fact-check)" hint="تاریخی که مطالب و اعداد مقاله دوباره با منابع رسمی کنترل شده‌اند.">
-          <Input type="date" dir="ltr" className="text-left" value={reviewDate} onChange={(e) => onDate(e.target.value)} />
+          <JalaliDateField value={reviewDate} onChange={(iso) => onDate(iso)} />
         </Field>
       </div>
     </PanelCard>
@@ -1072,8 +1074,8 @@ export function BlogEditor({ variant }: { variant: Variant }) {
             </Field>
             <div className="mt-3">
               <Field label="تاریخ انتشار" hint="آینده انتخاب کنید تا مطلب زمان‌بندی شود؛ خالی = همین حالا.">
-                <Input type="datetime-local" dir="ltr" className="text-left" value={form.publishedAt}
-                  onChange={(e) => set({ publishedAt: e.target.value })} />
+                <JalaliDateTimeField value={form.publishedAt} clearable={false}
+                  onChange={(value) => set({ publishedAt: value })} />
               </Field>
             </div>
             <div className="mt-4 space-y-3">

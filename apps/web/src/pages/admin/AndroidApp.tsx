@@ -5,6 +5,7 @@ import {
   Megaphone, Info, BadgePercent, Sparkles, Bell,
 } from 'lucide-react';
 import { AppShell, PageHeader } from '../../components/shell';
+import { JalaliDateTimeField } from '../../components/JalaliDateTimeField';
 import {
   Badge, Button, Card, EmptyState, ErrorState, Field, Input, Loading, Modal, Select,
   StatCard, Switch, Tabs, Textarea, useToast,
@@ -602,8 +603,8 @@ export function AdminAndroidApp() {
             )}
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="شروع نمایش (اختیاری)" hint="خالی یعنی از همین حالا."><Input type="datetime-local" dir="ltr" className="text-left" value={editing.startsAt} onChange={(e) => setEditing({ ...editing, startsAt: e.target.value })} /></Field>
-              <Field label="پایان نمایش (اختیاری)" hint="خالی یعنی بدون انقضا."><Input type="datetime-local" dir="ltr" className="text-left" value={editing.expiresAt} onChange={(e) => setEditing({ ...editing, expiresAt: e.target.value })} /></Field>
+              <Field label="شروع نمایش (اختیاری)" hint="خالی یعنی از همین حالا. تاریخ شمسی است."><JalaliDateTimeField value={editing.startsAt} clearable onChange={(value) => setEditing({ ...editing, startsAt: value })} /></Field>
+              <Field label="پایان نمایش (اختیاری)" hint="خالی یعنی بدون انقضا. تاریخ شمسی است."><JalaliDateTimeField value={editing.expiresAt} clearable onChange={(value) => setEditing({ ...editing, expiresAt: value })} /></Field>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">

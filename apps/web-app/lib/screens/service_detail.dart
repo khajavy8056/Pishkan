@@ -52,31 +52,43 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   Widget build(BuildContext context) {
     final art = artworkForService(service);
     return Scaffold(
-      body: CustomScrollView(slivers: [
-        SliverToBoxAdapter(child: _banner(art)),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
-          sliver: SliverList(
-            delegate: SliverChildListDelegate([
-              _tabBar(),
-              const SizedBox(height: 14),
-              // Tabs cross-fade: switching between توضیحات و مدارک reads as one
-              // panel changing its contents, not as the page reloading.
-              SoftSwitcher(
-                duration: PishkanMotion.quick,
-                child: KeyedSubtree(
-                  key: ValueKey(_tab),
-                  child: switch (_tab) {
-                    0 => _description(),
-                    1 => _documents(),
-                    2 => _qa(),
-                    _ => _guide(),
-                  },
+      body: Stack(children: [
+        CustomScrollView(slivers: [
+          SliverToBoxAdapter(child: _banner(art)),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate([
+                _tabBar(),
+                const SizedBox(height: 14),
+                // Tabs cross-fade: switching between توضیحات و مدارک reads as one
+                // panel changing its contents, not as the page reloading.
+                SoftSwitcher(
+                  duration: PishkanMotion.quick,
+                  child: KeyedSubtree(
+                    key: ValueKey(_tab),
+                    child: switch (_tab) {
+                      0 => _description(),
+                      1 => _documents(),
+                      2 => _qa(),
+                      _ => _guide(),
+                    },
+                  ),
                 ),
-              ),
-            ]),
+              ]),
+            ),
           ),
-        ),
+        ]),
+        // The way back has to be *pinned*.
+        //
+        // It used to live inside the banner sliver, so the moment the customer
+        // scrolled — which is the first thing they do on a long description —
+        // the only visible way out of the page went off the top of the screen.
+        // On Android the system back gesture hides that; on iOS, where there is
+        // no such gesture in a browser-installed web app and the home indicator
+        // sits exactly where the browser's own bar would be, it read as a page
+        // with no exit at all.
+        Positioned(top: 0, left: 0, right: 0, child: _topBar()),
       ]),
       // A bottomNavigationBar, not a bottomSheet: the sheet did not take the
       // device's gesture inset into account, so on a phone with a nav bar the
@@ -109,19 +121,6 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
                       ? _illustrationBackdrop()
                       : _bannerArt(art),
                 ),
-        ),
-        SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            child: Row(children: [
-              _roundButton(Icons.arrow_forward_ios_rounded, () => Navigator.pop(context), iconSize: 18),
-              const Spacer(),
-              _roundButton(Icons.link_rounded, () async {
-                await Clipboard.setData(ClipboardData(text: api.absolute('/services/${service.slug}')));
-                if (mounted) showSnack(context, 'پیوند این خدمت کپی شد.');
-              }),
-            ]),
-          ),
         ),
         Positioned(
           left: 16,
@@ -207,6 +206,32 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
         ),
       ),
       child: Center(child: Icon(art.icon, size: 84, color: Colors.white)),
+    );
+  }
+
+  /// Back (and share) that never scroll away.
+  ///
+  /// The chevron points the way the language reads: in RTL «back» is to the
+  /// right, so the glyph is the forward-ios one, mirrored by the ambient
+  /// direction exactly like the system's own back button.
+  Widget _topBar() {
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        child: Row(children: [
+          Semantics(
+            button: true,
+            label: 'بازگشت',
+            child: _roundButton(Icons.arrow_forward_ios_rounded, () => Navigator.maybePop(context), iconSize: 18),
+          ),
+          const Spacer(),
+          _roundButton(Icons.link_rounded, () async {
+            await Clipboard.setData(ClipboardData(text: api.absolute('/services/${service.slug}')));
+            if (mounted) showSnack(context, 'پیوند این خدمت کپی شد.');
+          }),
+        ]),
+      ),
     );
   }
 

@@ -102,6 +102,16 @@ void main() {
     expect(html, contains('کپی لینک'));
     expect(html, contains("id=\"android\""), reason: 'Android additionally gets the APK path');
     expect(html, contains('apple-touch-icon'));
+    // What gets *installed* is decided by the manifest: without it «Add to Home
+    // Screen» on this page added the guide itself, with a screenshot for an icon.
+    expect(html, contains('rel="manifest"'));
+    expect(html, contains('manifest.webmanifest'));
+    // And the one-tap path the office asked for: a button that opens Safari's
+    // share sheet, which is where «Add to Home Screen» lives.
+    expect(html, contains('navigator.share'));
+    expect(html, contains('id="ios-add"'));
+    // An icon added before this fix still has to land in the app, not the guide.
+    expect(html, contains('location.replace('));
   });
 
   test('the bridge tells the app which in-app browser it is inside', () {

@@ -5,9 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#071a2e" />
     <meta name="robots" content="noindex" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="تک پیشخوان" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>نصب تک پیشخوان روی آیفون و اندروید</title>
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
-    <link rel="apple-touch-icon" href="/icons/icon-180.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/icon-180.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/icons/icon-192.png" />
+    <!--
+      The manifest is what decides what gets *installed*.
+
+      Without it, «Add to Home Screen» on this page added **this page**: the
+      customer tapped the new icon and got the guide they had just read, and on
+      iOS the icon fell back to a screenshot of the page instead of the app's
+      artwork. Pointing the manifest at the app (`start_url: /`) means the same
+      gesture produces the real app, with the real icon, in standalone mode.
+    -->
+    <link rel="manifest" href="/manifest.webmanifest" />
     <!--
       The page the office links next to the Android APK. It exists because the
       iPhone cannot be handed a file: the install is Safari's «Add to Home
@@ -115,11 +129,26 @@
           <li>در فهرست، <b>Add to Home Screen</b> («افزودن به صفحهٔ اصلی») را انتخاب کنید.</li>
           <li>نام «تک پیشخوان» را تأیید کنید و <b>Add</b> را بزنید؛ اپ از آیکن صفحهٔ اصلی باز می‌شود.</li>
         </ol>
+        <!--
+          The button the customer asks for: «دکمه‌ای که اشتراک‌گذاری را باز کند».
+
+          iOS gives no page the right to add itself to the home screen, so the
+          closest possible one-tap path is Safari's own share sheet — which is
+          exactly where «Add to Home Screen» lives. Tapping this opens that sheet
+          with the app's link already in it; the four steps below then explain the
+          one row to pick.
+        -->
+        <button class="btn btn-primary" id="ios-add" type="button" style="margin-top: 14px">
+          <span id="ios-add-label">افزودن به صفحهٔ اصلی</span>
+        </button>
+        <p class="hint" id="ios-add-hint" style="text-align: center">
+          همین دکمه فهرست اشتراک‌گذاری آیفون را باز می‌کند؛ در آن فهرست «Add to Home Screen» را بزنید.
+        </p>
         <div class="note">
           اعلان‌های لحظه‌ای در آیفون فقط بعد از همین نصب و با <b>iOS 16.4 یا بالاتر</b> فعال می‌شوند؛
           داخل تب Safari اعلان داده نمی‌شود.
         </div>
-        <a class="btn btn-primary" href="/" style="margin-top: 14px">باز کردن اپ</a>
+        <a class="btn btn-ghost" href="/">باز کردن اپ بدون نصب</a>
       </section>
 
       <!-- Inside another app (Instagram, Telegram, …) -->
@@ -216,6 +245,39 @@
           link.href = apkUrl;
           link.hidden = false;
         }
+
+        // If this page ever *was* installed (a browser that ignored the
+        // manifest's start_url, or an icon added before this fix), the icon still
+        // has to open the app — never the guide.
+        var standalone = window.navigator.standalone === true
+          || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+        if (standalone) {
+          location.replace('/');
+          return;
+        }
+
+        document.getElementById('ios-add').addEventListener('click', async function () {
+          var label = document.getElementById('ios-add-label');
+          var hint = document.getElementById('ios-add-hint');
+          try {
+            if (navigator.share) {
+              await navigator.share({
+                title: 'تک پیشخوان',
+                text: 'اپ خدمات دفتر پیشخوان — نصب روی صفحهٔ اصلی آیفون',
+                url: location.origin + '/'
+              });
+              label.textContent = 'فهرست باز شد ✓ — «Add to Home Screen» را بزنید';
+              hint.textContent = 'اگر «Add to Home Screen» را نمی‌بینید، در همان فهرست کمی پایین‌تر بروید.';
+              return;
+            }
+          } catch (_) {
+            // The customer closed the sheet, or the browser refused it. Falling
+            // through to the written steps is still better than a dead button.
+          }
+          label.textContent = 'دکمهٔ اشتراک‌گذاری پایین Safari (مربع با فلش) را بزنید';
+          hint.textContent = 'در فهرست باز شده «Add to Home Screen» را انتخاب کنید — گام ۲ و ۳ بالا.';
+          document.getElementById('ios').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
 
         document.getElementById('copy').addEventListener('click', async function () {
           var button = this;

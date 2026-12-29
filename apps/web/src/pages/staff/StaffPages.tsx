@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import { AppShell, PageHeader } from '../../components/shell';
+import { JalaliDateTimeField } from '../../components/JalaliDateTimeField';
 import { fireTourHint } from '../../lib/tours';
 import { DocumentViewer, FileSummary, FileThumbnail } from '../../components/documents';
 import {
@@ -884,7 +885,7 @@ export function RequestDetail({ variant = 'staff' }: { variant?: 'staff' | 'admi
         </>}>
         <div className="space-y-3">
           <Field label="تاریخ و ساعت مهلت قطعی" required>
-            <Input type="datetime-local" value={deadlineInput} onChange={(event) => setDeadlineInput(event.target.value)} dir="ltr" />
+            <JalaliDateTimeField value={deadlineInput} clearable={false} onChange={(value) => setDeadlineInput(value)} />
           </Field>
           {request.estimatedCompletionAt && <p className="rounded-lg bg-surface-3 p-3 text-[11px] leading-6 text-navy-600">برآورد فعلی پایان خدمت: {faDateTime(request.estimatedCompletionAt)}. این مقدار جدا از مهلت قطعی عملیات است.</p>}
         </div>
@@ -1507,15 +1508,22 @@ export function StaffShifts() {
   const [requestedDate, setRequestedDate] = useState('');
   const [requestedStart, setRequestedStart] = useState('09:00');
   const [requestedEnd, setRequestedEnd] = useState('17:00');
+  const [hours, setHours] = useState<{ days: any[]; totalMinutes: number }>({ days: [], totalMinutes: 0 });
 
   const load = () => {
     setLoading(true);
+    // The employee's own hours: the endpoint answers for the signed-in person
+    // without needing an office-wide permission.
+    const today = new Date().toLocaleDateString('en-CA');
+    const from = new Date(Date.now() - 13 * 86_400_000).toLocaleDateString('en-CA');
     Promise.all([
       api.list<any>('/api/shifts', { mine: 'true' }),
       api.list<any>('/api/shifts/change-requests'),
       api.get<{ data: any }>('/api/shifts/calendar').catch(() => null),
-    ]).then(([sh, ch, cal]) => {
+      api.get<{ data: any }>(`/api/shifts/attendance/daily?from=${from}&to=${today}`).catch(() => null),
+    ]).then(([sh, ch, cal, att]) => {
       setShifts(sh.data); setChanges(ch.data); setCalendar(cal?.data ?? null);
+      setHours({ days: att?.data?.days ?? [], totalMinutes: att?.data?.totalMinutes ?? 0 });
     }).finally(() => setLoading(false));
   };
   useEffect(load, []);
@@ -1582,6 +1590,26 @@ export function StaffShifts() {
       )}
 
       <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <h2 className="mb-1 font-bold text-navy-900">حضور من در ۱۴ روز گذشته</h2>
+          <p className="mb-3 text-[11px] text-navy-500">
+            جمع ساعت حضور: <span className="font-bold text-navy-900">{faNum(Math.floor(hours.totalMinutes / 60))} ساعت و {faNum(hours.totalMinutes % 60)} دقیقه</span>
+            {' '}— از ثبت ورود و خروج شما محاسبه می‌شود، نه از برنامهٔ شیفت.
+          </p>
+          {hours.days.length === 0 && <p className="text-sm text-navy-400">در این بازه ثبتی ندارید.</p>}
+          <div className="space-y-2">
+            {hours.days.map((day) => (
+              <div key={`${day.userId}-${day.date}`} className="flex items-center justify-between gap-2 rounded-xl bg-surface-3 px-3 py-2">
+                <div>
+                  <p className="text-xs font-medium text-navy-900">{faDate(day.date)}</p>
+                  <p className="text-[11px] text-navy-500">{faNum(day.sessions)} شیفت{day.open ? ' • یک شیفت هنوز باز است' : ''}</p>
+                </div>
+                <span className="text-xs font-bold text-navy-900">{faNum(Math.floor(day.minutes / 60))} ساعت و {faNum(day.minutes % 60)} دقیقه</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+
         <Card>
           <h2 className="mb-3 font-bold text-navy-900">شیفت‌های من</h2>
           {shifts.length === 0 && <p className="text-sm text-navy-400">شیفتی ثبت نشده است.</p>}
