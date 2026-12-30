@@ -429,13 +429,32 @@ export async function createApp(): Promise<Express> {
     const spaTemplate = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
 
     const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    // Google truncates a SERP title at roughly 600px (~65–70 Persian/Latin
+    // characters), so anything longer loses its tail anyway — and a title that
+    // is cut mid-sentence reads as spam. These two helpers keep every title
+    // inside the budget: `fitTitle` drops the brand suffix first (the page
+    // name is what ranks), and `injectMeta` applies a hard ellipsis clamp so
+    // no title source — settings, a service row, a blog post — can exceed it.
+    const TITLE_MAX = 70;
+    const fitTitle = (page: string, brand = '') => {
+      const clean = page.replace(/\s+/g, ' ').trim();
+      const suffix = brand.trim() ? ` | ${brand.replace(/\s+/g, ' ').trim()}` : '';
+      if (!suffix) return clean;
+      if (clean.length + suffix.length <= TITLE_MAX) return `${clean}${suffix}`;
+      // A long catalogue title keeps its meaning without the brand suffix.
+      return clean.length <= TITLE_MAX ? clean : `${clean.slice(0, TITLE_MAX - 1).trimEnd()}…`;
+    };
+    const clampTitle = (value: string) => {
+      const clean = value.replace(/\s+/g, ' ').trim();
+      return clean.length <= TITLE_MAX ? clean : `${clean.slice(0, TITLE_MAX - 1).trimEnd()}…`;
+    };
     const injectMeta = async (html: string, meta: { title?: string; description?: string; keywords?: string; canonical?: string; image?: string; noindex?: boolean; robots?: string; ogTitle?: string; ogDescription?: string; ogType?: 'website' | 'article'; siteName?: string; jsonLd?: unknown; twitterCard?: 'summary' | 'summary_large_image'; body?: string }) => {
       // The shell ships static fallback social/robots tags so a plain copy of
       // index.html (dev server, static host) is still complete. Any page this
       // renderer personalises must not also carry those defaults, or crawlers
       // would see two og:title / twitter:card values and may take the stale one.
       let out = html.replace(/^[ \t]*<meta (?:property="og:[^"]+"|name="(?:twitter:[^"]+|robots|keywords)")[^>]*\/>\r?\n/gm, '');
-      if (meta.title) out = out.replace(/<title>[^<]*<\/title>/, `<title>${escHtml(meta.title)}</title>`);
+      if (meta.title) out = out.replace(/<title>[^<]*<\/title>/, `<title>${escHtml(clampTitle(meta.title))}</title>`);
       if (meta.description) out = out.replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${escHtml(meta.description)}" />`);
       const extra: string[] = [];
       const robots = meta.robots || (meta.noindex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1');
@@ -459,11 +478,17 @@ export async function createApp(): Promise<Express> {
       extra.push(`<meta property="og:type" content="${escHtml(meta.ogType || 'website')}" />`);
       extra.push('<meta property="og:locale" content="fa_IR" />');
       if (meta.siteName) extra.push(`<meta property="og:site_name" content="${escHtml(meta.siteName)}" />`);
-      if (meta.image) {
+      // An office that has not uploaded a logo/OG image yet still needs a
+      // preview card: every page falls back to the cover shipped inside the
+      // web bundle. Without this the injected tags replaced the shell's static
+      // default with nothing, so shared links rendered without any image.
+      const imageSource = String(meta.image ?? '').trim() || '/images/og-cover.jpg';
+      const isDefaultCover = imageSource === '/images/og-cover.jpg';
+      {
         // Social crawlers insist on an absolute image URL; a relative
         // /images/og-cover.jpg renders no preview card at all. Resolve against
         // the canonical origin, which is already absolute by this point.
-        let imageUrl = meta.image.trim();
+        let imageUrl = imageSource;
         if (!/^https?:\/\//i.test(imageUrl)) {
           try {
             const origin = new URL(meta.canonical ?? '').origin;
@@ -472,6 +497,12 @@ export async function createApp(): Promise<Express> {
         }
         const safe = escHtml(imageUrl);
         extra.push(`<meta property="og:image" content="${safe}" />`);
+        // Dimensions are only known for the bundled cover; an upload of any
+        // size would otherwise advertise a wrong 1200x630 box.
+        if (isDefaultCover) {
+          extra.push('<meta property="og:image:width" content="1200" />');
+          extra.push('<meta property="og:image:height" content="630" />');
+        }
         extra.push(`<meta name="twitter:image" content="${safe}" />`);
       }
       // The card type follows the image: a page without one cannot render a
@@ -501,7 +532,15 @@ export async function createApp(): Promise<Express> {
       // React's createRoot() replaces the entire #root contents on mount, so
       // this snapshot disappears the moment the app boots — it cannot cause a
       // hydration mismatch (the app never hydrates this markup).
-      if (meta.body) out = out.replace('<div id="root">', `<div id="root">${meta.body}`);
+      // Every indexable page gets a pre-hydration <h1>: pages with a rich
+      // semantic body already start with one, and the remaining routes
+      // (/download, /assistant, /legal, /contact, /login, /register) used to
+      // ship the shell with no heading at all. Private/404 shells are skipped
+      // on purpose — they are noindex and must not flash site chrome.
+      const heading = !meta.body && !meta.noindex && meta.title
+        ? seoShell(`<h1>${escHtml(clampTitle(meta.title))}</h1>${meta.description ? `<p>${escHtml(meta.description)}</p>` : ''}`)
+        : meta.body;
+      if (heading) out = out.replace('<div id="root">', `<div id="root">${heading}`);
       if (extra.length) out = out.replace('</head>', `    ${extra.join('\n    ')}\n  </head>`);
       return out;
     };
@@ -591,7 +630,7 @@ export async function createApp(): Promise<Express> {
               return `${base}${v.startsWith('/') ? '' : '/'}${v}`;
             };
             const image = resolveUrl(seo.ogImage) || resolveUrl(service.image);
-            const title = String(seo.metaTitle || '').trim() || `${service.title} | خدمات ${siteName}`;
+            const title = String(seo.metaTitle || '').trim() || fitTitle(service.title, `خدمات ${siteName}`);
             const ogTitle = String(seo.ogTitle || '').trim() || title;
             const ogDescription = String(seo.ogDescription || '').trim() || desc;
             const showPrices = await getBool('services.show_prices_publicly').catch(() => true);
@@ -760,7 +799,7 @@ export async function createApp(): Promise<Express> {
             } catch { return res.status(404).type('html').send(await injectMeta(spaTemplate, { noindex: true })); }
           }
           const title = categoryTitle
-            ? `${categoryTitle} | بلاگ ${siteName}`
+            ? fitTitle(categoryTitle, `بلاگ ${siteName}`)
             : (tag ? `مطالب با برچسب ${tag} | بلاگ ${siteName}` : `بلاگ ${siteName} | آموزش، راهنما و اخبار خدمات`);
           const description = categoryTitle
             ? `مطالب و آموزش‌های دسته ${categoryTitle} در بلاگ ${siteName}.`
@@ -843,7 +882,7 @@ export async function createApp(): Promise<Express> {
               return `${base}${s.startsWith('/') ? '' : '/'}${s}`;
             };
             const canonical = post.canonicalUrl && /^https?:\/\//i.test(post.canonicalUrl) ? post.canonicalUrl : `${base}/blog/${encodeURIComponent(post.slug)}`;
-            const title = post.seoTitle || `${post.title} | بلاگ ${siteName}`;
+            const title = String(post.seoTitle || '').trim() || fitTitle(post.title, `بلاگ ${siteName}`);
             const description = (post.seoDescription || post.subtitle || post.excerpt || '').trim().slice(0, 320);
             const image = resolve(post.coverUrl);
             const postKeywords = [...new Set([
@@ -944,7 +983,7 @@ export async function createApp(): Promise<Express> {
             ? `${base}/services`
             : (categorySlug ? `${base}/category/${encodeURIComponent(categorySlug)}` : `${base}/services`);
           const title = categorySlug
-            ? `${displayCatTitle} | ${siteName}`
+            ? fitTitle(displayCatTitle, siteName)
             : `خدمات ${siteName} | فهرست خدمات و ثبت درخواست آنلاین`;
           const description = categorySlug
             ? `فهرست ${displayCatTitle} در ${siteName}. شرایط، مدارک و مسیر ثبت هر خدمت را ببینید و درخواست خود را آنلاین ثبت کنید.`
@@ -1196,7 +1235,7 @@ export async function createApp(): Promise<Express> {
           const siteName = (siteNameRaw || (await getString('site.name').catch(() => '')) || 'تک پیشخوان').trim();
           const officeName = officeNameRaw.trim() || siteName;
           const pageTitle = pageTitleRaw.trim() || 'تماس با ما';
-          const title = `${pageTitle} | ${siteName}`;
+          const title = fitTitle(pageTitle, siteName);
           const description = introRaw.trim() || `راه‌های تماس با ${officeName}: تماس تلفنی، گفت‌وگوی آنلاین، ثبت تیکت پشتیبانی و نشانی دفتر.`;
           const base = (((await getString('seo.canonical_base').catch(() => '')) || `${req.protocol}://${req.get('host') ?? ''}`) as string).replace(/\/+$/, '');
           const phone = phoneRaw.trim() || '+98 56 9101 0250';

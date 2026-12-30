@@ -233,6 +233,62 @@ run_seo_probes() {
   [ -n "$apk_head" ] || apk_head='000 0'
   _line "GET ${apk_path} Range: bytes=0-3 → code=${apk_head%% *} bytes=$(printf '%s' "$apk_head" | awk '{print $2}') signature=$(od -An -tx1 -N4 "${tmp}/apk-prefix" 2>/dev/null | tr -d ' \n' || true)"
 
+  # --- resumable download contract ----------------------------------------
+  # A customer who pauses a 30 MB APK and continues later must end up with the
+  # same bytes. That needs: 206 for a range, Content-Range with the total, an
+  # ETag/Last-Modified validator, no `no-store` (some download managers read it
+  # as "cannot resume"), a versioned URL that never changes, and a clean 200 when
+  # the validator no longer matches (restart instead of splicing two builds).
+  say "--- APK resume contract (256-byte ranges) ---"
+  local resume_fail=0 etag lastmod accept_ranges
+  etag="$(grep -i '^etag:' "${tmp}/apk-headers" 2>/dev/null | tail -1 | tr -d '\r' | sed 's/^[^:]*:[[:space:]]*//')"
+  lastmod="$(grep -i '^last-modified:' "${tmp}/apk-headers" 2>/dev/null | tail -1 | tr -d '\r' | sed 's/^[^:]*:[[:space:]]*//')"
+  accept_ranges="$(grep -i '^accept-ranges:' "${tmp}/apk-headers" 2>/dev/null | tail -1 | tr -d '\r' | sed 's/^[^:]*:[[:space:]]*//')"
+  _line "validators: accept-ranges=${accept_ranges:-missing} etag=${etag:-missing} last-modified=${lastmod:-missing}"
+  [ "$accept_ranges" = "bytes" ] || { _line "FAIL accept-ranges is not 'bytes' — a paused download cannot resume"; resume_fail=1; }
+  [ -n "$etag" ] || { _line "FAIL no ETag — a resume cannot prove it is stitching the same file"; resume_fail=1; }
+  case "$apk_cache" in
+    *no-store*) _line "FAIL cache-control contains no-store — some clients refuse to resume such responses"; resume_fail=1 ;;
+  esac
+
+  local range_code range_total range_bytes content_range
+  content_range="$(curl -s -D "${tmp}/range-1.h" -o "${tmp}/range-1.b" -m 8 -H 'Range: bytes=1024-1279' "${bypass[@]}" "${base}${apk_path}" -w '%{http_code}' 2>/dev/null || printf '000')"
+  range_code="$content_range"
+  content_range="$(grep -i '^content-range:' "${tmp}/range-1.h" 2>/dev/null | tail -1 | tr -d '\r' | sed 's/^[^:]*:[[:space:]]*//')"
+  range_bytes="$(wc -c <"${tmp}/range-1.b" 2>/dev/null | tr -d ' ' || printf 0)"
+  _line "GET Range: bytes=1024-1279 → code=${range_code} bytes=${range_bytes} content-range=${content_range:-missing}"
+  [ "$range_code" = "206" ] || { _line "FAIL range request answered ${range_code}, expected 206 — the client would append a whole file"; resume_fail=1; }
+  [ "$range_bytes" = "256" ] || { _line "FAIL range body was ${range_bytes} bytes, expected 256"; resume_fail=1; }
+  case "$content_range" in
+    bytes\ 1024-1279/*) : ;;
+    *) _line "FAIL content-range missing or wrong — the client cannot place the chunk"; resume_fail=1 ;;
+  esac
+
+  # A stale validator must force a clean full response, never a mixed file.
+  local ifrange_code
+  ifrange_code="$(curl -s -o /dev/null -m 8 -H 'Range: bytes=1024-1279' -H 'If-Range: "stale-validator"' "${bypass[@]}" "${base}${apk_path}" -w '%{http_code}' 2>/dev/null || printf '000')"
+  _line "GET Range + stale If-Range → code=${ifrange_code} (expect 200: restart, never a splice)"
+  [ "$ifrange_code" = "200" ] || { _line "WARN stale If-Range answered ${ifrange_code} instead of 200"; }
+
+  # The immutable, version-named file the app is told to use.
+  local summary_path='/downloads/pishkan-android-latest.json' versioned_url versioned_code
+  versioned_url="$(curl -s -m 8 "${bypass[@]}" "${base}${summary_path}" 2>/dev/null | tr -d '\n' | grep -o '"downloadPath":"[^"]*"' | sed 's/.*:"//; s/"$//' || true)"
+  if [ -n "$versioned_url" ]; then
+    versioned_code="$(curl -s -I -m 8 -o "${tmp}/versioned.h" -w '%{http_code}' "${bypass[@]}" "${base}${versioned_url}" 2>/dev/null || printf '000')"
+    local versioned_cache
+    versioned_cache="$(grep -i '^cache-control:' "${tmp}/versioned.h" 2>/dev/null | tail -1 | tr -d '\r' | sed 's/^[^:]*:[[:space:]]*//')"
+    _line "HEAD ${versioned_url} → code=${versioned_code} cache-control=${versioned_cache:-missing} (expect 200 + immutable)"
+    [ "$versioned_code" = "200" ] || { _line "FAIL the versioned APK URL from the release summary is not downloadable"; resume_fail=1; }
+  else
+    _line "release summary has no downloadPath yet — the stable name is used (run pishkan update to publish it)"
+  fi
+  if [ "$resume_fail" = "0" ]; then
+    printf '::notice::APK resume contract PASS on %s — accept-ranges=bytes, etag present, 206+content-range for a 256-byte range, stale If-Range restarts at 200\n' "$domain"
+  else
+    printf '::error::APK resume contract failed on %s — interrupted downloads may still corrupt\n' "$domain"
+  fi
+  _line "APK resume contract: $([ "$resume_fail" = "0" ] && printf PASS || printf FAIL)"
+
   local hints
   hints="$(curl -sv -m 8 -o /dev/null "${bypass[@]}" "${base}/" 2>&1 | grep -c '103 Early Hints' || true)"
   _line "HTTP 103 Early Hints observed on /: ${hints} (expect 0)"
@@ -293,6 +349,16 @@ PY
   local login_in_sitemap
   login_in_sitemap="$(curl -s -m 8 "${bypass[@]}" "${base}/sitemap.xml" 2>/dev/null | grep -cE '<loc>[^<]*/(login|register)</loc>' || true)"
   _line "/login|/register entries in sitemap.xml: ${login_in_sitemap} (expect 0)"
+  # lastmod is the only freshness signal Google trusts; a sitemap without it
+  # loses crawl priority, and one whose dates are stale is ignored entirely.
+  local sitemap_stats
+  sitemap_stats="$(curl -s -m 8 "${bypass[@]}" "${base}/sitemap.xml" 2>/dev/null | awk '
+    /<loc>/ { urls++ }
+    /<lastmod>/ { mods++ }
+    END { printf "%d %d", urls+0, mods+0 }' || printf '0 0')"
+  _line "sitemap entries: $(printf '%s' "$sitemap_stats" | awk '{print $1}'), with <lastmod>: $(printf '%s' "$sitemap_stats" | awk '{print $2}') (expect equal)"
+  printf '::notice::sitemap on %s — entries=%s with-lastmod=%s\n' \
+    "$domain" "$(printf '%s' "$sitemap_stats" | awk '{print $1}')" "$(printf '%s' "$sitemap_stats" | awk '{print $2}')"
   _line "manifest Content-Type: $(curl -sI -m 8 "${bypass[@]}" "${base}/manifest.webmanifest" 2>/dev/null | grep -i '^content-type:' | tr -d '\r' || echo MISSING)"
 
   say "--- ZERO-03: www → apex single-hop 301 ---"

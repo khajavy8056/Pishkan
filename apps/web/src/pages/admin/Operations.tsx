@@ -387,11 +387,11 @@ export function AdminShifts() {
               </div>
               <div className="flex overflow-hidden rounded-lg border border-navy-900/10">
                 <button type="button" onClick={() => setRepeatUntil('')}
-                  className={`px-3 py-1.5 text-[11px] font-bold ${repeatUntil ? 'bg-white text-navy-500' : 'bg-brand-600 text-white'}`}>
+                  className={`px-3 py-1.5 text-[11px] font-bold ${repeatUntil ? 'bg-surface text-navy-600' : 'bg-brand-600 text-white'}`}>
                   یک روز
                 </button>
                 <button type="button" onClick={() => setRepeatUntil(repeatUntil || form.date || localToday())}
-                  className={`px-3 py-1.5 text-[11px] font-bold ${repeatUntil ? 'bg-brand-600 text-white' : 'bg-white text-navy-500'}`}>
+                  className={`px-3 py-1.5 text-[11px] font-bold ${repeatUntil ? 'bg-brand-600 text-white' : 'bg-surface text-navy-600'}`}>
                   بازهٔ چندروزه
                 </button>
               </div>
@@ -411,7 +411,7 @@ export function AdminShifts() {
                         <button key={label} type="button"
                           aria-pressed={active}
                           onClick={() => setRepeatDays(active ? repeatDays.filter((d) => d !== index) : [...repeatDays, index])}
-                          className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${active ? 'bg-brand-600 text-white shadow-sm' : 'bg-white text-navy-600 ring-1 ring-inset ring-navy-900/10'}`}>
+                          className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${active ? 'bg-brand-600 text-white shadow-sm' : 'bg-surface text-navy-600 ring-1 ring-inset ring-navy-900/10'}`}>
                           {label}
                         </button>
                       );

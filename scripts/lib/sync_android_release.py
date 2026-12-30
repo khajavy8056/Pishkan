@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import stat
 import struct
 import subprocess
@@ -37,6 +38,13 @@ MARKER_NAME = "last-android-apk.json"
 # keep «آخرین نسخهٔ منتشرشدهٔ اپ» equal to the file a phone would actually
 # download; the private marker above is root-only and exists for update safety.
 SUMMARY_NAME = "pishkan-android-latest.json"
+# Immutable copy of the published APK, named after its own version. A customer
+# who pauses a download and resumes it hours later must receive the same bytes;
+# the floating `-latest` name is replaced on every release, so a resume that
+# straddles a release would splice two builds into one un-installable file. The
+# versioned URL is what the API hands to clients, and it is never rewritten.
+VERSIONED_APK_TEMPLATE = "pishkan-android-{version}.apk"
+KEEP_VERSIONED_APKS = 3
 APPLICATION_ID = "ir.takpishkhan.app"
 MAX_BUNDLE_BYTES = 512 * 1024 * 1024
 MAX_APK_BYTES = 500 * 1024 * 1024
@@ -712,11 +720,21 @@ def _write_public_summary(apk_path: Path, *, version: str, version_code: int,
 
     Nothing secret goes in here: the version of a public download is public.
     """
+    try:
+        size_bytes: int | None = apk_path.stat().st_size
+    except OSError:
+        size_bytes = None
     summary = {
         "version": version,
         "versionCode": version_code,
         "applicationId": APPLICATION_ID,
         "apkSha256": apk_digest,
+        # The immutable, version-named copy. Clients use this instead of the
+        # floating `-latest` name so a paused download always resumes against
+        # the same bytes, even if a new release lands in between.
+        "downloadPath": f"/downloads/{_versioned_apk_path(apk_path.parent, version).name}",
+        "stablePath": f"/downloads/{STABLE_APK_NAME}",
+        "sizeBytes": size_bytes,
         "installedAt": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
         "source": str(metadata.get("source") or "release"),
     }
@@ -748,12 +766,61 @@ def _write_public_summary(apk_path: Path, *, version: str, version_code: int,
             pass
 
 
+def _versioned_apk_path(directory: Path, version: str) -> Path:
+    return directory / VERSIONED_APK_TEMPLATE.format(version=version)
+
+
+def _publish_versioned_copy(apk_path: Path, version: str) -> Path | None:
+    """Keep an immutable, version-named copy of the APK that is now live.
+
+    A hard link gives the new name the same inode for free (the 30 MB is stored
+    once); replacing `-latest.apk` later unlinks that name but leaves the
+    versioned one pointing at the old bytes, which is exactly the guarantee a
+    resumed download needs. Filesystems without hard links fall back to a copy.
+
+    Old versions are pruned to the newest `KEEP_VERSIONED_APKS` so the drop-box
+    cannot grow without bound — but the file just published is never pruned, and
+    nothing whose name is not a real `x.y.z` is ever touched.
+    """
+    target = _versioned_apk_path(apk_path.parent, version)
+    try:
+        target.unlink(missing_ok=True)
+        os.link(apk_path, target)
+    except OSError:
+        try:
+            shutil.copyfile(apk_path, target)
+            os.chmod(target, 0o644)
+        except OSError as error:
+            say(f"Versioned APK copy could not be created ({error.__class__.__name__}); "
+                "the stable name still serves the file.")
+            return None
+    # Prune: newest first, keep the current release plus KEEP_VERSIONED_APKS-1.
+    kept: list[tuple[tuple[int, int, int], Path]] = []
+    for candidate in apk_path.parent.glob("pishkan-android-*.apk"):
+        if candidate == target or candidate == apk_path:
+            continue
+        stem = candidate.name[len("pishkan-android-"):-len(".apk")]
+        try:
+            kept.append((version_tuple(stem), candidate))
+        except SyncError:
+            continue
+    kept.sort(key=lambda item: item[0], reverse=True)
+    for _, stale in kept[max(0, KEEP_VERSIONED_APKS - 1):]:
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+    return target
+
+
 def _atomic_publish(temp_apk: Path, apk_path: Path, state_dir: Path, *, version: str,
                     version_code: int, signer: str, metadata: dict[str, Any]) -> None:
     marker_path = state_dir / MARKER_NAME
     temp_marker = state_dir / f".{MARKER_NAME}.{os.getpid()}.tmp"
     os.chmod(temp_apk, 0o644)
     os.replace(temp_apk, apk_path)
+    # Name-preserving copy: the file a resume will still find next week.
+    _publish_versioned_copy(apk_path, version)
     try:
         dir_fd = os.open(apk_path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
         try:
@@ -1012,6 +1079,44 @@ def sync(release_dir: Path, owner: str, repo: str, destination: Path, local_apk:
             os.close(lock_fd)
 
 
+def refresh_links(destination: Path) -> int:
+    """Make the immutable download link exist for the APK that is already live.
+
+    Publication only happens on a *new* release, so a server that has been
+    running for months has a stable `-latest.apk` and nothing else — which means
+    the versioned URL a client would prefer is missing until the next APK lands.
+    Running this after every `pishkan update` keeps those two facts in sync: the
+    file that is live now gets its version-named twin and a refreshed summary,
+    without re-downloading or re-verifying anything over the network.
+    """
+    apk_path = destination / STABLE_APK_NAME
+    try:
+        installed = inspect_installed_apk(apk_path)
+    except SyncError as error:
+        say(f"Skipping the versioned download link: {error}")
+        return 0
+    if installed is None:
+        say("No published APK yet; nothing to link.")
+        return 0
+    version, code = installed
+    kept = _publish_versioned_copy(apk_path, version)
+    previous_source = "refresh"
+    try:
+        with (destination / SUMMARY_NAME).open(encoding="utf-8") as handle:
+            previous_source = str(json.load(handle).get("source") or previous_source)
+    except (OSError, ValueError):
+        pass
+    _write_public_summary(
+        apk_path,
+        version=version,
+        version_code=code,
+        apk_digest=sha256_file(apk_path),
+        metadata={"source": previous_source},
+    )
+    say(f"Published the immutable download link for {version} ({kept.name if kept else 'copy failed'}).")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release-dir", required=True, type=Path, help="active Pishkan code release")
@@ -1019,8 +1124,15 @@ def main() -> int:
     parser.add_argument("--repo", default="Pishkan", help="GitHub repository name")
     parser.add_argument("--destination", required=True, type=Path, help="stable APK directory outside Git releases")
     parser.add_argument("--local-apk", type=Path, help="install a directly uploaded APK instead of looking up GitHub")
+    parser.add_argument(
+        "--refresh-links",
+        action="store_true",
+        help="only publish the immutable / versioned download link for the APK that is already installed",
+    )
     args = parser.parse_args()
     try:
+        if args.refresh_links:
+            return refresh_links(args.destination.absolute())
         return sync(args.release_dir.resolve(), args.owner, args.repo, args.destination.absolute(), args.local_apk)
     except SyncError as error:
         print(f"Android APK update failed; the previous APK was kept: {error}", file=sys.stderr, flush=True)
