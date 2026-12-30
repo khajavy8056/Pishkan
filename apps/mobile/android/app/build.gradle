@@ -172,4 +172,9 @@ dependencies {
     implementation "com.google.firebase:firebase-messaging"
     // NotificationCompat / NotificationManagerCompat for the tray rendering.
     implementation "androidx.core:core-ktx:1.17.0"
+    // Pushy: the second push network, for the phones where Firebase never
+    // delivers (no Play services on a vendor ROM, or filtered endpoints). Kept on
+    // an exact version because a silent minor bump of an MQTT-based SDK is not a
+    // change we want arriving without a build that proves it.
+    implementation "me.pushy:sdk:1.0.129"
 }

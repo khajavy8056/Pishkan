@@ -475,6 +475,15 @@ object PushBridge {
                             }
                         }
                     }
+                    // The second network's token. Answers immediately with what is
+                    // known (the SDK registers in the background); '' means "not
+                    // yet", and Dart then registers the feed identity so the
+                    // phone is never invisible while that is pending.
+                    "getPushyToken" -> {
+                        val known = PushyBridge.deviceToken
+                            ?: context?.let { PushyBridge.storedToken(it) }
+                        result.success(known ?: "")
+                    }
                     else -> result.notImplemented()
                 }
             }

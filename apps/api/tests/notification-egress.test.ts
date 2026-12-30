@@ -16,7 +16,7 @@ import { CHANNELS } from '../src/modules/notifications/delivery.js';
  * the routes. This file is the other half, the one nobody can answer from memory:
  * **is the list complete**, in both directions.
  *
- *  * A seventh sender appearing without the ledger knowing is how a customer gets
+ *  * A sender appearing without the ledger knowing is how a customer gets
  *    the same notice three times, or gets one that is never marked delivered and
  *    so is retried forever.
  *  * A channel that exists only as settings fields — which is exactly what the
@@ -44,15 +44,23 @@ async function tsFiles(dir: string): Promise<string[]> {
 const EGRESS = /\bfetch\s*\(|https?\.(request|get)\s*\(|\.sendNotification\s*\(|createConnection|net\.connect|tls\.connect/;
 
 describe('the delivery channel set is closed', () => {
-  it('is exactly the seven the ledger writes acks for', () => {
-    // live (our own socket), fcm, web (VAPID), relay (a purchased gateway),
-    // poll (the client pulling its list), sms — escalation — and email (SMTP,
-    // modules/email). Sorted, so an eighth is a decision and not a typo.
-    expect([...CHANNELS].sort()).toEqual(['email', 'fcm', 'live', 'poll', 'relay', 'sms', 'web']);
+  it('is exactly the eight the ledger writes acks for', () => {
+    // live (our own socket), fcm, pushy (the second native network, for phones
+    // Google cannot reach), web (VAPID), relay (a purchased gateway), poll (the
+    // client pulling its list), sms — escalation — and email (SMTP,
+    // modules/email). Sorted, so a ninth is a decision and not a typo: a push
+    // that arrives through Pushy must be able to say so, otherwise its ack is
+    // filed under the wrong channel and «تحویل شد» stops being trustworthy.
+    expect([...CHANNELS].sort()).toEqual(['email', 'fcm', 'live', 'poll', 'pushy', 'relay', 'sms', 'web']);
   });
 
   it('adds no sender inside the notifications module beyond those channels', async () => {
-    const allowed = new Set(['fcm.ts', 'relay.ts', 'push.ts']);
+    // The senders that are allowed to talk to the outside: the Telegram bridge,
+    // the FCM transport and — under engine/providers — one file per provider,
+    // including the Pushy network added for phones Firebase cannot reach. Every
+    // one of them is reached only through the engine, which is what the engine
+    // tests assert; this test only pins that no *new* file starts sending.
+    const allowed = new Set(['fcm.ts', 'relay.ts', 'push.ts', 'pushy.ts']);
     const offenders: string[] = [];
     for (const file of await tsFiles(NOTIFY_DIR)) {
       const text = await fs.readFile(file, 'utf8');

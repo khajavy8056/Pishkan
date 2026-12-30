@@ -32,6 +32,7 @@ import { drain, dispatchNotification, providerNames, providerFor, rescueOrphans,
 import { queueHealth, queueStats, recentJobs, requeue } from './queue.js';
 import { registrySummary, listDevices, registerInstallation } from './registry.js';
 import { apnsProvider } from './providers/apns.js';
+import { pushyProvider } from './providers/pushy.js';
 import type { DispatchSummary, EnginePayload, ProviderName } from './types.js';
 
 export { dispatchNotification, drain, rescueOrphans, testDevice, registerInstallation, listDevices, recentJobs, requeue };
@@ -67,7 +68,7 @@ export async function engineOverview(): Promise<Record<string, unknown>> {
     providerStatus(),
     pushConfig().catch(() => ({ enabled: false, problem: 'unavailable', account: null } as any)),
   ]);
-  const apns = await apnsProvider.ready();
+  const [apns, pushy] = await Promise.all([apnsProvider.ready(), pushyProvider.ready()]);
   return {
     devices,
     queue,
@@ -80,6 +81,7 @@ export async function engineOverview(): Promise<Record<string, unknown>> {
         project: (config as any).account?.project_id ?? '',
       },
       apns: { ok: apns.ok, problem: apns.problem ?? '' },
+      pushy: { ok: pushy.ok, problem: pushy.problem ?? '' },
     },
     generatedAt: new Date().toISOString(),
   };

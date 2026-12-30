@@ -58,7 +58,7 @@ type TemplateRow = {
 type SoundRow = { key: string; label: string; platform: string; enabled: boolean; inUse: number };
 
 type Overview = {
-  devices: { total: number; active: number; fcm: number; apns: number; webpush: number; feed: number; denied: number };
+  devices: { total: number; active: number; fcm: number; apns: number; webpush: number; pushy: number; feed: number; denied: number };
   queue: { queued: number; processing: number; accepted: number; failed: number; dead: number; skipped: number; today: number };
   health: { oldestQueuedMinutes: number | null; deadLast24h: number };
   providers: Record<string, { ok: boolean; problem: string }> & { firebase?: { ok: boolean; problem: string; project: string } };
@@ -66,6 +66,7 @@ type Overview = {
 
 const providerLabel: Record<string, string> = {
   fcm: 'اندروید (Firebase)',
+  pushy: 'اندروید بدون گوگل (Pushy)',
   apns: 'آیفون (APNs)',
   webpush: 'مرورگر (Web Push)',
   feed: 'از داخل برنامه',
@@ -235,7 +236,16 @@ export function NotificationCenter() {
   }
 
   const providers = overview?.providers ?? {};
-  const providerKeys = ['firebase', 'apns', 'webpush'];
+  // Pushy sits next to Firebase on purpose: it is the same «لحظه‌ای» promise over
+  // a network Google does not operate, and it is what reaches a phone whose
+  // Firebase token never arrives.
+  const providerKeys = ['firebase', 'pushy', 'apns', 'webpush'];
+  const providerNames: Record<string, string> = {
+    firebase: 'Firebase (اندروید)',
+    pushy: 'Pushy (اندروید بدون گوگل)',
+    apns: 'APNs (آیفون)',
+    webpush: 'Web Push (مرورگر)',
+  };
 
   return (
     <Card>
@@ -270,7 +280,7 @@ export function NotificationCenter() {
           <div className="mb-3 flex flex-wrap gap-2 text-[11px]">
             {providerKeys.map((key) => {
               const item = providers[key] as { ok: boolean; problem: string } | undefined;
-              const label = key === 'firebase' ? 'Firebase (اندروید)' : key === 'apns' ? 'APNs (آیفون)' : 'Web Push (مرورگر)';
+              const label = providerNames[key] ?? key;
               return (
                 <Badge key={key} ok={Boolean(item?.ok)}>
                   {label}: {item?.ok ? 'آماده' : item?.problem ? `غیرفعال (${item.problem})` : 'غیرفعال'}

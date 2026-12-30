@@ -40,6 +40,9 @@ function nativeProvider(row: { transport?: string | null; token: string; platfor
   // `apns` is stored as a transport for iOS registrations; every row written
   // before APNs existed says `fcm`, so the platform is the tie-breaker there.
   if (transport === 'apns') return 'apns';
+  // Pushy is its own network — a phone on it is reachable even when Google is
+  // not, which is the whole reason it exists here.
+  if (transport === 'pushy') return 'pushy';
   const platform = String(row.platform ?? '').toLowerCase();
   return platform === 'ios' ? 'apns' : 'fcm';
 }
@@ -172,11 +175,11 @@ export async function noteDeviceFailure(deviceId: string, code: string): Promise
 
 /** Counts for the admin dashboard and the app's own status card. */
 export async function registrySummary(): Promise<{
-  total: number; active: number; fcm: number; apns: number; webpush: number; feed: number; denied: number;
+  total: number; active: number; fcm: number; apns: number; webpush: number; pushy: number; feed: number; denied: number;
 }> {
   const native = await q<any>('SELECT token, transport, platform, active, permission FROM customer_devices').catch(() => []);
   const web = await q<any>('SELECT id FROM push_subscriptions').catch(() => []);
-  const counts = { total: 0, active: 0, fcm: 0, apns: 0, webpush: 0, feed: 0, denied: 0 };
+  const counts = { total: 0, active: 0, fcm: 0, apns: 0, webpush: 0, pushy: 0, feed: 0, denied: 0 };
   for (const row of native) {
     counts.total += 1;
     if (Number(row.active ?? 1) === 1) counts.active += 1;

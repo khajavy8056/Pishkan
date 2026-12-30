@@ -36,7 +36,7 @@ import { getBool, getNumber, getString } from '../settings/service.js';
 import { SMS_FALLBACK_EVENTS } from '../settings/definitions.js';
 
 /** Every channel a notice can travel on. Written to `notification_acks.channel`. */
-export const CHANNELS = ['fcm', 'web', 'live', 'poll', 'sms', 'relay', 'email'] as const;
+export const CHANNELS = ['fcm', 'pushy', 'web', 'live', 'poll', 'sms', 'relay', 'email'] as const;
 export type DeliveryChannel = (typeof CHANNELS)[number];
 
 export function isChannel(value: unknown): value is DeliveryChannel {
@@ -453,10 +453,13 @@ export async function deliveryStatus(userId: string) {
     // registered» and «the phone is registered but asleep».
     devices: devices.map((d) => ({
       platform: d.platform,
-      // Which channel reaches this phone: 'fcm' can be pushed to instantly,
-      // 'feed' gets the notice on its next poll. The app shows this instead of
-      // a single yes/no that was wrong for every phone without Google services.
-      transport: d.transport === 'feed' || d.token.startsWith('feed:') ? 'feed' : 'fcm',
+      // Which channel reaches this phone: 'fcm' and 'pushy' are both instant
+      // pushes on different networks, 'feed' gets the notice on its next poll.
+      // The app shows this instead of a single yes/no that was wrong for every
+      // phone without Google services.
+      transport: d.token.startsWith('feed:') || d.transport === 'feed'
+        ? 'feed'
+        : (d.transport === 'pushy' ? 'pushy' : 'fcm'),
       lastSeenAt: d.last_seen_at,
       failing: Number(d.failure_count ?? 0) > 0,
       seenRecently: Boolean(d.last_seen_at) && Date.now() - new Date(String(d.last_seen_at)).getTime() < 30 * 864e5,

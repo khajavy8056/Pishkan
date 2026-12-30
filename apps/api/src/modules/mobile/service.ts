@@ -42,6 +42,13 @@ export async function appConfig() {
     announcementLink: await getString('broadcast.app_link'),
     announcementButton: await getString('broadcast.app_button'),
     bannersEnabled: await getBool('app.banners_enabled'),
+    // The alternative push network for phones Google cannot reach. The App ID is
+    // public (it is compiled into every app), the secret key is server-only, and
+    // `enabled` tells the app whether asking Pushy for a token is worth it.
+    pushy: {
+      enabled: await getBool('push.pushy_enabled'),
+      appId: (await getString('push.pushy_app_id')) || '',
+    },
     timedServicesEnabled: await getBool('landing.timed_services_enabled'),
     supportPhone: (await getString('maintenance.support_phone')) || '',
     serverVersion: env.version,

@@ -29,7 +29,7 @@ const MAX_USERS = 100;
 async function sendToUsers(
   userIds: string[],
   input: BroadcastInput,
-  only: ('fcm' | 'apns' | 'webpush' | 'feed')[],
+  only: ('fcm' | 'apns' | 'webpush' | 'pushy' | 'feed')[],
 ) {
   const totals: { sent: number; failed: number; unconfirmed: number; withoutDevice: number; skipped: string; unknown: boolean; retried: number } =
     { sent: 0, failed: 0, unconfirmed: 0, withoutDevice: 0, skipped: '', unknown: false, retried: 0 };
@@ -117,7 +117,7 @@ export async function sendBroadcastPush(actorId: string, input: BroadcastInput) 
   if (input.app) {
     try {
       const appUsers = users.filter((user) => user.kind === 'customer').map((user) => user.id);
-      const app = await sendToUsers(appUsers, input, ['fcm', 'apns', 'feed']);
+      const app = await sendToUsers(appUsers, input, ['fcm', 'apns', 'pushy', 'feed']);
       Object.assign(result.app, {
         accepted: app.sent,
         failed: app.failed + app.unconfirmed,

@@ -673,10 +673,19 @@ Future<void> registerPushDevice({
   String appVersion = '',
   String deviceName = '',
   String deviceMaker = '',
+  String platform = '',
 }) async {
+  // The platform is derived, never assumed: the same code now runs in the iOS
+  // build and in the web app added to the home screen, and a row labelled
+  // «android» for an iPhone is a row the panel can never explain.
+  final resolvedPlatform = platform.isNotEmpty
+      ? platform
+      : (Platform.isAndroid
+          ? 'android'
+          : (Platform.isIOS ? 'ios' : 'web'));
   await api.postData('/api/push/devices', body: {
     'token': token,
-    'platform': 'android',
+    'platform': resolvedPlatform,
     'transport': transport,
     if (installId.isNotEmpty) 'installId': installId,
     if (appVersion.isNotEmpty) 'appVersion': appVersion,
@@ -694,17 +703,24 @@ class PushDeviceStatus {
   const PushDeviceStatus({
     required this.total,
     required this.fcm,
+    required this.pushy,
     required this.feed,
     required this.message,
   });
 
   final int total;
   final int fcm;
+
+  /// Installations reachable over the Pushy network instead of Google's —
+  /// still instant, just a different road to the same phone.
+  final int pushy;
   final int feed;
   final String message;
 
   bool get registered => total > 0;
-  bool get instant => fcm > 0;
+
+  /// At least one installation can be woken instantly, on either network.
+  bool get instant => fcm > 0 || pushy > 0;
 }
 
 /// How many devices are registered for the current account (0 = this phone
@@ -715,12 +731,14 @@ Future<PushDeviceStatus> fetchPushDeviceStatus() async {
   final data = await api.getData('/api/push/devices/status');
   final total = (data['devices'] as num?)?.toInt() ?? 0;
   final fcm = (data['fcmDevices'] as num?)?.toInt();
+  final pushy = (data['pushyDevices'] as num?)?.toInt();
   final feed = (data['feedDevices'] as num?)?.toInt();
   return PushDeviceStatus(
     total: total,
     // An older server does not split the count; assume it is the fast channel
     // rather than inventing a delay that may not exist.
     fcm: fcm ?? total,
+    pushy: pushy ?? 0,
     feed: feed ?? 0,
     message: (data['message'] as String?)?.trim() ?? '',
   );
