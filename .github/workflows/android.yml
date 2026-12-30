@@ -144,7 +144,8 @@ jobs:
           if ! flutter build apk --release --split-per-abi \
             --dart-define=APP_ENV="$APP_ENV" \
             --dart-define=API_BASE_URL="$API_BASE_URL" 2>&1 | tee /tmp/apk-build.log; then
-            detail="$(grep -E -m 8 "e: |error:|FAILURE:|What went wrong|Caused by|Could not (find|resolve)|Unresolved|Execution failed|> Task .*FAILED" /tmp/apk-build.log | tr '\n' ' | ' | cut -c1-900)"
+            detail="$(grep -A 25 -m 1 "What went wrong" /tmp/apk-build.log | tr '\n' ' ' | cut -c1-3500)"
+            detail="${detail} || $(grep -E -m 12 "^\s*(e: |error:|Error:)|AndroidManifest|Merger|Manifest merger|> Task .*FAILED" /tmp/apk-build.log | tr '\n' ' ' | cut -c1-3500)"
             echo "::error title=Gradle build failed::${detail:-no matching lines}"
             exit 1
           fi
