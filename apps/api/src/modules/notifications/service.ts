@@ -291,6 +291,13 @@ export async function notifyRole(roleCodes: string[], input: NotifyInput, option
 
 export async function listNotifications(userId: string, options: { unreadOnly?: boolean; limit?: number } = {}) {
   const limit = Math.min(100, options.limit ?? 30);
+  // The sound of each category, resolved once per request rather than per row:
+  // the app raises its own tray notification from this feed (a phone with no
+  // Firebase token gets nothing else), so without it the office's per-category
+  // sound choice would only apply to the push path.
+  const { soundsForAudience } = await import('./engine/templates.js');
+  const person = await one<{ kind: string }>('SELECT kind FROM users WHERE id = ?', [userId]).catch(() => null);
+  const sounds = await soundsForAudience(person?.kind ?? 'staff').catch(() => ({} as Record<string, string>));
   const rows = await q<any>(
     `SELECT * FROM notifications WHERE user_id = ? ${options.unreadOnly ? 'AND read_at IS NULL' : ''}
      ORDER BY created_at DESC LIMIT ?`,
@@ -302,6 +309,8 @@ export async function listNotifications(userId: string, options: { unreadOnly?: 
     items: rows.map((r) => ({
       id: r.id, title: r.title, body: r.body, kind: r.kind, link: r.link,
       readAt: r.read_at, createdAt: r.created_at, eventType: r.event_type ?? null, revision: Number(r.revision ?? 1),
+      // Empty string = play the app's default; `silent` = this category is muted.
+      sound: sounds[String(r.event_type ?? '')] ?? '',
       // A device that already confirmed this notice on another channel (a push it
       // rendered, a browser tab that showed it) needs to be able to tell, or its
       // own poll will raise a second copy of the same event. `readAt` is the wrong

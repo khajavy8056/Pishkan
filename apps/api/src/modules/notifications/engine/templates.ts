@@ -152,6 +152,27 @@ export async function setSoundEnabled(key: string, enabled: boolean): Promise<bo
   return Number(result.changes ?? 0) > 0;
 }
 
+/**
+ * `eventKey → sound` for one audience, in a single query.
+ *
+ * The feed is rendered per notice; asking the database once per row would turn a
+ * 30-item bell into 30 queries. This map is cheap (a couple of dozen rows) and is
+ * only used to attach a sound key to a payload the app already renders.
+ */
+export async function soundsForAudience(audience: string): Promise<Record<string, string>> {
+  const rows = await q<TemplateRow>(
+    `SELECT * FROM notification_templates WHERE channel = 'push' AND enabled = 1 AND audience IN (?, 'any')`,
+    [audience],
+  ).catch(() => [] as TemplateRow[]);
+  const map: Record<string, string> = {};
+  for (const row of rows) {
+    // An audience-specific row wins over `any`, whichever order they arrive in.
+    if (row.audience === 'any' && map[row.event_key]) continue;
+    map[row.event_key] = row.sound || DEFAULT_SOUND;
+  }
+  return map;
+}
+
 /** Every template, for the panel's list. */
 export async function listTemplates(): Promise<TemplateRow[]> {
   return q<TemplateRow>('SELECT * FROM notification_templates ORDER BY audience ASC, event_key ASC').catch(() => []);

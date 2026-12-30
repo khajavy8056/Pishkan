@@ -170,6 +170,18 @@ describe('notification templates and sounds', () => {
     expect(await resolveTemplate('any_event_test', 'staff')).toMatchObject({ sound: 'notice_soft', stored: true });
   });
 
+  it('carries the category sound on the feed the app renders itself', async () => {
+    const customer = await newCustomer('مشتری فید صدا');
+    await run("UPDATE notification_templates SET sound = 'action_error' WHERE event_key = 'document_rejected' AND audience = 'customer'");
+    const noticeId = await seedNotice(customer.id, 'tpl-feed-sound', 'document_rejected');
+    expect(noticeId).toBeTruthy();
+    const { listNotifications } = await import('../src/modules/notifications/service.js');
+    const feed = await listNotifications(customer.id, { limit: 10 });
+    const row = feed.items.find((item: any) => item.id === noticeId);
+    expect(row?.sound).toBe('action_error');
+    await run("UPDATE notification_templates SET sound = 'notify_warm_rise' WHERE event_key = 'document_rejected' AND audience = 'customer'");
+  });
+
   it('renders placeholders and leaves unknown ones visible', () => {
     expect(renderTemplate('سلام {{name}}، مرحله {{stage}}', { name: 'سارا', stage: 3 })).toBe('سلام سارا، مرحله 3');
     expect(renderTemplate('سلام {{name}}، {{unknown}}', { name: 'سارا' })).toBe('سلام سارا، {{unknown}}');
