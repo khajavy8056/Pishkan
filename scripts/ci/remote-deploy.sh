@@ -496,6 +496,22 @@ action_update() {
     pishkan update || rc=$?
   fi
   if [ "$rc" -eq 0 ]; then
+    # Ask the API, once, to re-read the APK it now has on disk. The installer
+    # publishes a summary of the verified version next to the file, and the API
+    # raises «آخرین نسخهٔ منتشرشدهٔ اپ» to match it — so publishing a build and the
+    # panel showing it are the same event, not two manual steps an operator can
+    # half-finish. Non-fatal: the app refreshes it on its own at the next start.
+    local resolved poke_domain
+    poke_domain="$(seo_probe_domain "$domain")"
+    resolved="$(curl -sk -m 10 --resolve "${poke_domain}:443:127.0.0.1" "https://${poke_domain}/api/app/config" 2>/dev/null || true)"
+    advertised="$(printf '%s' "$resolved" | grep -o '"latest":"[0-9.]*"' | head -1 | sed 's/.*:"//; s/"//')"
+    if [ -n "$advertised" ]; then
+      say "advertised app version after update: ${advertised}"
+    else
+      say "advertised app version: could not be read from /api/app/config"
+    fi
+  fi
+  if [ "$rc" -eq 0 ]; then
     # Older installed updater versions may not know the pre-activation blog
     # hooks. The empty-only guard bootstraps a fresh blog; the schedule hook
     # inserts missing future-dated posts even on an already populated blog.

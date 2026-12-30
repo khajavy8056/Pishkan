@@ -20,6 +20,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timezone
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -32,6 +33,10 @@ APK_NAME = "app-release.apk"
 STABLE_APK_NAME = "pishkan-android-latest.apk"
 MANIFEST_NAME = "manifest.json"
 MARKER_NAME = "last-android-apk.json"
+# Public, world-readable summary published next to the APK. The API reads this to
+# keep «آخرین نسخهٔ منتشرشدهٔ اپ» equal to the file a phone would actually
+# download; the private marker above is root-only and exists for update safety.
+SUMMARY_NAME = "pishkan-android-latest.json"
 APPLICATION_ID = "ir.takpishkhan.app"
 MAX_BUNDLE_BYTES = 512 * 1024 * 1024
 MAX_APK_BYTES = 500 * 1024 * 1024
@@ -696,6 +701,53 @@ def download_bundle(asset: dict[str, Any], destination: Path) -> str:
     return actual_digest
 
 
+def _write_public_summary(apk_path: Path, *, version: str, version_code: int,
+                          apk_digest: str, metadata: dict[str, Any]) -> None:
+    """Publish the installed version next to the APK, readable by the API.
+
+    The private marker in the state directory is 0600 and root-owned, so the API
+    process cannot read it. Without a readable record, "the file was replaced" and
+    "the panel advertises the new version" stay two different facts — which is how
+    1.0.1273 and 1.0.1274 were published and never announced.
+
+    Nothing secret goes in here: the version of a public download is public.
+    """
+    summary = {
+        "version": version,
+        "versionCode": version_code,
+        "applicationId": APPLICATION_ID,
+        "apkSha256": apk_digest,
+        "installedAt": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "source": str(metadata.get("source") or "release"),
+    }
+    target = apk_path.parent / SUMMARY_NAME
+    temp = apk_path.parent / f".{SUMMARY_NAME}.{os.getpid()}.tmp"
+    try:
+        with temp.open("w", encoding="utf-8") as output:
+            json.dump(summary, output, sort_keys=True, separators=(",", ":"))
+            output.write("\n")
+            output.flush()
+            os.fsync(output.fileno())
+        os.chmod(temp, 0o644)
+        os.replace(temp, target)
+        try:
+            dir_fd = os.open(target.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except OSError:
+            pass
+    except OSError as error:
+        # The APK is already in place and valid; a missing summary only means the
+        # advertised version has to be set by hand this once.
+        say(f"APK installed, but the version summary could not be written ({error.__class__.__name__}).")
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def _atomic_publish(temp_apk: Path, apk_path: Path, state_dir: Path, *, version: str,
                     version_code: int, signer: str, metadata: dict[str, Any]) -> None:
     marker_path = state_dir / MARKER_NAME
@@ -732,6 +784,8 @@ def _atomic_publish(temp_apk: Path, apk_path: Path, state_dir: Path, *, version:
         except OSError:
             pass
         say("APK replaced successfully; private metadata could not be refreshed, so the next update will re-check it.")
+    _write_public_summary(apk_path, version=version, version_code=version_code,
+                          apk_digest=marker["apkSha256"], metadata=metadata)
 
 
 def install_local_apk(source: Path, expected_signer: str, destination: Path, state_dir: Path) -> int:
