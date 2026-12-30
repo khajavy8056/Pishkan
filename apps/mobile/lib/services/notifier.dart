@@ -63,6 +63,7 @@ class AppNotificationEvent {
     this.progress,
     this.stageLabel = '',
     this.eventType = '',
+    this.sound = '',
   });
 
   final String id;
@@ -73,6 +74,13 @@ class AppNotificationEvent {
   final double? progress; // 0..1 for case stage notifications
   final String stageLabel;
   final String eventType;
+
+  /// The sound the office chose for this category (`notification_templates`).
+  ///
+  /// Empty means "the app's own default", `silent` means the office muted this
+  /// category, anything else is a bundled raw resource name. It only decides the
+  /// channel the tray notification posts on; it never blocks the notice.
+  final String sound;
 
   bool get isDocumentApproval => eventType == 'document_approved';
   bool get isDocumentRejection => eventType == 'document_rejected';
@@ -331,6 +339,7 @@ class NotifierService {
       link: link,
       kind: asStr(item['kind']),
       eventType: asStr(item['eventType']),
+      sound: asStr(item['sound']),
     );
     final request = event.requestId == null ? null : requestsById[event.requestId];
     if (request == null) return event;
@@ -344,6 +353,7 @@ class NotifierService {
       progress: progress.fraction,
       stageLabel: progress.currentLabel,
       eventType: event.eventType,
+      sound: event.sound,
     );
   }
 
@@ -397,6 +407,45 @@ class NotifierService {
     }
   }
 
+  /// Sounds this build ships, so a value from the network cannot create channels.
+  static const _knownSounds = <String>{
+    'notify_warm_rise', 'notice_soft', 'message_soft', 'invoice_soft', 'action_success', 'action_error',
+  };
+
+  /// The channel to post on, taking the office's sound choice into account.
+  ///
+  /// Android fixes a channel's sound when it is created, so the choice is applied
+  /// by using a channel per (category, sound) — created lazily and only for a
+  /// sound this build actually ships. Anything unexpected keeps the category
+  /// channel, because a notice with the wrong ring is better than no notice.
+  static Future<String> _channelForSound(
+    String baseChannel,
+    String name,
+    String description,
+    String sound,
+  ) async {
+    if (sound.isEmpty) return baseChannel;
+    final silent = sound == 'silent';
+    if (!silent && !_knownSounds.contains(sound)) return baseChannel;
+    final id = silent ? '${baseChannel}_silent' : '${baseChannel}_snd_$sound';
+    try {
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      await android?.createNotificationChannel(AndroidNotificationChannel(
+        id,
+        silent ? '$name (بی‌صدا)' : '$name ($sound)',
+        description: description,
+        importance: Importance.high,
+        playSound: !silent,
+        sound: silent ? null : RawResourceAndroidNotificationSound(sound),
+        enableVibration: !silent,
+      ));
+      return id;
+    } catch (_) {
+      return baseChannel;
+    }
+  }
+
   static Future<void> _showSystem(AppNotificationEvent event) async {
     final tag = event.notificationTag(session.serverUrl, session.userId);
     final notificationId = await _notificationId(tag);
@@ -407,12 +456,13 @@ class NotifierService {
       (_, _, _, true) => (_requestsChannel, 'تغییرات پرونده‌ها', 'مرحلهٔ تازهٔ درخواست‌ها همراه نوار پیشرفت', 'notify_warm_rise'),
       _ => (_generalChannel, 'اطلاع‌رسانی سامانه', 'اعلان‌های عمومی تک پیشخوان', 'notify_warm_rise'),
     };
+    final effectiveChannel = await _channelForSound(channelId, channelName, channelDescription, event.sound);
     final progressValue = event.progress == null ? 0 : (event.progress! * 100).round();
     final bodyText = event.progress == null
         ? event.body
         : '${event.body.isEmpty ? '' : '${event.body}\n'}مرحلهٔ فعلی: ${event.stageLabel} (٪${faDigits(progressValue)})';
     final details = AndroidNotificationDetails(
-      channelId,
+      effectiveChannel,
       channelName,
       channelDescription: channelDescription,
       importance: Importance.high,

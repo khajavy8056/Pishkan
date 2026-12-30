@@ -28,13 +28,13 @@
  * about.
  */
 import { pushConfig } from '../fcm.js';
-import { drain, dispatchNotification, providerNames, providerFor, testDevice } from './dispatcher.js';
+import { drain, dispatchNotification, providerNames, providerFor, rescueOrphans, testDevice } from './dispatcher.js';
 import { queueHealth, queueStats, recentJobs, requeue } from './queue.js';
 import { registrySummary, listDevices, registerInstallation } from './registry.js';
 import { apnsProvider } from './providers/apns.js';
 import type { DispatchSummary, EnginePayload, ProviderName } from './types.js';
 
-export { dispatchNotification, drain, testDevice, registerInstallation, listDevices, recentJobs, requeue };
+export { dispatchNotification, drain, rescueOrphans, testDevice, registerInstallation, listDevices, recentJobs, requeue };
 export type { DispatchSummary, EnginePayload, ProviderName };
 
 /** Provider readiness, one line per transport, for the admin dashboard. */

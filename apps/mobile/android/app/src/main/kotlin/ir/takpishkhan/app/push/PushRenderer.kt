@@ -52,6 +52,28 @@ object PushRenderer {
 
     private const val ACCENT = 0xFF1D4ED8.toInt()
 
+    /**
+     * Sounds this build can actually play.
+     *
+     * The server now decides the sound per notification category (see
+     * `notification_templates`), and sends its key in the payload. Only keys in
+     * this list are honoured: a channel id is permanent in Android, so an
+     * arbitrary value from the network would otherwise create a channel per
+     * value and leave them in the customer's settings forever.
+     */
+    private val KNOWN_SOUNDS = setOf(
+        "notify_warm_rise", "notice_soft", "message_soft", "invoice_soft", "action_success", "action_error",
+    )
+
+    /** Persian name for each channel's notification-settings entry. */
+    private fun channelName(channel: String): String = when (channel) {
+        CHANNEL_STAGE -> "تغییرات پرونده‌ها"
+        CHANNEL_MESSAGE -> "پیام‌ها"
+        CHANNEL_INVOICE -> "فاکتورها"
+        CHANNEL_ANNOUNCE -> "اطلاعیه‌ها و بنرها"
+        else -> "اطلاع‌رسانی سامانه"
+    }
+
     /** Latin digits → Persian digits, mirroring `faDigits` in Dart. */
     internal fun faDigits(value: Int): String {
         val text = value.toString()
@@ -110,6 +132,45 @@ object PushRenderer {
                 // Best effort; a missing channel deletes nothing.
             }
         }
+    }
+
+    /**
+     * Return the channel this notification should post on, creating it once.
+     *
+     * `""` keeps the category channel (the pre-template behaviour), `"silent"`
+     * mutes this category, and a known key selects that bundled sound. Creating a
+     * channel is idempotent; an existing one keeps the sound it was born with,
+     * which is why the id encodes the sound.
+     */
+    fun soundChannel(context: Context, baseChannel: String, sound: String): String {
+        val key = sound.trim()
+        if (key.isEmpty()) return baseChannel
+        val silent = key == "silent"
+        if (!silent && !KNOWN_SOUNDS.contains(key)) return baseChannel
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return baseChannel
+        val id = if (silent) "${baseChannel}_silent" else "${baseChannel}_snd_$key"
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channel = NotificationChannel(
+            id,
+            "${channelName(baseChannel)} ${if (silent) "(بی‌صدا)" else "(صدا: $key)"}",
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = channelName(baseChannel)
+            enableVibration(!silent)
+            enableLights(!silent)
+            lightColor = ACCENT
+            if (silent) {
+                setSound(null, null)
+            } else {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                setSound(Uri.parse("android.resource://${context.packageName}/raw/$key"), attrs)
+            }
+        }
+        manager.createNotificationChannel(channel)
+        return id
     }
 
     fun ensureChannels(context: Context) {
@@ -172,7 +233,11 @@ object PushRenderer {
         }
         val stageLabel = data["stageLabel"].orEmpty()
         val baseChannel = channelFor(data)
-        val channelId = baseChannel
+        // The office's per-category sound choice, applied on top of the category
+        // channel. Android fixes a channel's sound at creation, so the choice is
+        // realised as a channel per (category, sound) — an unknown or absent key
+        // simply keeps the category channel's own sound.
+        val channelId = soundChannel(context, baseChannel, data["sound"].orEmpty())
 
         val intent = Intent(context, MainActivityClass.get()).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP

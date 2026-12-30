@@ -27,10 +27,6 @@ vi.mock('../src/modules/notifications/push.js', () => ({
     sent.push({ userIds: [subscriptionId], payload });
     return { accepted: true, retryable: false, deadDevice: false };
   }),
-  sendPushToUsers: vi.fn(async (userIds: string[], payload: Record<string, any>) => {
-    sent.push({ userIds, payload });
-    return { sent: userIds.length };
-  }),
   pushPublicKey: vi.fn(async () => ({ enabled: true, publicKey: 'test' })),
   hasPushSubscription: vi.fn(async () => true),
   subscribePush: vi.fn(),

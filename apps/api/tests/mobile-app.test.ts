@@ -27,10 +27,17 @@ describe('android app backend', () => {
     const server = await app();
     const res = await request(server).get('/api/app/config').expect(200);
     expect(res.body.data.brand.name).toBeTruthy();
-    // The default follows the shipped api version; a release bump must not
-    // require editing this assertion.
+    // The published default is the *Android* release, which can legitimately be
+    // ahead of the API package version (a server-only deploy does not ship a new
+    // APK). Assert against the setting's own default instead of a hard-coded
+    // number, so publishing a release never needs a test edit — and assert the
+    // app is never told a version older than the server it talks to.
+    const { settingDef } = await import('../src/modules/settings/definitions.js');
     const apiVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version as string;
-    expect(res.body.data.version.latest).toBe(apiVersion);
+    const published = String(settingDef('app.latest_version')?.default ?? '');
+    expect(published).toBeTruthy();
+    expect(res.body.data.version.latest).toBe(published);
+    expect(Number(published.split('.').pop())).toBeGreaterThanOrEqual(Number(apiVersion.split('.').pop()));
     expect(res.body.data.version.updateUrl).toBe('/downloads/pishkan-android-latest.apk');
     expect(res.body.data.version.updateUrl).not.toContain('github');
     expect(res.body.data.version).toHaveProperty('min');

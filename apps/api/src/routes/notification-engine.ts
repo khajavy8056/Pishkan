@@ -7,6 +7,7 @@ import { writeAudit } from '../modules/audit/service.js';
 import {
   drain, engineOverview, listDevices, providerStatus, recentJobs, registerInstallation, requeue, testDevice,
 } from '../modules/notifications/engine/index.js';
+import { listTemplates, saveTemplate, setSoundEnabled, soundLibrary } from '../modules/notifications/engine/templates.js';
 
 /**
  * «مرکز مدیریت اعلان‌ها» — the operator's view of the notification engine.
@@ -128,6 +129,77 @@ notificationEngineRouter.post('/jobs/:id/retry', requirePermission('settings.man
   });
   const result = await drain(5);
   ok(res, { requeued: true, ...result });
+}));
+
+/**
+ * «قالب‌ها و صداها» — how a category sounds, ranks, and whether it may ring.
+ *
+ * Read together, because they answer one question: for each event the office
+ * cares about, which sound plays, how high it sits in the queue, and whether it
+ * is allowed to reach a phone at all. `builtIn` marks the events that run on
+ * defaults because nobody has configured them yet — the panel can show that
+ * honestly instead of pretending every row is a decision.
+ */
+notificationEngineRouter.get('/templates', requirePermission('settings.view'), asyncRoute(async (_req, res) => {
+  ok(res, { templates: await listTemplates(), sounds: await soundLibrary() });
+}));
+
+/**
+ * Change how one event behaves for one audience.
+ *
+ * Only the fields that were sent are touched, so editing the sound of a category
+ * cannot silently clear a text override somebody set earlier. Every write is
+ * audited: muting a category is a policy decision, not a preference.
+ */
+notificationEngineRouter.put('/templates/:eventKey', requirePermission('settings.manage'), asyncRoute(async (req, res) => {
+  const eventKey = String(req.params.eventKey ?? '').trim();
+  if (!eventKey) throw badRequest('کلید رویداد لازم است.');
+  const body = z.object({
+    audience: z.enum(['customer', 'staff', 'admin', 'any']).default('any'),
+    channel: z.enum(['push', 'in_app', 'sms', 'email']).default('push'),
+    sound: z.string().max(60).optional(),
+    priority: z.coerce.number().int().min(1).max(9).optional(),
+    enabled: z.boolean().optional(),
+    title: z.string().max(120).optional(),
+    body: z.string().max(500).optional(),
+  }).parse(req.body ?? {});
+
+  if (body.sound) {
+    const sounds = await soundLibrary();
+    if (!sounds.some((sound) => sound.key === body.sound)) throw badRequest('صدا در فهرست صداهای نصب‌شده نیست.');
+  }
+  const saved = await saveTemplate(eventKey, body.audience, body.channel, {
+    sound: body.sound, priority: body.priority, enabled: body.enabled, title: body.title, body: body.body,
+  });
+  await writeAudit({
+    actorId: req.auth!.user.id,
+    actorName: req.auth!.user.fullName,
+    action: 'notification.template_update',
+    entityType: 'notification_template',
+    entityId: saved.id,
+    before: null,
+    after: { eventKey, audience: saved.audience, channel: saved.channel, sound: saved.sound, priority: saved.priority, enabled: Boolean(saved.enabled) },
+    ip: req.ip,
+  });
+  ok(res, { template: saved });
+}));
+
+/** Silence or restore a sound for every category that uses it. */
+notificationEngineRouter.put('/sounds/:key', requirePermission('settings.manage'), asyncRoute(async (req, res) => {
+  const key = String(req.params.key ?? '').trim();
+  const body = z.object({ enabled: z.boolean() }).parse(req.body ?? {});
+  const done = await setSoundEnabled(key, body.enabled);
+  if (!done) throw notFound('این صدا در فهرست نیست.');
+  await writeAudit({
+    actorId: req.auth!.user.id,
+    actorName: req.auth!.user.fullName,
+    action: 'notification.sound_update',
+    entityType: 'notification_sound',
+    entityId: key,
+    after: { enabled: body.enabled },
+    ip: req.ip,
+  });
+  ok(res, { key, enabled: body.enabled });
 }));
 
 /**

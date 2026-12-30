@@ -8,9 +8,10 @@ import {
   hasPushSubscription, pushPublicKey, pushSubscriptionCount, subscribePush, unsubscribePush,
 } from '../modules/notifications/push.js';
 import {
-  deviceBreakdown, pushDiagnostics, pushToUsers, recentDeliveries, unregisterDevice,
+  deviceBreakdown, pushDiagnostics, recentDeliveries, unregisterDevice,
   safePushErrorCode,
 } from '../modules/notifications/fcm.js';
+import { dispatchNotification } from '../modules/notifications/engine/index.js';
 
 /**
  * Web Push device management. A staff member opts a device in from the free
@@ -166,13 +167,18 @@ pushRouter.get('/devices/status', asyncRoute(async (req, res) => {
 /** Send a test push to my own devices — the button in the admin panel. */
 pushRouter.post('/test', asyncRoute(async (req, res) => {
   const body = z.object({ title: z.string().max(120).optional(), body: z.string().max(500).optional() }).parse(req.body ?? {});
-  const result = await pushToUsers([req.auth!.user.id], {
+  // The test button is not a special case: it goes through the central engine
+  // like every other notice, so what an operator sees here is exactly what a
+  // real event will do — same queue, same acceptance rules, same retry.
+  const notificationId = `test:${Date.now()}`;
+  const result = await dispatchNotification(req.auth!.user.id, {
     title: body.title || 'اعلان آزمایشی تک پیشخوان',
     body: body.body || 'اگر این پیام را در نوار اعلان می‌بینید، ارسال لحظه‌ای درست کار می‌کند.',
     link: '/app/notifications',
-    tag: `test-${Date.now()}`,
+    tag: notificationId,
     kind: 'success',
-  });
+    notificationId,
+  }, { notificationId });
   // Report the real reason. The previous message collapsed every non-sent
   // outcome into "no registered device", which is only one of three very
   // different problems: sending is off, the credential is rejected, or there

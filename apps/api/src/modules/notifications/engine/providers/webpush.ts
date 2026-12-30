@@ -1,4 +1,5 @@
 import { sendWebPushToDevice } from '../../push.js';
+import { getBool } from '../../../settings/service.js';
 import { splitDeviceId } from '../registry.js';
 import type { EngineDevice, EnginePayload, ProviderResult, PushProvider } from '../types.js';
 
@@ -17,7 +18,13 @@ export const webPushProvider: PushProvider = {
   channel: 'web',
 
   async ready() {
-    return { ok: true }; // per-subscription readiness is decided at send time
+    // The office's browser switch covers staff and customer browsers alike: when
+    // it is off, this channel is off — not "one subscription failed". Saying so
+    // here is what lets a broadcast pause instead of marking every person failed.
+    if (!(await getBool('sms.push_enabled').catch(() => false))) {
+      return { ok: false, problem: 'ارسال وبی خاموش است.' };
+    }
+    return { ok: true };
   },
 
   async send(device: EngineDevice, payload: EnginePayload): Promise<ProviderResult> {

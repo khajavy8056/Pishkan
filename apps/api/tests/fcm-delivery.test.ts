@@ -4,8 +4,9 @@ import http from 'node:http';
 import { one, run } from '../src/db/index.js';
 import { updateSettings } from '../src/modules/settings/service.js';
 import {
-  accessToken, devicesFor, pushToUsers, pushDiagnostics, resetAccessTokenCache, sendToToken,
+  accessToken, devicesFor, pushDiagnostics, resetAccessTokenCache, sendToToken,
 } from '../src/modules/notifications/fcm.js';
+import { dispatchNotification, drain } from '../src/modules/notifications/engine/index.js';
 import { adminSession, app } from './helpers.js';
 
 /**
@@ -28,6 +29,22 @@ type SendBehaviour = { status: number; body: unknown };
 let sendBehaviour: SendBehaviour = { status: 200, body: { name: 'projects/p/messages/1' } };
 let tokenBehaviour: { status: number; body: unknown } = { status: 200, body: { access_token: 'ya29.test', expires_in: 3600 } };
 const sentBodies: any[] = [];
+
+// The engine is the only sender; these tests drive it directly, which is the
+// same path every business event takes.
+process.env.PISHKAN_PUSH_RATE_LIMIT = 'off';
+let seq = 0;
+async function push(
+  userId: string,
+  payload: Record<string, any> = { title: 't', body: 'b' },
+  options: { notificationId?: string; only?: ('fcm' | 'apns' | 'webpush' | 'feed')[] } = {},
+) {
+  seq += 1;
+  const notificationId = options.notificationId ?? `fcm-test-${seq}-${Date.now()}`;
+  return dispatchNotification(userId, {
+    title: 't', body: 'b', link: '', tag: notificationId, kind: 'info', ...payload, notificationId,
+  }, { notificationId, only: options.only ?? ['fcm'] });
+}
 
 beforeAll(async () => {
   server = http.createServer((req, res) => {
@@ -132,7 +149,7 @@ describe('FCM delivery behaviour', () => {
     await registerDevice(admin!.id, { token, platform: 'android', deviceName: 'Galaxy' });
 
     sendBehaviour = { status: 200, body: { name: 'projects/p/messages/42' } };
-    const result = await pushToUsers([admin!.id], {
+    const result = await push(admin!.id, {
       title: 'مرحلهٔ پروندهٔ شما به‌روز شد',
       body: 'مرحلهٔ فعلی: «بررسی کارشناس»',
       link: '/app/requests/req_1',
@@ -167,13 +184,15 @@ describe('FCM delivery behaviour', () => {
       status: 404,
       body: { error: { status: 'NOT_FOUND', message: 'Requested entity was not found.', details: [{ '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError', errorCode: 'UNREGISTERED' }] } },
     };
-    const result = await pushToUsers([admin!.id], { title: 't', body: 'b' });
+    const result = await push(admin!.id);
     expect(result.failed).toBeGreaterThanOrEqual(1);
+    // The row is retired, not silently forgotten: the panel can still explain why
+    // this phone stopped receiving, and the next app start re-registers it.
     const left = await devicesFor(admin!.id);
-    expect(left.some((d) => d.token === token)).toBe(false);
+    expect(left.some((d) => d.active === 0 && d.token === token)).toBe(true);
   });
 
-  it('never deletes a phone over transient failures — it rests it instead', async () => {
+  it('never deletes a phone over transient failures — it keeps the row and backs off', async () => {
     await configure();
     const admin = await one<{ id: string }>("SELECT id FROM users WHERE username = 'testadmin'");
     const token = `fcm-token-flaky-${Date.now()}-cccccccc`;
@@ -183,34 +202,51 @@ describe('FCM delivery behaviour', () => {
     // A 503 is the push service being temporarily unavailable: the phone is
     // fine and must not be unregistered over it.
     sendBehaviour = { status: 503, body: { error: { status: 'UNAVAILABLE', message: 'try again' } } };
-    for (let i = 0; i < 4; i += 1) {
-      await pushToUsers([admin!.id], { title: 't', body: 'b' });
-    }
-    let devices = await devicesFor(admin!.id);
+    const notice = `fcm-flaky-${Date.now()}`;
+    // The sweeper rebuilds a notice's text from its row, so the retry it performs
+    // needs the row to exist — exactly as it would in production.
+    await run(
+      `INSERT INTO notifications (id, user_id, title, body, kind, link, created_at, dedupe_key, event_type)
+       VALUES (?, ?, 'عنوان', 'متن', 'info', '/app/notifications', ?, ?, 'test')`,
+      [notice, admin!.id, new Date().toISOString(), notice],
+    ).catch(() => undefined);
+    const first = await push(admin!.id, {}, { notificationId: notice });
+    expect(first.failed).toBeGreaterThanOrEqual(1);
+    expect(first.retried).toBeGreaterThanOrEqual(1);
+
+    // Re-dispatching the *same* notice inside the backoff window does not hammer
+    // Google again: the job is already there and is waiting its turn.
+    const sendsAfterFirst = calls.send;
+    await push(admin!.id, {}, { notificationId: notice });
+    expect(calls.send).toBe(sendsAfterFirst);
+
+    const devices = await devicesFor(admin!.id);
     const flaky = devices.find((d) => d.token === token);
     // Deleting here was the bug the customer hit: one bad streak of the network
     // to Google removed the only row, and every notice afterwards answered
     // NO_DEVICE for a phone that was sitting there, registered and working.
     expect(flaky).toBeTruthy();
-    expect(Number(flaky!.failure_count)).toBe(4);
+    expect(Number(flaky!.active)).toBe(1);
+    expect(Number(flaky!.failure_count)).toBe(1);
 
-    // Past the rest threshold the row still exists — it is what proves the
-    // account has a registered phone — and no further sends are attempted.
-    await run('UPDATE customer_devices SET failure_count = 10 WHERE id = ?', [flaky!.id]);
-    const sendsBefore = calls.send;
-    const result = await pushToUsers([admin!.id], { title: 't', body: 'b' });
-    expect(calls.send).toBe(sendsBefore);
-    expect(result.withoutDevice).toBe(0);
-    expect((await devicesFor(admin!.id)).some((d) => d.token === token)).toBe(true);
+    // After the backoff the sweeper retries the same job — the row is still
+    // there and the attempt counter advances instead of the device vanishing.
+    await run("UPDATE notification_jobs SET next_attempt_at = '2000-01-01T00:00:00.000Z' WHERE provider = 'fcm' AND status = 'failed'");
+    await drain(25);
+    const retriedCount = (await devicesFor(admin!.id)).find((d) => d.token === token);
+    expect(retriedCount).toBeTruthy();
+    expect(Number(retriedCount!.failure_count)).toBeGreaterThanOrEqual(2);
+    expect(calls.send).toBeGreaterThan(sendsAfterFirst);
 
-    // A fresh registration (every app start / sign-in) puts it straight back in
-    // the fast path, which is the self-healing half of the fix.
+    // A fresh registration (every app start / sign-in) resets the counter: the
+    // self-healing half of the fix.
+    sendBehaviour = { status: 200, body: { name: 'ok' } };
     await registerDevice(admin!.id, { token });
     const revived = (await devicesFor(admin!.id)).find((d) => d.token === token);
     expect(Number(revived!.failure_count)).toBe(0);
 
-    sendBehaviour = { status: 200, body: { name: 'ok' } };
     await run('DELETE FROM customer_devices WHERE id = ?', [flaky!.id]).catch(() => undefined);
+    await run("DELETE FROM notification_jobs WHERE provider = 'fcm'");
   });
 
   it('registers a phone without an FCM token as a feed device and never sends to it', async () => {
@@ -226,15 +262,14 @@ describe('FCM delivery behaviour', () => {
     const breakdown = await deviceBreakdown(admin!.id);
     expect(breakdown.feed).toBe(1);
 
-    const sendsBefore = calls.send;
-    const result = await pushToUsers([admin!.id], { title: 't', body: 'b', notificationId: undefined });
+    const result = await push(admin!.id, { link: '/app/notifications' }, { only: ['fcm', 'feed'] });
     // The whole point: a phone Google cannot reach is *not* a missing phone.
     expect(result.withoutDevice).toBe(0);
     expect(result.feed).toBeGreaterThanOrEqual(1);
     expect(result.failed).toBe(0);
     // Nothing was sent to a token that Google never issued — that used to be an
     // INVALID_ARGUMENT and an operator chasing a Firebase key that was fine.
-    expect(calls.send).toBe(sendsBefore);
+    expect(sentBodies.some((body) => body.message?.token === feedToken)).toBe(false);
 
     const log = await one<any>(
       "SELECT * FROM push_delivery_log WHERE channel = 'feed' AND ok = 1 ORDER BY created_at DESC LIMIT 1",
@@ -258,9 +293,10 @@ describe('FCM delivery behaviour', () => {
     // No credentials at all: the business flow that calls this must still pass.
     await updateSettings({ 'push.fcm_enabled': false, 'push.fcm_service_account': '' }, { id: 'test-admin', name: 'مدیر آزمون' });
     const admin = await one<{ id: string }>("SELECT id FROM users WHERE username = 'testadmin'");
-    const result = await pushToUsers([admin!.id], { title: 't', body: 'b' });
+    const result = await push(admin!.id);
     expect(result.sent).toBe(0);
     expect(result.skipped).toBeTruthy();
+    expect(result.notAttempted).toBe(true);
   });
 
   it('reports credentials as unusable on the diagnostics screen instead of pretending', async () => {
