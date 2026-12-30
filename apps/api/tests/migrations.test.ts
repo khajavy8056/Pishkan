@@ -362,4 +362,13 @@ describe('migration registry', () => {
     // Only the shipped default moves; an explicit office choice is left alone.
     expect(sql).toContain('WHERE key = ');
   });
+
+  // The per-category sound only becomes audible once the app that reads it is on
+  // the phone, so 1.0.1273 is advertised the same careful way.
+  it('advertises Android 1.0.1273 only over the 1.0.1272 default', () => {
+    const sql = fs.readFileSync(path.resolve(__dirname, '../migrations/109_android_release_1273.sql'), 'utf8');
+    expect(sql).toContain("SET value = '1.0.1273'");
+    expect(sql).toContain("value = '1.0.1272'");
+    expect(sql).toContain("WHERE key = 'app.latest_version'");
+  });
 });
