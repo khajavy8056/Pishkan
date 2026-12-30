@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { render } from '@testing-library/react';
-import { useSeo } from '../src/lib/seo';
+import { clampSeoTitle, useSeo } from '../src/lib/seo';
 
 function Seo({ input }: { input: Parameters<typeof useSeo>[0] }) {
   useSeo(input);
@@ -20,6 +20,33 @@ function Seo({ input }: { input: Parameters<typeof useSeo>[0] }) {
 
 afterEach(() => {
   document.head.querySelectorAll('script[type="application/ld+json"], [data-seo-managed]').forEach((el) => el.remove());
+});
+
+describe('client-side title budget', () => {
+  // Googlebot renders the SPA, so the title this hook writes is the one that can
+  // reach the SERP — it must obey the same 70-character rule the server shell
+  // applies, or a long catalogue title is truncated mid-phrase anyway.
+  it('drops the brand suffix before cutting a long page title', () => {
+    const long = 'بیمه رایگان زنان روستایی و عشایر (مادران سه فرزند و بیشتر)';
+    expect(clampSeoTitle(`${long} | خدمات تک پیشخوان`)).toBe(long);
+  });
+
+  it('leaves a title that already fits untouched', () => {
+    expect(clampSeoTitle('دانلود اپلیکیشن تک پیشخوان')).toBe('دانلود اپلیکیشن تک پیشخوان');
+  });
+
+  it('hard-truncates when even the page part is too long', () => {
+    const huge = 'خ'.repeat(200);
+    const out = clampSeoTitle(huge);
+    expect(out.length).toBeLessThanOrEqual(70);
+    expect(out.endsWith('…')).toBe(true);
+  });
+
+  it('sets the clamped value as document.title', () => {
+    const long = 'بیمه رایگان زنان روستایی و عشایر (مادران سه فرزند و بیشتر)';
+    render(<Seo input={{ title: `${long} | خدمات تک پیشخوان` }} />);
+    expect(document.title).toBe(long);
+  });
 });
 
 describe('index.html social tags', () => {

@@ -7,6 +7,28 @@ import { useEffect } from 'react';
  * page unmounts. Pair it with the server-generated /sitemap.xml so crawlers
  * can discover every published article.
  */
+/**
+ * Google truncates a SERP title at roughly 600px (~65–70 Persian characters),
+ * so a longer one loses its tail anyway — and a title cut mid-phrase reads as
+ * spam. The server renderer applies exactly this rule (`fitTitle` / `clampTitle`
+ * in `apps/api/src/http/app.ts`); the SPA must apply it too, because a
+ * JavaScript-rendering crawler sees the title this hook writes, not the one the
+ * shell shipped. Keep the two in sync.
+ */
+export const SEO_TITLE_MAX = 70;
+
+export function clampSeoTitle(title: string): string {
+  const clean = String(title ?? '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= SEO_TITLE_MAX) return clean;
+  // A "… | برند" suffix is the least valuable part: drop it before cutting words.
+  const segments = clean.split(' | ');
+  if (segments.length > 1) {
+    const brandless = segments.slice(0, -1).join(' | ');
+    if (brandless.length <= SEO_TITLE_MAX) return brandless;
+  }
+  return `${clean.slice(0, SEO_TITLE_MAX - 1).trimEnd()}…`;
+}
+
 export interface SeoInput {
   title: string;
   description?: string;
@@ -46,7 +68,7 @@ export function useSeo(input: SeoInput | null) {
     const seo: SeoInput = JSON.parse(serialized);
     document.documentElement.dataset.seoTitle = '1';
     const previousTitle = document.title;
-    document.title = seo.title;
+    document.title = clampSeoTitle(seo.title);
 
     const created: Element[] = [];
     const restore: (() => void)[] = [];
