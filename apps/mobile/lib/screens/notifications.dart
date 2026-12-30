@@ -239,8 +239,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 /// Three states are shown distinctly, because they mean different things to the
 /// person reading them:
 ///
-///   * instant — a Firebase token exists, the server can push while the app is
-///     closed. Nothing else to do.
+///   * instant — the server can wake this phone while the app is closed: either a
+///     Firebase token exists, or the phone is on the Pushy network because
+///     Firebase never gave it one. Nothing else to do.
 ///   * feed — Google never gave this phone a token (no Play services, filtered
 ///     network). The phone is registered and the notices do arrive: in the app
 ///     immediately, in the shade on the next background check. Saying «ثبت نشده»

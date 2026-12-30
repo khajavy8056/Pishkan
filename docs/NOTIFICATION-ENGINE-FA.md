@@ -67,6 +67,7 @@ modules/notifications/engine/
     fcm.ts        ← Firebase (اندروید)
     apns.ts       ← Apple Push (iOS، مستقیم و بدون Firebase)
     webpush.ts    ← مرورگر/ PWA
+    pushy.ts      ← شبکهٔ دوم اندروید (برای گوشی‌هایی که Firebase توکن نمی‌دهد)
     feed.ts       ← «اعلان از داخل برنامه» برای گوشی‌هایی که گوگل را نمی‌بینند
 ```
 
@@ -90,7 +91,7 @@ modules/notifications/engine/
 | --- | --- |
 | `notification_id` | اعلان ذخیره‌شده در `notifications` |
 | `device_id` | شناسهٔ رجیستری: `cd:<customer_devices.id>` یا `wp:<push_subscriptions.id>` |
-| `provider` | `fcm` \| `apns` \| `webpush` \| `feed` |
+| `provider` | `fcm` \| `pushy` \| `apns` \| `webpush` \| `feed` |
 | `status` | `queued` → `processing` → `provider_accepted` \| `failed` \| `dead` \| `skipped` |
 | `attempts` / `max_attempts` | شمارش تلاش و سقف مجاز |
 | `next_attempt_at` | زمان تلاش بعدی (backoff نمایی: ۱۵ث، ۱د، ۵د، ۱۵د، ۱س) |
@@ -161,7 +162,7 @@ modules/notifications/engine/
 
 | قابلیت | چطور انجام شد | چطور تست شد |
 | --- | --- | --- |
-| **ارسال انبوه روی موتور** | `broadcast.ts` و `broadcast-queue.ts` دیگر هیچ ارسالی خودشان انجام نمی‌دهند؛ «وب» و «اپ» فقط فیلتر Provider است (`only: ['webpush']` / `['fcm','apns','feed']`) و صف پایدار، تلاش دوباره و معنای «پذیرفته‌شده» همان موتور است | ۱۹ تست `broadcast-push` و `broadcast-queue` روی آداپترهای Provider اجرا می‌شوند و سبز هستند |
+| **ارسال انبوه روی موتور** | `broadcast.ts` و `broadcast-queue.ts` دیگر هیچ ارسالی خودشان انجام نمی‌دهند؛ «وب» و «اپ» فقط فیلتر Provider است (`only: ['webpush']` / `['fcm','apns','pushy','feed']`) و صف پایدار، تلاش دوباره و معنای «پذیرفته‌شده» همان موتور است | ۱۹ تست `broadcast-push` و `broadcast-queue` روی آداپترهای Provider اجرا می‌شوند و سبز هستند |
 | **یک مسیر ارسال** | `pushToUsers`، `sendPushToUsers` و `sendPushToUsersDetailed` حذف شدند؛ `/api/push/test` هم از موتور می‌گذرد. تنها جای صحبت با FCM/APNs/Web Push اکنون `engine/providers/*` است | سوئیت‌های `fcm-delivery`، `web-push-repair`، `push-secret-encryption`، `push-routes` به مسیر موتور منتقل و سبز شدند |
 | **قالب و صدا به‌صورت مرکزی** | جدول‌های `notification_templates` و `notification_sounds` (مهاجرت `108`) + `engine/templates.ts`؛ صدا، اولویت و خاموش/روشن هر دسته از **تنظیمات** می‌آید نه از کد و نه از سه جای مختلف (Dart، Kotlin، کارت Firebase) | ۸ تست `notification-templates` (خواندن، ذخیره، ممیزی، رد صدای ناموجود، خاموش‌کردن دسته، بی‌صدا کردن صدا، اولویت، `{{placeholder}}`) |
 | **خاموش‌کردن دسته بدون حذف اعلان** | `enabled = 0` فقط ارسال به دستگاه را می‌بندد؛ ردیف اعلان نوشته می‌شود و پاسخ موتور `notAttempted` با دلیل `muted` است (نه `failed`) | تست «mutes a category without hiding the record» |
@@ -186,6 +187,8 @@ modules/notifications/engine/
   (Xiaomi/Huawei) تحویل فوری را غیرممکن می‌کند. موتور این حالت‌ها را **می‌بیند** (دستگاه
   بازنشسته/مجوز رد‌شده/خطای Provider) ولی نمی‌تواند از آن‌ها عبور کند.
 - روی گوشی‌ای که Google Play services ندارد یا مسیر Google از شبکه بسته است، FCM ممکن نیست؛
+  مسیر دوم `pushy` برای همین حالت اضافه شد (سرور + کلاینت اندروید، `PUSHY-FA.md`)؛ آیفون و
+  وب‌اپ هنوز روی این مسیر نیستند و در همان سند صریحاً نوشته شده؛
   مسیر «از داخل برنامه» (`feed`) با چند دقیقه تأخیر کار می‌کند و همین است که در موتور، دستگاه
   همچنان **ثبت‌شده** شمرده می‌شود.
 - صدای سفارشی در Web Push پس‌زمینه تضمین‌شده نیست؛ مرورگرها صدا را تعیین نمی‌کنند. در پنل باز،

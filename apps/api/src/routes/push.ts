@@ -76,8 +76,14 @@ pushRouter.post('/unsubscribe', asyncRoute(async (req, res) => {
  * only (Google unreachable, notices still arrive), registered with a Firebase
  * token (instant push works). The app renders this line verbatim.
  */
-function registrationMessage(channels: { total: number; fcm: number; feed: number }): string {
+function registrationMessage(channels: { total: number; fcm: number; pushy: number; feed: number }): string {
   if (channels.fcm > 0) return 'این گوشی برای دریافت اعلان لحظه‌ای ثبت شده است.';
+  if (channels.pushy > 0) {
+    // Instant, but over the other network. Saying «با کمی تأخیر» here would be
+    // false, and saying nothing about the path would leave the office wondering
+    // why this phone is not on Firebase.
+    return 'این گوشی برای دریافت اعلان لحظه‌ای از مسیر جایگزین (Pushy) ثبت شده است؛ چون سرویس گوگل از این گوشی/شبکه در دسترس نیست، اعلان‌ها از این مسیر می‌رسند.';
+  }
   if (channels.feed > 0) {
     return 'این گوشی ثبت شده است و اعلان‌ها را داخل برنامه و در نوار اعلان می‌گیرد. سرویس اعلان گوگل (Firebase) از این گوشی یا شبکه در دسترس نیست، بنابراین اعلان با کمی تأخیر می‌رسد.';
   }
@@ -95,11 +101,12 @@ pushRouter.post('/devices', asyncRoute(async (req, res) => {
   const body = z.object({
     token: z.string().min(20).max(4096),
     platform: z.string().max(20).optional(),
-    // 'fcm' when the app holds a Firebase token, 'feed' when it does not and
-    // receives notices from the feed instead. Both are registered devices: the
-    // second one is a phone Google cannot be reached from, not a phone that is
-    // missing.
-    transport: z.enum(['fcm', 'feed']).optional(),
+    // 'fcm' when the app holds a Firebase token, 'pushy' when Firebase gave none
+    // and the app registered on the alternative network instead, 'feed' when
+    // neither exists and notices come from the feed. All three are registered
+    // devices: the last two are phones Google cannot be reached from, not phones
+    // that are missing.
+    transport: z.enum(['fcm', 'feed', 'pushy']).optional(),
     /** The app's stable per-installation id, so one phone is never two devices. */
     installId: z.string().min(6).max(80).optional(),
     appVersion: z.string().max(40).optional(),
@@ -118,7 +125,11 @@ pushRouter.post('/devices', asyncRoute(async (req, res) => {
     registered: true,
     transport: result.transport,
     devices: channels.total,
+    // Three instant paths now: Google (fcm), the alternative network (pushy) and
+    // the feed. The app's status card must be able to say which one this phone is
+    // on, or a customer with a working Pushy token is told "بدون اتصال لحظه‌ای".
     fcmDevices: channels.fcm,
+    pushyDevices: channels.pushy,
     feedDevices: channels.feed,
     message: registrationMessage(channels),
   });
@@ -153,7 +164,11 @@ pushRouter.get('/devices/status', asyncRoute(async (req, res) => {
   const channels = await deviceBreakdown(req.auth!.user.id);
   const base = {
     devices: channels.total,
+    // Three instant paths now: Google (fcm), the alternative network (pushy) and
+    // the feed. The app's status card must be able to say which one this phone is
+    // on, or a customer with a working Pushy token is told "بدون اتصال لحظه‌ای".
     fcmDevices: channels.fcm,
+    pushyDevices: channels.pushy,
     feedDevices: channels.feed,
     message: registrationMessage(channels),
   };

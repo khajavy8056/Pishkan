@@ -10,6 +10,7 @@ import { audienceForUserKind, resolveTemplate, soundFor } from './templates.js';
 import { apnsProvider } from './providers/apns.js';
 import { fcmProvider } from './providers/fcm.js';
 import { feedProvider } from './providers/feed.js';
+import { pushyProvider } from './providers/pushy.js';
 import { webPushProvider } from './providers/webpush.js';
 import {
   emptySummary, type DispatchSummary, type EngineDevice, type EnginePayload, type ProviderName, type PushProvider,
@@ -36,6 +37,7 @@ import { one } from '../../../db/index.js';
 
 const providers: Record<ProviderName, PushProvider> = {
   fcm: fcmProvider,
+  pushy: pushyProvider,
   apns: apnsProvider,
   webpush: webPushProvider,
   feed: feedProvider,
@@ -126,6 +128,9 @@ async function deliverJob(job: {
   } else if (result.retryable) {
     await markRetry(job.id, result.code ?? 'OTHER');
     await noteDeviceFailure(device.id, result.code ?? 'OTHER');
+  } else if (result.configError) {
+    // Our key is wrong, not this phone: park the job and leave the device alone.
+    await markDead(job.id, result.code ?? 'CONFIG');
   } else {
     await markDead(job.id, result.code ?? 'OTHER');
     await noteDeviceFailure(device.id, result.code ?? 'OTHER');

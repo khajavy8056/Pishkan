@@ -269,6 +269,15 @@ export const SETTINGS: SettingDef[] = [
   { key: 'push.apns_bundle_id', group: 'notifications', type: 'text', label: 'Bundle ID اپ آیفون', hint: 'همان شناسه‌ای که در Xcode ثبت شده است؛ APNs موضوع (topic) اعلان را از آن می‌سازد.', default: '' },
   { key: 'push.apns_environment', group: 'notifications', type: 'select', label: 'محیط APNs', options: [{ value: 'production', label: 'production' }, { value: 'sandbox', label: 'sandbox' }], default: 'production' },
 
+  /* --------------------------- Pushy (pushy.me) --------------------------- */
+  // The transport for phones inside a network where Google is unreachable. The
+  // app asks for a Pushy token only when Firebase gave it none, so one phone is
+  // never on both networks at once.
+  { key: 'push.pushy_enabled', group: 'notifications', type: 'boolean', label: 'ارسال از مسیر Pushy (گوشی‌هایی که به گوگل دسترسی ندارند)', hint: 'وقتی روشن باشد، گوشی‌هایی که توکن Firebase نمی‌گیرند از شبکهٔ Pushy اعلان لحظه‌ای می‌گیرند. کلید محرمانه هم لازم است. بدون این گزینه، همان گوشی‌ها اعلان را با تأخیر از داخل برنامه می‌گیرند.', default: bool(false) },
+  { key: 'push.pushy_secret_key', group: 'notifications', type: 'password', secret: true, label: 'Secret API Key پوشی', hint: 'در pushy.me ← داشبورد اپ ← API Authentication. رمزنگاری‌شده ذخیره می‌شود و هرگز به گوشی، مرورگر، لاگ یا پاسخ API نمی‌رود. اگر این کلید جایی منتشر شده باشد، در داشبورد پوشی کلید تازه بسازید.', default: '' },
+  { key: 'push.pushy_app_id', group: 'notifications', type: 'text', label: 'App ID پوشی', hint: 'شناسهٔ عمومی اپ در پوشی؛ در اپ اندروید/آیفون و وب برای گرفتن توکن استفاده می‌شود. مقدار محرمانه نیست.', default: '6b3532627ca47b382f255b81', public: true },
+  { key: 'push.pushy_endpoint', group: 'notifications', type: 'url', label: 'نشانی API پوشی (فقط برای آزمایش)', hint: 'خالی بگذارید تا از https://api.pushy.me استفاده شود. فقط برای آزمون با سرور تقلبی.', default: '' },
+
   /* --------------------- چندمسیره بودن ارسال (resilience) --------------------- */
   // One channel is never enough here: FCM is geo-restricted for some devices,
   // vendor ROMs kill background work, and a LAN-only office has no outbound

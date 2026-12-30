@@ -342,7 +342,7 @@ export interface DeviceRow {
 /** A phone that receives notices from the feed is registered under this prefix. */
 export const FEED_TOKEN_PREFIX = 'feed:';
 
-export type DeviceTransport = 'fcm' | 'feed';
+export type DeviceTransport = 'fcm' | 'feed' | 'pushy';
 
 /** Is this token an installation id rather than a Firebase token? */
 export function isFeedToken(token: string): boolean {
@@ -362,6 +362,7 @@ export function isFeedToken(token: string): boolean {
 export function deviceTransport(device: { token: string; transport?: string | null }): DeviceTransport {
   const value = String(device.transport ?? '').trim().toLowerCase();
   if (value === 'feed' || value === 'poll' || value === 'inapp') return 'feed';
+  if (value === 'pushy') return 'pushy';
   if (value === 'fcm' || value === 'push') return 'fcm';
   return isFeedToken(device.token) ? 'feed' : 'fcm';
 }
@@ -449,10 +450,17 @@ export async function registerDevice(
   // from the feed channel to real FCM (a VPN, a Play services update), the feed
   // row for that installation is retired here rather than left to rot — the app
   // also does this, but it can be killed between the two calls.
-  if (transport === 'fcm' && installId) {
+  // One installation, one push transport.
+  //
+  // A phone registers `feed` when it has no token at all, `pushy` when Firebase
+  // gave it none (no Play services, filtered network) and `fcm` when it has a real
+  // Firebase token. Keeping the previous row would make one phone look like two
+  // devices and deliver the same notice twice, so every registration on a push
+  // transport retires whatever else this installation had.
+  if (transport !== 'feed' && installId) {
     await run(
-      "DELETE FROM customer_devices WHERE user_id = ? AND install_id = ? AND transport = 'feed'",
-      [userId, installId],
+      "DELETE FROM customer_devices WHERE user_id = ? AND install_id = ? AND COALESCE(transport, 'fcm') <> ?",
+      [userId, installId, transport],
     ).catch(() => undefined);
   }
   return { ok: true, transport };
@@ -481,19 +489,22 @@ export async function deviceCount(userId: string): Promise<number> {
  * Collapsing the two into one number is how «گوشی ثبت‌شده: ۱» and a wall of
  * NO_DEVICE could be true at the same time.
  */
-export async function deviceBreakdown(userId: string): Promise<{ total: number; fcm: number; feed: number }> {
+export async function deviceBreakdown(userId: string): Promise<{ total: number; fcm: number; pushy: number; feed: number }> {
   const rows = await q<{ token: string; transport: string | null; c: number | string }>(
     `SELECT token, transport, COUNT(*) AS c FROM customer_devices WHERE user_id = ? GROUP BY token, transport`,
     [userId],
   ).catch(() => [] as { token: string; transport: string | null; c: number | string }[]);
   let fcm = 0;
+  let pushy = 0;
   let feed = 0;
   for (const row of rows) {
     const count = Number(row.c ?? 0);
-    if (deviceTransport(row) === 'feed') feed += count;
+    const transport = deviceTransport(row);
+    if (transport === 'feed') feed += count;
+    else if (transport === 'pushy') pushy += count;
     else fcm += count;
   }
-  return { total: fcm + feed, fcm, feed };
+  return { total: fcm + pushy + feed, fcm, pushy, feed };
 }
 
 const tail = (token: string) => (token.length > 6 ? token.slice(-6) : token);

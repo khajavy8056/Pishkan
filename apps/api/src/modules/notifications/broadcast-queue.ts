@@ -205,7 +205,9 @@ export async function processBroadcastQueueTick() {
     // *how*. `only` carries the channel choice, so "web only" never touches a
     // customer's phone.
     const notificationId = `broadcast:${input.requestKey}`;
-    const only = task.channel === 'web' ? ['webpush' as const] : ['fcm' as const, 'apns' as const, 'feed' as const];
+    const only = task.channel === 'web'
+      ? ['webpush' as const]
+      : ['fcm' as const, 'apns' as const, 'pushy' as const, 'feed' as const];
     const result = await dispatchNotification(task.user_id, {
       title: input.title,
       body: input.body.slice(0, 500),

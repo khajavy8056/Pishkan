@@ -9,7 +9,7 @@
  */
 
 /** The transport that actually reaches a device. */
-export type ProviderName = 'fcm' | 'apns' | 'webpush' | 'feed';
+export type ProviderName = 'fcm' | 'apns' | 'webpush' | 'pushy' | 'feed';
 
 /**
  * Where one delivery stands.
@@ -73,6 +73,15 @@ export interface EnginePayload {
 
 /** What a provider reports back for one device. */
 export interface ProviderResult {
+  /**
+   * The provider refused because *our* configuration is wrong (a rejected API
+   * key), not because of this device.
+   *
+   * The job must still be parked — retrying a bad credential forever is how a
+   * queue fills with noise — but the device's failure counter stays untouched:
+   * the phone is fine and the customer should not be told otherwise.
+   */
+  configError?: boolean;
   /** The provider took the message. Not a delivery. */
   accepted: boolean;
   /** Worth another attempt (timeout, 5xx, rate limit). */

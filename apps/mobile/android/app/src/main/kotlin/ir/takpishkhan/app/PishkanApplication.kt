@@ -4,6 +4,7 @@ import android.app.Application
 import ir.takpishkhan.app.push.FirebaseBootstrap
 import ir.takpishkhan.app.push.PushBridge
 import ir.takpishkhan.app.push.PushRenderer
+import ir.takpishkhan.app.push.PushyBridge
 
 /**
  * Initialises Firebase before anything else in the process runs.
@@ -54,6 +55,12 @@ class PishkanApplication : Application() {
         // Flutter engine, no I/O on the main thread.
         FirebaseBootstrap.ensure(this)
         PushRenderer.ensureChannels(this)
+        // The second network. Started here, not in MainActivity, for the same
+        // reason as Firebase: a push that arrives while the app is closed starts
+        // the process, and the SDK must already be listening by then. It works in
+        // the background (a network call), and it is a no-op on phones that end up
+        // registering with Firebase instead.
+        PushyBridge.ensure(this)
         // A cold start from a notification tap may deliver the Intent before
         // the Flutter engine attaches its channel; PushBridge holds the link
         // until the UI isolate says it is ready.
