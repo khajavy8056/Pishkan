@@ -203,11 +203,20 @@ run_seo_probes() {
   local p metrics code ttfb total
 
   say "--- GET pages (code | TTFB s | total s; target TTFB < 0.500) ---"
+  # Collected for one annotation at the end: the raw log host is not reachable
+  # from the agent sandbox, so the run's annotations are the only place these
+  # numbers can be read after the fact.
+  local page_summary="" page_ttfb_max="0"
   for p in $paths; do
     metrics="$(_probe "$p")"
     code="${metrics%% *}"; ttfb="$(printf '%s' "$metrics" | awk '{print $2}')"; total="$(printf '%s' "$metrics" | awk '{print $3}')"
     _line "GET ${p} → code=${code} ttfb=${ttfb}s total=${total}s"
+    page_summary="${page_summary}${p}=${code}/${ttfb}s "
+    page_ttfb_max="$(printf '%s\n%s\n' "$page_ttfb_max" "$ttfb" | sort -g | tail -1)"
   done
+  if [ -n "$page_summary" ]; then
+    printf '::notice::pages on %s — %s| slowest TTFB %ss (target < 0.5s)\n' "$domain" "$page_summary" "$page_ttfb_max"
+  fi
   if [ "${code:-}" = "503" ]; then
     _line "⚠ homepage answered 503 — the maintenance gate is up and the bypass cookie did not apply; the page checks below are unreliable"
   fi
