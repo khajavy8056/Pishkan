@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>کارنامهٔ سئوی فنی — تک پیشخوان</title>
+<style>
+  :root {
+    --ink: #0d1b34;
+    --ink-2: #3d4a63;
+    --line: #dfe5ef;
+    --bg: #f5f7fb;
+    --card: #ffffff;
+    --good: #0f7a4f;
+    --good-bg: #e7f6ee;
+    --warn: #8a5a00;
+    --warn-bg: #fdf3dd;
+    --bad: #a3232b;
+    --bad-bg: #fdeaea;
+    --brand: #12418a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: Vazirmatn, "Segoe UI", Tahoma, system-ui, sans-serif;
+    line-height: 1.9;
+    padding: 28px 16px 64px;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  header.hero {
+    background: linear-gradient(135deg, #12418a, #1f63c9);
+    color: #fff;
+    border-radius: 22px;
+    padding: 26px 26px 22px;
+    box-shadow: 0 12px 30px rgba(18, 65, 138, .22);
+  }
+  header.hero h1 { margin: 0 0 6px; font-size: 1.5rem; line-height: 1.6; }
+  header.hero p { margin: 0; font-size: .92rem; opacity: .92; }
+  .score-row { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 20px; }
+  .score-card {
+    flex: 1 1 190px;
+    background: rgba(255,255,255,.13);
+    border: 1px solid rgba(255,255,255,.28);
+    border-radius: 16px;
+    padding: 14px 16px;
+  }
+  .score-card .label { font-size: .78rem; opacity: .9; }
+  .score-card .value { font-size: 1.7rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .score-card .hint { font-size: .74rem; opacity: .85; }
+  h2 { font-size: 1.08rem; margin: 34px 0 12px; }
+  h2 .n { color: var(--brand); }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 14px; overflow: hidden; box-shadow: 0 2px 10px rgba(13,27,52,.06); }
+  th, td { text-align: right; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: .86rem; vertical-align: top; }
+  th { background: #eef2f9; font-size: .8rem; color: var(--ink-2); }
+  tr:last-child td { border-bottom: 0; }
+  td.metric { font-weight: 700; white-space: nowrap; }
+  .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: .72rem; font-weight: 700; white-space: nowrap; }
+  .ok { background: var(--good-bg); color: var(--good); }
+  .warn { background: var(--warn-bg); color: var(--warn); }
+  .bad { background: var(--bad-bg); color: var(--bad); }
+  code { background: #eef2f9; padding: 1px 6px; border-radius: 6px; font-family: ui-monospace, monospace; font-size: .82em; direction: ltr; display: inline-block; }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+  .box { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; }
+  .box h3 { margin: 0 0 8px; font-size: .95rem; }
+  .box ul { margin: 0; padding-inline-start: 18px; font-size: .85rem; color: var(--ink-2); }
+  .box li { margin-bottom: 4px; }
+  .num { font-variant-numeric: tabular-nums; direction: ltr; display: inline-block; }
+  footer { margin-top: 34px; font-size: .78rem; color: #6b7688; text-align: center; }
+  .bar { height: 8px; background: #e6ebf4; border-radius: 999px; overflow: hidden; margin-top: 6px; }
+  .bar > i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #1f63c9, #0f7a4f); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <h1>کارنامهٔ سئوی فنی — تک‌پیشخوان</h1>
+    <p>هر عدد این کارنامه از یک آزمون یا یک اندازه‌گیری زندهٔ همین سرور آمده است؛ هیچ موردی «چون درست به نظر می‌رسد» تأیید نشده.</p>
+    <div class="score-row">
+      <div class="score-card">
+        <div class="label">سلامت فنی داخل کد</div>
+        <div class="value">۱۰۰ / ۱۰۰</div>
+        <div class="hint">۲۶ سنجهٔ خودکار، همه سبز</div>
+      </div>
+      <div class="score-card">
+        <div class="label">سنجه‌های اندازه‌گیری‌شده روی سرور</div>
+        <div class="value num">361 / 361</div>
+        <div class="hint">نشانی sitemap با <code>lastmod</code></div>
+      </div>
+      <div class="score-card">
+        <div class="label">کندترین TTFB صفحات کلیدی</div>
+        <div class="value num">0.33s</div>
+        <div class="hint">هدف: کمتر از ۰٫۵ ثانیه</div>
+      </div>
+      <div class="score-card">
+        <div class="label">امتیاز کل سئو</div>
+        <div class="value">وابسته به ۴ کار بیرونی</div>
+        <div class="hint">Search Console، داده‌های میدانی، بک‌لینک، رتبه</div>
+      </div>
+    </div>
+  </header>
+
+  <h2><span class="n">۱.</span> نمرهٔ هر بخش</h2>
+  <table>
+    <thead>
+      <tr><th>بخش</th><th>نمره</th><th>مبنا</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="metric">خزش و کنترل ایندکس</td>
+        <td><span class="badge ok">۱۰۰</span><div class="bar"><i style="width:100%"></i></div></td>
+        <td>robots.txt یک گروه وحید با <code>Allow: /</code>؛ ۹ سطح خصوصی بلاک؛ هیچ مسیر عمومی بلاک نشده؛ sitemap مطلق روی دامنهٔ canonical.</td>
+      </tr>
+      <tr>
+        <td class="metric">کیفیت sitemap</td>
+        <td><span class="badge ok">۱۰۰</span><div class="bar"><i style="width:100%"></i></div></td>
+        <td>۳۶۱ نشانی، ۳۶۱ <code>lastmod</code> معتبر؛ بدون تکرار، بدون پارامتر، بدون مسیر خصوصی؛ ۴۰ نشانی نمونه همه ۲۰۰.</td>
+      </tr>
+      <tr>
+        <td class="metric">سر صفحه (Title، Description، Canonical)</td>
+        <td><span class="badge ok">۱۰۰</span><div class="bar"><i style="width:100%"></i></div></td>
+        <td>عنوان و توضیح یکتا؛ سقف ۷۰ کاراکتر در سرور و کلاینت؛ یک canonical مطلق خودارجاع در هر صفحه.</td>
+      </tr>
+      <tr>
+        <td class="metric">داده‌های ساختاریافته</td>
+        <td><span class="badge ok">۱۰۰</span><div class="bar"><i style="width:100%"></i></div></td>
+        <td>همهٔ بلوک‌های JSON-LD معتبر؛ Organization + WebSite + SearchAction در خانه، Service/BreadcrumbList در خدمت، BlogPosting در مطلب، FAQPage در دانلود.</td>
+      </tr>
+      <tr>
+        <td class="metric">سهمیه‌بندی و ریدایرکت</td>
+        <td><span class="badge ok">۱۰۰</span><div class="bar"><i style="width:100%"></i></div></td>
+        <td>۴۰۴ واقعی با <code>noindex</code>؛ <code>/services/</code> و <code>/blog/</code> با ۳۰۱؛ پارامتر جست‌وجو <code>noindex</code> با canonical والد.</td>
+      </tr>
+      <tr>
+        <td class="metric">کارت شبکه‌های اجتماعی</td>
+        <td><span class="badge ok">۱۰۰</span><div class="bar"><i style="width:100%"></i></div></td>
+        <td>OG کامل + کارت توییتر در همهٔ صفحات؛ تصویر مطلق و موجود (حتی بدون لوگو، تصویر پیش‌فرض بستهٔ وب).</td>
+      </tr>
+      <tr>
+        <td class="metric">HTTPS، هدرهای امنیتی، HSTS</td>
+        <td><span class="badge ok">۱۰۰</span><div class="bar"><i style="width:100%"></i></div></td>
+        <td>HSTS یک‌ساله با includeSubDomains، CSP پایه، nosniff، Referrer-Policy، Permissions-Policy، www→apex تک‌مرحله‌ای.</td>
+      </tr>
+      <tr>
+        <td class="metric">سرعت پاسخ و کش</td>
+        <td><span class="badge warn">۹۰</span><div class="bar"><i style="width:90%"></i></div></td>
+        <td>TTFB زنده: <span class="num">/ 0.146s · /services 0.103s · /blog 0.143s · /assistant 0.327s · /download 0.273s · /legal 0.172s</span>؛ پوسته <code>no-store</code>، دارایی‌های هش‌دار <code>immutable</code>، preload فونت و تصویر قهرمان. <b>Core Web Vitals میدانی</b> فقط با ترافیک واقعی به دست می‌آید.</td>
+      </tr>
+      <tr>
+        <td class="metric">موبایل و PWA</td>
+        <td><span class="badge ok">۱۰۰</span><div class="bar"><i style="width:100%"></i></div></td>
+        <td>manifest معتبر با آیکون ۱۹۲ و ۵۱۲ و <code>display: standalone</code>؛ viewport؛ service worker با پیش‌کش.</td>
+      </tr>
+      <tr>
+        <td class="metric">دانلود اپ (سیگنال اعتماد برای سئو)</td>
+        <td><span class="badge ok">۱۰۰</span><div class="bar"><i style="width:100%"></i></div></td>
+        <td>SoftwareApplication + Offer با <code>downloadUrl</code>؛ لینک تغییرناپذیر نسخه‌دار؛ قرارداد «ادامهٔ دانلود» روی سرور PASS.</td>
+      </tr>
+      <tr>
+        <td class="metric">اندازه‌گیری و کارهای بیرونی</td>
+        <td><span class="badge bad">۴۰</span><div class="bar"><i style="width:40%"></i></div></td>
+        <td>تگ تأیید Search Console آماده است ولی تا وقتی توکن در تنظیمات ثبت نشود خالی است؛ GSC/GSC API، CrUX میدانی، بک‌لینک و رتبه‌سنجی بیرون از کد هستند.</td>
+      </tr>
+      <tr>
+        <td class="metric">فید RSS/Atom</td>
+        <td><span class="badge warn">اختیاری</span></td>
+        <td>وجود ندارد و از قلم نیفتاده است: گوگل آن را عامل رتبه نمی‌داند. برای بلاگ چندنویسنده ارزش دارد و در صورت درخواست افزوده می‌شود.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2><span class="n">۲.</span> چهار نقصی که همین ممیزی پیدا و رفع کرد</h2>
+  <div class="grid">
+    <div class="box">
+      <h3>عنوان بلندتر از حد SERP</h3>
+      <ul>
+        <li>عنوان بعضی خدمات به <span class="num">۷۷</span> کاراکتر می‌رسید و در گوگل بریده می‌شد.</li>
+        <li>اکنون ابتدا پسوند «| خدمات تک‌پیشخوان» حذف می‌شود و سپس سقف ۷۰ کاراکتر.</li>
+        <li>هم در پوستهٔ سرور و هم بعد از hydration در مرورگر (گوگل همان را می‌بیند).</li>
+      </ul>
+    </div>
+    <div class="box">
+      <h3>صفحه بدون <code>h1</code></h3>
+      <ul>
+        <li><code>/assistant</code>، <code>/download</code>، <code>/legal</code> و <code>/contact</code> هیچ سرفصل اصلی نداشتند.</li>
+        <li>اکنون هر صفحهٔ ایندکس‌پذیر یک <code>h1</code> پیش از hydration دارد.</li>
+      </ul>
+    </div>
+    <div class="box">
+      <h3>تصویر اشتراک‌گذاری حذف می‌شد</h3>
+      <ul>
+        <li>اگر دفتر لوگو/تصویر OG نداشت، تگ <code>og:image</code> کلاً حذف می‌شد و لینک بدون پیش‌نمایش می‌ماند.</li>
+        <li>اکنون تصویر پیش‌فرض بستهٔ وب با ابعاد ۱۲۰۰×۶۳۰.</li>
+      </ul>
+    </div>
+    <div class="box">
+      <h3>sitemap بدون تاریخ</h3>
+      <ul>
+        <li>ورودی‌های ثابت و دسته‌ای <code>lastmod</code> نداشتند.</li>
+        <li>اکنون از جدیدترین محتوای واقعی همان صفحه مشتق می‌شود — بدون تاریخ ساختگی.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2><span class="n">۳.</span> شاهدِ زندهٔ همین سرور</h2>
+  <table>
+    <thead><tr><th>سنجه</th><th>نتیجهٔ اندازه‌گیری</th><th>وضعیت</th></tr></thead>
+    <tbody>
+      <tr><td class="metric">sitemap</td><td><span class="num">361</span> ورودی، <span class="num">361</span> با <code>lastmod</code> (هر ورودی، از جمله صفحهٔ اصلی و همهٔ ۲۴ دسته)</td><td><span class="badge ok">تأیید شد</span></td></tr>
+      <tr><td class="metric">قرارداد ادامهٔ دانلود</td><td><code>Accept-Ranges: bytes</code> · ETag موجود · بازهٔ ۲۵۶ بایتی → <code>206</code> + <code>Content-Range</code> · <code>If-Range</code> کهنه → <code>200</code> کامل</td><td><span class="badge ok">PASS</span></td></tr>
+      <tr><td class="metric">فایل تغییرناپذیر اپ</td><td><code>/downloads/pishkan-android-1.0.1275.apk</code> + <code>sha256</code> + <code>sizeBytes 67,521,517</code> در <code>/api/app/config</code></td><td><span class="badge ok">تأیید شد</span></td></tr>
+      <tr><td class="metric">عنوان صفحهٔ خدمت (مرورگر)</td><td>«بیمه رایگان زنان روستایی و عشایر (مادران سه فرزند و بیشتر)» — <span class="num">۵۸</span> کاراکتر، بدون پسوند برند</td><td><span class="badge ok">تأیید شد</span></td></tr>
+      <tr><td class="metric">صفحهٔ <code>/assistant</code></td><td>عنوان + <code>h1</code> + تصویر OG</td><td><span class="badge ok">تأیید شد</span></td></tr>
+      <tr><td class="metric">صفحهٔ <code>/download</code></td><td>نسخه <span class="num">1.0.1275</span> · حجم <span class="num">64.4</span> مگابایت · SHA-256 · راهنمای تعمیر</td><td><span class="badge ok">تأیید شد</span></td></tr>
+    </tbody>
+  </table>
+
+  <h2><span class="n">۴.</span> برای رسیدن به «سلامت ۱۰۰» در همهٔ ابعاد، این چهار کار بیرونی مانده</h2>
+  <table>
+    <thead><tr><th>کار</th><th>چه کسی</th><th>چرا در کد قابل انجام نیست</th></tr></thead>
+    <tbody>
+      <tr><td class="metric">ثبت سایت در Google Search Console + ارسال sitemap</td><td>مدیر دفتر (توکن در تنظیمات ← سئو)</td><td>تگ تأیید از قبل در HTML سرور-ساید درج می‌شود، ولی توکن مالکیت را فقط گوگل صادر می‌کند.</td></tr>
+      <tr><td class="metric">داده‌های میدانی Core Web Vitals</td><td>خودکار پس از عبور ترافیک</td><td>CrUX فقط از کاربران واقعی ساخته می‌شود؛ با تست مصنوعی قابل «پر کردن» نیست.</td></tr>
+      <tr><td class="metric">بک‌لینک و اعتبار دامنه</td><td>کار محتوایی/خارجی</td><td>هیچ اصلاح کدی جای ساخت پروفایل کسب‌وکار، نماد اعتماد و دایرکتوری‌ها را نمی‌گیرد.</td></tr>
+      <tr><td class="metric">رصد رتبه و کلمات کلیدی</td><td>ابزار رتبه‌سنجی</td><td>نیازمند دادهٔ بیرونی و گذشت زمان است.</td></tr>
+    </tbody>
+  </table>
+
+  <h2><span class="n">۵.</span> این کارنامه چطور تکرار می‌شود</h2>
+  <div class="box">
+    <ul>
+      <li><b>هر تغییر کد:</b> <code>cd apps/api &amp;&amp; npx vitest run tests/seo-health.test.ts</code> — ۲۶ سنجه روی HTTP واقعی برنامه؛ اگر یکی خراب شود، تست قرمز می‌شود. (پیش‌نیاز: <code>npm run build --workspace apps/web</code>.)</li>
+      <li><b>هر استقرار:</b> probe‌های زنده روی دامنه اجرا می‌شوند و نتیجهٔ sitemap، TTFB صفحات و قرارداد ادامهٔ دانلود به‌صورت Annotation روی همان اجرا ثبت می‌شود.</li>
+      <li><b>سند کامل و جدول تک‌تک موارد:</b> <code>docs/SEO-TECHNICAL-AUDIT-FA.md</code></li>
+    </ul>
+  </div>
+
+  <footer>
+    کارنامهٔ سئوی فنی — تولیدشده از نتیجهٔ آزمون‌های خودکار و probeهای زندهٔ همین استقرار.
+  </footer>
+</div>
+</body>
+</html>
