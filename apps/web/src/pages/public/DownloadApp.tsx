@@ -6,6 +6,8 @@ import { useBrand } from '../../lib/brand';
 import { useSeo } from '../../lib/seo';
 import { ANDROID_APK_PATH } from '../../lib/android-app';
 import { AppDownloadAccordion } from '../../components/app-download-accordion';
+import { ApkDownloadIntegrity } from '../../components/apk-download-integrity';
+import { usePublishedApk } from '../../lib/published-apk';
 
 function StoreButton({
   href,
@@ -59,7 +61,12 @@ export function DownloadAppPage() {
   const brand = useBrand();
   const siteName = brand.name || 'تک پیشخوان';
 
-  const directUrl = ANDROID_APK_PATH;
+  // Prefer the immutable version-named file the downloader published: an
+  // interrupted transfer then resumes onto the same bytes even if a release
+  // lands in between. The stable name stays the fallback (and is the only thing
+  // an installation that just drops an APK in the folder ever has).
+  const publishedApk = usePublishedApk();
+  const directUrl = publishedApk?.url || ANDROID_APK_PATH;
   const bazaarUrl = String(setting('landing.app_bazaar_url') || '').trim();
   const myketUrl = String(setting('landing.app_myket_url') || '').trim();
   const appTitle = String(setting('landing.app_title') || '').trim() || 'اپلیکیشن اندروید ' + siteName;
@@ -197,6 +204,8 @@ export function DownloadAppPage() {
             <p className="mt-4 max-w-xl text-[12px] leading-6 text-navy-500">
               {apkNote}
             </p>
+
+            <ApkDownloadIntegrity siteName={siteName} />
           </div>
 
           <div className="card p-6">

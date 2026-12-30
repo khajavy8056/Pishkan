@@ -7,7 +7,7 @@ import { writeAudit } from '../audit/service.js';
 import { getFile } from '../media/service.js';
 import { env } from '../../env.js';
 import { ANDROID_APK_PATH } from './constants.js';
-import { advertiseInstalledAppVersion } from './installed-release.js';
+import { advertiseInstalledAppVersion, publishedApk } from './installed-release.js';
 
 /**
  * Native Android customer app support: runtime config, banners and the
@@ -23,6 +23,13 @@ export async function appConfig() {
   // 1.0.1274 sat on the server while every phone was told 1.0.1270. The check is
   // cached for a minute, so this costs one stat per minute, not one per request.
   await advertiseInstalledAppVersion().catch(() => undefined);
+  // The file that is actually published, as read by the check above. The app
+  // gets the immutable version-named URL when the downloader published one, so
+  // an interrupted download resumes against the same bytes instead of splicing
+  // two releases into an un-installable file; the stable name stays the
+  // documented fallback for installations that only ever place a bare APK.
+  const published = publishedApk();
+  const apkPath = published?.downloadPath ?? ANDROID_APK_PATH;
   const siteName = await getString('site.name');
   return {
     brand: {
@@ -41,7 +48,11 @@ export async function appConfig() {
     version: {
       latest: (await getString('app.latest_version')) || '1.0.0',
       min: (await getString('app.min_version')) || '1.0.0',
-      updateUrl: ANDROID_APK_PATH,
+      updateUrl: apkPath,
+      // Lets the app verify what it downloaded — after a pause/resume, or after
+      // a corrupt file, this is how "did the whole file arrive" is answered.
+      apkSha256: published?.sha256 ?? null,
+      apkSizeBytes: published?.sizeBytes ?? null,
       forceUpdate: await getBool('app.force_update'),
     },
     announcement: (await getString('app.announcement')) || '',

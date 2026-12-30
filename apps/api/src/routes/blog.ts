@@ -371,12 +371,33 @@ blogSeoRouter.get('/sitemap.xml', asyncRoute(async (req, res) => {
   const blogCategories = await q<{ slug: string; updated_at?: string | null }>(
     "SELECT slug, updated_at FROM blog_categories WHERE is_active = 1 ORDER BY sort_order ASC, title ASC LIMIT 200",
   ).catch(() => [] as { slug: string; updated_at?: string | null }[]);
+  // <lastmod> must be the date the page's *content* last changed — Google
+  // ignores sitemaps whose lastmod is obviously stale or fabricated, and a
+  // missing lastmod costs the crawl-priority signal entirely. Aggregated pages
+  // (/ is the homepage, /services lists everything) inherit the newest child,
+  // a category page inherits the newest service it lists, and a blog category
+  // uses its own updated_at. Everything stays derived from real rows.
+  const day = (value: unknown) => {
+    const raw = String(value ?? '').slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : '';
+  };
+  const newest = (...values: unknown[]) => values.map(day).filter(Boolean).sort().pop() ?? '';
+  const siteUpdated = newest(
+    indexableServices.reduce((acc, s) => (day(s.updated_at) > day(acc) ? s.updated_at : acc), ''),
+    posts.reduce((acc, p) => (day(p.updated_at) > day(acc) ? p.updated_at : acc), ''),
+    blogCategories.reduce((acc, c) => (day(c.updated_at) > day(acc) ? String(c.updated_at) : acc), ''),
+  );
+  const categoryUpdated = (slug: string) => newest(
+    ...indexableServices.filter((s) => String(s.category_slug || '') === slug).map((s) => s.updated_at),
+  );
+  const entry = (path: string, lastmod: string) =>
+    `  <url><loc>${xmlEscape(`${base}${path}`)}</loc>${lastmod ? `<lastmod>${xmlEscape(lastmod)}</lastmod>` : ''}</url>`;
   const urls = [
-    ...staticPaths.map((p) => `  <url><loc>${xmlEscape(`${base}${p}`)}</loc></url>`),
-    ...serviceCategories.map((c) => `  <url><loc>${xmlEscape(`${base}/category/${encodeURIComponent(c)}`)}</loc></url>`),
-    ...indexableServices.map((s) => `  <url><loc>${xmlEscape(`${base}/services/${encodeURIComponent(s.slug)}`)}</loc><lastmod>${xmlEscape(String(s.updated_at).slice(0, 10))}</lastmod></url>`),
-    ...blogCategories.map((c) => `  <url><loc>${xmlEscape(`${base}/blog/category/${encodeURIComponent(c.slug)}`)}</loc></url>`),
-    ...posts.map((p) => `  <url><loc>${xmlEscape(`${base}/blog/${encodeURIComponent(p.slug)}`)}</loc><lastmod>${xmlEscape(String(p.updated_at).slice(0, 10))}</lastmod></url>`),
+    ...staticPaths.map((p) => entry(p, siteUpdated)),
+    ...serviceCategories.map((c) => entry(`/category/${encodeURIComponent(c)}`, categoryUpdated(c))),
+    ...indexableServices.map((s) => entry(`/services/${encodeURIComponent(s.slug)}`, day(s.updated_at))),
+    ...blogCategories.map((c) => entry(`/blog/category/${encodeURIComponent(c.slug)}`, newest(c.updated_at, siteUpdated))),
+    ...posts.map((p) => entry(`/blog/${encodeURIComponent(p.slug)}`, day(p.updated_at))),
   ];
   res.setHeader('content-type', 'application/xml; charset=utf-8');
   res.setHeader('cache-control', 'public, max-age=3600');

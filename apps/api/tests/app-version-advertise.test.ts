@@ -134,6 +134,75 @@ describe('the advertised app version follows the APK on the server', () => {
   });
 });
 
+describe('the app is handed a resumable, verifiable download', () => {
+  const SHA = 'a'.repeat(64);
+
+  it('prefers the immutable version-named URL and publishes hash + size', async () => {
+    await setStoredVersion('1.0.1270');
+    await writeSummary({
+      version: '1.0.1275',
+      versionCode: 1275,
+      apkSha256: SHA,
+      sizeBytes: 31_457_280,
+      downloadPath: '/downloads/pishkan-android-1.0.1275.apk',
+    });
+
+    const config = await request(await app()).get('/api/app/config').expect(200);
+    expect(config.body.data.version.latest).toBe('1.0.1275');
+    // A versioned name can never be replaced mid-transfer, so a paused download
+    // resumes onto exactly the bytes it already holds.
+    expect(config.body.data.version.updateUrl).toBe('/downloads/pishkan-android-1.0.1275.apk');
+    expect(config.body.data.version.apkSha256).toBe(SHA);
+    expect(config.body.data.version.apkSizeBytes).toBe(31_457_280);
+  });
+
+  it('never turns the summary into a link to somewhere else', async () => {
+    await writeSummary({
+      version: '1.0.1275',
+      versionCode: 1275,
+      downloadPath: 'https://evil.example/app.apk',
+      apkSha256: 'not-a-hash',
+      sizeBytes: -5,
+    });
+    const config = await request(await app()).get('/api/app/config').expect(200);
+    expect(config.body.data.version.updateUrl).toBe('/downloads/pishkan-android-latest.apk');
+    expect(config.body.data.version.apkSha256).toBeNull();
+    expect(config.body.data.version.apkSizeBytes).toBeNull();
+  });
+
+  it('publishes the versioned copy and prunes older ones (downloader)', async () => {
+    // The Python downloader is the only writer of this directory; exercise its
+    // publication rules directly so a resume never straddles two builds.
+    const script = new URL('../../../scripts/lib/sync_android_release.py', import.meta.url).pathname;
+    const probe = [
+      'import sys, pathlib, tempfile',
+      `sys.path.insert(0, ${JSON.stringify(new URL('../../../scripts/lib/', import.meta.url).pathname)})`,
+      'import sync_android_release as sync',
+      'd = pathlib.Path(tempfile.mkdtemp())',
+      'stable = d / sync.STABLE_APK_NAME',
+      'stable.write_bytes(b"apk-payload")',
+      'kept = sync._publish_versioned_copy(stable, "1.0.1275")',
+      'assert kept and kept.read_bytes() == b"apk-payload", "versioned copy must match"',
+      'assert kept.name == "pishkan-android-1.0.1275.apk"',
+      '# replacing the stable name must not disturb the versioned bytes',
+      'stable.write_bytes(b"apk-payload")',
+      'for v in ("1.0.1276", "1.0.1277", "1.0.1278"):',
+      '    (d / sync.VERSIONED_APK_TEMPLATE.format(version=v)).write_bytes(b"x")',
+      'sync._publish_versioned_copy(stable, "1.0.1279")',
+      'names = sorted(p.name for p in d.glob("pishkan-android-*.apk"))',
+      'assert "pishkan-android-1.0.1275.apk" not in names, names',
+      'assert "pishkan-android-1.0.1279.apk" in names, names',
+      'assert "pishkan-android-latest.apk" in names, "the stable name must survive"',
+      'assert len([n for n in names if n[16:17].isdigit()]) <= sync.KEEP_VERSIONED_APKS, names',
+      'print("ok")',
+    ].join('\n');
+    const { execFileSync } = await import('node:child_process');
+    const out = execFileSync(process.env.PYTHON ?? 'python3', ['-c', probe], { encoding: 'utf8' });
+    expect(out.trim()).toBe('ok');
+    expect(script).toContain('sync_android_release.py');
+  });
+});
+
 describe('version comparison', () => {
   it('compares numerically, not as text', () => {
     expect(versionParts('1.0.1275')).toEqual([1, 0, 1275]);

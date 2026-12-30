@@ -1272,6 +1272,26 @@ sync_android_apk_for_release() {
     --destination "${STATE_DIR}/downloads"
 }
 
+# Publish the immutable, version-named download link for whatever APK is live.
+#
+# Publication only happens on a new release, so a server whose APK has not
+# changed in months would have no `/downloads/pishkan-android-<version>.apk` —
+# the URL a client should use so an interrupted download can never splice two
+# builds. This runs after every update, is idempotent, downloads nothing, and
+# fails softly: the stable `-latest` link keeps working regardless.
+refresh_android_download_links() {
+  local release_dir="${1:-$(current_release)}"
+  local helper="${release_dir}/scripts/lib/sync_android_release.py"
+  if [ ! -f "$helper" ]; then
+    return 0
+  fi
+  python3 "$helper" \
+    --release-dir "$release_dir" \
+    --destination "${STATE_DIR}/downloads" \
+    --refresh-links \
+    || warn "The versioned APK download link could not be published; the stable /downloads/pishkan-android-latest.apk link still works."
+}
+
 # Read release policy as data, never by sourcing it as shell. Any absent,
 # malformed, incomplete or unknown policy fails closed to a maintenance update.
 read_release_update_policy() {
@@ -2067,6 +2087,7 @@ cmd_update() {
     if ! sync_android_apk_for_release "$CURRENT_LINK"; then
       warn "The Android APK check did not complete; its existing file was left unchanged. Re-run pishkan update to retry."
     fi
+    refresh_android_download_links "$CURRENT_LINK"
 
     # Old releases are what fill the disk and, eventually, break an update.
     prune_releases "$(config_get KEEP_RELEASES 5)"
@@ -2165,8 +2186,10 @@ cmd_rollback() {
 # nginx template includes in every content location — pages, assets, /sw.js,
 # the manifest, /api/* and /uploads/ — so during maintenance the whole site is
 # locked behind the holding page. Only /api/health (monitoring), the ACME
-# challenge and /maintenance-mode (the SPA's reload probe) stay reachable on
-# purpose. When the gate is ON the request is rejected before it reaches the
+# challenge, /maintenance-mode (the SPA's reload probe) and /downloads/ stay
+# reachable on purpose: /downloads/ is a static, atomically-published APK, and
+# answering a mid-transfer resume with the 503 holding page is what used to
+# corrupt interrupted customer downloads. When the gate is ON the request is rejected before it reaches the
 # upstream, and the on-snippet's location-scoped error_page maps that 503 to
 # the holding page; when the gate is OFF the snippet is inert (no directives),
 # so API responses — including 5xx — pass through untouched.

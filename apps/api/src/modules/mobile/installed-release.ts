@@ -43,6 +43,16 @@ export interface InstalledApk {
   versionCode: number | null;
   /** Where the summary was read from; useful in logs and tests. */
   source: string;
+  /**
+   * Immutable, version-named download path written by the downloader
+   * (`/downloads/pishkan-android-1.0.1275.apk`). Clients must prefer it over
+   * the floating stable name: it can never be replaced mid-transfer, so a
+   * paused download resumes against exactly the bytes it already has.
+   */
+  downloadPath: string | null;
+  /** SHA-256 of the published APK, so a client can verify a resumed file. */
+  sha256: string | null;
+  sizeBytes: number | null;
 }
 
 export interface AdvertiseResult {
@@ -109,10 +119,23 @@ export async function installedApk(): Promise<InstalledApk | null> {
     const version = String(parsed.version ?? '').trim();
     if (!versionParts(version)) return null;
     const code = Number(parsed.versionCode);
+    // The summary sits in a directory the downloader writes as root, but its
+    // contents still reach a browser as a link — so only the exact published
+    // shape is accepted, never an arbitrary path.
+    const declared = String(parsed.downloadPath ?? '').trim();
+    const expected = `/downloads/pishkan-android-${version}.apk`;
+    const downloadPath = declared === expected ? declared : null;
+    const sha256 = /^[0-9a-f]{64}$/.test(String(parsed.apkSha256 ?? '').trim().toLowerCase())
+      ? String(parsed.apkSha256).trim().toLowerCase()
+      : null;
+    const size = Number(parsed.sizeBytes);
     return {
       version,
       versionCode: Number.isFinite(code) && code > 0 ? code : null,
       source: file,
+      downloadPath,
+      sha256,
+      sizeBytes: Number.isFinite(size) && size > 0 ? size : null,
     };
   } catch {
     return null;
@@ -130,12 +153,26 @@ const CHECK_INTERVAL_MS = 60_000;
 let lastCheck = 0;
 let lastResult: AdvertiseResult | null = null;
 let inFlight: Promise<AdvertiseResult> | null = null;
+/** The APK read during the last check, so `/api/app/config` needs no extra I/O. */
+let lastInstalled: InstalledApk | null = null;
 
 /** Test hook: forget the cache so a test can observe each call. */
 export function resetAdvertiseCache(): void {
   lastCheck = 0;
   lastResult = null;
   inFlight = null;
+  lastInstalled = null;
+}
+
+/**
+ * The APK this installation publishes, as last read by the advertisement
+ * check (60 s window), or null when nothing has been published.
+ *
+ * `/api/app/config` uses it to hand the app an immutable download URL plus the
+ * checksum and size of the file behind it.
+ */
+export function publishedApk(): InstalledApk | null {
+  return lastInstalled;
 }
 
 /**
@@ -158,6 +195,7 @@ export async function advertiseInstalledAppVersion(options: { force?: boolean } 
     } catch {
       installed = null;
     }
+    lastInstalled = installed;
     const settle = (reason: AdvertiseResult['reason']): AdvertiseResult => ({
       changed: reason === 'raised',
       installed: installed?.version ?? null,

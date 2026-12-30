@@ -38,7 +38,9 @@ describe('android app backend', () => {
     expect(published).toBeTruthy();
     expect(res.body.data.version.latest).toBe(published);
     expect(Number(published.split('.').pop())).toBeGreaterThanOrEqual(Number(apiVersion.split('.').pop()));
-    expect(res.body.data.version.updateUrl).toBe('/downloads/pishkan-android-latest.apk');
+    // Either the immutable version-named file (what the downloader publishes)
+    // or the documented stable name — never an external/store destination.
+    expect(res.body.data.version.updateUrl).toMatch(/^\/downloads\/pishkan-android-[\w.-]+\.apk$/);
     expect(res.body.data.version.updateUrl).not.toContain('github');
     expect(res.body.data.version).toHaveProperty('min');
     expect(res.body.data).toHaveProperty('bannersEnabled');
@@ -55,7 +57,7 @@ describe('android app backend', () => {
       .send({ values: { 'app.update_url': 'https://github.com/example/app.apk' } }).expect(400);
 
     const config = await request(server).get('/api/app/config').expect(200);
-    expect(config.body.data.version.updateUrl).toBe('/downloads/pishkan-android-latest.apk');
+    expect(config.body.data.version.updateUrl).toMatch(/^\/downloads\/pishkan-android-[\w.-]+\.apk$/);
     expect(JSON.stringify(config.body)).not.toContain('github.com');
   });
 
