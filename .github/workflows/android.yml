@@ -137,18 +137,9 @@ jobs:
 
       - name: Build split APKs (arm64 + armv7 + x86_64)
         run: |
-          # TEMP-DIAG: the runner's job log is not readable from the agent's
-          # network, so the first few failure lines are surfaced as a check
-          # annotation. Reverted in the same PR once the cause is known.
-          set -o pipefail
-          if ! flutter build apk --release --split-per-abi \
+          flutter build apk --release --split-per-abi \
             --dart-define=APP_ENV="$APP_ENV" \
-            --dart-define=API_BASE_URL="$API_BASE_URL" 2>&1 | tee /tmp/apk-build.log; then
-            detail="$(grep -A 25 -m 1 "What went wrong" /tmp/apk-build.log | tr '\n' ' ' | cut -c1-3500)"
-            detail="${detail} || $(grep -E -m 12 "^\s*(e: |error:|Error:)|AndroidManifest|Merger|Manifest merger|> Task .*FAILED" /tmp/apk-build.log | tr '\n' ' ' | cut -c1-3500)"
-            echo "::error title=Gradle build failed::${detail:-no matching lines}"
-            exit 1
-          fi
+            --dart-define=API_BASE_URL="$API_BASE_URL"
 
       - name: Build Universal APK (all ABIs)
         run: |
