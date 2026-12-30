@@ -446,7 +446,13 @@ class PushService {
   /// Ask for a Firebase token and register. Returns true when this phone now has
   /// one — the caller uses that to decide whether the Pushy network is needed.
   static Future<bool> _fetchAndRegister() async {
-    if (_requesting) return;
+    if (_requesting) {
+      // Another attempt is in flight; answer from what is already known instead
+      // of starting a second one (two concurrent registrations were the reason
+      // for the guard in the first place).
+      final known = _token ?? await _rememberedToken();
+      return known != null && known.isNotEmpty;
+    }
     _requesting = true;
     try {
       String? fetched;
