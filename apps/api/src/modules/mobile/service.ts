@@ -7,6 +7,7 @@ import { writeAudit } from '../audit/service.js';
 import { getFile } from '../media/service.js';
 import { env } from '../../env.js';
 import { ANDROID_APK_PATH } from './constants.js';
+import { advertiseInstalledAppVersion } from './installed-release.js';
 
 /**
  * Native Android customer app support: runtime config, banners and the
@@ -16,6 +17,12 @@ import { ANDROID_APK_PATH } from './constants.js';
  */
 
 export async function appConfig() {
+  // Before answering, make the advertised version match the APK that is actually
+  // downloadable. Publishing a build and updating this number used to be two
+  // manual steps, and the release two rounds ago proved how that ends: a signed
+  // 1.0.1274 sat on the server while every phone was told 1.0.1270. The check is
+  // cached for a minute, so this costs one stat per minute, not one per request.
+  await advertiseInstalledAppVersion().catch(() => undefined);
   const siteName = await getString('site.name');
   return {
     brand: {

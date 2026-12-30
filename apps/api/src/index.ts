@@ -22,6 +22,7 @@ import { startCampaignWorker, stopCampaignWorker } from './modules/sms/campaigns
 import { startBroadcastQueueWorker, stopBroadcastQueueWorker } from './modules/notifications/broadcast-queue.js';
 import { logEvent, setMinimumLevel, pruneLogsToPolicy } from './modules/logging/service.js';
 import { getString } from './modules/settings/service.js';
+import { advertiseOnBoot } from './modules/mobile/installed-release.js';
 import { closeServerAfterDrain, trackActiveRequests } from './lib/http-drain.js';
 
 function registerProcessHandlers() {
@@ -221,6 +222,14 @@ async function bootstrap() {
 
   const server = app.listen(env.port, listenHost, () => {
     console.log(`[boot] Pishkan API ${env.version} listening on http://${listenHost}:${env.port} (${env.nodeEnv}, db=${env.dbDriver})`);
+    // The APK on disk is the only thing a phone can actually download, so it —
+    // not a number typed into a form — decides the advertised version. Doing it
+    // here means the panel is already correct the first time an operator opens it
+    // after a deploy, instead of a release quietly sitting unused.
+    void advertiseOnBoot({
+      info: (message) => console.log(`[boot] ${message}`),
+      warn: (message) => console.warn(`[boot] ${message}`),
+    });
     void logEvent({
       level: 'NOTICE', category: 'server', action: 'server.listen', result: 'success',
       message: `API is listening on ${listenHost}:${env.port}.`,
