@@ -2,8 +2,7 @@ import crypto from 'node:crypto';
 import { nowIso, one, q, run, tx } from '../../db/index.js';
 import { decryptSecret, encryptSecret, randomToken } from '../../lib/crypto.js';
 import { badRequest, conflict, notFound } from '../../http/errors.js';
-import { sendPushToUsersDetailed } from './push.js';
-import { pushToUsers } from './fcm.js';
+import { dispatchNotification } from './engine/index.js';
 import type { BroadcastInput } from './broadcast.js';
 
 // Bounded by tasks, not people: selecting both channels can create two tasks
@@ -202,16 +201,29 @@ export async function processBroadcastQueueTick() {
       return Boolean(updated.changes);
     });
     if (!marked) return;
-    let accepted = 0, unconfirmed = 0, withoutDevice = 0, unknown = false, notAttempted = false;
-    if (task.channel === 'web') {
-      const result = await sendPushToUsersDetailed([task.user_id], { title: input.title, body: input.body.slice(0, 180), url: input.webLink || '/', tag: `broadcast:${input.requestKey}` });
-      accepted = result.sent; unconfirmed = result.unconfirmed; unknown = result.unknown;
-      notAttempted = result.skipped === 'disabled' && !unknown;
-    } else {
-      const result = await pushToUsers([task.user_id], { title: input.title, body: input.body.slice(0, 500), link: input.appLink || '/app', tag: `broadcast:${input.requestKey}`, kind: 'info' });
-      accepted = result.sent; unconfirmed = result.failed; withoutDevice = result.withoutDevice;
-      notAttempted = Boolean(result.skipped);
-    }
+    // One send path: the queue only decides *who* and *when*, the engine decides
+    // *how*. `only` carries the channel choice, so "web only" never touches a
+    // customer's phone.
+    const notificationId = `broadcast:${input.requestKey}`;
+    const only = task.channel === 'web' ? ['webpush' as const] : ['fcm' as const, 'apns' as const, 'feed' as const];
+    const result = await dispatchNotification(task.user_id, {
+      title: input.title,
+      body: input.body.slice(0, 500),
+      link: task.channel === 'web' ? input.webLink || '/' : input.appLink || '/app',
+      webUrl: input.webLink || '/',
+      tag: notificationId,
+      kind: 'info',
+      notificationId,
+    }, { notificationId, only, eventKey: 'broadcast' });
+    const accepted = result.sent;
+    const unconfirmed = result.failed + result.unconfirmed;
+    const withoutDevice = result.withoutDevice;
+    // A job the engine kept for another attempt is not a decision yet; treating
+    // it as settled would let an operator resend a message that already arrived.
+    const unknown = result.unknown || Number(result.retried ?? 0) > 0;
+    // "The channel is off" pauses the queue instead of burning through every
+    // task: an operator who turned push off did not ask for 20 000 failures.
+    const notAttempted = Boolean(result.notAttempted) && !unknown;
     const status = notAttempted ? 'pending' : unknown ? 'unknown' : 'done';
     await tx(async () => {
       const locked = await run("UPDATE broadcast_push_jobs SET updated_at = ? WHERE request_key = ? AND status = 'running' AND lock_token = ?", [nowIso(), job.request_key, token]);

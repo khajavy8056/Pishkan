@@ -60,6 +60,15 @@ export interface PushPayload {
   /** 0..1 — drawn as a progress bar on the notification, like a delivery app. */
   progress?: number | null;
   stageLabel?: string;
+  /**
+   * Which bundled sound this category plays (`notify_warm_rise`, `silent`, …).
+   *
+   * The engine resolves it from the template table; the app reads it from `data`
+   * and picks the channel that already carries that sound. Android fixes a
+   * channel's sound at creation, so the value selects a channel — it is not a
+   * per-notification override.
+   */
+  sound?: string;
 }
 
 /**
@@ -220,6 +229,7 @@ export function buildMessage(
         kind: payload.kind ?? 'info',
         progress,
         stageLabel: payload.stageLabel ?? '',
+        sound: payload.sound ?? '',
       },
       android: {
         // Collapse per tag so a case update replaces its predecessor.
@@ -382,6 +392,17 @@ function normaliseTransport(raw: unknown, token: string): DeviceTransport {
  * Refusing the second case is exactly what made a working phone look like
  * "this account has no registered device".
  */
+/**
+ * A token is dead when Google says so explicitly.
+ *
+ * The distinction matters more than it looks: a dead token is a row to retire,
+ * a transient failure is a phone to keep. The engine's FCM adapter uses this to
+ * choose between revoking the device and retrying the job.
+ */
+export function tokenIsDead(result: Pick<SendResult, 'errorCode'>): boolean {
+  return result.errorCode === 'UNREGISTERED' || result.errorCode === 'NOT_FOUND' || result.errorCode === 'INVALID_ARGUMENT';
+}
+
 export async function registerDevice(
   userId: string,
   input: {
@@ -481,7 +502,10 @@ const tail = (token: string) => (token.length > 6 ? token.slice(-6) : token);
  * data. Only retain a fixed set of machine codes, never arbitrary text. */
 export function safePushErrorCode(value: unknown): string | null {
   if (typeof value !== 'string') return null;
-  const allowed = new Set(['UNREGISTERED', 'NOT_FOUND', 'INVALID_ARGUMENT', 'SENDER_ID_MISMATCH', 'QUOTA_EXCEEDED', 'UNAVAILABLE', 'INTERNAL', 'THIRD_PARTY_AUTH_ERROR', 'UNAUTHENTICATED', 'PERMISSION_DENIED', 'RESOURCE_EXHAUSTED', 'DEADLINE_EXCEEDED', 'NETWORK', 'TIMEOUT', 'BACKOFF', 'NO_DEVICE']);
+  const allowed = new Set(['UNREGISTERED', 'NOT_FOUND', 'INVALID_ARGUMENT', 'SENDER_ID_MISMATCH', 'QUOTA_EXCEEDED', 'UNAVAILABLE', 'INTERNAL', 'THIRD_PARTY_AUTH_ERROR', 'UNAUTHENTICATED', 'PERMISSION_DENIED', 'RESOURCE_EXHAUSTED', 'DEADLINE_EXCEEDED', 'NETWORK', 'TIMEOUT', 'BACKOFF', 'NO_DEVICE',
+    // Engine-side codes: a subscription the push service says is gone, a provider
+    // that threw, a channel that is switched off, a bucket that is full.
+    'GONE', 'PROVIDER_ERROR', 'PROVIDER_DISABLED', 'RATE_LIMITED', 'NO_SERVICE_ACCOUNT', 'PROJECT_MISMATCH']);
   return allowed.has(value) || /^HTTP_[1-5][0-9]{2}$/.test(value) ? value : 'OTHER';
 }
 
@@ -512,142 +536,6 @@ export async function logDelivery(entry: {
   }
 }
 
-/**
- * Consecutive transient failures after which a token is rested, not deleted.
- *
- * Rested, because the row is also what proves the account has a registered
- * phone: deleting it turned a week of filtering on the network to Google into
- * «این حساب هیچ گوشی ثبت‌شده‌ای ندارد». The counter is reset by the next
- * registration, which the app performs on every start and every sign-in.
- */
-const MAX_SEND_FAILURES = 10;
-
-/** A token is dead when Google says so explicitly. */
-export function tokenIsDead(result: Pick<SendResult, 'errorCode'>): boolean {
-  return result.errorCode === 'UNREGISTERED' || result.errorCode === 'NOT_FOUND' || result.errorCode === 'INVALID_ARGUMENT';
-}
-
-/**
- * Push one notification to every device of every given user.
- *
- * Per-device failure bookkeeping matters: retrying a dead token forever is how
- * a push bill (and a log) grows with no deliveries, and deleting a token on the
- * first transient network error is how a working phone silently stops getting
- * notifications. Only Google saying the token is gone deletes a row now — a
- * streak of transient failures backs the row off instead, because deleting was
- * what turned one bad afternoon of the network into «این حساب هیچ گوشی
- * ثبت‌شده‌ای ندارد» for a customer who had done nothing wrong.
- */
-export async function pushToUsers(
-  userIds: string[],
-  payload: PushPayload,
-  options: { endpoint?: string } = {},
-): Promise<{ sent: number; failed: number; withoutDevice: number; feed: number; skipped: string }> {
-  const unique = [...new Set(userIds.filter(Boolean))];
-  if (!unique.length) return { sent: 0, failed: 0, withoutDevice: 0, feed: 0, skipped: 'no-users' };
-  const config = await pushConfig();
-  if (!config.enabled || !config.account) {
-    return { sent: 0, failed: 0, withoutDevice: 0, feed: 0, skipped: config.problem || 'disabled' };
-  }
-  const account = config.account;
-  // Resolve the endpoint here, not from the caller. The operator sets it in the
-  // admin panel, and a caller that forgot to pass it (every call site does)
-  // would otherwise talk to Google directly — which is exactly the request that
-  // fails behind a filtered network, while the settings screen cheerfully shows
-  // the proxy the operator configured.
-  const endpoint = options.endpoint || (await getString('push.fcm_endpoint').catch(() => ''));
-  let sent = 0;
-  let failed = 0;
-  // Notices handed to a phone that receives them from the feed instead of from
-  // a push. This is a *delivered* channel, not a failure: the notice row is what
-  // the app polls, so the phone will show it — in the app at once, in the tray
-  // on the next background check.
-  let feed = 0;
-  // Users for whom there was nothing to send *to*, as opposed to a send that
-  // failed. The distinction is what lets the admin panel say "this account has
-  // no registered phone" instead of "sending failed" — two problems with
-  // completely different fixes, and guessing wrong sends the operator looking
-  // at the Firebase key when the real issue is that the app never registered.
-  let withoutDevice = 0;
-  for (const userId of unique) {
-    const devices = await devicesFor(userId);
-    if (!devices.length) {
-      withoutDevice += 1;
-      await logDelivery({ userId, notificationId: payload.notificationId, channel: 'none', ok: false, errorCode: 'NO_DEVICE' });
-      continue;
-    }
-    for (const device of devices) {
-      if (deviceTransport(device) === 'feed') {
-        feed += 1;
-        // Logged as a success on its own channel, so the diagnostics screen
-        // shows the truth: this phone is registered and this notice reached it
-        // through the feed. The previous code produced no log line at all for
-        // such a phone — there was no row to log against.
-        await logDelivery({
-          userId,
-          notificationId: payload.notificationId,
-          token: device.token,
-          platform: device.platform,
-          channel: 'feed',
-          ok: true,
-        });
-        await run('UPDATE customer_devices SET last_pushed_at = ? WHERE id = ?', [nowIso(), device.id]).catch(() => undefined);
-        continue;
-      }
-      // A token Google keeps rejecting (without saying it is gone) is not
-      // deleted, only rested: `registerDevice` resets the counter on the next
-      // app start or sign-in, so a phone that comes back online re-enters the
-      // fast path by itself.
-      if (Number(device.failure_count ?? 0) >= MAX_SEND_FAILURES) {
-        await logDelivery({
-          userId,
-          notificationId: payload.notificationId,
-          token: device.token,
-          platform: device.platform,
-          channel: 'fcm',
-          ok: false,
-          errorCode: 'BACKOFF',
-        });
-        continue;
-      }
-      const result = await sendToToken(account, device.token, payload, { endpoint });
-      if (result.ok) {
-        sent += 1;
-        await run('UPDATE customer_devices SET failure_count = 0, last_pushed_at = ? WHERE id = ?', [nowIso(), device.id]);
-      } else {
-        failed += 1;
-        if (tokenIsDead(result)) {
-          // Google says this token no longer exists (uninstall, rotation). It
-          // can never succeed again, so the row goes — the app uploads its
-          // current token on the next start and the row comes back.
-          await run('DELETE FROM customer_devices WHERE id = ?', [device.id]);
-        } else {
-          await run('UPDATE customer_devices SET failure_count = failure_count + 1 WHERE id = ?', [device.id]);
-        }
-      }
-      await logDelivery({
-        userId,
-        notificationId: payload.notificationId,
-        token: device.token,
-        platform: device.platform,
-        channel: 'fcm',
-        ok: result.ok,
-        errorCode: result.errorCode,
-        errorText: result.errorText,
-      });
-    }
-  }
-  // One attempt per *notice*, not per device, and only when the notice is a
-  // stored row: the counter is what the retry sweeper reads to decide whether
-  // this notification has already been chased three times. An accepted send is
-  // not a delivery — the ack from the device is — so a row that nobody confirms
-  // keeps its attempts and comes back for another try.
-  if (payload.notificationId) {
-    const { noteAttempt } = await import('./delivery.js');
-    await noteAttempt([payload.notificationId]).catch(() => undefined);
-  }
-  return { sent, failed, withoutDevice, feed, skipped: '' };
-}
 
 /** Recent deliveries, for the admin diagnostics screen. */
 export async function recentDeliveries(limit = 50) {

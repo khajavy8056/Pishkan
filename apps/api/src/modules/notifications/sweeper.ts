@@ -70,7 +70,10 @@ export async function sweep(): Promise<{ retried: number; escalated: number }> {
     // The durable queue first: jobs a provider refused for now (503, timeout,
     // channel switched off) are due again after their backoff, and nothing else
     // would ever pick them up.
-    const { drain } = await import('./engine/index.js');
+    const { drain, rescueOrphans } = await import('./engine/index.js');
+    // Notices stored but never fanned out (a crash between the insert and the
+    // enqueue) are recovered here — the outbox half of the engine.
+    await rescueOrphans(10).catch(() => 0);
     await drain(25).catch(() => ({ processed: 0 }));
     const retried = (await getBool('push.retry_enabled')) ? await retryUnacked() : 0;
     const escalated = await escalateToSms();

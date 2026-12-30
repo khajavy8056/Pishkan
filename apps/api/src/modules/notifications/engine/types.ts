@@ -58,6 +58,8 @@ export interface EnginePayload {
   notificationId?: string;
   progress?: number | null;
   stageLabel?: string;
+  /** Which bundled sound the category plays (resolved from the template table). */
+  sound?: string;
   /**
    * Where a *browser* tap should land.
    *
@@ -101,6 +103,20 @@ export interface DispatchSummary {
   unconfirmed: number;
   unknown: boolean;
   skipped: string;
+  /**
+   * How many jobs were left in the queue for another attempt.
+   *
+   * A caller that must not send twice (a broadcast) turns this into "outcome
+   * unsettled" instead of "failed": the engine will retry, and the device
+   * collapses the second copy by tag.
+   */
+  retried?: number;
+  /**
+   * True when nothing was attempted because the channel itself is off (push
+   * disabled, category muted). A caller must not read that as "the phone is
+   * broken": a broadcast that reports it is paused, not failed.
+   */
+  notAttempted?: boolean;
 }
 
 export const emptySummary = (skipped = ''): DispatchSummary => ({
@@ -111,4 +127,5 @@ export const emptySummary = (skipped = ''): DispatchSummary => ({
   unconfirmed: 0,
   unknown: false,
   skipped,
+  retried: 0,
 });

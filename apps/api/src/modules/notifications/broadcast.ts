@@ -1,8 +1,7 @@
 import crypto from 'node:crypto';
 import { nowIso, one, q, run } from '../../db/index.js';
 import { badRequest, conflict, notFound } from '../../http/errors.js';
-import { sendPushToUsersDetailed } from './push.js';
-import { pushToUsers } from './fcm.js';
+import { dispatchNotification } from './engine/index.js';
 
 /** A small, synchronous push-only operation. It intentionally does not create
  * inbox rows: inbox/live/retry are shared across web and mobile and would leak a
@@ -19,6 +18,42 @@ export type BroadcastInput = {
 };
 
 const MAX_USERS = 100;
+
+/**
+ * Send one broadcast channel to a list of people through the engine.
+ *
+ * The notice id is derived from the request key so a replay, a retry or the
+ * sweeper all converge on the same job (`<notice>|<device>|<provider>`), which is
+ * what stops a repeated request from producing a second tray entry.
+ */
+async function sendToUsers(
+  userIds: string[],
+  input: BroadcastInput,
+  only: ('fcm' | 'apns' | 'webpush' | 'feed')[],
+) {
+  const totals: { sent: number; failed: number; unconfirmed: number; withoutDevice: number; skipped: string; unknown: boolean; retried: number } =
+    { sent: 0, failed: 0, unconfirmed: 0, withoutDevice: 0, skipped: '', unknown: false, retried: 0 };
+  for (const userId of userIds) {
+    const notificationId = `broadcast:${input.requestKey}`;
+    const summary = await dispatchNotification(userId, {
+      title: input.title,
+      body: input.body.slice(0, 500),
+      link: only.includes('webpush') ? input.webLink || '/' : input.appLink || '/app',
+      webUrl: input.webLink || '/',
+      tag: notificationId,
+      kind: 'info',
+      notificationId,
+    }, { notificationId, only, eventKey: 'broadcast' });
+    totals.sent += summary.sent;
+    totals.failed += summary.failed;
+    totals.unconfirmed += summary.unconfirmed;
+    totals.withoutDevice += summary.withoutDevice;
+    if (!totals.skipped && summary.skipped) totals.skipped = summary.skipped;
+    if (summary.unknown) totals.unknown = true;
+    totals.retried += Number(summary.retried ?? 0);
+  }
+  return totals;
+}
 type Attempt = { actor_id: string; payload_hash: string; status: string; result_json: string | null };
 
 async function existingAttempt(requestKey: string): Promise<Attempt | null> {
@@ -63,22 +98,33 @@ export async function sendBroadcastPush(actorId: string, input: BroadcastInput) 
   // Each selected channel is attempted independently. Exceptions may follow a
   // partial provider acceptance: report unknown, never retry this request key.
   // A crash or failed final DB write leaves the durable claim at 'sending'.
+  // Both channels go through the central engine — there is no second send path.
+  // "Web" and "app" are a provider filter, not a different queue: the engine
+  // still owns the durable job, the retry, and the acceptance semantics.
   if (input.web) {
     try {
-      const web = await sendPushToUsersDetailed(users.map((user) => user.id), {
-        title: input.title, body: input.body.slice(0, 180), url: input.webLink || '/', tag: `broadcast:${input.requestKey}`,
+      const web = await sendToUsers(users.map((user) => user.id), input, ['webpush']);
+      Object.assign(result.web, {
+        accepted: web.sent,
+        unconfirmed: web.failed + web.unconfirmed,
+        skipped: web.skipped,
+        // A message the engine left queued may already be on its way; calling it
+        // "failed" would invite a manual resend that arrives twice.
+        unknown: web.unknown || Number(web.retried ?? 0) > 0,
       });
-      Object.assign(result.web, { accepted: web.sent, unconfirmed: web.unconfirmed, skipped: web.skipped, unknown: web.unknown });
     } catch { result.web.unknown = true; }
   }
   if (input.app) {
     try {
       const appUsers = users.filter((user) => user.kind === 'customer').map((user) => user.id);
-      const app = await pushToUsers(appUsers, {
-        title: input.title, body: input.body.slice(0, 500), link: input.appLink || '/app',
-        tag: `broadcast:${input.requestKey}`, kind: 'info',
+      const app = await sendToUsers(appUsers, input, ['fcm', 'apns', 'feed']);
+      Object.assign(result.app, {
+        accepted: app.sent,
+        failed: app.failed + app.unconfirmed,
+        withoutDevice: app.withoutDevice,
+        skipped: app.skipped,
+        unknown: app.unknown || Number(app.retried ?? 0) > 0,
       });
-      Object.assign(result.app, { accepted: app.sent, failed: app.failed, withoutDevice: app.withoutDevice, skipped: app.skipped });
     } catch { result.app.unknown = true; }
   }
   await run("UPDATE broadcast_push_attempts SET status = 'completed', result_json = ? WHERE request_key = ?", [JSON.stringify(result), input.requestKey]);

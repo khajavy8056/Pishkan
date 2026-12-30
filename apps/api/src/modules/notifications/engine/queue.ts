@@ -116,6 +116,72 @@ export async function claimDue(limit = 25): Promise<QueuedJob[]> {
   return claimed;
 }
 
+/**
+ * Record that a notice has been fanned out (or deliberately was not).
+ *
+ * This is the outbox mark: a notice row without it and without jobs is a notice
+ * the process died on, and the sweeper picks it up exactly once.
+ */
+export async function markEnqueued(notificationId: string): Promise<void> {
+  await run('UPDATE notifications SET engine_enqueued_at = ? WHERE id = ? AND engine_enqueued_at IS NULL', [nowIso(), notificationId])
+    .catch(() => undefined);
+}
+
+/**
+ * Notices that were stored but never handed to the engine.
+ *
+ * Only recent ones: an old notice is history, and re-dispatching it now would
+ * ring a phone about a case that closed last week. A notice that had no device
+ * carries the mark too, so "no device" is a decision, not a pending job.
+ */
+export async function orphanNotices(limit = 10): Promise<{ id: string; userId: string }[]> {
+  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const rows = await q<any>(
+    `SELECT id, user_id FROM notifications n
+      WHERE n.engine_enqueued_at IS NULL AND n.created_at >= ?
+        AND NOT EXISTS (SELECT 1 FROM notification_jobs j WHERE j.notification_id = n.id)
+      ORDER BY n.created_at DESC LIMIT ?`,
+    [since, Math.max(1, Math.min(50, limit))],
+  ).catch(() => [] as any[]);
+  return rows.map((row) => ({ id: String(row.id), userId: String(row.user_id) }));
+}
+
+/**
+ * Claim the jobs of one notice that are still waiting.
+ *
+ * The outbox path needs this: `notifyUser` can enqueue inside the business
+ * transaction, commit, and then dispatch *the same rows*. Without it the second
+ * step would see "already queued" and do nothing, and the notice would sit in the
+ * queue until the sweeper's next tick.
+ */
+export async function claimForNotification(notificationId: string): Promise<QueuedJob[]> {
+  const rows = await q<any>(
+    "SELECT * FROM notification_jobs WHERE notification_id = ? AND status = 'queued' ORDER BY priority ASC, created_at ASC",
+    [notificationId],
+  ).catch(() => [] as any[]);
+  const claimed: QueuedJob[] = [];
+  const now = nowIso();
+  for (const row of rows) {
+    const moved = await run(
+      "UPDATE notification_jobs SET status = 'processing', updated_at = ? WHERE id = ? AND status = 'queued'",
+      [now, row.id],
+    ).catch(() => ({ changes: 0 }));
+    if (!Number(moved.changes ?? 0)) continue;
+    claimed.push({
+      id: String(row.id),
+      notificationId: String(row.notification_id),
+      userId: String(row.user_id),
+      deviceId: row.device_id == null ? null : String(row.device_id),
+      provider: String(row.provider) as ProviderName,
+      channel: String(row.channel),
+      attempts: Number(row.attempts ?? 0),
+      maxAttempts: Number(row.max_attempts ?? 5),
+      priority: Number(row.priority ?? 5),
+    });
+  }
+  return claimed;
+}
+
 export async function markAccepted(jobId: string): Promise<void> {
   const now = nowIso();
   await run(

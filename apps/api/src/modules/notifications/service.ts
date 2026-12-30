@@ -167,7 +167,7 @@ export async function notifyUser(userId: string, input: NotifyInput): Promise<vo
   // customer reply, a support message and a referral all landed in the bell and
   // nowhere else — which is the whole reason staff say "برای کارمندها
   // نوتیفیکیشن کامل نمی‌آید". A device with no subscription costs one indexed
-  // query, and sendPushToUsers is already best-effort.
+  // query, and the engine's web-push adapter is already best-effort.
 }
 
 /**

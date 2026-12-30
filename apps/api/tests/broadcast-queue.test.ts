@@ -1,3 +1,5 @@
+// The burst guard is tested on its own; here it would throttle the fixture.
+process.env.PISHKAN_PUSH_RATE_LIMIT = 'off';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,24 +14,62 @@ import { sendBroadcastPush } from '../src/modules/notifications/broadcast.js';
 
 const calls = vi.hoisted(() => ({ web: [] as string[], app: [] as string[], failWeb: false, webDisabled: false,
   waitWeb: null as null | (() => Promise<void>) }));
-vi.mock('../src/modules/notifications/push.js', async (original) => ({
-  ...await original<typeof import('../src/modules/notifications/push.js')>(),
-  sendPushToUsersDetailed: vi.fn(async (users: string[]) => {
-    calls.web.push(...users);
-    if (calls.waitWeb) await calls.waitWeb();
-    if (calls.failWeb) throw new Error('provider error must not be stored');
-    return { sent: calls.webDisabled ? 0 : users.length, unconfirmed: 0, skipped: calls.webDisabled ? 'disabled' : '', unknown: false };
-  }),
+/**
+ * The queue is only about *who* and *when*: sending is the engine's job now, so
+ * these tests intercept the transport adapters rather than the old helpers. A
+ * broadcast that grows its own send path again would leave both arrays empty and
+ * fail here.
+ */
+vi.mock('../src/modules/notifications/engine/providers/webpush.js', () => ({
+  webPushProvider: {
+    name: 'webpush',
+    channel: 'web',
+    ready: async () => (calls.webDisabled ? { ok: false, problem: 'disabled' } : { ok: true }),
+    send: async (device: any) => {
+      calls.web.push(device.userId);
+      if (calls.waitWeb) await calls.waitWeb();
+      if (calls.failWeb) throw new Error('provider error must not be stored');
+      return { accepted: true, retryable: false, deadDevice: false };
+    },
+  },
 }));
-vi.mock('../src/modules/notifications/fcm.js', async (original) => ({
-  ...await original<typeof import('../src/modules/notifications/fcm.js')>(),
-  pushToUsers: vi.fn(async (users: string[]) => { calls.app.push(...users); return { sent: users.length, failed: 0, withoutDevice: 0, skipped: '' }; }),
+vi.mock('../src/modules/notifications/engine/providers/fcm.js', () => ({
+  fcmProvider: {
+    name: 'fcm',
+    channel: 'fcm',
+    ready: async () => ({ ok: true }),
+    send: async (device: any) => {
+      calls.app.push(device.userId);
+      return { accepted: true, retryable: false, deadDevice: false };
+    },
+  },
 }));
 const base = { title: 'عنوان خصوصی صف', body: 'متن خصوصی صف', audience: 'customers' as const,
   web: true, app: false, webLink: '/services', appLink: '/app/services' };
 const actor = 'queue-test-admin';
+/**
+ * A customer with one browser profile and one Android installation.
+ *
+ * The engine routes to devices, so a person with none is genuinely unreachable —
+ * seeding devices is what makes "accepted 103 of 105" mean something. The two
+ * who are suspended/deleted below are unreachable because they are no longer in
+ * the audience, which is the case the test is about.
+ */
 async function customer(id: string) {
-  await run("INSERT INTO users (id, kind, status, created_at, updated_at) VALUES (?, 'customer', 'active', ?, ?)", [id, new Date().toISOString(), new Date().toISOString()]);
+  const now = new Date().toISOString();
+  await run("INSERT INTO users (id, kind, status, created_at, updated_at) VALUES (?, 'customer', 'active', ?, ?)", [id, now, now]);
+  await run('DELETE FROM push_subscriptions WHERE user_id = ?', [id]);
+  await run('DELETE FROM customer_devices WHERE user_id = ?', [id]);
+  await run(
+    `INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(user_id, endpoint) DO NOTHING`,
+    [`ps_${id}`, id, `https://push.example.test/endpoint/${id}`, 'p256dh-test', 'auth-test', now],
+  );
+  await run(
+    `INSERT INTO customer_devices (id, user_id, token, platform, last_seen_at, created_at) VALUES (?, ?, ?, 'android', ?, ?)
+     ON CONFLICT(token) DO NOTHING`,
+    [`cd_${id}`, id, `fcm-queue-${id}-eeeeeeeeeeeeeeee`, now, now],
+  );
 }
 async function create(input: Omit<typeof base, 'app'> & { app: boolean; requestKey: string }) {
   const preview = await previewBroadcastQueue(input);
@@ -40,6 +80,9 @@ beforeEach(async () => {
   await app();
   await run('DELETE FROM broadcast_push_jobs');
   await run("DELETE FROM broadcast_push_attempts WHERE actor_id = ?", [actor]);
+  await run("DELETE FROM push_subscriptions WHERE user_id LIKE 'queue_test_%'");
+  await run("DELETE FROM customer_devices WHERE user_id LIKE 'queue_test_%'");
+  await run("DELETE FROM notification_jobs WHERE notification_id LIKE 'broadcast:%'");
   await run("DELETE FROM users WHERE id LIKE 'queue_test_%'");
   calls.web.length = 0; calls.app.length = 0; calls.failWeb = false; calls.webDisabled = false; calls.waitWeb = null;
 });
