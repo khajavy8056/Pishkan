@@ -3,7 +3,6 @@ package ir.takpishkhan.app.push
 import android.content.Context
 import android.util.Log
 import me.pushy.sdk.Pushy
-import me.pushy.sdk.util.exceptions.PushyException
 
 /**
  * Pushy (pushy.me) — the second push network, for phones Google cannot reach.
@@ -94,12 +93,12 @@ object PushyBridge {
                 } else {
                     publish(app, token)
                 }
-            } catch (error: PushyException) {
-                // A vendor ROM without a network, a blocked port, or a missing
-                // permission. The feed covers delivery; the customer is told what
-                // still works, not what threw.
-                problem("Pushy registration failed: ${error.javaClass.simpleName}")
             } catch (error: Exception) {
+                // A vendor ROM without a network, a blocked port, or a missing
+                // permission. The exception type is not named on purpose: the SDK
+                // throws its own class, and one wrong import would break the whole
+                // build for a message nobody reads. What matters is that the feed
+                // covers delivery and the customer gets a sentence, not a stack.
                 problem("Pushy registration failed: ${error.javaClass.simpleName}")
             }
         }.apply { name = "pushy-register"; isDaemon = true }.start()
