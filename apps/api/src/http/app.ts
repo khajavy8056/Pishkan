@@ -566,6 +566,8 @@ export async function createApp(): Promise<Express> {
             const block = '<p class="boot-splash__greeting">سال نو مبارک</p>'
               + `<p class="boot-splash__offer">${percent ? `${escHtml(percent)} ` : ''}روی همهٔ خدمات، با این کد در پایان ثبت درخواست.</p>`
               + `<p class="boot-splash__code">${escHtml(offer.code)}</p>`;
+            // Greeting above the progress bar, label beneath it — the same
+            // reading order the stylesheet lays out for the plain splash.
             out = out.replace('<div class="boot-splash__track"', `${block}<div class="boot-splash__track"`);
           }
         } catch {

@@ -1,9 +1,10 @@
-import { StrictMode, lazy, Suspense } from 'react';
+import { StrictMode, lazy, Suspense, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { RouteProgress } from './components/route-progress';
 import { AuthProvider, useAuth, homeFor } from './lib/auth';
-import { SiteProvider } from './lib/site';
+import { SiteProvider, useSite } from './lib/site';
+import { dismissBootSplash } from './lib/boot-splash';
 import { ToastProvider } from './components/ui';
 import { ThemeProvider } from './lib/theme';
 import { RequireRole } from './components/shell';
@@ -146,11 +147,32 @@ function ScrollToTop() {
   return null;
 }
 
+function BootSplashGate() {
+  // The loading screen is not tied to any one page: it leaves as soon as the
+  // site settings have arrived (that is the app's first real paint). A timer
+  // backs it up so a hung settings request can never trap the visitor behind
+  // the splash — see lib/boot-splash.ts for the timing rules.
+  const { loading } = useSite();
+  useEffect(() => {
+    if (loading) return;
+    // One frame after the settings-driven paint, so the screen being revealed
+    // is the finished one rather than the empty shell.
+    const frame = requestAnimationFrame(() => dismissBootSplash());
+    return () => cancelAnimationFrame(frame);
+  }, [loading]);
+  useEffect(() => {
+    const timer = window.setTimeout(dismissBootSplash, 6000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return null;
+}
+
 function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
         <SiteProvider>
+        <BootSplashGate />
         <MaintenanceWatchdog />
         <ToastProvider>
           <BrowserRouter>

@@ -1,4 +1,24 @@
-/* Initial paint while the client bundle boots. The landing React preloader takes over as soon as the app mounts. */
+/*
+ * The boot splash — the first paint, before the app bundle has painted anything.
+ *
+ * Two layers of intent live here:
+ *
+ * 1. It has to be a *loading screen*, not the crawler text. `seoShell`
+ *    (apps/api/src/http/app.ts) puts a readable page in #root before the bundle
+ *    boots, so a crawler — and a visitor whose bundle is slow — never meets an
+ *    empty document. The splash is `position: fixed` with an opaque background
+ *    and sits *outside* #root (index.html), so it covers that snapshot until
+ *    React says the app is ready, and then leaves. The text stays in the HTML
+ *    for search engines; the visitor waits behind the branded screen. If
+ *    scripting is off, the <noscript> block inside the splash carries the same
+ *    entry points.
+ *
+ * 2. During the New Year campaign it is *the* greeting: navy, gold, the artwork
+ *    as a full-bleed backdrop and the discount code in the middle. The server
+ *    adds `boot-splash--newyear` only while the code is actually redeemable, so
+ *    the plain screen returns by itself afterwards — no deploy, no stale banner.
+ */
+
 #boot-splash {
   position: fixed;
   inset: 0;
@@ -6,10 +26,12 @@
   display: grid;
   place-items: center;
   padding: 24px;
+  overflow: hidden;
   color: #102447;
   background: radial-gradient(circle at 50% 42%, rgb(56 189 248 / 0.12), transparent 35%), #f2f6fc;
   font-family: 'Vazirmatn Variable', 'Vazirmatn', Tahoma, system-ui, sans-serif;
   text-align: center;
+  transition: opacity 0.38s ease, visibility 0.38s ease;
 }
 
 html.dark #boot-splash {
@@ -17,7 +39,23 @@ html.dark #boot-splash {
   background: radial-gradient(circle at 50% 42%, rgb(56 189 248 / 0.1), transparent 35%), #070d1d;
 }
 
-.boot-splash__content { display: flex; flex-direction: column; align-items: center; }
+/* The app is mounted and painted: fade out, then the element is removed. */
+#boot-splash.is-leaving {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.boot-splash__content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 420px;
+}
+
 .boot-splash__mark {
   position: relative;
   display: grid;
@@ -56,14 +94,138 @@ html.dark .boot-splash__label { color: #94a3b8; }
   50% { transform: translateX(15%); }
   100% { transform: translateX(80%); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .boot-splash__mark::after, .boot-splash__bar { animation: none; }
+
+/*
+ * ── New Year flavour ────────────────────────────────────────────────────────
+ * The artwork is the same one the app banner uses, so the greeting, the splash
+ * and the banner read as one campaign. It is only requested while the campaign
+ * runs (the class is server-injected), so nothing pays for it afterwards.
+ */
+#boot-splash.boot-splash--newyear {
+  color: #eaf1fd;
+  background: radial-gradient(circle at 50% 40%, rgb(199 155 58 / 0.18), transparent 45%), #07172f;
 }
+#boot-splash.boot-splash--newyear::before {
+  position: absolute;
+  inset: 0;
+  background-image: url('/images/newyear-2027-art.webp');
+  background-position: center;
+  background-size: cover;
+  content: '';
+  opacity: 0.62;
+  transform: scale(1.04);
+  animation: boot-splash-drift 22s ease-in-out infinite alternate;
+}
+#boot-splash.boot-splash--newyear::after {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 50% 44%, rgb(7 23 47 / 0.62), rgb(7 23 47 / 0.9) 72%),
+    linear-gradient(0deg, rgb(7 23 47 / 0.9), rgb(7 23 47 / 0.45));
+  content: '';
+}
+@keyframes boot-splash-drift {
+  from { transform: scale(1.04) translate3d(0, 0, 0); }
+  to   { transform: scale(1.1) translate3d(-1.5%, -1%, 0); }
+}
+
+/* The greeting sits in a glass card, the way the corner element does. */
+#boot-splash.boot-splash--newyear .boot-splash__content {
+  max-width: 440px;
+  padding: 34px 30px 30px;
+  border: 1px solid rgb(199 155 58 / 0.5);
+  border-radius: 28px;
+  background: linear-gradient(160deg, rgb(18 65 138 / 0.62), rgb(7 23 47 / 0.72));
+  box-shadow: 0 40px 80px -40px rgb(0 0 0 / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.08);
+  backdrop-filter: blur(14px) saturate(1.05);
+}
+#boot-splash.boot-splash--newyear .boot-splash__mark {
+  width: 74px;
+  height: 74px;
+  border-radius: 24px;
+  color: #0b2b5e;
+  background: linear-gradient(150deg, #f7ecc9, #e2c274 46%, #c79b3a);
+  box-shadow: 0 22px 40px -18px rgb(199 155 58 / 0.8), inset 0 0 0 1px rgb(255 255 255 / 0.35);
+}
+#boot-splash.boot-splash--newyear .boot-splash__mark::after {
+  border-color: rgb(199 155 58 / 0.5);
+  border-radius: 28px;
+}
+#boot-splash.boot-splash--newyear .boot-splash__brand {
+  margin-top: 18px;
+  color: #f4e2ad;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.boot-splash__greeting {
+  margin: 10px 0 0;
+  font-size: clamp(20px, 5.4vw, 26px);
+  font-weight: 900;
+  line-height: 1.5;
+  color: #fff;
+}
+.boot-splash__offer {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.95;
+  color: #c9d8ef;
+}
+.boot-splash__code {
+  display: inline-block;
+  margin-top: 14px;
+  padding: 6px 20px;
+  border: 1px dashed #c79b3a;
+  border-radius: 999px;
+  background: rgb(244 226 173 / 0.14);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #f4e2ad;
+  direction: ltr;
+}
+#boot-splash.boot-splash--newyear .boot-splash__track {
+  width: 100%;
+  max-width: 260px;
+  height: 4px;
+  margin-top: 20px;
+  background: rgb(244 226 173 / 0.16);
+}
+#boot-splash.boot-splash--newyear .boot-splash__bar {
+  background: linear-gradient(90deg, #c79b3a, #f7ecc9, #c79b3a);
+}
+#boot-splash.boot-splash--newyear .boot-splash__label {
+  margin-top: 12px;
+  color: #9db4d6;
+  font-size: 11.5px;
+}
+
+/* A phone gets the same card, only tighter — no separate layout to maintain. */
+@media (max-width: 480px) {
+  #boot-splash { padding: 18px; }
+  #boot-splash.boot-splash--newyear .boot-splash__content { padding: 26px 20px 22px; border-radius: 24px; }
+  #boot-splash.boot-splash--newyear .boot-splash__mark { width: 64px; height: 64px; border-radius: 20px; }
+  #boot-splash.boot-splash--newyear .boot-splash__mark svg { width: 34px; height: 34px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boot-splash__mark::after, .boot-splash__bar, #boot-splash.boot-splash--newyear::before { animation: none; }
+  #boot-splash { transition: none; }
+}
+
+.boot-splash__noscript { margin: 18px 0 0; max-width: 24rem; font-size: 12px; }
+.boot-splash__noscript nav { display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: center; margin-top: 8px; }
+.boot-splash__noscript a { color: #0369a1; font-weight: 700; text-decoration: underline; }
+html.dark .boot-splash__noscript a { color: #7dd3fc; }
+#boot-splash.boot-splash--newyear .boot-splash__noscript a { color: #f4e2ad; }
 
 /*
  * Server-rendered crawler content, injected into #root ahead of the bundle by
- * seoShell (apps/api/src/http/app.ts). It is the home page's first paint, so it
- * has to look deliberate on its own rather than as unstyled text.
+ * seoShell (apps/api/src/http/app.ts). It stays underneath the splash, so it
+ * must look deliberate when the splash is gone (a bundle that never arrived, or
+ * a no-JS reader).
  */
 .seo-fallback {
   max-width: 56rem;
@@ -82,78 +244,3 @@ html.dark .seo-fallback { color: #eff5ff; background: #070d1d; }
 .seo-fallback p { margin: 0 0 0.85rem; }
 .seo-fallback a { color: #0369a1; text-decoration: underline; }
 .seo-fallback ul { padding-right: 1.35rem; margin: 0 0 1rem; }
-/*
- * The splash covers the crawler snapshot instead of standing aside for it.
- *
- * `seoShell` (apps/api/src/http/app.ts) puts a readable page in #root before the
- * bundle boots, so a crawler — and a visitor whose bundle is slow — never meets
- * an empty document. That snapshot used to *replace* the splash, which meant the
- * first thing a phone showed was unstyled-looking text: not a broken page, but
- * not a loading screen either. The splash is `position: fixed` with an opaque
- * background, so leaving it up simply covers the snapshot: the text stays in the
- * HTML for search engines, and the visitor waits behind the branded screen until
- * React paints the real page. If scripting is off the snapshot is all there is,
- * so a <noscript> block inside the splash points the visitor at the same links.
- */
-
-/* New Year flavour, served only while the campaign code is redeemable. */
-#boot-splash.boot-splash--newyear {
-  background:
-    radial-gradient(circle at 50% 38%, rgb(199 155 58 / 0.22), transparent 42%),
-    radial-gradient(circle at 50% 42%, rgb(56 189 248 / 0.12), transparent 35%),
-    #f2f6fc;
-}
-html.dark #boot-splash.boot-splash--newyear {
-  background:
-    radial-gradient(circle at 50% 38%, rgb(199 155 58 / 0.26), transparent 44%),
-    radial-gradient(circle at 50% 42%, rgb(56 189 248 / 0.1), transparent 35%),
-    #070d1d;
-}
-#boot-splash.boot-splash--newyear .boot-splash__mark {
-  background: linear-gradient(135deg, #12418a, #0a4eae 55%, #0b2b5e);
-  box-shadow: 0 24px 48px -18px rgb(18 65 138 / 0.65);
-}
-#boot-splash.boot-splash--newyear .boot-splash__mark::after {
-  border-color: rgb(199 155 58 / 0.55);
-}
-#boot-splash.boot-splash--newyear .boot-splash__bar {
-  background: linear-gradient(90deg, #c79b3a, #f4e2ad, #12418a);
-}
-.boot-splash__greeting {
-  margin: 18px 0 0;
-  font-size: 20px;
-  font-weight: 900;
-  color: #0b2b5e;
-}
-html.dark .boot-splash__greeting { color: #f4e2ad; }
-.boot-splash__offer {
-  margin: 8px 0 0;
-  max-width: 22rem;
-  font-size: 12.5px;
-  font-weight: 700;
-  line-height: 1.9;
-  color: #12418a;
-}
-html.dark .boot-splash__offer { color: #dbe6fb; }
-.boot-splash__code {
-  display: inline-block;
-  margin-top: 10px;
-  padding: 5px 14px;
-  border: 1px dashed #c79b3a;
-  border-radius: 999px;
-  background: rgb(244 226 173 / 0.35);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 14px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  color: #0b2b5e;
-  direction: ltr;
-}
-html.dark .boot-splash__code {
-  background: rgb(199 155 58 / 0.16);
-  color: #f4e2ad;
-}
-.boot-splash__noscript { margin: 18px 0 0; max-width: 24rem; font-size: 12px; }
-.boot-splash__noscript nav { display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: center; margin-top: 8px; }
-.boot-splash__noscript a { color: #0369a1; font-weight: 700; text-decoration: underline; }
-html.dark .boot-splash__noscript a { color: #7dd3fc; }

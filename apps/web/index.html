@@ -48,8 +48,13 @@
     <script src="/boot-watchdog.js" defer></script>
   </head>
   <body>
-    <div id="root">
-      <div id="boot-splash" role="status" aria-live="polite" aria-label="در حال آماده‌سازی صفحه اصلی">
+    <!--
+      The splash lives outside #root on purpose: React replaces everything inside
+      #root on its first paint, and the loading screen has to outlive that moment
+      (it leaves when the app says it is ready — see src/lib/boot-splash.ts).
+      It also covers the server-rendered crawler snapshot that #root carries.
+    -->
+    <div id="boot-splash" role="status" aria-live="polite" aria-label="در حال آماده‌سازی صفحه اصلی">
         <div class="boot-splash__content">
           <div class="boot-splash__mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -58,8 +63,8 @@
             </svg>
           </div>
           <p class="boot-splash__brand">تک پیشخوان</p>
-          <p class="boot-splash__label">در حال آماده‌سازی صفحه…</p>
           <div class="boot-splash__track" aria-hidden="true"><div class="boot-splash__bar"></div></div>
+          <p class="boot-splash__label">در حال آماده‌سازی صفحه…</p>
           <!--
             The splash covers the server-rendered crawlable snapshot, so with
             scripting disabled it would otherwise sit on "loading" forever. A
@@ -81,8 +86,8 @@
             </div>
           </noscript>
         </div>
-      </div>
     </div>
+    <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
