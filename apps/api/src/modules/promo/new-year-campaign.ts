@@ -34,6 +34,25 @@ import { newYearOffer, resetNewYearOfferCache } from './new-year.js';
  */
 
 export const NEW_YEAR_BANNER_ID = 'bnr_newyear2027';
+
+/**
+ * The designed slide that ships with the build.
+ *
+ * The rail used to draw its text over a flat accent gradient, which is why the
+ * campaign read as a re-skin of whatever card was already there. This is a real
+ * picture — the artwork carries the campaign, and the only thing printed on it
+ * is the offer: «۲۰٪» and the code the checkout accepts. The app draws its own
+ * title and button over the calm right-hand third.
+ *
+ * A relative path on purpose: the app resolves it against the API origin (see
+ * `api.absolute` in the mobile client), so the same row works on the Iran
+ * server, on a staging host and on a phone pointed at either.
+ */
+export const NEW_YEAR_BANNER_IMAGE = '/images/banners/newyear-2027.webp';
+/** Warm crimson: the scrim under the app's white title is tinted with this, so
+ *  it has to belong to the picture (gold on crimson) and not read as the app's
+ *  usual navy. */
+export const NEW_YEAR_BANNER_ACCENT = '#a1123b';
 /** «۷ روز» — the campaign length the office asked for. */
 export const CAMPAIGN_DAYS = 7;
 const DAY_MS = 86_400_000;
@@ -76,12 +95,40 @@ async function campaignCopy(code: string) {
   const until = jalaliDay(offer.expiresAt);
   return {
     percent,
+    // The slide is a picture, not a paragraph: the app draws this one line and
+    // the code is already printed on the artwork, so the subtitle stays empty
+    // rather than repeating it in small print.
     bannerTitle: 'سال نو مبارک',
-    bannerSubtitle: `${percent ? `${percent} ` : ''}روی همهٔ خدمات با کد ${code}${until ? ` — تا ${until}` : ''}`,
+    bannerSubtitle: '',
     bannerAction: 'مشاهدهٔ خدمات',
     notificationTitle: `سال نو مبارک${percent ? ` — ${percent} روی همهٔ خدمات` : ''}`,
     notificationBody: `کد ${code} را در پایان ثبت درخواست وارد کنید${until ? `؛ این کد تا ${until} فعال است` : ''}.`,
   };
+}
+
+/**
+ * The sort order that puts the campaign slide first.
+ *
+ * The rail reads `ORDER BY sort_order ASC, created_at ASC`, so a new banner
+ * inserted at 0 lands *last* among the office's existing 0, 1, 2… slides — the
+ * opposite of what a temporary campaign wants. One step below the current
+ * minimum is enough, and it is stable: once the campaign is the minimum the
+ * helper returns its own value again, so a restart cannot make it creep.
+ *
+ * The office's own order is untouched — every other banner keeps its number,
+ * and when the campaign row expires the rail is exactly as it was.
+ */
+async function firstSortOrder(): Promise<number> {
+  const row = await one<{ m: number | null }>(
+    'SELECT MIN(sort_order) AS m FROM app_banners WHERE id <> ?',
+    [NEW_YEAR_BANNER_ID],
+  );
+  const lowest = row?.m;
+  if (lowest === null || lowest === undefined) return 0;
+  const current = await one<{ s: number }>('SELECT sort_order AS s FROM app_banners WHERE id = ?', [NEW_YEAR_BANNER_ID]);
+  // Already first: keep the number it has instead of walking one lower forever.
+  if (current && Number(current.s) < Number(lowest)) return Number(current.s);
+  return Number(lowest) - 1;
 }
 
 export async function ensureNewYearCampaign(options: { announce?: boolean } = {}): Promise<CampaignReport> {
@@ -135,17 +182,25 @@ export async function ensureNewYearCampaign(options: { announce?: boolean } = {}
         (id, kind, title, subtitle, image_file_id, image_url, accent_color,
          destination_kind, destination_slug, destination_url, action_label,
          sort_order, starts_at, expires_at, status, notify_customers, created_by, created_at, updated_at)
-       VALUES (?, 'ad', ?, ?, NULL, NULL, '#12418a', 'url', NULL, '/app/services', ?,
-               0, ?, ?, 'published', 0, NULL, ?, ?)`,
-      [NEW_YEAR_BANNER_ID, copy.bannerTitle, copy.bannerSubtitle, copy.bannerAction,
-        window.startsAt, window.expiresAt, ts, ts],
+       VALUES (?, 'ad', ?, ?, NULL, ?, ?, 'url', NULL, '/app/services', ?,
+               ?, ?, ?, 'published', 0, NULL, ?, ?)`,
+      [NEW_YEAR_BANNER_ID, copy.bannerTitle, copy.bannerSubtitle, NEW_YEAR_BANNER_IMAGE,
+        NEW_YEAR_BANNER_ACCENT, copy.bannerAction,
+        await firstSortOrder(), window.startsAt, window.expiresAt, ts, ts],
     );
     banner = 'created';
   } else {
-    // The window is the campaign's, not a copy that can drift from it.
+    // The window is the campaign's, not a copy that can drift from it — and so
+    // is the artwork, the accent and the copy, so a rebuild that changes the
+    // slide reaches a server whose banner row already exists.
     await run(
-      'UPDATE app_banners SET subtitle = ?, starts_at = ?, expires_at = ?, status = ?, updated_at = ? WHERE id = ?',
-      [copy.bannerSubtitle, window.startsAt, window.expiresAt, 'published', nowIso(), NEW_YEAR_BANNER_ID],
+      `UPDATE app_banners
+          SET title = ?, subtitle = ?, image_url = ?, accent_color = ?, action_label = ?,
+              starts_at = ?, expires_at = ?, status = ?, sort_order = ?, updated_at = ?
+        WHERE id = ?`,
+      [copy.bannerTitle, copy.bannerSubtitle, NEW_YEAR_BANNER_IMAGE, NEW_YEAR_BANNER_ACCENT,
+        copy.bannerAction, window.startsAt, window.expiresAt, 'published',
+        await firstSortOrder(), nowIso(), NEW_YEAR_BANNER_ID],
     );
   }
 

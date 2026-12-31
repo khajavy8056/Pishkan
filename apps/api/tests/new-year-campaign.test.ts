@@ -79,11 +79,48 @@ describe('New Year campaign (seven days, one banner, one announcement)', () => {
     expect(created.status).toBe('published');
     expect(created.starts_at).toBe(row!.starts_at);
     expect(created.expires_at).toBe(row!.expires_at);
-    // No artwork needed: the app draws the accent gradient when there is none.
-    expect(created.accent_color).toBeTruthy();
     expect(created.destination_url).toBe('/app/services');
-    expect(created.subtitle).toContain(CODE);
-    expect(created.subtitle).toContain('۲۰٪');
+    // The slide is a designed picture, not a sentence on a gradient: the offer
+    // is printed on the artwork, so the card carries no paragraph to repeat it.
+    expect(created.image_url).toBe('/images/banners/newyear-2027.webp');
+    expect(created.accent_color).toBe('#a1123b');
+    expect(created.title).toBe('سال نو مبارک');
+    expect(created.subtitle).toBe('');
+  });
+
+  it('opens the rail — above the office’s own slides, whoever was first before', async () => {
+    await setWindow(-DAY, 30 * DAY);
+    await run('DELETE FROM app_banners WHERE id = ?', [NEW_YEAR_BANNER_ID]);
+    // Two ordinary slides, one of them at the current minimum.
+    await run('DELETE FROM app_banners WHERE id LIKE ?', ['tst_order_%']);
+    for (const [id, order] of [['tst_order_a', 0], ['tst_order_b', 5]] as const) {
+      await run(
+        `INSERT INTO app_banners (id, kind, title, sort_order, destination_kind, status, created_at, updated_at)
+         VALUES (?, 'general', 'slide', ?, 'none', 'published', ?, ?)`,
+        [id, order, new Date().toISOString(), new Date().toISOString()],
+      );
+    }
+
+    await ensureNewYearCampaign({ announce: false });
+    const first = await banner();
+    expect(Number(first.sort_order)).toBeLessThan(0);
+
+    // Read the rail the way the app does.
+    const rail = await q<any>(
+      `SELECT id FROM app_banners
+        WHERE status = 'published'
+          AND (starts_at IS NULL OR starts_at <= ?)
+          AND (expires_at IS NULL OR expires_at > ?)
+        ORDER BY sort_order ASC, created_at ASC`,
+      [new Date().toISOString(), new Date().toISOString()],
+    );
+    expect(rail[0].id).toBe(NEW_YEAR_BANNER_ID);
+
+    // A restart must not walk the campaign one rung lower every time.
+    await ensureNewYearCampaign({ announce: false });
+    expect((await banner()).sort_order).toBe(first.sort_order);
+
+    await run('DELETE FROM app_banners WHERE id LIKE ?', ['tst_order_%']);
   });
 
   it('is idempotent: a second boot adds nothing and moves no date', async () => {
