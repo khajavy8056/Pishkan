@@ -1,0 +1,50 @@
+name: Net probe (temporary diagnostic)
+
+# Answers one question the deploy log cannot: is the Iran server's SSH port
+# blocked from GitHub runners, or is the address itself wrong/unreachable?
+# Nothing here touches the repository; it is deleted once the answer is known.
+
+on:
+  push:
+    branches: ['arena/**']
+    paths: ['.github/workflows/netprobe.yml']
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: DNS from a runner
+        run: |
+          echo "== whoami / utc =="; date -u
+          echo "== resolvers =="
+          for r in 1.1.1.1 8.8.8.8; do echo "--- via $r"; dig +short takpishkhan.com @$r; dig +short www.takpishkhan.com @$r; done
+          echo "== A record (system resolver) =="
+          getent hosts takpishkhan.com || true
+
+      - name: HTTP(S) reachability
+        run: |
+          echo "== https site =="
+          curl -sS -o /dev/null -w 'https_apex=%{http_code} ip=%{remote_ip} connect=%{time_connect}s\n' --max-time 20 https://takpishkhan.com/ || true
+          echo "== api health =="
+          curl -sS --max-time 20 https://takpishkhan.com/api/health || true; echo
+          echo "== direct to configured origin IP (bypass DNS) =="
+          curl -sS -o /dev/null -w 'origin_https=%{http_code} connect=%{time_connect}s\n' \
+            --resolve takpishkhan.com:443:194.5.177.124 --max-time 20 https://takpishkhan.com/ || true
+
+      - name: TCP ports on the origin (22 / 443 / 80)
+        run: |
+          for p in 22 443 80; do
+            if timeout 12 bash -c "</dev/tcp/194.5.177.124/$p" 2>/dev/null; then
+              echo "port $p OPEN on 194.5.177.124"
+            else
+              echo "port $p CLOSED/blocked on 194.5.177.124"
+            fi
+          done
+          echo "== traceroute to :22 (last hops) =="
+          sudo apt-get -qq update >/dev/null 2>&1 || true
+          sudo apt-get -qq install -y traceroute >/dev/null 2>&1 || true
+          (traceroute -T -p 22 -n -w 2 -m 18 194.5.177.124 2>&1 || true) | tail -12
+          echo "== traceroute to :443 (last hops) =="
+          (traceroute -T -p 443 -n -w 2 -m 18 194.5.177.124 2>&1 || true) | tail -12
