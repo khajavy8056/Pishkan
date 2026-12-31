@@ -1,6 +1,7 @@
 import { StrictMode, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { RouteProgress } from './components/route-progress';
 import { AuthProvider, useAuth, homeFor } from './lib/auth';
 import { SiteProvider } from './lib/site';
 import { ToastProvider } from './components/ui';
@@ -154,6 +155,7 @@ function App() {
         <ToastProvider>
           <BrowserRouter>
             <ScrollToTop />
+            <RouteProgress />
             <ScrollTopButton />
             <PanelNotificationGate />
             <Suspense fallback={<RouteFallback />}>

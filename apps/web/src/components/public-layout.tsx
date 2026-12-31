@@ -14,6 +14,7 @@ import { AppStoreButtons } from './app-store-buttons';
 import { ChatWidget } from './ChatWidget';
 import { ThemeToggle } from '../lib/theme';
 import { SiteAnnouncement } from './SiteAnnouncement';
+import { NewYearCard } from './new-year-card';
 import { CustomerPhoneFirstFlow } from './auth/CustomerPhoneFirstFlow';
 import { ANDROID_APK_PATH } from '../lib/android-app';
 
@@ -67,6 +68,9 @@ export function PublicLayout({ children }: { children: ReactNode }) {
     <div className="flex min-h-dvh flex-col">
       <PublicSeoExtras />
       <div className="print:hidden"><SiteAnnouncement /></div>
+      {/* Small New Year corner card: a real discount code, dismissible for a
+          day, and only while the code is actually redeemable. */}
+      <NewYearCard />
 
       <header className="glass sticky top-0 z-30 print:hidden">
         <div className="mx-auto flex max-w-7xl items-center gap-2 px-4 py-3 sm:gap-3 sm:px-6">

@@ -1106,7 +1106,10 @@ details > summary::marker { content: ''; }
    It parks above the chat FAB; when the chat panel opens it steps aside so
    the two never overlap. ChatWidget toggles body[data-chat-open].
    ========================================================================== */
-body[data-chat-open='true'] .scroll-top-fab {
+/* The New Year corner card parks in the same corner, so the button steps aside
+   while the card is on screen too (NewYearCard toggles body[data-new-year-card]). */
+body[data-chat-open='true'] .scroll-top-fab,
+body[data-new-year-card='true'] .scroll-top-fab {
   opacity: 0 !important;
   pointer-events: none !important;
   transform: translateY(0.75rem);
@@ -1139,4 +1142,27 @@ body[data-chat-open='true'] .scroll-top-fab {
   }
   .legal-page-print h1, .legal-page-print h2, .legal-page-print h3 { break-after: avoid-page; }
   .legal-page-print a { text-decoration: none !important; }
+}
+
+/* --------------------------------------------------------------------------
+   Route progress line — the 3px "the next page is on its way" bar.
+   Fixed at the very top so it can never shift layout, width-only so it stays
+   on the compositor, and it finishes by itself because the SPA has no global
+   loading counter to wait for.
+   ========================================================================== */
+@keyframes route-progress {
+  0%   { transform: scaleX(0); opacity: 1; }
+  65%  { transform: scaleX(0.82); opacity: 1; }
+  100% { transform: scaleX(1); opacity: 0; }
+}
+.route-progress__bar {
+  transform-origin: right center;
+  animation: route-progress 900ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes route-progress-still {
+    0%, 70% { opacity: 1; }
+    100%    { opacity: 0; }
+  }
+  .route-progress__bar { animation: route-progress-still 900ms linear forwards; }
 }

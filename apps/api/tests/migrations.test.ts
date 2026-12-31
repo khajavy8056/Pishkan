@@ -371,4 +371,46 @@ describe('migration registry', () => {
     expect(sql).toContain("value = '1.0.1272'");
     expect(sql).toContain("WHERE key = 'app.latest_version'");
   });
+  // The New Year card advertises a code, so the migration has to create that
+  // code — on both dialects, and without ever overwriting a row the office
+  // already made with the same code.
+  it('seeds the New Year code portably and never overwrites an existing row', () => {
+    const sql = fs.readFileSync(path.resolve(__dirname, '../migrations/112_new_year_promo.sql'), 'utf8');
+    expect(sql).not.toMatch(/INSERT\s+OR\s+IGNORE/i);
+    expect(sql).toContain("'TAK2027'");
+    expect(renderMigrationSql(sql, 'postgres')).toContain('TAK2027');
+
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec(`CREATE TABLE discount_codes (
+        id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, title TEXT NOT NULL,
+        type TEXT NOT NULL, value INTEGER NOT NULL, max_discount INTEGER,
+        min_amount INTEGER NOT NULL DEFAULT 0, usage_limit INTEGER,
+        per_customer_limit INTEGER NOT NULL DEFAULT 1, used_count INTEGER NOT NULL DEFAULT 0,
+        service_id TEXT, category_id TEXT, starts_at TEXT, expires_at TEXT,
+        is_active INTEGER NOT NULL DEFAULT 1, audience TEXT NOT NULL DEFAULT 'code',
+        created_by TEXT, created_at TEXT, updated_at TEXT)`);
+      db.exec(`CREATE TABLE settings (
+        key TEXT PRIMARY KEY, value TEXT, group_name TEXT, is_secret INTEGER DEFAULT 0, updated_at TEXT)`);
+
+      db.exec(sql);
+      const row = db.prepare("SELECT code, type, value, usage_limit, per_customer_limit, is_active, audience, starts_at, expires_at FROM discount_codes WHERE code = 'TAK2027'").get() as any;
+      expect(row).toMatchObject({
+        code: 'TAK2027', type: 'percent', value: 20, usage_limit: 200,
+        per_customer_limit: 1, is_active: 1, audience: 'code',
+      });
+      expect(row.starts_at).toBe('2026-12-28T00:00:00.000Z');
+      expect(row.expires_at).toBe('2027-01-10T23:59:59.000Z');
+      expect((db.prepare("SELECT value FROM settings WHERE key = 'promo.new_year_code'").get() as any).value).toBe('TAK2027');
+      expect((db.prepare("SELECT value FROM settings WHERE key = 'promo.new_year_card_enabled'").get() as any).value).toBe('true');
+
+      // Re-running must not create a duplicate or resurrect an edited row.
+      db.prepare("UPDATE discount_codes SET value = 15, is_active = 0 WHERE code = 'TAK2027'").run();
+      db.exec(sql);
+      expect((db.prepare("SELECT COUNT(*) AS c FROM discount_codes").get() as any).c).toBe(1);
+      expect((db.prepare("SELECT value, is_active FROM discount_codes WHERE code = 'TAK2027'").get() as any)).toMatchObject({ value: 15, is_active: 0 });
+    } finally {
+      db.close();
+    }
+  });
 });
