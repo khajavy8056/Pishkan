@@ -542,6 +542,38 @@ export async function createApp(): Promise<Express> {
         : meta.body;
       if (heading) out = out.replace('<div id="root">', `<div id="root">${heading}`);
       if (extra.length) out = out.replace('</head>', `    ${extra.join('\n    ')}\n  </head>`);
+
+      // A New Year loading screen, and only while its code is redeemable.
+      //
+      // The splash already covers the crawlable snapshot (see boot-splash.css),
+      // so this costs nothing in layout or SEO: it decorates the same loading
+      // screen every visitor sees, with the greeting and the code the checkout
+      // will accept. `newYearOffer()` is the single judge of that — the day the
+      // office disables or exhausts the code, the splash returns to its plain
+      // form with no code change and no deploy.
+      if (!meta.noindex) {
+        try {
+          const { newYearOffer } = await import('../modules/promo/new-year.js');
+          const offer = await newYearOffer();
+          if (offer.active && offer.code) {
+            const percent = offer.percent == null
+              ? ''
+              : `${new Intl.NumberFormat('fa-IR').format(Number(offer.percent))}٪ تخفیف`;
+            out = out.replace(
+              '<div id="boot-splash" role="status"',
+              '<div id="boot-splash" class="boot-splash--newyear" role="status"',
+            );
+            const block = '<p class="boot-splash__greeting">سال نو مبارک</p>'
+              + `<p class="boot-splash__offer">${percent ? `${escHtml(percent)} ` : ''}روی همهٔ خدمات، با این کد در پایان ثبت درخواست.</p>`
+              + `<p class="boot-splash__code">${escHtml(offer.code)}</p>`;
+            // Greeting above the progress bar, label beneath it — the same
+            // reading order the stylesheet lays out for the plain splash.
+            out = out.replace('<div class="boot-splash__track"', `${block}<div class="boot-splash__track"`);
+          }
+        } catch {
+          // A broken promotion must never break the shell: the plain splash stays.
+        }
+      }
       return out;
     };
 

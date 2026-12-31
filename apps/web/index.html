@@ -48,32 +48,47 @@
     <script src="/boot-watchdog.js" defer></script>
   </head>
   <body>
-    <div id="root">
-      <div id="boot-splash" role="status" aria-live="polite" aria-label="در حال آماده‌سازی صفحه اصلی">
+    <!--
+      The splash lives outside #root on purpose: React replaces everything inside
+      #root on its first paint, and the loading screen has to outlive that moment
+      (it leaves when the app says it is ready — see src/lib/boot-splash.ts).
+      It also covers the server-rendered crawler snapshot that #root carries.
+    -->
+    <div id="boot-splash" role="status" aria-live="polite" aria-label="در حال آماده‌سازی صفحه اصلی">
         <div class="boot-splash__content">
+          <!-- The shipped mark, not a drawing of it: the same file the header,
+               the tab and the PWA icon use (see public/favicon.* and
+               public/icons/*). An inline approximation is how the logo ended up
+               different in three places at once. -->
           <div class="boot-splash__mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" />
-              <path d="m9 12 2 2 4-4" />
-            </svg>
+            <img class="boot-splash__logo" src="/images/logo.png" alt="" width="56" height="56" decoding="async" />
           </div>
           <p class="boot-splash__brand">تک پیشخوان</p>
-          <p class="boot-splash__label">در حال آماده‌سازی صفحه…</p>
           <div class="boot-splash__track" aria-hidden="true"><div class="boot-splash__bar"></div></div>
+          <p class="boot-splash__label">در حال آماده‌سازی صفحه…</p>
+          <!--
+            The splash covers the server-rendered crawlable snapshot, so with
+            scripting disabled it would otherwise sit on "loading" forever. A
+            <noscript> block cannot be styled by an inline <style> under the
+            page CSP, so it simply carries the same entry points the snapshot
+            has — visible to the visitor, indexable as ordinary links.
+          -->
+          <noscript>
+            <div class="boot-splash__noscript">
+              برای دیدن کامل سایت، جاوااسکریپت مرورگر را فعال کنید. صفحه‌های اصلی:
+              <nav aria-label="پیوندهای اصلی تک پیشخوان">
+                <a href="/services">فهرست خدمات</a>
+                <a href="/download">دانلود اپلیکیشن</a>
+                <a href="/login">ورود مشتریان</a>
+                <a href="/register">ثبت‌نام مشتریان</a>
+                <a href="/blog">مقالات</a>
+                <a href="/assistant">دستیار خدمات</a>
+              </nav>
+            </div>
+          </noscript>
         </div>
-      </div>
     </div>
-    <!-- Keep the public entry points discoverable even before the SPA has rendered. -->
-    <noscript>
-      <nav aria-label="پیوندهای اصلی تک پیشخوان">
-        <a href="/services">فهرست خدمات و دسته‌بندی‌ها</a>
-        <a href="/download">دانلود اپلیکیشن</a>
-        <a href="/login">ورود مشتریان</a>
-        <a href="/register">ثبت‌نام مشتریان</a>
-        <a href="/blog">مقالات</a>
-        <a href="/assistant">دستیار خدمات</a>
-      </nav>
-    </noscript>
+    <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
