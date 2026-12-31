@@ -139,6 +139,8 @@ export const SETTINGS: SettingDef[] = [
   { key: 'legal.last_updated', group: 'legal', type: 'text', label: 'تاریخ آخرین بازنگری قوانین', hint: 'پس از ویرایش متن شرایط یا حریم خصوصی، این تاریخ را هم به‌روزرسانی کنید.', default: '۲۸ آذر ۱۴۰۵' },
   { key: 'site.social_links', group: 'general', type: 'json', label: 'شبکه‌های اجتماعی', hint: 'آرایه JSON از {title,url}', default: '[]', public: true },
   { key: 'site.support_notice', group: 'broadcasts', type: 'textarea', label: 'اطلاعیه بالای سایت', hint: 'اگر مقدار داشته باشد به‌صورت نوار اطلاعیه نمایش داده می‌شود.', default: '', public: true },
+  { key: 'promo.new_year_card_enabled', group: 'broadcasts', type: 'boolean', label: 'کارت تبریک سال نو در گوشهٔ سایت', hint: 'کارت کوچک «سال نو مبارک» با کد تخفیف. فقط تا وقتی کد تخفیف انتخاب‌شده در بخش «کدهای تخفیف» فعال و در بازهٔ زمانی خودش باشد نمایش داده می‌شود؛ با خاموش کردن این گزینه فوراً حذف می‌شود.', default: bool(true), public: true },
+  { key: 'promo.new_year_code', group: 'broadcasts', type: 'text', label: 'کد تخفیف کارت تبریک سال نو', hint: 'کدی که روی کارت نوشته می‌شود. این کد باید در «کدهای تخفیف» وجود داشته باشد؛ اگر نباشد یا منقضی شود، کارت خودش پنهان می‌ماند.', default: 'TAK2027', public: true },
   { key: 'broadcast.site_color', group: 'broadcasts', type: 'color', label: 'رنگ پس‌زمینه اطلاعیه سایت', default: '#155e75', public: true },
   { key: 'broadcast.site_link', group: 'broadcasts', type: 'text', label: 'مسیر اطلاعیه سایت', hint: 'مسیر داخلی سایت، مانند /services؛ خالی یعنی بدون پیوند.', default: '', public: true },
   { key: 'broadcast.site_button', group: 'broadcasts', type: 'text', label: 'متن دکمه اختیاری اطلاعیه سایت', hint: 'در صورت خالی بودن، متن اطلاعیه خود پیوند است.', default: '', public: true },

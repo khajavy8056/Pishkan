@@ -10,6 +10,7 @@ import { param } from '../http/params.js';
 import { hasPermission } from '../lib/permissions.js';
 import { officeScope } from '../lib/scope.js';
 import { readDomainMigrationState, isMigrationActive, probeDomain, writeDomainMigrationState } from '../modules/domain/migration-state.js';
+import { newYearOffer } from '../modules/promo/new-year.js';
 
 export const publicRouter = Router();
 
@@ -43,6 +44,33 @@ publicRouter.get('/analytics.js', asyncRoute(async (_req, res) => {
   res.setHeader('content-type', 'application/javascript; charset=utf-8');
   res.setHeader('cache-control', 'public, max-age=300');
   res.send(js);
+}));
+
+/**
+ * The New Year corner card's offer.
+ *
+ * Public and cacheable for a minute: it carries nothing but the code the office
+ * chose to advertise, its percentage and its window. `active` is the only field
+ * the client needs to decide whether to render the card at all, and it is true
+ * only while the code can actually be redeemed — see `modules/promo/new-year.ts`.
+ */
+publicRouter.get('/new-year', asyncRoute(async (_req, res) => {
+  const offer = await newYearOffer();
+  res.setHeader('cache-control', 'public, max-age=60');
+  res.json({
+    ok: true,
+    data: {
+      enabled: offer.enabled,
+      active: offer.active,
+      code: offer.active || offer.reason === 'scheduled' ? offer.code : null,
+      percent: offer.percent,
+      title: offer.title,
+      minAmount: offer.minAmount,
+      startsAt: offer.startsAt,
+      expiresAt: offer.expiresAt,
+      reason: offer.reason,
+    },
+  });
 }));
 
 publicRouter.get('/cities', asyncRoute(async (_req, res) => {
