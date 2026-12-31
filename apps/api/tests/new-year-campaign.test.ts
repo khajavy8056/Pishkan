@@ -80,12 +80,14 @@ describe('New Year campaign (seven days, one banner, one announcement)', () => {
     expect(created.starts_at).toBe(row!.starts_at);
     expect(created.expires_at).toBe(row!.expires_at);
     expect(created.destination_url).toBe('/app/services');
-    // The slide is a designed picture, not a sentence on a gradient: the offer
-    // is printed on the artwork, so the card carries no paragraph to repeat it.
+    // A designed slide, not a sentence on a gradient: the artwork carries the
+    // campaign and the card keeps two short lines — greeting and code — because
+    // that is all that stays legible on a 186 dp card.
     expect(created.image_url).toBe('/images/banners/newyear-2027.webp');
-    expect(created.accent_color).toBe('#a1123b');
+    expect(created.accent_color).toBe('#0b3aa0');
     expect(created.title).toBe('سال نو مبارک');
-    expect(created.subtitle).toBe('');
+    expect(created.subtitle).toContain(CODE);
+    expect(created.subtitle.length).toBeLessThan(40);
   });
 
   it('opens the rail — above the office’s own slides, whoever was first before', async () => {

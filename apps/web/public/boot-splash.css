@@ -63,9 +63,14 @@ html.dark #boot-splash {
   height: 80px;
   place-items: center;
   border-radius: 28px;
-  color: white;
-  background: linear-gradient(135deg, #22d3ee, #0ea5e9 55%, #1d4ed8);
-  box-shadow: 0 24px 48px -18px rgb(14 165 233 / 0.6);
+  background: rgb(255 255 255 / 0.96);
+  box-shadow: 0 24px 48px -18px rgb(14 165 233 / 0.45), 0 0 0 1px rgb(18 65 138 / 0.06);
+}
+/* The shipped mark, kept inside the plate so the ribbon is never clipped. */
+.boot-splash__logo {
+  width: 74%;
+  height: 74%;
+  object-fit: contain;
 }
 .boot-splash__mark::after {
   position: absolute;
@@ -143,9 +148,8 @@ html.dark .boot-splash__label { color: #94a3b8; }
   width: 74px;
   height: 74px;
   border-radius: 24px;
-  color: #0b2b5e;
-  background: linear-gradient(150deg, #f7ecc9, #e2c274 46%, #c79b3a);
-  box-shadow: 0 22px 40px -18px rgb(199 155 58 / 0.8), inset 0 0 0 1px rgb(255 255 255 / 0.35);
+  background: linear-gradient(150deg, #ffffff, #f3f6fb);
+  box-shadow: 0 22px 40px -18px rgb(199 155 58 / 0.8), inset 0 0 0 2px rgb(199 155 58 / 0.55);
 }
 #boot-splash.boot-splash--newyear .boot-splash__mark::after {
   border-color: rgb(199 155 58 / 0.5);
@@ -207,7 +211,6 @@ html.dark .boot-splash__label { color: #94a3b8; }
   #boot-splash { padding: 18px; }
   #boot-splash.boot-splash--newyear .boot-splash__content { padding: 26px 20px 22px; border-radius: 24px; }
   #boot-splash.boot-splash--newyear .boot-splash__mark { width: 64px; height: 64px; border-radius: 20px; }
-  #boot-splash.boot-splash--newyear .boot-splash__mark svg { width: 34px; height: 34px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

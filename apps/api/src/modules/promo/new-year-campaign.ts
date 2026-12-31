@@ -49,10 +49,14 @@ export const NEW_YEAR_BANNER_ID = 'bnr_newyear2027';
  * server, on a staging host and on a phone pointed at either.
  */
 export const NEW_YEAR_BANNER_IMAGE = '/images/banners/newyear-2027.webp';
-/** Warm crimson: the scrim under the app's white title is tinted with this, so
- *  it has to belong to the picture (gold on crimson) and not read as the app's
- *  usual navy. */
-export const NEW_YEAR_BANNER_ACCENT = '#a1123b';
+/**
+ * The slide's own navy — sampled from the artwork, not invented.
+ *
+ * The app tints the scrim under its white title with this colour, so it has to
+ * be the picture's background: the panel then reads as the poster continuing
+ * and the app's copy lands on a surface that belongs to the image.
+ */
+export const NEW_YEAR_BANNER_ACCENT = '#0b3aa0';
 /** «۷ روز» — the campaign length the office asked for. */
 export const CAMPAIGN_DAYS = 7;
 const DAY_MS = 86_400_000;
@@ -95,11 +99,11 @@ async function campaignCopy(code: string) {
   const until = jalaliDay(offer.expiresAt);
   return {
     percent,
-    // The slide is a picture, not a paragraph: the app draws this one line and
-    // the code is already printed on the artwork, so the subtitle stays empty
-    // rather than repeating it in small print.
+    // The artwork is the owner's own poster: it keeps the snowman, the 2027
+    // calendar and the fireworks, and the app writes the two lines that have to
+    // stay legible at 186 dp — the greeting and the code the checkout accepts.
     bannerTitle: 'سال نو مبارک',
-    bannerSubtitle: '',
+    bannerSubtitle: `کد تخفیف: ${code}`,
     bannerAction: 'مشاهدهٔ خدمات',
     notificationTitle: `سال نو مبارک${percent ? ` — ${percent} روی همهٔ خدمات` : ''}`,
     notificationBody: `کد ${code} را در پایان ثبت درخواست وارد کنید${until ? `؛ این کد تا ${until} فعال است` : ''}.`,

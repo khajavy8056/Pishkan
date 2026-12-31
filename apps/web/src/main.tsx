@@ -4,7 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { RouteProgress } from './components/route-progress';
 import { AuthProvider, useAuth, homeFor } from './lib/auth';
 import { SiteProvider, useSite } from './lib/site';
-import { dismissBootSplash } from './lib/boot-splash';
+import { dismissBootSplash, markAppReady } from './lib/boot-splash';
 import { ToastProvider } from './components/ui';
 import { ThemeProvider } from './lib/theme';
 import { RequireRole } from './components/shell';
@@ -148,16 +148,22 @@ function ScrollToTop() {
 }
 
 function BootSplashGate() {
-  // The loading screen is not tied to any one page: it leaves as soon as the
-  // site settings have arrived (that is the app's first real paint). A timer
-  // backs it up so a hung settings request can never trap the visitor behind
-  // the splash — see lib/boot-splash.ts for the timing rules.
+  // One loading screen, not two.
+  //
+  // The splash stays up until the app has something to show AND no screen is
+  // still holding it — the landing page holds it while it warms the hero, then
+  // releases it (see components/landing/LandingPreloader). Lifting it on
+  // settings alone used to reveal the landing's own curtain straight after,
+  // which is the "two loadings" a visitor actually saw.
+  //
+  // The timer is a backstop, not the path: a hung request or a holder that
+  // never releases still ends up on the site.
   const { loading } = useSite();
   useEffect(() => {
     if (loading) return;
     // One frame after the settings-driven paint, so the screen being revealed
     // is the finished one rather than the empty shell.
-    const frame = requestAnimationFrame(() => dismissBootSplash());
+    const frame = requestAnimationFrame(() => markAppReady());
     return () => cancelAnimationFrame(frame);
   }, [loading]);
   useEffect(() => {

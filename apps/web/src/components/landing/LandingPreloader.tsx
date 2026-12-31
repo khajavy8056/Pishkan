@@ -1,13 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
-import { useBrand } from '../../lib/brand';
 import { useSite } from '../../lib/site';
+import { holdBootSplash } from '../../lib/boot-splash';
 
 /**
- * The curtain waits for the essentials only: site data, the hero artwork and
- * web fonts. Warming every below-the-fold image delayed the first useful paint
- * and still did not guarantee lazy <img> elements had decoded when fast-scrolling
- * visitors reached them. Below-the-fold artwork is allowed to load progressively.
+ * The landing's share of the loading screen.
+ *
+ * This component used to paint its own full-screen curtain, and the site also
+ * ships a pre-hydration splash in index.html — so a visitor watched two
+ * different loading screens in a row for the same wait. It paints nothing now:
+ * it *holds* the boot splash open instead, warms what the landing needs (site
+ * data, the hero artwork, web fonts), and releases it. The New Year splash is
+ * therefore the only loading screen, and the landing appears complete.
+ *
+ * It still waits for the essentials only. Warming every below-the-fold image
+ * delayed the first useful paint and still did not guarantee lazy <img> elements
+ * had decoded when fast-scrolling visitors reached them; below-the-fold artwork
+ * loads progressively.
  */
 
 const MAX_WAIT_MS = 4000;
@@ -46,7 +54,6 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
 
 export function LandingPreloader() {
   const { loading, setting } = useSite();
-  const brand = useBrand();
   const startedAtRef = useRef<number | null>(null);
   if (startedAtRef.current === null) startedAtRef.current = Date.now();
 
@@ -55,7 +62,6 @@ export function LandingPreloader() {
     (typeof navigator !== 'undefined' && navigator.webdriver === true);
 
   const [ready, setReady] = useState(isTestEnv);
-  const [hidden, setHidden] = useState(isTestEnv);
 
   const heroSrc = `${setting('landing.hero_image_url')}|${setting('landing.hero_slides')}`;
 
@@ -113,42 +119,16 @@ export function LandingPreloader() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, heroSrc, isTestEnv, ready]);
 
+  /**
+   * Hold the boot splash for as long as the landing is not ready. The cleanup
+   * runs on `ready` and on unmount, so a visitor who navigates away mid-load
+   * cannot leave the splash pinned open.
+   */
   useEffect(() => {
-    if (!ready || hidden) return;
-    const t = window.setTimeout(() => setHidden(true), 450);
-    return () => window.clearTimeout(t);
-  }, [ready, hidden]);
+    if (ready || isTestEnv) return undefined;
+    return holdBootSplash('landing-preloader');
+  }, [ready, isTestEnv]);
 
-  if (hidden) return null;
-
-  return (
-    <div
-      aria-hidden={ready}
-      aria-label="در حال بارگذاری صفحه اصلی"
-      className={`fixed inset-0 z-[120] flex flex-col items-center justify-center bg-canvas/82 px-6 backdrop-blur-2xl transition-opacity duration-500 ${
-        ready ? 'pointer-events-none opacity-0' : 'opacity-100'
-      }`}
-    >
-      <div className="relative flex flex-col items-center text-center">
-        <div className="relative grid size-20 place-items-center rounded-[1.75rem] bg-gradient-to-br from-brand-700 via-brand-600 to-brand-700 text-white shadow-2xl shadow-cyan-500/35">
-          {brand.logoUrl ? (
-            <img src={brand.logoUrl} alt="" className="size-12 rounded-xl object-contain" />
-          ) : (
-            <ShieldCheck className="size-10" strokeWidth={2.2} />
-          )}
-          <span
-            aria-hidden="true"
-            className="absolute -inset-2 animate-ping rounded-[2rem] border border-cyan-400/35 opacity-40"
-          />
-        </div>
-
-        <p className="mt-5 text-lg font-black text-text">{brand.name}</p>
-        <p className="mt-1 text-xs font-semibold text-muted">در حال آماده‌سازی صفحه…</p>
-
-        <div className="mt-5 h-1.5 w-44 overflow-hidden rounded-full bg-surface-3">
-          <div className="h-full w-2/3 animate-[lpLoadSlide_1.1s_ease-in-out_infinite] rounded-full bg-gradient-to-l from-cyan-400 via-sky-400 to-emerald-400" />
-        </div>
-      </div>
-    </div>
-  );
+  // No curtain of its own: the boot splash is the loading screen (see above).
+  return null;
 }

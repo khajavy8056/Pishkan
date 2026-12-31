@@ -56,11 +56,12 @@
     -->
     <div id="boot-splash" role="status" aria-live="polite" aria-label="در حال آماده‌سازی صفحه اصلی">
         <div class="boot-splash__content">
+          <!-- The shipped mark, not a drawing of it: the same file the header,
+               the tab and the PWA icon use (see public/favicon.* and
+               public/icons/*). An inline approximation is how the logo ended up
+               different in three places at once. -->
           <div class="boot-splash__mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" />
-              <path d="m9 12 2 2 4-4" />
-            </svg>
+            <img class="boot-splash__logo" src="/images/logo.png" alt="" width="56" height="56" decoding="async" />
           </div>
           <p class="boot-splash__brand">تک پیشخوان</p>
           <div class="boot-splash__track" aria-hidden="true"><div class="boot-splash__bar"></div></div>

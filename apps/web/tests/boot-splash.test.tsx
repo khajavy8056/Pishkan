@@ -36,6 +36,13 @@ describe('boot splash markup', () => {
     expect(html).toContain('در حال آماده‌سازی صفحه…');
   });
 
+  it('draws the shipped logo file, not an inline stand-in', () => {
+    // Two drawings of one mark is how the tab, the header and the preloader came
+    // to disagree. The splash must point at the same file as favicon/manifest.
+    expect(html).toContain('/images/logo.png');
+    expect(html).not.toContain('<svg viewBox="0 0 24 24" width="40" height="40"');
+  });
+
   it('keeps the no-script escape hatch for a reader without the bundle', () => {
     expect(html).toContain('<noscript>');
     expect(html).toContain('href="/services"');
@@ -76,6 +83,21 @@ describe('dismissBootSplash', () => {
     const { dismissBootSplash } = await import('../src/lib/boot-splash');
     dismissBootSplash();
     dismissBootSplash();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(document.getElementById('boot-splash')).toBeNull();
+  });
+
+  it('stays up while a screen is still preparing, then leaves — one loading screen', async () => {
+    const { holdBootSplash, markAppReady } = await import('../src/lib/boot-splash');
+    const release = holdBootSplash('landing-preloader');
+
+    // Settings arrived, but the landing is still warming the hero.
+    markAppReady();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(document.getElementById('boot-splash')).not.toBeNull();
+
+    // Done: the same splash fades out, and no second curtain ever appears.
+    release();
     await vi.advanceTimersByTimeAsync(1500);
     expect(document.getElementById('boot-splash')).toBeNull();
   });
