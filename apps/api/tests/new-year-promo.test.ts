@@ -196,3 +196,56 @@ describe('New Year greeting card offer', () => {
     resetNewYearOfferCache();
   });
 });
+
+/**
+ * The first paint a phone actually sees.
+ *
+ * The server puts a crawlable snapshot in #root before the bundle boots, and the
+ * splash now covers it instead of standing aside for it — which is the whole
+ * point: the visitor waits behind the branded loading screen, the crawler still
+ * gets its text. While the campaign is live that splash also greets and shows the
+ * code; the day the code stops working it goes back to the plain one.
+ */
+describe('New Year loading screen', () => {
+  beforeEach(async () => {
+    await updateSettings(
+      { 'promo.new_year_card_enabled': true, 'promo.new_year_code': CODE },
+      { id: 'system', name: 'test-bootstrap' },
+      { confirmCritical: true },
+    );
+    resetNewYearOfferCache();
+  });
+
+  const home = async () => {
+    const res = await request(server).get('/').set('Host', 'shell.example');
+    expect(res.status).toBe(200);
+    return res.text;
+  };
+
+  it('keeps the crawlable snapshot under the splash instead of replacing it', async () => {
+    await openWindow();
+    const html = await home();
+    expect(html).toContain('class="seo-fallback"');
+    expect(html).toContain('id="boot-splash"');
+    // Both are in the document: the snapshot for the crawler, the splash on top.
+    expect(html.indexOf('class="seo-fallback"')).toBeGreaterThan(-1);
+    expect(html.indexOf('id="boot-splash"')).toBeGreaterThan(-1);
+  });
+
+  it('greets on the splash with the code, but only while it is redeemable', async () => {
+    await openWindow();
+    let html = await home();
+    expect(html).toContain('boot-splash--newyear');
+    expect(html).toContain('boot-splash__code');
+    expect(html).toContain(CODE);
+    expect(html).toContain('سال نو مبارک');
+
+    await openWindow({ startsAt: iso(-10 * DAY), expiresAt: iso(-DAY) });
+    html = await home();
+    expect(html).not.toContain('boot-splash--newyear');
+    expect(html).not.toContain('boot-splash__code');
+    // The plain splash (and the crawlable snapshot) are still there.
+    expect(html).toContain('id="boot-splash"');
+    expect(html).toContain('class="seo-fallback"');
+  });
+});

@@ -82,5 +82,78 @@ html.dark .seo-fallback { color: #eff5ff; background: #070d1d; }
 .seo-fallback p { margin: 0 0 0.85rem; }
 .seo-fallback a { color: #0369a1; text-decoration: underline; }
 .seo-fallback ul { padding-right: 1.35rem; margin: 0 0 1rem; }
-/* The branded splash only makes sense when there is no crawlable content yet. */
-#root:has(> .seo-fallback) > #boot-splash { display: none; }
+/*
+ * The splash covers the crawler snapshot instead of standing aside for it.
+ *
+ * `seoShell` (apps/api/src/http/app.ts) puts a readable page in #root before the
+ * bundle boots, so a crawler — and a visitor whose bundle is slow — never meets
+ * an empty document. That snapshot used to *replace* the splash, which meant the
+ * first thing a phone showed was unstyled-looking text: not a broken page, but
+ * not a loading screen either. The splash is `position: fixed` with an opaque
+ * background, so leaving it up simply covers the snapshot: the text stays in the
+ * HTML for search engines, and the visitor waits behind the branded screen until
+ * React paints the real page. If scripting is off the snapshot is all there is,
+ * so a <noscript> block inside the splash points the visitor at the same links.
+ */
+
+/* New Year flavour, served only while the campaign code is redeemable. */
+#boot-splash.boot-splash--newyear {
+  background:
+    radial-gradient(circle at 50% 38%, rgb(199 155 58 / 0.22), transparent 42%),
+    radial-gradient(circle at 50% 42%, rgb(56 189 248 / 0.12), transparent 35%),
+    #f2f6fc;
+}
+html.dark #boot-splash.boot-splash--newyear {
+  background:
+    radial-gradient(circle at 50% 38%, rgb(199 155 58 / 0.26), transparent 44%),
+    radial-gradient(circle at 50% 42%, rgb(56 189 248 / 0.1), transparent 35%),
+    #070d1d;
+}
+#boot-splash.boot-splash--newyear .boot-splash__mark {
+  background: linear-gradient(135deg, #12418a, #0a4eae 55%, #0b2b5e);
+  box-shadow: 0 24px 48px -18px rgb(18 65 138 / 0.65);
+}
+#boot-splash.boot-splash--newyear .boot-splash__mark::after {
+  border-color: rgb(199 155 58 / 0.55);
+}
+#boot-splash.boot-splash--newyear .boot-splash__bar {
+  background: linear-gradient(90deg, #c79b3a, #f4e2ad, #12418a);
+}
+.boot-splash__greeting {
+  margin: 18px 0 0;
+  font-size: 20px;
+  font-weight: 900;
+  color: #0b2b5e;
+}
+html.dark .boot-splash__greeting { color: #f4e2ad; }
+.boot-splash__offer {
+  margin: 8px 0 0;
+  max-width: 22rem;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.9;
+  color: #12418a;
+}
+html.dark .boot-splash__offer { color: #dbe6fb; }
+.boot-splash__code {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 5px 14px;
+  border: 1px dashed #c79b3a;
+  border-radius: 999px;
+  background: rgb(244 226 173 / 0.35);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #0b2b5e;
+  direction: ltr;
+}
+html.dark .boot-splash__code {
+  background: rgb(199 155 58 / 0.16);
+  color: #f4e2ad;
+}
+.boot-splash__noscript { margin: 18px 0 0; max-width: 24rem; font-size: 12px; }
+.boot-splash__noscript nav { display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: center; margin-top: 8px; }
+.boot-splash__noscript a { color: #0369a1; font-weight: 700; text-decoration: underline; }
+html.dark .boot-splash__noscript a { color: #7dd3fc; }

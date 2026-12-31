@@ -120,6 +120,23 @@ async function bootstrap() {
   await backfillServiceGuide((m) => console.log(`[boot] ${m}`)).catch((error) => {
     console.error(`[boot] service guide backfill failed: ${safeErrorText(error)}`);
   });
+  // The New Year campaign: clamp the code to seven days, schedule the app banner
+  // for exactly that window, and announce it once. Idempotent, and the only step
+  // that changes anything the customer's phone reads from the server — no app
+  // update involved. See modules/promo/new-year-campaign.ts.
+  // Fire-and-forget on purpose: the campaign is a nicety, and the fan-out can
+  // take a while on a large customer list — the API must start serving first.
+  void import('./modules/promo/new-year-campaign.js')
+    .then(({ ensureNewYearCampaign }) => ensureNewYearCampaign())
+    .then((report) => {
+      if (!report.applied && report.reason !== 'ok') return;
+      console.log(`[boot] new-year campaign: ${report.reason}` +
+        (report.window ? ` window=${report.window.startsAt}..${report.window.expiresAt}` : '') +
+        (report.banner ? ` banner=${report.banner}` : '') +
+        (report.announced ? ` announced=${report.announced}` : ''));
+    })
+    .catch((error) => console.error(`[boot] new-year campaign failed: ${safeErrorText(error)}`));
+
   setMinimumLevel(await getString('monitoring.log_level').catch(() => 'INFO'));
 
   if (env.bootstrapAdmin.username && env.bootstrapAdmin.password) {

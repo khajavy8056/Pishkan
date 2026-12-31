@@ -60,20 +60,29 @@
           <p class="boot-splash__brand">تک پیشخوان</p>
           <p class="boot-splash__label">در حال آماده‌سازی صفحه…</p>
           <div class="boot-splash__track" aria-hidden="true"><div class="boot-splash__bar"></div></div>
+          <!--
+            The splash covers the server-rendered crawlable snapshot, so with
+            scripting disabled it would otherwise sit on "loading" forever. A
+            <noscript> block cannot be styled by an inline <style> under the
+            page CSP, so it simply carries the same entry points the snapshot
+            has — visible to the visitor, indexable as ordinary links.
+          -->
+          <noscript>
+            <div class="boot-splash__noscript">
+              برای دیدن کامل سایت، جاوااسکریپت مرورگر را فعال کنید. صفحه‌های اصلی:
+              <nav aria-label="پیوندهای اصلی تک پیشخوان">
+                <a href="/services">فهرست خدمات</a>
+                <a href="/download">دانلود اپلیکیشن</a>
+                <a href="/login">ورود مشتریان</a>
+                <a href="/register">ثبت‌نام مشتریان</a>
+                <a href="/blog">مقالات</a>
+                <a href="/assistant">دستیار خدمات</a>
+              </nav>
+            </div>
+          </noscript>
         </div>
       </div>
     </div>
-    <!-- Keep the public entry points discoverable even before the SPA has rendered. -->
-    <noscript>
-      <nav aria-label="پیوندهای اصلی تک پیشخوان">
-        <a href="/services">فهرست خدمات و دسته‌بندی‌ها</a>
-        <a href="/download">دانلود اپلیکیشن</a>
-        <a href="/login">ورود مشتریان</a>
-        <a href="/register">ثبت‌نام مشتریان</a>
-        <a href="/blog">مقالات</a>
-        <a href="/assistant">دستیار خدمات</a>
-      </nav>
-    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
